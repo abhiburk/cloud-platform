@@ -8,6 +8,7 @@ use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Models\Staff;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
@@ -15,6 +16,7 @@ use Modules\Billing\Application\Readiness;
 use Modules\Billing\Application\Verification;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\KycCheck;
+use Modules\Compute\Domain\ComputeLimit;
 use Throwable;
 
 class ViewOrganization extends ViewRecord
@@ -25,6 +27,17 @@ class ViewOrganization extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('limits')->label('Change limits')->icon(Heroicon::OutlinedAdjustmentsHorizontal)
+                ->fillForm(fn (): array => ComputeLimit::for((string) $this->getRecord()->getKey()))
+                ->schema([
+                    TextInput::make('max_machines')->label('Machines')->integer()->minValue(0)->maxValue(10000)->required(),
+                    TextInput::make('max_vcpus')->label('vCPUs in total')->integer()->minValue(0)->maxValue(100000)->required(),
+                ])
+                ->modalDescription('How much this organization can run at once. Lowering a limit never stops what is running; it only blocks new machines.')
+                ->action(function (array $data): void {
+                    ComputeLimit::query()->updateOrCreate(['organization_id' => $this->getRecord()->getKey()], ['max_machines' => (int) $data['max_machines'], 'max_vcpus' => (int) $data['max_vcpus']]);
+                    Notification::make()->success()->title('Limits saved')->send();
+                }),
             $this->reviewAction('approveIdentity', 'verified'),
             $this->reviewAction('rejectIdentity', 'rejected'),
             // Webhooks keep the status current; this asks CloudBill directly (e.g. after a missed webhook).

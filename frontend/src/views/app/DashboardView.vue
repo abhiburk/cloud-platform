@@ -7,6 +7,7 @@ import { RouterLink } from 'vue-router'
 import BalanceCard from '@/components/billing/BalanceCard.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Button } from '@/components/ui/button'
+import { computeApi } from '@/lib/compute'
 import { onboardingApi } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -29,9 +30,10 @@ const nextLabel = computed(() => ({
 // Balance comes from CloudBill (BalanceCard); spend and machines arrive with billing and compute. Nothing is invented.
 const next = computed(() => [
   { icon: CreditCard, title: 'Set up billing', hint: 'Billing details, then a top-up or a saved card.', done: ready.value, to: '/onboarding' },
-  { icon: Server, title: 'Create your first machine', hint: 'Ready in about a minute once billing is set.', done: false, to: null },
+  { icon: Server, title: 'Create your first machine', hint: 'Ready in about a minute once billing is set.', done: (machines.value?.data.length ?? 0) > 0, to: ready.value ? '/machines/new' : null },
   ...(auth.can('members.manage') ? [{ icon: Users, title: 'Invite your team', hint: 'Admins, billing and members.', done: false, to: '/team' }] : []),
 ])
+const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value.id]), queryFn: () => computeApi.machines(org.value.id) })
 const doneCount = computed(() => next.value.filter((s) => s.done).length)
 </script>
 

@@ -30,7 +30,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
 
     public function __construct(private ConnectionInterface $db, private Cache $cache, private int $jobSeconds) {}
 
-    /** Make the next job of this operation (deploy, start, stop, destroy) fail with this message. */
+    /** Make the next job of this operation (deploy, start, stop, reboot, destroy) fail with this message. */
     public function failNext(string $operation, string $message = 'Insufficient capacity in this zone.'): void
     {
         $this->cache->put(self::FAIL_KEY.$operation, $message, 3600);
@@ -80,6 +80,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
     public function stopVirtualMachine(string $virtualMachineId, bool $forced = false): AsyncJob
     {
         return $this->transition($virtualMachineId, 'stop', $forced ? ['Running', 'Starting', 'Error'] : ['Running'], 'Stopping');
+    }
+
+    public function rebootVirtualMachine(string $virtualMachineId): AsyncJob
+    {
+        return $this->transition($virtualMachineId, 'reboot', ['Running'], null);
     }
 
     public function destroyVirtualMachine(string $virtualMachineId): AsyncJob
@@ -151,6 +156,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     'deploy' => ['Running', 'Error'],
                     'start' => ['Running', 'Stopped'],
                     'stop' => ['Stopped', 'Running'],
+                    'reboot' => ['Running', 'Running'],
                     default => ['Destroyed', null],
                 };
                 $state = $failed ? $failure : $success;

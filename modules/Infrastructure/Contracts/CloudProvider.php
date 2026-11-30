@@ -26,6 +26,8 @@ interface CloudProvider
 
     public function stopVirtualMachine(string $virtualMachineId, bool $forced = false): AsyncJob;
 
+    public function rebootVirtualMachine(string $virtualMachineId): AsyncJob;
+
     public function destroyVirtualMachine(string $virtualMachineId): AsyncJob;
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;

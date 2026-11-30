@@ -41,6 +41,10 @@ const router = createRouter({
       meta: { auth: true, organization: true },
       children: [
         { path: '', name: 'dashboard', component: () => import('@/views/app/DashboardView.vue'), meta: { title: 'Dashboard' } },
+        { path: 'machines', name: 'machines', component: () => import('@/views/compute/MachinesView.vue'), meta: { section: 'Compute', title: 'Machines' } },
+        { path: 'machines/new', name: 'machine-create', component: () => import('@/views/compute/CreateMachineView.vue'), meta: { section: 'Compute', title: 'New machine' } },
+        { path: 'machines/:id', name: 'machine', component: () => import('@/views/compute/MachineDetailView.vue'), meta: { section: 'Compute', title: 'Machine' } },
+        { path: 'ssh-keys', name: 'ssh-keys', component: () => import('@/views/compute/SshKeysView.vue'), meta: { section: 'Compute', title: 'SSH keys' } },
         { path: 'billing/add-funds', name: 'add-funds', component: () => import('@/views/billing/AddFundsView.vue'), meta: { section: 'Billing', title: 'Add funds' } },
         { path: 'billing/details', name: 'billing-details', component: () => import('@/views/billing/BillingDetailsView.vue'), meta: { section: 'Billing', title: 'Billing details' } },
         { path: 'security', name: 'security', component: () => import('@/views/app/SecurityView.vue'), meta: { section: 'Organization', title: 'Security' } },

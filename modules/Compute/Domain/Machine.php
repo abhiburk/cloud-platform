@@ -1,0 +1,97 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Compute\Domain;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\Billing\Application\PriceReference;
+use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\Region;
+use Modules\Catalog\Domain\Size;
+
+/**
+ * A virtual machine an organization runs, and where it stands with the provider and with CloudBill.
+ *
+ * @property string $id
+ * @property string $organization_id
+ * @property string $name
+ * @property string $region_id
+ * @property string $image_id
+ * @property string $size_id
+ * @property string|null $ssh_key_id
+ * @property string|null $ssh_key_name
+ * @property bool $public_ipv4
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string} $price_reference
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string}|null $ip_price_reference
+ * @property MachineStatus $status
+ * @property string|null $pending_operation
+ * @property string|null $provider_vm_id
+ * @property string|null $provider_job_id
+ * @property string|null $public_ip
+ * @property string|null $private_ip
+ * @property string|null $failure_message
+ * @property string|null $created_by
+ * @property CarbonImmutable|null $running_since
+ * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $destroyed_at
+ * @property CarbonImmutable|null $billing_ended_at
+ * @property CarbonImmutable $created_at
+ * @property-read Region $region
+ * @property-read Image $image
+ * @property-read Size $size
+ */
+class Machine extends Model
+{
+    use HasUuids;
+
+    protected $guarded = ['id'];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array',
+            'running_since' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
+            'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+    }
+
+    /** @return BelongsTo<Region, $this> */
+    public function region(): BelongsTo
+    {
+        return $this->belongsTo(Region::class);
+    }
+
+    /** @return BelongsTo<Image, $this> */
+    public function image(): BelongsTo
+    {
+        return $this->belongsTo(Image::class);
+    }
+
+    /** @return BelongsTo<Size, $this> */
+    public function size(): BelongsTo
+    {
+        return $this->belongsTo(Size::class);
+    }
+
+    /** @return HasMany<MachineEvent, $this> */
+    public function events(): HasMany
+    {
+        return $this->hasMany(MachineEvent::class);
+    }
+
+    /** @param  array{offering: string, charge_type: string, meter?: string|null, billing_cycle?: string|null, unit: string}|null  $stored */
+    public static function reference(?array $stored): ?PriceReference
+    {
+        return $stored === null ? null : new PriceReference($stored['offering'], $stored['charge_type'], $stored['meter'] ?? null, $stored['billing_cycle'] ?? null, $stored['unit']);
+    }
+
+    /** @return array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string} */
+    public static function store(PriceReference $reference): array
+    {
+        return ['offering' => $reference->offering, 'charge_type' => $reference->chargeType, 'meter' => $reference->meter, 'billing_cycle' => $reference->billingCycle, 'unit' => $reference->unit];
+    }
+}

@@ -17,6 +17,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\CloudBillEvent;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Billing\Notifications\IdentityCheckReviewed;
+use Modules\Compute\Domain\ComputeLimit;
 use Modules\Organizations\Application\OrganizationService;
 use Modules\Site\Domain\Brand;
 use Modules\Site\Domain\LegalDocument;
@@ -122,4 +123,16 @@ it('lets staff approve or reject an identity check under review from the organiz
     expect($check->refresh()->status)->toBe('rejected')->and($check->note)->toBe('Name on PAN does not match.')->and($check->reviewed_by)->toBe($staff->id);
     Notification::assertSentTo($owner, IdentityCheckReviewed::class);
     Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])->assertActionHidden('approveIdentity');
+});
+
+it('lets staff change an organization\'s machine limits', function (): void {
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops4@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $org = app(OrganizationService::class)->create(User::factory()->create()->fresh(), 'Globex');
+    $this->actingAs($staff, 'staff');
+
+    expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 10, 'max_vcpus' => 20]);
+    Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])
+        ->callAction('limits', data: ['max_machines' => 25, 'max_vcpus' => 64])->assertHasNoActionErrors();
+    expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 25, 'max_vcpus' => 64]);
+    $this->get('/admin/catalog/extras')->assertOk()->assertSee('Public IPv4 address');
 });

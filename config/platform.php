@@ -8,4 +8,10 @@ return [
         // never turn it off in production.
         'mfa_required' => (bool) env('ADMIN_MFA_REQUIRED', ! in_array(env('APP_ENV', 'production'), ['local', 'testing'], true)),
     ],
+
+    // Default limits per organization (staff raise them per organization in the admin panel).
+    'compute' => [
+        'max_machines' => (int) env('PLATFORM_MAX_MACHINES', 10),
+        'max_vcpus' => (int) env('PLATFORM_MAX_VCPUS', 20),
+    ],
 ];

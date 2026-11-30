@@ -61,6 +61,15 @@ final readonly class CloudBillClient
         return $this->send('PATCH', $path, $body, $idempotencyKey);
     }
 
+    /**
+     * @param  array<string, mixed>  $body
+     * @return array<string, mixed>
+     */
+    public function put(string $path, array $body): array
+    {
+        return $this->send('PUT', $path, $body, null);
+    }
+
     /** @return array<string, mixed> */
     public function delete(string $path): array
     {
@@ -76,7 +85,7 @@ final readonly class CloudBillClient
         if (! $this->isConfigured()) {
             throw new CloudBillException(0, 'not_configured', 'No CloudBill API key is configured (CLOUDBILL_API_KEY).');
         }
-        $retryable = $method === 'GET' || $idempotencyKey !== null;
+        $retryable = $method === 'GET' || $method === 'PUT' || $idempotencyKey !== null;
         $url = $this->baseUrl.'/api/v1/'.ltrim($path, '/');
 
         for ($attempt = 1; ; $attempt++) {

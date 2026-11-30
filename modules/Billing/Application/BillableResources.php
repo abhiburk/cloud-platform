@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Billing\Application;
+
+use DateTimeInterface;
+use Illuminate\Support\Facades\Cache;
+use Modules\Billing\CloudBill\CloudBillClient;
+use Modules\Billing\CloudBill\CloudBillException;
+use Modules\Billing\Domain\BillingProfile;
+
+/**
+ * Tells CloudBill what the organization runs (integration contract §2–4). A resource is registered when it exists and
+ * terminated when it is gone; CloudBill prices it (its offering, the customer's price book) on the organization's
+ * auto-attach subscription and follows its lifecycle. Every call carries a deterministic `event_id`, so a retry after
+ * a timeout or a crash can never bill twice.
+ */
+final readonly class BillableResources
+{
+    /** Resource types the platform reports, and the CloudBill catalog service each maps to. */
+    public const array TYPES = [
+        'compute.instance' => ['Virtual machine', 'compute'],
+        'network.ip_address' => ['Public IP address', 'networking'],
+    ];
+
+    public function __construct(private CloudBillClient $cloudBill) {}
+
+    /** Declares the resource types and maps them to catalog services (idempotent; once per deploy, then cached). */
+    public function setUp(): void
+    {
+        foreach (self::TYPES as $code => [$name, $service]) {
+            $this->cloudBill->put("resource-types/{$code}", ['name' => $name]);
+            try {
+                $this->cloudBill->post('catalog/mappings', ['external_resource_type' => $code, 'service' => $service], "mapping-{$code}");
+            } catch (CloudBillException $exception) {
+                if ($exception->status !== 409 && ! $exception->isValidation()) {
+                    throw $exception;   // already mapped: a conflict or "already exists" validation answer
+                }
+            }
+        }
+        Cache::forever('cloudbill.resource-setup.v1', true);
+    }
+
+    /**
+     * @param  array<string, string>  $metadata
+     */
+    public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = []): void
+    {
+        if (! Cache::get('cloudbill.resource-setup.v1')) {
+            $this->setUp();
+        }
+        $this->subscription($profile);
+        $this->call(fn () => $this->cloudBill->post('resources', [
+            'event_id' => "registered:{$type}:{$id}", 'external_resource_type' => $type, 'external_resource_id' => $id,
+            'customer_reference' => $profile->organization_id, 'offering_reference' => $offering, 'display_name' => $displayName,
+            'quantity' => '1', 'metadata' => $metadata, 'started_at' => $startedAt->format(DATE_RFC3339_EXTENDED),
+        ], "registered:{$type}:{$id}"), 'resource_already_registered');
+    }
+
+    public function terminate(string $type, string $id, DateTimeInterface $at): void
+    {
+        $this->call(fn () => $this->cloudBill->post('resource-events', [
+            'event_id' => "terminated:{$type}:{$id}", 'type' => 'terminated', 'external_resource_type' => $type, 'external_resource_id' => $id,
+            'occurred_at' => $at->format(DATE_RFC3339_EXTENDED),
+        ], "terminated:{$type}:{$id}"), 'invalid_resource_event');
+    }
+
+    /** The organization's subscription resources attach to, created once (same idempotency key every time). */
+    private function subscription(BillingProfile $profile): string
+    {
+        if ($profile->cloudbill_subscription_id !== null) {
+            return $profile->cloudbill_subscription_id;
+        }
+        $created = $this->cloudBill->post('subscriptions', [
+            'billing_account_id' => $profile->cloudbill_billing_account_id, 'auto_attach_resources' => true, 'items' => [],
+            'external_id' => $profile->organization_id,
+        ], 'subscription-'.$profile->id);
+        $id = (string) $created['data']['id'];
+        $profile->forceFill(['cloudbill_subscription_id' => $id])->save();
+
+        return $id;
+    }
+
+    /**
+     * A replay (same event id) is fine; so is CloudBill saying the change already happened (registered already, or
+     * terminated already), which happens when an earlier attempt succeeded but its answer was lost.
+     *
+     * @param  callable(): array<string, mixed>  $call
+     */
+    private function call(callable $call, string $alreadyDone): void
+    {
+        try {
+            $call();
+        } catch (CloudBillException $exception) {
+            if ($exception->errorCode !== $alreadyDone) {
+                throw $exception;
+            }
+        }
+    }
+}

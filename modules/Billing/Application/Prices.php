@@ -71,6 +71,24 @@ final readonly class Prices
     }
 
     /**
+     * CloudBill's total for a set of items over about a month (hourly prices × 730 hours, monthly ones × 1), for the
+     * summary before something is created. The platform never sums prices itself.
+     *
+     * @param  list<PriceReference>  $references
+     * @return array{amount: string, currency: string}|null
+     */
+    public function monthlyTotal(BillingProfile $profile, array $references): ?array
+    {
+        if ($references === [] || ! $profile->isSetUp()) {
+            return null;
+        }
+        $items = array_map(static fn (PriceReference $r): array => $r->quoteItem($r->unit === 'hour' ? self::HOURS_PER_MONTH : '1'), $references);
+        $total = $this->cloudBill->post('pricing/quotes', ['billing_account_id' => $profile->cloudbill_billing_account_id, 'items' => $items])['data']['totals']['total'] ?? null;
+
+        return is_array($total) && is_string($total['amount'] ?? null) ? ['amount' => $total['amount'], 'currency' => (string) $total['currency']] : null;
+    }
+
+    /**
      * Active prices in the default price book, for staff to choose what a catalog item is sold at.
      *
      * @return array<string, array{label: string, reference: PriceReference}> option value → label and reference

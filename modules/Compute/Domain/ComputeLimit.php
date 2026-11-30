@@ -1,0 +1,36 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Compute\Domain;
+
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * An organization's own limits, set by staff; without a row the defaults in config('platform.compute') apply.
+ *
+ * @property string $organization_id
+ * @property int $max_machines
+ * @property int $max_vcpus
+ */
+class ComputeLimit extends Model
+{
+    protected $primaryKey = 'organization_id';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    protected $guarded = [];
+
+    /** @return array{max_machines: int, max_vcpus: int} */
+    public static function for(string $organizationId): array
+    {
+        $own = self::query()->find($organizationId);
+
+        return [
+            'max_machines' => $own->max_machines ?? config()->integer('platform.compute.max_machines'),
+            'max_vcpus' => $own->max_vcpus ?? config()->integer('platform.compute.max_vcpus'),
+        ];
+    }
+}

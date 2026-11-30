@@ -6,6 +6,7 @@ namespace Modules\Catalog\Application;
 
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
@@ -27,11 +28,13 @@ final readonly class CustomerCatalog
         $images = Image::query()->offered()->whereIn('region_id', $regions->modelKeys())->orderBy('sort')->orderBy('name')->get();
         $sizes = Size::query()->offered()->orderBy('sort')->orderBy('cpu')->orderBy('memory_mb')->get();
 
+        $extras = Extra::query()->where('is_enabled', true)->orderBy('name')->get();
+
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         $references = [];
-        foreach ($sizes as $size) {
-            if (($reference = $size->priceReference()) !== null) {
-                $references[$size->id] = $reference;
+        foreach ([...$sizes, ...$extras] as $item) {
+            if (($reference = $item->priceReference()) !== null) {
+                $references[$item->id] = $reference;
             }
         }
         $priced = $profile === null ? [] : $this->prices->quote($profile, $references);
@@ -51,6 +54,9 @@ final readonly class CustomerCatalog
             'sizes' => array_values($sizes->filter(static fn (Size $s): bool => isset($priced[$s->id]))->map(static fn (Size $s): array => [
                 'id' => $s->id, 'code' => $s->code, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb,
                 'price' => $priced[$s->id] + ['excludes_tax' => true],
+            ])->all()),
+            'extras' => array_values($extras->filter(static fn (Extra $e): bool => isset($priced[$e->id]))->map(static fn (Extra $e): array => [
+                'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'price' => $priced[$e->id] + ['excludes_tax' => true],
             ])->all()),
         ];
     }

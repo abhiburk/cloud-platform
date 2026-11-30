@@ -2,7 +2,11 @@
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+// Settle machine jobs and finish open CloudBill calls (run `php artisan schedule:work` locally, cron in production).
+Schedule::command('platform:machines:sync')->everyMinute()->withoutOverlapping();

@@ -23,6 +23,8 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\KycCheck;
+use Modules\Compute\Domain\ComputeLimit;
+use Modules\Compute\Domain\Machine;
 use Modules\Organizations\Domain\Organization;
 
 /**
@@ -86,6 +88,9 @@ class OrganizationResource extends Resource
                 TextEntry::make('id')->label('ID')->fontFamily('mono')->copyable(),
                 TextEntry::make('created_at')->label('Created')->dateTime('j M Y, H:i'),
                 TextEntry::make('members_count')->label('Members'),
+                TextEntry::make('machines')->label('Machines running / limit')
+                    ->state(fn (Organization $record): string => Machine::query()->where('organization_id', $record->id)->whereNotIn('status', ['destroyed', 'failed'])->count()
+                        .' / '.ComputeLimit::for($record->id)['max_machines'].' machines, '.ComputeLimit::for($record->id)['max_vcpus'].' vCPUs'),
             ]),
             Section::make('Billing (CloudBill)')->columns(2)->schema([
                 TextEntry::make('billing')->label('Status')->badge()->state(fn (Organization $record): string => self::billingState($record))

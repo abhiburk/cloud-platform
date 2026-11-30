@@ -23,6 +23,7 @@ use Modules\Organizations\Domain\Organization;
  * @property string|null $country_code
  * @property string|null $cloudbill_customer_id
  * @property string|null $cloudbill_billing_account_id
+ * @property string|null $cloudbill_subscription_id
  * @property bool $ready_for_service
  * @property string|null $readiness_reason
  * @property int $readiness_version
