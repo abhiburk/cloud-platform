@@ -7,6 +7,8 @@ namespace App\Http\Resources;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Modules\Organizations\Domain\Member;
+use Modules\Organizations\Http\Resources\OrganizationResource;
 
 /** @mixin User */
 final class UserResource extends JsonResource
@@ -24,6 +26,17 @@ final class UserResource extends JsonResource
             'mobile' => $this->mobile,
             'two_factor_enabled' => $this->two_factor_confirmed_at !== null,
             'created_at' => $this->created_at?->toIso8601ZuluString(),
+            // The organization the portal shows (with this user's role and permissions), and how many they belong to.
+            'current_organization' => $this->currentOrganization(),
+            'organization_count' => Member::query()->where('user_id', $this->id)->count(),
         ];
+    }
+
+    private function currentOrganization(): ?OrganizationResource
+    {
+        $member = $this->current_organization_id === null ? null
+            : Member::query()->with('organization')->where('user_id', $this->id)->where('organization_id', $this->current_organization_id)->first();
+
+        return $member === null ? null : new OrganizationResource($member->organization, $member);
     }
 }

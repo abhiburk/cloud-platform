@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import { pendingInvitation } from '@/lib/invitations'
+import { isStaleBuildError, reloadForNewBuild } from '@/lib/staleBuild'
 import { useAuth } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -10,6 +12,8 @@ declare module 'vue-router' {
     auth?: boolean
     /** Signed in, email not verified yet is fine. */
     signedIn?: boolean
+    /** Needs a current organization (the app itself). */
+    organization?: boolean
     /** Breadcrumb: the menu section and the page title. */
     section?: string
     title?: string
@@ -26,13 +30,16 @@ const router = createRouter({
     { path: '/forgot-password', name: 'forgot-password', component: () => import('@/views/auth/ForgotPasswordView.vue'), meta: { guest: true } },
     { path: '/reset-password', name: 'reset-password', component: () => import('@/views/auth/ResetPasswordView.vue'), meta: { guest: true } },
     { path: '/verify-email', name: 'verify-email', component: () => import('@/views/auth/VerifyEmailView.vue'), meta: { signedIn: true } },
+    { path: '/organizations/new', name: 'create-organization', component: () => import('@/views/organization/CreateOrganizationView.vue'), meta: { auth: true } },
+    { path: '/invitations/:token', name: 'invitation', component: () => import('@/views/organization/InvitationView.vue') },
     {
       path: '/',
       component: () => import('@/layouts/AppLayout.vue'),
-      meta: { auth: true },
+      meta: { auth: true, organization: true },
       children: [
         { path: '', name: 'dashboard', component: () => import('@/views/app/DashboardView.vue'), meta: { title: 'Dashboard' } },
         { path: 'security', name: 'security', component: () => import('@/views/app/SecurityView.vue'), meta: { section: 'Organization', title: 'Security' } },
+        { path: 'team', name: 'team', component: () => import('@/views/organization/TeamView.vue'), meta: { section: 'Organization', title: 'Team' } },
       ],
     },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue') },
@@ -44,11 +51,21 @@ router.beforeEach(async (to) => {
   if (!auth.loaded) await auth.fetchUser()
   const user = auth.user
 
-  if (to.meta.guest && user) return user.email_verified ? '/' : { name: 'verify-email' }
+  const invitation = pendingInvitation()
+  const home = invitation ? { name: 'invitation', params: { token: invitation } } : '/'
+
+  if (to.meta.guest && user) return user.email_verified ? home : { name: 'verify-email' }
   if ((to.meta.auth || to.meta.signedIn) && !user) return { name: 'sign-in', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
   if (to.meta.auth && user && !user.email_verified) return { name: 'verify-email' }
-  if (to.name === 'verify-email' && user?.email_verified) return '/'
+  if (to.name === 'verify-email' && user?.email_verified) return home
+  // No organization yet: join the one they were invited to, or name a new one (onboarding step 2).
+  if (to.meta.organization && user && !user.current_organization) return invitation ? home : { name: 'create-organization' }
   return true
+})
+
+// A page file from an older build could not be loaded: reload into the new build instead of failing.
+router.onError((error, to) => {
+  if (isStaleBuildError(error)) reloadForNewBuild(to.fullPath)
 })
 
 export default router

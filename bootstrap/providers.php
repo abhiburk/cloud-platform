@@ -5,6 +5,7 @@ use App\Providers\Filament\AdminPanelProvider;
 use App\Providers\FortifyServiceProvider;
 use Modules\Billing\BillingServiceProvider;
 use Modules\Infrastructure\InfrastructureServiceProvider;
+use Modules\Organizations\OrganizationsServiceProvider;
 
 return [
     AppServiceProvider::class,
@@ -12,4 +13,5 @@ return [
     FortifyServiceProvider::class,
     BillingServiceProvider::class,
     InfrastructureServiceProvider::class,
+    OrganizationsServiceProvider::class,
 ];

@@ -12,5 +12,5 @@ export const navigation: NavSection[] = [
   { title: 'Dashboard', icon: LayoutGrid, to: '/' },
   { title: 'Compute', icon: Server, items: [{ title: 'Machines' }, { title: 'Volumes' }, { title: 'Public IPs' }, { title: 'SSH keys' }] },
   { title: 'Billing', icon: CreditCard, items: [{ title: 'Overview' }, { title: 'Invoices' }, { title: 'Payments' }, { title: 'Payment methods' }] },
-  { title: 'Organization', icon: Users, items: [{ title: 'Team' }, { title: 'Settings' }, { title: 'Security', to: '/security' }] },
+  { title: 'Organization', icon: Users, items: [{ title: 'Team', to: '/team' }, { title: 'Settings' }, { title: 'Security', to: '/security' }] },
 ]

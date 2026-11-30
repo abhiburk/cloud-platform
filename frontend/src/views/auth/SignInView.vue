@@ -28,15 +28,17 @@ async function submit(): Promise<void> {
   busy.value = true
   errors.value = {}
   failure.value = ''
+  let needsCode: boolean
   try {
-    const needsCode = await auth.signIn(email.value, password.value, remember.value)
-    await router.push(needsCode ? { name: 'two-factor', query: route.query } : (route.query.redirect as string | undefined) ?? '/')
+    needsCode = await auth.signIn(email.value, password.value, remember.value)
   } catch (error) {
     errors.value = fieldErrors(error) ?? {}
     if (!Object.keys(errors.value).length) failure.value = errorMessage(error)
-  } finally {
     busy.value = false
+    return
   }
+  // Signed in. Moving on is the router's job; its failures are not sign-in failures.
+  await router.push(needsCode ? { name: 'two-factor', query: route.query } : (route.query.redirect as string | undefined) ?? '/')
 }
 </script>
 

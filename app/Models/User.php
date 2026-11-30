@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -26,6 +27,9 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string $email
  * @property string|null $country_code
  * @property string|null $mobile
+ * @property string|null $current_organization_id
+ * @property CarbonImmutable|null $email_verified_at
+ * @property CarbonImmutable|null $two_factor_confirmed_at
  */
 #[Fillable(['name', 'email', 'password', 'country_code', 'mobile', 'terms_accepted_at', 'terms_version'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]

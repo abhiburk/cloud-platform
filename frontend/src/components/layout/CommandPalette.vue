@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMagicKeys, whenever } from '@vueuse/core'
-import { CornerDownLeft, LayoutGrid, LogOut, Search, ShieldCheck } from 'lucide-vue-next'
+import { CornerDownLeft, LayoutGrid, LogOut, Search, ShieldCheck, Users } from 'lucide-vue-next'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import type { Component } from 'vue'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -17,6 +17,7 @@ const auth = useAuth()
 // Pages and actions that exist today; machines, IPs and invoices join as their slices land.
 const commands = computed<Command[]>(() => [
   { id: 'dashboard', label: 'Dashboard', group: 'Go to', icon: LayoutGrid, keywords: 'home overview', run: () => router.push({ name: 'dashboard' }) },
+  { id: 'team', label: 'Team', group: 'Go to', icon: Users, keywords: 'members invite roles people', run: () => router.push({ name: 'team' }) },
   { id: 'security', label: 'Security', group: 'Go to', icon: ShieldCheck, keywords: 'two-step 2fa mfa password passkey', run: () => router.push({ name: 'security' }) },
   { id: 'sign-out', label: 'Sign out', group: 'Account', icon: LogOut, run: async () => { await auth.signOut(); await router.push({ name: 'sign-in' }) } },
 ])

@@ -3,6 +3,16 @@ import { computed, ref } from 'vue'
 
 import { api, ensureCsrf } from '@/lib/api'
 
+export type Role = 'owner' | 'admin' | 'billing' | 'member'
+
+export interface Organization {
+  id: string
+  name: string
+  role: Role
+  permissions: string[]
+  created_at: string
+}
+
 export interface User {
   id: string
   name: string
@@ -11,6 +21,8 @@ export interface User {
   country_code: string | null
   mobile: string | null
   two_factor_enabled: boolean
+  current_organization: Organization | null
+  organization_count: number
 }
 
 export interface SignUpInput {
@@ -28,6 +40,9 @@ export const useAuth = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const loaded = ref(false)
   const signedIn = computed(() => user.value !== null)
+  const organization = computed(() => user.value?.current_organization ?? null)
+  /** Whether the user's role in the current organization allows this (e.g. 'members.manage'). */
+  const can = (permission: string): boolean => organization.value?.permissions.includes(permission) ?? false
 
   async function fetchUser(): Promise<User | null> {
     try {
@@ -74,5 +89,16 @@ export const useAuth = defineStore('auth', () => {
     await api.post('/auth/reset-password', input)
   }
 
-  return { user, loaded, signedIn, fetchUser, signIn, confirmTwoFactor, signUp, signOut, resendVerification, requestPasswordReset, resetPassword }
+  async function createOrganization(name: string): Promise<Organization> {
+    const created = (await api.post<{ data: Organization }>('/api/v1/organizations', { name })).data.data
+    await fetchUser()
+    return created
+  }
+
+  async function switchOrganization(id: string): Promise<void> {
+    await api.post(`/api/v1/organizations/${id}/switch`)
+    await fetchUser()
+  }
+
+  return { user, loaded, signedIn, organization, can, createOrganization, switchOrganization, fetchUser, signIn, confirmTwoFactor, signUp, signOut, resendVerification, requestPasswordReset, resetPassword }
 })

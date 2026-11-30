@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import CountryCombobox from '@/components/forms/CountryCombobox.vue'
 import FormField from '@/components/forms/FormField.vue'
@@ -17,8 +17,9 @@ import { useAuth } from '@/stores/auth'
 
 const auth = useAuth()
 const router = useRouter()
+const route = useRoute()
 
-const form = reactive({ name: '', email: '', password: '', country_code: 'IN', mobile: null as string | null, terms: false })
+const form = reactive({ name: '', email: typeof route.query.email === 'string' ? route.query.email : '', password: '', country_code: 'IN', mobile: null as string | null, terms: false })
 const mobileValid = ref(true)
 const errors = ref<FieldErrors>({})
 const failure = ref('')
