@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import CountryCombobox from '@/components/forms/CountryCombobox.vue'
 import FormField from '@/components/forms/FormField.vue'
+import PasswordInput from '@/components/forms/PasswordInput.vue'
 import PasswordStrength from '@/components/forms/PasswordStrength.vue'
 import PhoneInput from '@/components/forms/PhoneInput.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -61,7 +62,7 @@ async function submit(): Promise<void> {
         <Input id="email" v-model="form.email" type="email" autocomplete="email" :aria-invalid="!!errors.email" class="h-10" />
       </FormField>
       <FormField id="password" label="Password" :error="errors.password">
-        <Input id="password" v-model="form.password" type="password" autocomplete="new-password" :aria-invalid="!!errors.password" class="h-10" />
+        <PasswordInput id="password" v-model="form.password" autocomplete="new-password" :invalid="!!errors.password" class="h-10" />
         <PasswordStrength id="password-rule" :password="form.password" />
       </FormField>
       <FormField id="country" label="Country" :error="errors.country_code">

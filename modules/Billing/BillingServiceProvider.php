@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Modules\Billing;
 
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Modules\Billing\CloudBill\CloudBillClient;
+use Modules\Billing\Kyc\KycProvider;
+use Modules\Billing\Kyc\SimulatedKycProvider;
 
 /** Billing: everything that touches CloudBill. Other modules use its application services, never the client directly. */
 final class BillingServiceProvider extends ServiceProvider
@@ -21,5 +24,13 @@ final class BillingServiceProvider extends ServiceProvider
             config()->integer('cloudbill.attempts'),
             config()->integer('cloudbill.max_retry_after_seconds'),
         ));
+        // The simulated identity provider until a real one (Digio, IDfy, Signzy…) is chosen.
+        $this->app->bind(KycProvider::class, SimulatedKycProvider::class);
+    }
+
+    public function boot(): void
+    {
+        $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
+        Route::middleware('api')->prefix('api/v1')->group(__DIR__.'/Http/routes.php');
     }
 }

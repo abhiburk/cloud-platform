@@ -16,4 +16,11 @@ return [
     'attempts' => (int) env('CLOUDBILL_ATTEMPTS', 3),
     // Longest Retry-After we wait inside a request; longer waits fail fast and the caller retries later.
     'max_retry_after_seconds' => 5,
+
+    // Payment models offered at sign-up (a subset of what CloudBill supports). Postpaid is "pay later by invoice".
+    'payment_models_offered' => array_values(array_filter(array_map('trim', explode(',', (string) env('CLOUDBILL_PAYMENT_MODELS_OFFERED', 'prepaid,postpaid'))))),
+
+    // Signing secret of our CloudBill webhook endpoint (CloudBill-Signature), and the accepted clock skew.
+    'webhook_secret' => env('CLOUDBILL_WEBHOOK_SECRET') ?: null,
+    'webhook_tolerance_seconds' => 300,
 ];

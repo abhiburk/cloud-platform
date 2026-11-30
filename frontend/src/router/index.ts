@@ -31,6 +31,7 @@ const router = createRouter({
     { path: '/reset-password', name: 'reset-password', component: () => import('@/views/auth/ResetPasswordView.vue'), meta: { guest: true } },
     { path: '/verify-email', name: 'verify-email', component: () => import('@/views/auth/VerifyEmailView.vue'), meta: { signedIn: true } },
     { path: '/organizations/new', name: 'create-organization', component: () => import('@/views/organization/CreateOrganizationView.vue'), meta: { auth: true } },
+    { path: '/onboarding', name: 'onboarding', component: () => import('@/views/onboarding/OnboardingView.vue'), meta: { auth: true, organization: true } },
     { path: '/invitations/:token', name: 'invitation', component: () => import('@/views/organization/InvitationView.vue') },
     {
       path: '/',

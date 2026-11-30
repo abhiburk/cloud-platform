@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import FormField from '@/components/forms/FormField.vue'
+import PasswordInput from '@/components/forms/PasswordInput.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -60,7 +61,7 @@ async function submit(): Promise<void> {
         <template #aside>
           <RouterLink :to="{ name: 'forgot-password' }" class="ml-auto text-sm text-primary hover:underline">Forgot password?</RouterLink>
         </template>
-        <Input id="password" v-model="password" type="password" autocomplete="current-password" required :aria-invalid="!!errors.password" class="h-11" />
+        <PasswordInput id="password" v-model="password" autocomplete="current-password" :invalid="!!errors.password" class="h-11" />
       </FormField>
       <div class="flex items-center gap-2">
         <Checkbox id="remember" v-model="remember" />

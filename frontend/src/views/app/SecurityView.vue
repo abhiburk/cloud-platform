@@ -4,10 +4,10 @@ import { ShieldCheck } from 'lucide-vue-next'
 import { ref } from 'vue'
 
 import FormField from '@/components/forms/FormField.vue'
+import PasswordInput from '@/components/forms/PasswordInput.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
 import { api, errorMessage, fieldErrors } from '@/lib/api'
 import { useAuth } from '@/stores/auth'
@@ -91,7 +91,7 @@ const disable = () =>
 
       <form v-if="step === 'password'" class="flex flex-col gap-3" @submit.prevent="confirmPassword">
         <FormField id="confirm-password" label="Confirm your password" hint="Needed before changing two-step sign-in.">
-          <Input id="confirm-password" v-model="password" type="password" autocomplete="current-password" class="h-11" />
+          <PasswordInput id="confirm-password" v-model="password" autocomplete="current-password" class="h-11" />
         </FormField>
         <Button type="submit" class="h-11 self-start" :disabled="busy">Confirm</Button>
       </form>

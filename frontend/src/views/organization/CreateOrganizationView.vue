@@ -29,7 +29,7 @@ async function submit(): Promise<void> {
     const organization = await auth.createOrganization(name.value)
     await queries.invalidateQueries({ queryKey: ['organizations'] })
     toast.success(`${organization.name} is ready`)
-    await router.push('/')
+    await router.push({ name: 'onboarding' })
   } catch (e) {
     const fields = fieldErrors(e)
     if (fields) error.value = fields.name ?? 'Check the name.'

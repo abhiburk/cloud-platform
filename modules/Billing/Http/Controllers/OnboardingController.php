@@ -1,0 +1,122 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Billing\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Modules\Billing\Application\BillingRequirements;
+use Modules\Billing\Application\BillingSetup;
+use Modules\Billing\Application\Funding;
+use Modules\Billing\Application\Onboarding;
+use Modules\Billing\Application\Verification;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Billing\Http\Requests\BillingSetupRequest;
+use Modules\Billing\Http\Requests\FundingRequest;
+use Modules\Billing\Http\Requests\VerificationRequest;
+use Modules\Organizations\Domain\Organization;
+use Modules\Organizations\Domain\Permission;
+use Modules\Organizations\Http\Membership;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+
+/**
+ * The billing part of onboarding: what to ask, billing details, identity check, and paying in.
+ * Any member sees the state; billing details and identity checks need `billing.details` (owner, billing); paying in
+ * needs `billing.manage` (owner, admin, billing).
+ */
+final readonly class OnboardingController
+{
+    public function __construct(private BillingRequirements $requirements, private BillingSetup $setup, private Onboarding $onboarding,
+        private Verification $verification, private Funding $funding) {}
+
+    /** Countries, states, tax ID types, payment models, currencies and the relevant CloudBill settings. */
+    public function requirements(Request $request, Organization $organization): JsonResponse
+    {
+        Membership::of($request, $organization);
+
+        return new JsonResponse(['data' => ['object' => 'billing_requirements', ...$this->requirements->get()]]);
+    }
+
+    /** Where onboarding stands and what comes next (re-read from CloudBill while not ready). */
+    public function show(Request $request, Organization $organization): JsonResponse
+    {
+        Membership::of($request, $organization);
+
+        return new JsonResponse(['data' => $this->onboarding->state($organization)]);
+    }
+
+    /** Creates the CloudBill customer and billing account in one step. */
+    public function setUp(BillingSetupRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBillingDetails);
+        $this->setup->setUp($organization, $request->setup());
+
+        return new JsonResponse(['data' => $this->onboarding->state($organization, refresh: false)], 201);
+    }
+
+    /** Runs an identity check and records only its result with CloudBill. */
+    public function verify(VerificationRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBillingDetails);
+        $profile = $this->profile($organization);
+        $user = $request->user();
+        $details = array_filter(['pan' => $request->input('pan'), 'otp' => $request->input('otp')], 'is_string');
+        $this->verification->verify($profile, $user instanceof User ? $user : throw new \LogicException, $request->string('method')->toString(), $details, $organization->name);
+
+        return new JsonResponse(['data' => $this->onboarding->state($organization, refresh: false)]);
+    }
+
+    /** A hosted page to add funds; shows amount, GST and total from CloudBill before the customer goes there. */
+    public function topUpLink(FundingRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBilling);
+
+        return new JsonResponse(['data' => ['object' => 'top_up_link', ...$this->funding->topUpLink($this->profile($organization), $request->string('amount')->toString())]], 201);
+    }
+
+    /** A hosted page to save a card or UPI AutoPay for paying later. */
+    public function paymentMethodLink(FundingRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBilling);
+        /** @var 'card'|'upi_autopay' $type */
+        $type = $request->string('type')->toString();
+
+        return new JsonResponse(['data' => ['object' => 'payment_method_link', ...$this->funding->paymentMethodLink($this->profile($organization), $type)]], 201);
+    }
+
+    /** Switches between prepaid and pay later. */
+    public function paymentModel(FundingRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBillingDetails);
+        $this->setup->switchPaymentModel($this->profile($organization), $request->string('payment_model')->toString());
+
+        return new JsonResponse(['data' => $this->onboarding->state($organization, refresh: false)]);
+    }
+
+    /** LOCAL DEVELOPMENT ONLY: pretend the hosted card-setup page was completed (404 everywhere else). */
+    public function simulate(Request $request, Organization $organization): JsonResponse
+    {
+        abort_unless(app()->isLocal(), 404);
+        $this->authorize($request, $organization, Permission::ManageBilling);
+        $this->funding->simulateSavedCard($this->profile($organization));
+
+        return new JsonResponse(['data' => $this->onboarding->state($organization)]);
+    }
+
+    private function authorize(Request $request, Organization $organization, Permission $permission): void
+    {
+        if (! Membership::of($request, $organization)->can($permission)) {
+            throw new AccessDeniedHttpException('Your role in this organization cannot do that.');
+        }
+    }
+
+    private function profile(Organization $organization): BillingProfile
+    {
+        $profile = BillingProfile::for($organization);
+
+        return $profile->isSetUp() ? $profile : throw new ConflictHttpException('Set up billing details first.');
+    }
+}

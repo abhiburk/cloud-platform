@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
  * A searchable country picker (shadcn-vue Combobox). `dial` shows the calling code (+91) for phone numbers; only
  * countries with a calling code are offered there.
  */
-const props = defineProps<{ id?: string; dial?: boolean; invalid?: boolean; class?: string }>()
+const props = defineProps<{ id?: string; dial?: boolean; invalid?: boolean; class?: string; codes?: string[] }>()
 const code = defineModel<string>({ required: true })
 
 const callingCode = (c: string): string | null => {
@@ -22,7 +22,11 @@ const callingCode = (c: string): string | null => {
     return null
   }
 }
-const options = computed(() => (props.dial ? countries.filter((c) => callingCode(c.code) !== null) : countries))
+const options = computed(() => {
+  // `codes` limits the list (e.g. to the countries CloudBill supports); `dial` keeps those with a calling code.
+  const allowed = props.codes ? new Set(props.codes) : null
+  return countries.filter((c) => (!allowed || allowed.has(c.code)) && (!props.dial || callingCode(c.code) !== null))
+})
 const selected = computed({
   get: () => options.value.find((c) => c.code === code.value),
   set: (c?: Country) => {

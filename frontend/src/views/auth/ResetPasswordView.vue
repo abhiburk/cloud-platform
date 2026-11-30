@@ -3,9 +3,9 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import FormField from '@/components/forms/FormField.vue'
+import PasswordInput from '@/components/forms/PasswordInput.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import AuthLayout from '@/layouts/AuthLayout.vue'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { useAuth } from '@/stores/auth'
@@ -44,7 +44,7 @@ async function submit(): Promise<void> {
       </div>
       <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
       <FormField id="password" label="New password" :error="errors.password" hint="At least 12 characters.">
-        <Input id="password" v-model="password" type="password" autocomplete="new-password" class="h-11" />
+        <PasswordInput id="password" v-model="password" autocomplete="new-password" :invalid="!!errors.password" class="h-11" />
       </FormField>
       <Button type="submit" class="h-11" :disabled="busy">Save new password</Button>
     </form>
