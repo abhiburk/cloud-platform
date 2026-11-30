@@ -14,6 +14,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/requirements', [OnboardingController::class, 'requirements'])->name('api.v1.billing.requirements');
     Route::get('/onboarding', [OnboardingController::class, 'show'])->name('api.v1.billing.onboarding');
     Route::post('/setup', [OnboardingController::class, 'setUp'])->middleware('throttle:10,1')->name('api.v1.billing.setup');
+    Route::get('/balance', [OnboardingController::class, 'balance'])->name('api.v1.billing.balance');
     Route::get('/details', [OnboardingController::class, 'details'])->name('api.v1.billing.details');
     Route::patch('/details', [OnboardingController::class, 'updateDetails'])->middleware('throttle:10,1')->name('api.v1.billing.details.update');
     Route::post('/verification', [OnboardingController::class, 'verify'])->middleware('throttle:5,1')->name('api.v1.billing.verification');

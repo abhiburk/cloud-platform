@@ -3,6 +3,7 @@ import { Search } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
+import BalanceChip from '@/components/billing/BalanceChip.vue'
 import CommandPalette from '@/components/layout/CommandPalette.vue'
 import AppSidebar from '@/components/shell/AppSidebar.vue'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
@@ -38,13 +39,14 @@ const title = computed(() => route.meta.title ?? '')
           </Breadcrumb>
           <button
             type="button"
-            class="ml-auto flex h-9 w-full max-w-80 items-center gap-2.5 rounded-lg border bg-muted px-3 text-sm text-muted-foreground hover:bg-card"
+            class="ml-auto flex h-9 w-full max-w-80 min-w-0 items-center gap-2.5 rounded-lg border bg-muted px-3 text-sm text-muted-foreground hover:bg-card"
             @click="paletteOpen = true"
           >
             <Search class="size-4" aria-hidden="true" />
             <span class="truncate">Search pages and actions…</span>
             <kbd class="ml-auto rounded-md border bg-card px-1.5 font-mono text-xs">{{ isMac ? '⌘K' : 'Ctrl K' }}</kbd>
           </button>
+          <BalanceChip />
         </div>
       </header>
       <div class="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-4 p-6">

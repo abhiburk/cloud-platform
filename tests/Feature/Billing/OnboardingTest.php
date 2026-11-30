@@ -32,6 +32,10 @@ beforeEach(function (): void {
     $this->readiness = ['ready_for_service' => false, 'reason' => 'awaiting_top_up', 'version' => 1];
     $this->sent = [];
     $this->legalEntity = true;
+    $money = fn (string $a) => ['amount' => $a, 'currency' => 'INR'];
+    $this->credit = ['payment_model' => 'prepaid', 'currency' => 'INR', 'credit_limit' => null, 'available_credit' => null, 'over_limit' => false,
+        'exposure' => ['total' => $money('0.00')], 'wallet' => ['cash' => $money('2000.00'), 'reserved' => $money('0.00'), 'available' => $money('2000.00')]];
+    $this->wallet = ['currency' => 'INR', 'low_balance_threshold' => null];
     // CloudBill's records for billing details (after setup).
     $this->cb = ['customer' => ['id' => 'cus_1', 'type' => 'business', 'legal_name' => 'Globex Technologies Pvt Ltd', 'email' => 'accounts@globex.in', 'country_code' => 'IN'],
         'account' => ['id' => 'ba_1', 'billing_address_id' => 'addr_1', 'tax' => ['tax_id_id' => 'tx_1']],
@@ -43,6 +47,8 @@ beforeEach(function (): void {
         $method = $request->method();
 
         return match (true) {
+            $method === 'GET' && str_ends_with($path, '/billing-accounts/ba_1/credit') => Http::response(['data' => $this->credit]),
+            $method === 'GET' && str_ends_with($path, '/billing-accounts/ba_1/wallet') => Http::response(['data' => $this->wallet]),
             $method === 'GET' && str_ends_with($path, '/customers/cus_1') => Http::response(['data' => $this->cb['customer']]),
             $method === 'PATCH' && str_ends_with($path, '/customers/cus_1') => Http::response(['data' => $this->cb['customer']]),
             $method === 'GET' && str_ends_with($path, '/billing-accounts/ba_1') => Http::response(['data' => $this->cb['account']]),
@@ -376,4 +382,52 @@ it('reads and corrects billing details in CloudBill after setup', function (): v
     $member = User::factory()->create()->fresh();
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
     $this->actingAs($member)->patchJson("{$this->base}/details", $body)->assertForbidden();
+});
+
+it('shows the prepaid balance from CloudBill with a level against CloudBill\'s own thresholds', function (): void {
+    $this->getJson("{$this->base}/balance")->assertStatus(409);
+    $this->postJson("{$this->base}/setup", details())->assertCreated();
+    $money = fn (string $a) => ['amount' => $a, 'currency' => 'INR'];
+
+    // ready_minimum_balance is 500: twice that is the low mark when the wallet has no threshold of its own.
+    $this->getJson("{$this->base}/balance")->assertOk()->assertJsonPath('data.level', 'ok')
+        ->assertJsonPath('data.wallet.available.amount', '2000.00')->assertJsonPath('data.wallet.low_balance_threshold.amount', '1000.00')
+        ->assertJsonPath('data.wallet.minimum_top_up.amount', '500.00');   // first top-up: enough to be ready
+    $this->credit['wallet']['available'] = $money('999.99');
+    $this->getJson("{$this->base}/balance")->assertJsonPath('data.level', 'low');
+    $this->credit['wallet']['available'] = $money('500.00');
+    $this->getJson("{$this->base}/balance")->assertJsonPath('data.level', 'critical');
+    $this->wallet['low_balance_threshold'] = $money('3000.00');
+    $this->credit['wallet']['available'] = $money('2500.00');
+    $this->getJson("{$this->base}/balance")->assertJsonPath('data.level', 'low')->assertJsonPath('data.wallet.low_balance_threshold.amount', '3000.00');
+
+    // A plain member (no billing access) sees nothing.
+    $member = User::factory()->create()->fresh();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $this->actingAs($member)->getJson("{$this->base}/balance")->assertForbidden();
+});
+
+it('shows credit used and left for pay later', function (): void {
+    $this->postJson("{$this->base}/setup", details(['billing_account' => ['payment_model' => 'postpaid']]))->assertCreated();
+    $money = fn (string $a) => ['amount' => $a, 'currency' => 'INR'];
+    $this->credit = [...$this->credit, 'payment_model' => 'postpaid', 'credit_limit' => $money('10000.00'), 'exposure' => ['total' => $money('2340.00')], 'available_credit' => $money('7660.00')];
+
+    $this->getJson("{$this->base}/balance")->assertOk()->assertJsonPath('data.payment_model', 'postpaid')->assertJsonPath('data.level', 'ok')
+        ->assertJsonPath('data.credit.used.amount', '2340.00')->assertJsonPath('data.credit.available.amount', '7660.00')->assertJsonPath('data.wallet', null);
+    $this->credit['available_credit'] = $money('1999.00');
+    $this->getJson("{$this->base}/balance")->assertJsonPath('data.level', 'low');
+    $this->credit = [...$this->credit, 'available_credit' => $money('0.00'), 'over_limit' => true];
+    $this->getJson("{$this->base}/balance")->assertJsonPath('data.level', 'critical')->assertJsonPath('data.credit.over_limit', true);
+});
+
+it('lets a ready account top up from the minimum top-up and come back to Billing, not onboarding', function (): void {
+    $this->postJson("{$this->base}/setup", details())->assertCreated();
+    $this->readiness = ['ready_for_service' => true, 'reason' => null, 'version' => 2];
+    $this->getJson("{$this->base}/onboarding")->assertJsonPath('data.next', 'ready');
+
+    $this->postJson("{$this->base}/top-up-link", ['amount' => '99.00'])->assertUnprocessable()->assertJsonValidationErrors(['amount' => 'smallest top-up is INR 100.00']);
+    $this->postJson("{$this->base}/top-up-link", ['amount' => '100.00'])->assertCreated();
+    $link = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/top-up-links'));
+    expect($link['return_url'])->toBe('https://cloud-platform.test/billing/add-funds?returned=top-up');
+    $this->getJson("{$this->base}/balance")->assertJsonPath('data.wallet.minimum_top_up.amount', '100.00');
 });

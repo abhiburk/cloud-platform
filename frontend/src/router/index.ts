@@ -41,6 +41,7 @@ const router = createRouter({
       meta: { auth: true, organization: true },
       children: [
         { path: '', name: 'dashboard', component: () => import('@/views/app/DashboardView.vue'), meta: { title: 'Dashboard' } },
+        { path: 'billing/add-funds', name: 'add-funds', component: () => import('@/views/billing/AddFundsView.vue'), meta: { section: 'Billing', title: 'Add funds' } },
         { path: 'billing/details', name: 'billing-details', component: () => import('@/views/billing/BillingDetailsView.vue'), meta: { section: 'Billing', title: 'Billing details' } },
         { path: 'security', name: 'security', component: () => import('@/views/app/SecurityView.vue'), meta: { section: 'Organization', title: 'Security' } },
         { path: 'team', name: 'team', component: () => import('@/views/organization/TeamView.vue'), meta: { section: 'Organization', title: 'Team' } },

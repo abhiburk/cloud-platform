@@ -4,6 +4,7 @@ import { CheckCircle2, CreditCard, Server, Users } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import BalanceCard from '@/components/billing/BalanceCard.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Button } from '@/components/ui/button'
 import { onboardingApi } from '@/lib/onboarding'
@@ -25,7 +26,7 @@ const nextLabel = computed(() => ({
   blocked: 'billing account on hold', checking: 'checking…', ready: 'ready',
 } as Record<string, string>)[onboarding.value?.next ?? ''] ?? '')
 
-// Real figures (balance, spend, machines) arrive with billing and compute; nothing here is invented.
+// Balance comes from CloudBill (BalanceCard); spend and machines arrive with billing and compute. Nothing is invented.
 const next = computed(() => [
   { icon: CreditCard, title: 'Set up billing', hint: 'Billing details, then a top-up or a saved card.', done: ready.value, to: '/onboarding' },
   { icon: Server, title: 'Create your first machine', hint: 'Ready in about a minute once billing is set.', done: false, to: null },
@@ -48,6 +49,8 @@ const doneCount = computed(() => next.value.filter((s) => s.done).length)
       </div>
       <Button as-child class="h-11 px-5"><RouterLink :to="{ name: 'onboarding' }">Continue setup</RouterLink></Button>
     </section>
+
+    <BalanceCard v-if="onboarding?.set_up" />
 
     <section class="rounded-[22px] border bg-card p-6">
       <SectionHeader title="Get started" :hint="ready ? 'Your account is ready for service.' : 'A few steps to your first machine.'">

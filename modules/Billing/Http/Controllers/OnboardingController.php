@@ -7,6 +7,7 @@ namespace Modules\Billing\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Billing\Application\Balance;
 use Modules\Billing\Application\BillingDetails;
 use Modules\Billing\Application\BillingRequirements;
 use Modules\Billing\Application\BillingSetup;
@@ -32,7 +33,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 final readonly class OnboardingController
 {
     public function __construct(private BillingRequirements $requirements, private BillingSetup $setup, private Onboarding $onboarding,
-        private Verification $verification, private Funding $funding, private BillingDetails $details) {}
+        private Verification $verification, private Funding $funding, private BillingDetails $details, private Balance $balance) {}
 
     /** Countries, states, tax ID types, payment models, currencies and the relevant CloudBill settings. */
     public function requirements(Request $request, Organization $organization): JsonResponse
@@ -73,6 +74,14 @@ final readonly class OnboardingController
         $this->authorize($request, $organization, Permission::ManageBillingDetails);
 
         return new JsonResponse(['data' => $this->details->update($this->profile($organization), $request->details())]);
+    }
+
+    /** What the organization can spend, from CloudBill: wallet balance (prepaid) or credit used and left (pay later). */
+    public function balance(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+
+        return new JsonResponse(['data' => $this->balance->of($this->profile($organization))]);
     }
 
     /** Runs an identity check and records only its result with CloudBill. */

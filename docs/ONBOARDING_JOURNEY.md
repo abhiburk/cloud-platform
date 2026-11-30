@@ -197,6 +197,14 @@ the tax ID (`PATCH /customers/{id}`, `PATCH /customers/{id}/addresses/{address}`
 registration, the billing account switched to it and the old one archived, so past invoices keep theirs. Customer
 type, country, currency and payment model are fixed ("contact support"). Owners and billing members edit; admins see.
 
+**Balance** (`GET …/billing/balance`, from CloudBill's `/credit` and `/wallet`, read live): the dashboard card and a
+top-bar chip show the prepaid wallet balance (pay later: credit used of the limit). Its level compares CloudBill's
+figures with CloudBill's thresholds: critical at or below `ready_minimum_balance` (or over the credit limit), low below
+the wallet's low-balance threshold (else twice that minimum) or with under a fifth of the credit left. Billing → Add
+funds tops up after onboarding: the minimum is `wallet.top_up_minimums` only, CloudBill returns the payer to
+`/billing/add-funds?returned=top-up`, and the page waits for CloudBill's balance to change (20 s, then Try again / Keep
+waiting). Shown to members with billing access.
+
 ## 5. Emails the platform sends
 
 CloudBill sends payments, receipts and invoices. The platform sends: invitation; identity check approved or rejected
