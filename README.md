@@ -1,0 +1,24 @@
+# Cloud Platform (Jeev Cloud)
+
+Customer portal and admin for a cloud operator, billed through [CloudBill](../cloud-bill).
+
+- Backend: Laravel 13 API (`/api/v1`), Fortify auth under `/auth`, Sanctum session cookies, PostgreSQL.
+- Frontend: `frontend/` — Vue 3, TypeScript, Vite, Vue Router, Pinia, TanStack Query, Tailwind 4, shadcn-vue.
+- Docs: `docs/SLICE_0_DESIGN.md`, `docs/ONBOARDING_JOURNEY.md`.
+
+## Local setup (Herd + DBngin)
+
+```sh
+composer install
+cp .env.example .env && php artisan key:generate   # then set DB_* and CLOUDBILL_* in .env
+php artisan migrate
+cd frontend && npm ci && npm run build              # served at http://cloud-platform.test
+npm run dev                                         # or develop at http://localhost:5173 (proxies the API to Herd)
+```
+
+## Checks
+
+```sh
+php artisan test && vendor/bin/phpstan analyse && vendor/bin/pint --test
+cd frontend && npm run lint && npm run type-check
+```

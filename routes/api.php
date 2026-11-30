@@ -1,0 +1,18 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Http\Controllers\Api\HealthController;
+use App\Http\Controllers\Api\MeController;
+use Illuminate\Support\Facades\Route;
+
+/*
+| Portal API, mounted at /api/v1 (bootstrap/app.php). The single-page app authenticates with Sanctum's session
+| cookie; sign-in, sign-up, verification, password reset and two-step sign-in are Fortify's routes under /auth.
+*/
+
+Route::get('/health', HealthController::class)->name('api.v1.health');
+
+Route::middleware('auth:sanctum')->group(function (): void {
+    Route::get('/me', MeController::class)->name('api.v1.me');
+});

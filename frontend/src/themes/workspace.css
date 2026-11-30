@@ -1,0 +1,52 @@
+/*
+ * Workspace — the default theme (design pack §8): soft surfaces, teal accent, a deep-teal menu rail,
+ * IBM Plex Sans for text and IBM Plex Mono for amounts, IPs and ids. Components use these variables only.
+ */
+[data-theme='workspace'] {
+  --theme-font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --theme-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --radius: 1rem;
+
+  --background: #f4f6f5;
+  --foreground: #10231f;
+  --card: #ffffff;
+  --card-foreground: #10231f;
+  --popover: #ffffff;
+  --popover-foreground: #10231f;
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --secondary: #e6f4f1;
+  --secondary-foreground: #0f5f58;
+  --muted: #f8faf9;
+  --muted-foreground: #4d625d;
+  --accent: #e6f4f1;
+  --accent-foreground: #0f5f58;
+  --destructive: #b91c1c;
+  --border: #e3e9e7;
+  --input: #c9d6d2;
+  --ring: #0f766e;
+  --success: #dcfce7;
+  --success-foreground: #166534;
+  --warning: #fef3c7;
+  --warning-foreground: #92400e;
+
+  --chart-1: #0f766e;
+  --chart-2: #5eead4;
+  --chart-3: #c4b5fd;
+  --chart-4: #fdba74;
+  --chart-5: #93c5fd;
+
+  /* The menu rail and the dark feature cards (balance, sign-in panel). */
+  --sidebar: #0c3330;
+  --sidebar-foreground: #b9ddd6;
+  --sidebar-primary: #5eead4;
+  --sidebar-primary-foreground: #06302b;
+  --sidebar-accent: rgb(94 234 212 / 0.14);
+  --sidebar-accent-foreground: #5eead4;
+  --sidebar-border: rgb(255 255 255 / 0.1);
+  --sidebar-ring: #5eead4;
+  --hero: #0f3d38;
+  --hero-foreground: #e9f7f4;
+  --hero-muted: #a7d8cf;
+  --hero-accent: #5eead4;
+}

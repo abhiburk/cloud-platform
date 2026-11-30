@@ -1,0 +1,70 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+
+import FormField from '@/components/forms/FormField.vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import AuthLayout from '@/layouts/AuthLayout.vue'
+import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
+import { useAuth } from '@/stores/auth'
+
+const auth = useAuth()
+const route = useRoute()
+const router = useRouter()
+
+const email = ref('')
+const password = ref('')
+const remember = ref(true)
+const errors = ref<FieldErrors>({})
+const failure = ref('')
+const busy = ref(false)
+const reset = route.query.reset === '1'
+
+async function submit(): Promise<void> {
+  busy.value = true
+  errors.value = {}
+  failure.value = ''
+  try {
+    const needsCode = await auth.signIn(email.value, password.value, remember.value)
+    await router.push(needsCode ? { name: 'two-factor', query: route.query } : (route.query.redirect as string | undefined) ?? '/')
+  } catch (error) {
+    errors.value = fieldErrors(error) ?? {}
+    if (!Object.keys(errors.value).length) failure.value = errorMessage(error)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <AuthLayout>
+    <form class="flex flex-col gap-5" novalidate @submit.prevent="submit">
+      <div>
+        <h1 class="text-2xl font-bold">Welcome back</h1>
+        <p class="mt-1.5 text-sm text-muted-foreground">
+          New here? <RouterLink :to="{ name: 'sign-up' }" class="font-semibold text-primary hover:underline">Create an account</RouterLink>
+        </p>
+      </div>
+      <Alert v-if="reset"><AlertDescription>Your password was changed. Sign in with the new one.</AlertDescription></Alert>
+      <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
+      <FormField id="email" label="Work email" :error="errors.email">
+        <Input id="email" v-model="email" type="email" autocomplete="username" required :aria-invalid="!!errors.email" class="h-11" />
+      </FormField>
+      <FormField id="password" label="Password" :error="errors.password">
+        <template #aside>
+          <RouterLink :to="{ name: 'forgot-password' }" class="ml-auto text-sm text-primary hover:underline">Forgot password?</RouterLink>
+        </template>
+        <Input id="password" v-model="password" type="password" autocomplete="current-password" required :aria-invalid="!!errors.password" class="h-11" />
+      </FormField>
+      <div class="flex items-center gap-2">
+        <Checkbox id="remember" v-model="remember" />
+        <Label for="remember" class="text-sm font-normal">Keep me signed in</Label>
+      </div>
+      <Button type="submit" class="h-11 text-[15px]" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign in' }}</Button>
+    </form>
+  </AuthLayout>
+</template>

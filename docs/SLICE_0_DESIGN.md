@@ -24,11 +24,15 @@ Decisions taken:
 ## 2. Stack
 
 - **Backend:** Laravel 13, PHP 8.4, PostgreSQL, Redis, Horizon (queues), Pest, PHPStan, Pint. Herd + DBngin locally.
-- **Portal:** Laravel's official Vue starter kit: Inertia 2 + Vue 3 + TypeScript + Tailwind 4 + **shadcn-vue**.
-  Inertia means no separate portal API or token handling: Laravel controllers render Vue pages with session auth.
-  Charts: shadcn-vue charts (Unovis). Icons: Lucide.
+- **Portal:** a single-page app in `frontend/` (decided 2026-11-30, replacing Inertia): Vue 3 + TypeScript + Vite,
+  Vue Router, Pinia, TanStack Query, Tailwind 4 and **shadcn-vue**. Laravel serves the built app from `public/app`
+  (catch-all web route); in development the Vite server forwards `/api`, `/auth` and `/sanctum` to Herd. Same domain,
+  so the app authenticates with Sanctum's session cookie (+ XSRF token): no tokens in the browser.
+- **API:** REST under `/api/v1` for everything the portal shows, so the later customer API, Terraform and a mobile app use
+  the same endpoints. Sign-in, sign-up, email verification, password reset, two-step sign-in (TOTP) and passkeys are
+  Fortify, headless, under `/auth`. Icons: Lucide.
 - **Admin:** Filament 5 at `/admin` (same as CloudBill), separate `staff` guard, MFA required.
-- **Customer API** (API tokens, for scripts and Terraform later): a later slice, on top of the same application services.
+- **Customer API tokens** (Sanctum personal access tokens, for scripts and Terraform): a later slice, same endpoints.
 - **CloudBill client:** one `CloudBill` module with a typed HTTP client (idempotency keys, retries, error mapping), a
   webhook receiver (signature check, store-then-process, idempotent by event id) and a fake for tests.
 

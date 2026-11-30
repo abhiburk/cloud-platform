@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use Database\Factories\UserFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Laravel\Fortify\Contracts\PasskeyUser;
+use Laravel\Fortify\PasskeyAuthenticatable;
+use Laravel\Fortify\TwoFactorAuthenticatable;
+use Laravel\Sanctum\HasApiTokens;
+
+/**
+ * A person who signs in to the portal. Emails are stored lower-cased; two-step sign-in (TOTP) and passkeys come from
+ * Fortify. Belonging to organizations arrives in slice 2.
+ *
+ * @property string $id
+ * @property string $name
+ * @property string $email
+ * @property string|null $country_code
+ * @property string|null $mobile
+ */
+#[Fillable(['name', 'email', 'password', 'country_code', 'mobile', 'terms_accepted_at', 'terms_version'])]
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
+class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
+{
+    /** @use HasFactory<UserFactory> */
+    use HasApiTokens, HasFactory, HasUuids, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'immutable_datetime',
+            'terms_accepted_at' => 'immutable_datetime',
+            'two_factor_confirmed_at' => 'immutable_datetime',
+            'password' => 'hashed',
+        ];
+    }
+}
