@@ -6,6 +6,8 @@ use App\Models\User;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
+use Modules\Billing\Application\Readiness;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\KycCheck;
@@ -230,4 +232,29 @@ it('offers the payment simulation only in local development', function (): void 
 
     $this->postJson("{$this->base}/simulate-payment")->assertNotFound();
     $this->getJson("{$this->base}/onboarding")->assertJsonPath('data.simulation_available', false);
+});
+
+it('lets resources be created only while CloudBill says the account is ready', function (): void {
+    // Stands in for slice 3's create endpoints, which carry the same middleware.
+    Route::middleware(['api', 'auth:sanctum', 'billing.ready'])
+        ->post('/api/v1/organizations/{organization}/gate-probe', fn () => response()->json(['created' => true], 201));
+    $probe = "/api/v1/organizations/{$this->org}/gate-probe";
+
+    $this->postJson($probe)->assertStatus(409)->assertJsonPath('code', 'billing_not_ready')->assertJsonPath('message', 'Set up billing before creating resources.');
+
+    $this->postJson("{$this->base}/setup", details())->assertSuccessful();
+    $this->postJson($probe)->assertStatus(409)->assertJsonPath('reason', 'awaiting_top_up');
+
+    // Ready in CloudBill before the webhook arrived: the gate asks CloudBill and lets the request through.
+    $this->readiness = ['ready_for_service' => true, 'reason' => null, 'version' => 2];
+    $this->postJson($probe)->assertCreated();
+    expect(BillingProfile::query()->sole()->ready_for_service)->toBeTrue();
+
+    // Suspended later (webhook): refused again.
+    $this->readiness = ['ready_for_service' => false, 'reason' => 'suspended', 'version' => 3];
+    app(Readiness::class)->apply(['billing_account_id' => 'ba_1', 'changed_at' => '2026-12-01T11:00:00Z', ...$this->readiness]);
+    $this->postJson($probe)->assertStatus(409)->assertJsonPath('reason', 'suspended');
+
+    // Someone outside the organization learns nothing.
+    $this->actingAs(User::factory()->create()->fresh())->postJson($probe)->assertNotFound();
 });

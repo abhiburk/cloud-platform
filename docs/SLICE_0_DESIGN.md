@@ -75,6 +75,9 @@ amounts shown in the portal come from CloudBill as decimal strings and are never
 
 **Ready-for-service gate:** an organization can create resources only while CloudBill readiness is
 `ready_for_service` (webhook `billing_account.readiness_changed`, with polling as a fallback).
+Enforced on the server by the `billing.ready` route middleware (`EnsureReadyForService`): every endpoint that creates a
+billable resource carries it. Not ready locally → CloudBill is asked once; still not ready, or CloudBill unreachable →
+`409 {"code":"billing_not_ready","reason":…}`.
 
 ## 5. Simulated CloudStack
 

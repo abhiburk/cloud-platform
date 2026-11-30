@@ -5,8 +5,14 @@ declare(strict_types=1);
 use App\Filament\Pages\Branding;
 use App\Filament\Resources\LegalDocuments\Pages\CreateLegalDocument;
 use App\Filament\Resources\LegalDocuments\Pages\ListLegalDocuments;
+use App\Filament\Resources\Organizations\Pages\ListOrganizations;
+use App\Filament\Resources\Organizations\Pages\ViewOrganization;
+use App\Filament\Resources\Organizations\RelationManagers\MembersRelationManager;
 use App\Models\Staff;
 use App\Models\User;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Billing\Domain\CloudBillEvent;
+use Modules\Organizations\Application\OrganizationService;
 use Modules\Site\Domain\Brand;
 use Modules\Site\Domain\LegalDocument;
 
@@ -61,4 +67,26 @@ it('lets staff edit branding and manage legal documents, keeping published versi
     Livewire\Livewire::test(ListLegalDocuments::class)->callTableAction('publish', $document);
     expect($document->refresh()->isPublished())->toBeTrue();
     $this->get("/admin/legal-documents/{$document->id}/edit")->assertForbidden();
+});
+
+it('shows organizations with their CloudBill status, members and the webhook inbox, without creating billing profiles', function (): void {
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops2@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $owner = User::factory()->create(['name' => 'Priya Shah'])->fresh();
+    $ready = app(OrganizationService::class)->create($owner, 'Globex Technologies');
+    $fresh = app(OrganizationService::class)->create($owner, 'Initech');
+    BillingProfile::for($ready)->forceFill(['cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1', 'payment_model' => 'prepaid', 'ready_for_service' => true])->save();
+    CloudBillEvent::query()->create(['id' => 'evt_1', 'type' => 'billing_account.readiness_changed', 'payload' => ['ready' => true], 'received_at' => now(), 'processed_at' => now()]);
+    $this->actingAs($staff, 'staff');
+
+    $this->get('/admin/organizations')->assertOk()->assertSee('Globex Technologies')->assertSee('Initech')->assertSee('Ready')->assertSee('Not set up');
+    $this->get("/admin/organizations/{$ready->id}")->assertOk()->assertSee('ba_1')->assertSee('Prepaid wallet');
+    Livewire\Livewire::test(MembersRelationManager::class, ['ownerRecord' => $ready, 'pageClass' => ViewOrganization::class])
+        ->assertSee('Priya Shah');
+    Livewire\Livewire::test(ListOrganizations::class)
+        ->filterTable('ready_for_service', true)->assertCanSeeTableRecords([$ready])->assertCanNotSeeTableRecords([$fresh])
+        ->resetTableFilters()->filterTable('ready_for_service', false)->assertCanSeeTableRecords([$fresh])->assertCanNotSeeTableRecords([$ready]);
+    $this->get("/admin/organizations/{$fresh->id}")->assertOk();
+    expect(BillingProfile::query()->where('organization_id', $fresh->id)->exists())->toBeFalse();
+
+    $this->get('/admin/cloud-bill-events')->assertOk()->assertSee('billing_account.readiness_changed');
 });

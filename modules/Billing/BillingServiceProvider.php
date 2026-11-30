@@ -8,6 +8,7 @@ use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Modules\Billing\CloudBill\CloudBillClient;
+use Modules\Billing\Http\Middleware\EnsureReadyForService;
 use Modules\Billing\Kyc\KycProvider;
 use Modules\Billing\Kyc\SimulatedKycProvider;
 
@@ -32,5 +33,7 @@ final class BillingServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
         Route::middleware('api')->prefix('api/v1')->group(__DIR__.'/Http/routes.php');
+        // The ready-for-service gate, for every route that creates a billable resource.
+        Route::aliasMiddleware('billing.ready', EnsureReadyForService::class);
     }
 }
