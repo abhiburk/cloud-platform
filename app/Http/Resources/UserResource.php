@@ -9,6 +9,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Http\Resources\OrganizationResource;
+use Modules\Site\Application\Legal;
+use Modules\Site\Domain\LegalDocument;
 
 /** @mixin User */
 final class UserResource extends JsonResource
@@ -29,6 +31,9 @@ final class UserResource extends JsonResource
             // The organization the portal shows (with this user's role and permissions), and how many they belong to.
             'current_organization' => $this->currentOrganization(),
             'organization_count' => Member::query()->where('user_id', $this->id)->count(),
+            // New versions of legal documents this user must accept before going on.
+            'pending_legal' => array_map(static fn (LegalDocument $d): array => ['id' => $d->id, 'kind' => $d->kind->value, 'slug' => $d->kind->slug(), 'title' => $d->title, 'version' => $d->version],
+                app(Legal::class)->pending($this->resource)),
         ];
     }
 

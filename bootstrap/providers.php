@@ -6,6 +6,7 @@ use App\Providers\FortifyServiceProvider;
 use Modules\Billing\BillingServiceProvider;
 use Modules\Infrastructure\InfrastructureServiceProvider;
 use Modules\Organizations\OrganizationsServiceProvider;
+use Modules\Site\SiteServiceProvider;
 
 return [
     AppServiceProvider::class,
@@ -14,4 +15,5 @@ return [
     BillingServiceProvider::class,
     InfrastructureServiceProvider::class,
     OrganizationsServiceProvider::class,
+    SiteServiceProvider::class,
 ];

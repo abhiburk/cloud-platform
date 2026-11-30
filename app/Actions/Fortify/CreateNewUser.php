@@ -8,16 +8,20 @@ use App\Models\User;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
+use Modules\Site\Application\Legal;
+use Modules\Site\Domain\LegalDocument;
+use Modules\Site\Domain\LegalKind;
 
 /**
  * Sign-up (docs/ONBOARDING_JOURNEY.md step 1): name, work email, password, country, mobile (required in India, where
- * Aadhaar OTP needs it) and acceptance of the current terms. Nothing is sent to CloudBill here.
+ * Aadhaar OTP needs it) and, when the operator has published them, acceptance of the terms and privacy policy in force
+ * (recorded per version). Nothing is sent to CloudBill here.
  */
 class CreateNewUser implements CreatesNewUsers
 {
     use PasswordValidationRules;
 
-    public const string TERMS_VERSION = '2026-11';
+    public function __construct(private readonly Legal $legal) {}
 
     /** @param  array<string, mixed>  $input */
     public function create(array $input): User
@@ -32,17 +36,20 @@ class CreateNewUser implements CreatesNewUsers
             'password' => $this->passwordRules(),
             'country_code' => ['required', 'string', 'size:2', 'alpha:ascii'],
             'mobile' => ['required_if:country_code,IN', 'nullable', 'string', 'regex:/^\+[1-9]\d{7,14}$/D'],
-            'terms' => ['accepted'],
+            'terms' => LegalDocument::current(LegalKind::Terms) !== null || LegalDocument::current(LegalKind::Privacy) !== null ? ['accepted'] : ['nullable'],
         ], ['mobile.regex' => 'Enter the mobile number with its country code, e.g. +919820012345.'])->validate();
 
-        return User::create([
+        $user = User::create([
             'name' => $data['name'],
             'email' => $data['email'],
             'password' => $data['password'],
             'country_code' => strtoupper($data['country_code']),
             'mobile' => $data['mobile'] ?? null,
-            'terms_accepted_at' => now(),
-            'terms_version' => self::TERMS_VERSION,
+            'terms_accepted_at' => ($input['terms'] ?? false) ? now() : null,
+            'terms_version' => LegalDocument::current(LegalKind::Terms)?->version,
         ]);
+        $this->legal->acceptAtSignUp($user, request());
+
+        return $user;
     }
 }

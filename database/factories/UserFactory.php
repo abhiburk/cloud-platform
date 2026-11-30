@@ -33,7 +33,7 @@ class UserFactory extends Factory
             'country_code' => 'IN',
             'mobile' => '+919820012345',
             'terms_accepted_at' => now(),
-            'terms_version' => '2026-11',
+            'terms_version' => null,
         ];
     }
 

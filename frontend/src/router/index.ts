@@ -32,6 +32,8 @@ const router = createRouter({
     { path: '/verify-email', name: 'verify-email', component: () => import('@/views/auth/VerifyEmailView.vue'), meta: { signedIn: true } },
     { path: '/organizations/new', name: 'create-organization', component: () => import('@/views/organization/CreateOrganizationView.vue'), meta: { auth: true } },
     { path: '/onboarding', name: 'onboarding', component: () => import('@/views/onboarding/OnboardingView.vue'), meta: { auth: true, organization: true } },
+    { path: '/legal/:slug', name: 'legal', component: () => import('@/views/legal/LegalDocumentView.vue') },
+    { path: '/legal-updates', name: 'legal-updates', component: () => import('@/views/legal/AcceptLegalView.vue'), meta: { auth: true } },
     { path: '/invitations/:token', name: 'invitation', component: () => import('@/views/organization/InvitationView.vue') },
     {
       path: '/',
@@ -59,6 +61,9 @@ router.beforeEach(async (to) => {
   if ((to.meta.auth || to.meta.signedIn) && !user) return { name: 'sign-in', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
   if (to.meta.auth && user && !user.email_verified) return { name: 'verify-email' }
   if (to.name === 'verify-email' && user?.email_verified) return home
+  // A new version of the terms (or another document) that must be accepted before going on.
+  if (to.meta.auth && user && user.pending_legal?.length && to.name !== 'legal-updates') return { name: 'legal-updates', query: { redirect: to.fullPath } }
+  if (to.name === 'legal-updates' && user && !user.pending_legal?.length) return home
   // No organization yet: join the one they were invited to, or name a new one (onboarding step 2).
   if (to.meta.organization && user && !user.current_organization) return invitation ? home : { name: 'create-organization' }
   return true

@@ -9,11 +9,15 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Modules\Site\Domain\LegalDocument;
 use PragmaRX\Google2FA\Google2FA;
 
 /* Sign-up, sign-in with the session cookie (Sanctum stateful SPA), two-step sign-in and password reset links. */
 
 beforeEach(function (): void {
+    // Published terms make the sign-up box required (Site module).
+    LegalDocument::query()->create(['kind' => 'terms', 'title' => 'Terms of service', 'version' => '2026-11', 'content' => '<p>Terms</p>',
+        'effective_at' => now()->subDay(), 'published_at' => now()->subDay()]);
     Http::preventStrayRequests();
     Http::fake(['api.pwnedpasswords.com/*' => Http::response('')]);   // the breached-password check finds nothing
     $this->spa = ['Referer' => 'http://cloud-platform.test/', 'Accept' => 'application/json'];

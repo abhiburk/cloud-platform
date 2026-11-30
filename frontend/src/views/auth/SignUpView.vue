@@ -15,12 +15,16 @@ import { Label } from '@/components/ui/label'
 import AuthLayout from '@/layouts/AuthLayout.vue'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { useAuth } from '@/stores/auth'
+import { useSite } from '@/stores/site'
 
 const auth = useAuth()
+const site = useSite()
+/** The documents accepted by ticking the box; no box until the operator publishes them. */
+const signUpDocs = computed(() => site.legal.filter((d) => d.accepted_at_sign_up))
 const router = useRouter()
 const route = useRoute()
 
-const form = reactive({ name: '', email: typeof route.query.email === 'string' ? route.query.email : '', password: '', country_code: 'IN', mobile: null as string | null, terms: false })
+const form = reactive({ name: '', email: typeof route.query.email === 'string' ? route.query.email : '', password: '', country_code: site.brand.default_country, mobile: null as string | null, terms: false })
 const mobileValid = ref(true)
 const errors = ref<FieldErrors>({})
 const failure = ref('')
@@ -71,11 +75,17 @@ async function submit(): Promise<void> {
       <FormField id="mobile" label="Mobile" :optional="!india" :error="errors.mobile" hint="Used for security checks and urgent alerts about your services.">
         <PhoneInput id="mobile" v-model="form.mobile" v-model:valid="mobileValid" :default-country="form.country_code" :invalid="!!errors.mobile" />
       </FormField>
-      <div class="flex flex-col gap-1">
+      <div v-if="signUpDocs.length" class="flex flex-col gap-1">
         <div class="flex items-start gap-2.5">
           <Checkbox id="terms" v-model="form.terms" class="mt-0.5" :aria-invalid="!!errors.terms" />
           <Label for="terms" class="block text-sm leading-relaxed font-normal text-muted-foreground">
-            <span>I agree to the <a href="#" class="text-primary hover:underline">Terms of service</a> and <a href="#" class="text-primary hover:underline">Privacy policy</a>.</span>
+            <span
+              >I agree to the
+              <template v-for="(doc, i) in signUpDocs" :key="doc.kind"
+                ><template v-if="i > 0"> and </template
+                ><a :href="site.href(doc)" target="_blank" rel="noopener" class="text-primary hover:underline">{{ doc.title }}</a></template
+              >.</span
+            >
           </Label>
         </div>
         <p v-if="errors.terms" class="text-sm font-medium text-destructive">Please accept the terms to continue.</p>

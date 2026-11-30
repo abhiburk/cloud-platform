@@ -23,6 +23,8 @@ export interface User {
   two_factor_enabled: boolean
   current_organization: Organization | null
   organization_count: number
+  /** New versions of legal documents to accept before going on. */
+  pending_legal: { id: string; kind: string; slug: string; title: string; version: string }[]
 }
 
 export interface SignUpInput {

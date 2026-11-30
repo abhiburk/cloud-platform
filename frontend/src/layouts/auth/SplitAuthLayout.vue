@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import BrandMark from '@/components/brand/BrandMark.vue'
-import { activeTheme } from '@/themes'
+import { useSite } from '@/stores/site'
+
+const site = useSite()
 </script>
 
 <template>
@@ -16,14 +18,21 @@ import { activeTheme } from '@/themes'
       </svg>
       <BrandMark show-name inverse class="relative" />
       <div class="relative max-w-md lg:mt-8">
-        <h2 class="text-2xl leading-tight font-bold text-white sm:text-3xl lg:text-4xl">{{ activeTheme.brand.tagline }}</h2>
-        <p class="mt-4 hidden text-base leading-relaxed text-hero-muted lg:block">{{ activeTheme.brand.pitch }}</p>
+        <h2 class="text-2xl leading-tight font-bold text-white sm:text-3xl lg:text-4xl">{{ site.brand.headline }}</h2>
+        <p v-if="site.brand.pitch" class="mt-4 hidden text-base leading-relaxed text-hero-muted lg:block">{{ site.brand.pitch }}</p>
+        <ul v-if="site.brand.highlights.length" class="mt-6 hidden flex-wrap gap-2 lg:flex">
+          <li v-for="h in site.brand.highlights" :key="h" class="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-sm text-hero-foreground">{{ h }}</li>
+        </ul>
       </div>
-      <p class="relative mt-auto hidden text-sm text-hero-muted lg:block">GST-ready invoices · Indian data centres</p>
+      <p v-if="site.brand.footer_line" class="relative mt-auto hidden text-sm text-hero-muted lg:block">{{ site.brand.footer_line }}</p>
     </section>
     <main class="relative z-10 -mt-16 flex min-w-0 flex-1 items-start justify-center px-4 pb-8 lg:mt-0 lg:items-stretch lg:overflow-y-auto lg:px-2 lg:py-1">
-      <div class="w-full max-w-md rounded-3xl border bg-card p-6 shadow-sm lg:my-auto">
-        <slot />
+      <div class="flex w-full max-w-md flex-col gap-4 lg:my-auto">
+        <div class="rounded-3xl border bg-card p-6 shadow-sm"><slot /></div>
+        <nav v-if="site.legal.length || site.brand.support_email" aria-label="Legal" class="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
+          <a v-for="doc in site.legal" :key="doc.kind" :href="site.href(doc)" target="_blank" rel="noopener" class="hover:text-foreground hover:underline">{{ doc.title }}</a>
+          <a v-if="site.brand.support_email" :href="`mailto:${site.brand.support_email}`" class="hover:text-foreground hover:underline">{{ site.brand.support_email }}</a>
+        </nav>
       </div>
     </main>
   </div>

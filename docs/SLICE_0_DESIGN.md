@@ -131,6 +131,18 @@ border.
   and **layouts**: shell (left rail, sidebar, or top menu) and auth screens (split hero, centred card, …).
 - The operator can override tokens (brand colour, logo, fonts) on top of the chosen theme.
 
+**Branding is separate from the theme** (decided 2026-11-30): the theme is the look; branding is the operator's words
+(product name, logo, favicon, the sign-in panel's headline, pitch, highlights and footer line, support contacts, company
+name and address), edited in admin → Portal → Branding and served by `GET /api/v1/site`. So one theme serves an Indian
+or a European operator without code changes.
+
+**Legal documents** (admin → Portal → Legal documents): terms, privacy policy, acceptable use, refund and data
+processing, each versioned, written in the admin (sanitised HTML) or linked to a page hosted elsewhere. A published
+version never changes; it takes effect at its date. The portal shows them at `/legal/{slug}`; the sign-up box lists the
+terms and privacy policy in force (no box until they are published) and records each accepted version
+(`legal_acceptances`: when, IP, browser). A version marked "existing users must accept" asks signed-in users to accept
+it before going on.
+
 What this means for slice 1: shadcn-vue components read CSS variables only; the shell and auth pages are layout
 components picked by name; the active theme is a setting the portal reads at boot. The theme picker in the admin panel
 comes in a later slice; until then the default theme is fixed in config.
