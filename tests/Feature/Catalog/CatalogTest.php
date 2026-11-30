@@ -1,0 +1,139 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Resources\Catalog\Pages\ManageSizes;
+use App\Filament\Resources\Catalog\SizeResource;
+use App\Models\Staff;
+use App\Models\User;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
+use Modules\Billing\CloudBill\CloudBillClient;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Application\CatalogSync;
+use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\Region;
+use Modules\Catalog\Domain\Size;
+use Modules\Infrastructure\Simulated\SimulatedCatalog;
+use Modules\Organizations\Domain\Member;
+
+/* The catalog (slice 3a): synced from the simulated CloudStack, curated by staff, priced by a fake CloudBill. */
+
+beforeEach(function (): void {
+    config(['cloudbill.key' => 'cbk_test_key']);
+    app()->forgetInstance(CloudBillClient::class);
+    app(SimulatedCatalog::class)->seed();
+    // CloudBill's rates per offering; a quote line is rate × quantity (the fake's arithmetic, not the platform's).
+    $this->rates = ['compute.gp.small' => '3.5', 'compute.gp.large' => '7'];
+    $this->quotes = [];
+    Http::fake(function (Request $request) {
+        $path = (string) parse_url($request->url(), PHP_URL_PATH);
+        if (str_ends_with($path, '/pricing/quotes')) {
+            $this->quotes[] = $request->data();
+            foreach ($request['items'] as $item) {
+                if (! isset($this->rates[$item['offering']])) {
+                    return Http::response(['code' => 'validation_failed', 'title' => 'No price', 'errors' => [['field' => 'items', 'message' => 'No active price.']]], 422);
+                }
+            }
+
+            return Http::response(['data' => ['currency' => 'INR', 'lines' => array_map(fn (array $item) => [
+                'offering' => $item['offering'], 'total' => ['amount' => bcmul($this->rates[$item['offering']], $item['quantity'], 2), 'currency' => 'INR'],
+            ], $request['items'])]]);
+        }
+
+        return match (true) {
+            str_ends_with($path, '/pricing/price-books') => Http::response(['data' => [['code' => 'list', 'is_default' => true]]]),
+            str_ends_with($path, '/pricing/price-books/list/prices') => Http::response(['data' => [
+                ['code' => 'small-hour', 'offering' => 'compute.gp.small', 'charge_type' => 'usage', 'meter' => 'compute.instance.hours', 'billing_cycles' => [], 'status' => 'active', 'rates' => [['currency' => 'INR', 'unit_amount' => '3.5']]],
+                ['code' => 'ip-month', 'offering' => 'network.public_ip.v4', 'charge_type' => 'recurring', 'meter' => null, 'billing_cycles' => ['monthly'], 'status' => 'active', 'rates' => [['currency' => 'INR', 'billing_cycle' => 'monthly', 'unit_amount' => '300']]],
+                ['code' => 'old', 'offering' => 'compute.gp.large', 'charge_type' => 'usage', 'meter' => 'compute.instance.hours', 'billing_cycles' => [], 'status' => 'archived', 'rates' => []],
+            ]]),
+            str_ends_with($path, '/catalog/meters/compute.instance.hours') => Http::response(['data' => ['code' => 'compute.instance.hours', 'unit' => 'hour']]),
+            default => Http::response(['code' => 'not_found'], 404),
+        };
+    });
+    $this->owner = User::factory()->create()->fresh();
+    $this->org = $this->actingAs($this->owner)->postJson('/api/v1/organizations', ['name' => 'Globex'])->json('data.id');
+    BillingProfile::query()->create(['organization_id' => $this->org, 'setup_idempotency_key' => (string) Str::uuid(), 'currency' => 'INR', 'payment_model' => 'prepaid',
+        'cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1', 'ready_for_service' => true]);
+});
+
+function price(Size $size, string $offering): void
+{
+    $size->forceFill(['cloudbill_offering' => $offering, 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true])->save();
+}
+
+it('copies regions, images and sizes from the cloud hidden, keeps staff names, and marks what the cloud dropped', function (): void {
+    expect(app(CatalogSync::class)->sync())->toBe(['regions' => 2, 'images' => 8, 'sizes' => 5, 'missing' => 0])
+        ->and(app(CatalogSync::class)->sync())->toBe(['regions' => 0, 'images' => 0, 'sizes' => 0, 'missing' => 0])
+        ->and(Region::query()->where('is_enabled', true)->count() + Image::query()->where('is_enabled', true)->count() + Size::query()->where('is_enabled', true)->count())->toBe(0);
+
+    $starter = Size::query()->where('code', 'starter')->sole();
+    $starter->update(['name' => 'Nano']);
+    DB::table('sim_compute_offerings')->where('code', 'starter')->update(['cpu' => 2]);
+    DB::table('sim_compute_offerings')->where('code', 'memory')->delete();
+    expect(app(CatalogSync::class)->sync()['missing'])->toBe(1)
+        ->and($starter->refresh()->name)->toBe('Nano')->and($starter->cpu)->toBe(2)
+        ->and(Size::query()->where('code', 'memory')->sole()->missing_at)->not->toBeNull();
+});
+
+it('never lets a size be offered without a CloudBill price', function (): void {
+    app(CatalogSync::class)->sync();
+    expect(fn () => Size::query()->first()->update(['is_enabled' => true]))->toThrow(QueryException::class);
+});
+
+it('shows members only what staff enabled, with CloudBill\'s price for their account', function (): void {
+    app(CatalogSync::class)->sync();
+    $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
+    $mumbai->update(['is_enabled' => true, 'location' => 'Mumbai, India']);
+    Region::query()->where('code', 'in-pnq-1')->update(['is_enabled' => true]);
+    Image::query()->where('name', 'Ubuntu 24.04 LTS')->update(['is_enabled' => true]);
+    Image::query()->where('name', 'Debian 12')->where('region_id', $mumbai->id)->update(['is_enabled' => true]);
+    price(Size::query()->where('code', 'starter')->sole(), 'compute.gp.small');
+    price(Size::query()->where('code', 'standard')->sole(), 'compute.gp.large');
+    price(Size::query()->where('code', 'memory')->sole(), 'compute.hm.large');   // CloudBill has no price for it
+
+    $member = User::factory()->create()->fresh();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $catalog = $this->actingAs($member)->getJson("/api/v1/organizations/{$this->org}/catalog")->assertOk()->json('data');
+
+    expect(collect($catalog['regions'])->pluck('code')->all())->toBe(['in-mum-1', 'in-pnq-1'])
+        ->and(collect($catalog['images'])->firstWhere('name', 'Ubuntu 24.04 LTS')['regions'])->toHaveCount(2)
+        ->and(collect($catalog['images'])->firstWhere('name', 'Debian 12')['regions'])->toHaveCount(1)
+        ->and(collect($catalog['sizes'])->pluck('code')->all())->toBe(['starter', 'standard']);   // memory: unpriced, left out
+    expect($catalog['sizes'][0]['price'])->toBe(['unit' => 'hour', 'amount' => ['amount' => '3.50', 'currency' => 'INR'], 'monthly' => ['amount' => '2555.00', 'currency' => 'INR'], 'excludes_tax' => true]);
+
+    // The monthly figure is CloudBill's quote for 730 hours; quotes are cached per account.
+    expect(collect($this->quotes[0]['items'])->pluck('quantity')->unique()->values()->all())->toBe(['1', '730'])
+        ->and($this->quotes[0]['billing_account_id'])->toBe('ba_1');
+    $count = count($this->quotes);
+    $this->getJson("/api/v1/organizations/{$this->org}/catalog")->assertOk();
+    expect(count($this->quotes))->toBe($count);
+
+    // Hidden in a disabled region; nothing for outsiders.
+    Region::query()->where('code', 'in-pnq-1')->update(['is_enabled' => false]);
+    expect(collect($this->getJson("/api/v1/organizations/{$this->org}/catalog")->json('data.images'))->firstWhere('name', 'Ubuntu 24.04 LTS')['regions'])->toHaveCount(1);
+    $this->actingAs(User::factory()->create()->fresh())->getJson("/api/v1/organizations/{$this->org}/catalog")->assertNotFound();
+});
+
+it('lets staff price a size from CloudBill\'s price book and then offer it', function (): void {
+    app(CatalogSync::class)->sync();
+    $this->actingAs(Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
+    $size = Size::query()->where('code', 'basic')->sole();
+
+    $this->get('/admin/catalog/sizes')->assertOk()->assertSee('No price yet');
+    Livewire::test(ManageSizes::class)
+        ->callTableAction('edit', $size, data: ['name' => 'Basic', 'price' => 'compute.gp.small|usage|compute.instance.hours||hour', 'is_enabled' => true])
+        ->assertHasNoTableActionErrors();
+    expect($size->refresh()->is_enabled)->toBeTrue()->and($size->cloudbill_offering)->toBe('compute.gp.small')->and($size->price_unit)->toBe('hour');
+
+    // Archived prices are not offered; a monthly recurring one is "per month".
+    expect(array_keys(SizeResource::priceOptions()))->toBe(['compute.gp.small|usage|compute.instance.hours||hour', 'network.public_ip.v4|recurring||monthly|month']);
+
+    $this->get('/admin/catalog/regions')->assertOk();
+    $this->get('/admin/catalog/images')->assertOk();
+});
