@@ -6,7 +6,7 @@
 export interface Theme {
   id: string
   name: string
-  layouts: { shell: 'rail'; auth: 'split' }
+  layouts: { shell: 'sidebar'; auth: 'split' }
   brand: { name: string; tagline: string; pitch: string }
 }
 
@@ -14,7 +14,7 @@ export const themes: Record<string, Theme> = {
   workspace: {
     id: 'workspace',
     name: 'Workspace',
-    layouts: { shell: 'rail', auth: 'split' },
+    layouts: { shell: 'sidebar', auth: 'split' },
     brand: {
       name: 'Jeev Cloud',
       tagline: 'Servers in Mumbai and Pune, billed by the hour.',

@@ -3,4 +3,13 @@ const CODES = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG
 
 const names = new Intl.DisplayNames(['en'], { type: 'region' })
 
-export const countries = CODES.map((code) => ({ code, name: names.of(code) ?? code })).sort((a, b) => a.name.localeCompare(b.name))
+export interface Country {
+  code: string
+  name: string
+  flag: string
+}
+
+/** A flag emoji from the two regional-indicator letters of the code. */
+export const flagOf = (code: string): string => String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1a5 + c.charCodeAt(0)))
+
+export const countries: Country[] = CODES.map((code) => ({ code, name: names.of(code) ?? code, flag: flagOf(code) })).sort((a, b) => a.name.localeCompare(b.name))

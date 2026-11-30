@@ -1,21 +1,17 @@
 <script setup lang="ts">
-import type { HTMLAttributes } from 'vue'
-import type { AvatarVariants } from '.'
-import { cn } from '@/lib/utils'
-import { AvatarRoot } from 'reka-ui'
-import { avatarVariants } from '.'
+import type { HTMLAttributes } from "vue"
+import { cn } from "cn"
+import { AvatarRoot } from "reka-ui"
 
 const props = defineProps<{
-  class?: HTMLAttributes['class']
-  size?: AvatarVariants['size']
+  class?: HTMLAttributes["class"]
 }>()
 </script>
 
 <template>
   <AvatarRoot
     data-slot="avatar"
-    :data-size="size ?? 'default'"
-    :class="cn(avatarVariants({ size }), props.class)"
+    :class="cn('relative flex size-8 shrink-0 overflow-hidden rounded-full', props.class)"
   >
     <slot />
   </AvatarRoot>

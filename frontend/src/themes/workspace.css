@@ -2,10 +2,11 @@
  * Workspace — the default theme (design pack §8): soft surfaces, teal accent, a deep-teal menu rail,
  * IBM Plex Sans for text and IBM Plex Mono for amounts, IPs and ids. Components use these variables only.
  */
-[data-theme='workspace'] {
+/* :root + attribute outranks shadcn's :root defaults in main.css, wherever they sit. */
+:root[data-theme='workspace'] {
   --theme-font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
   --theme-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
-  --radius: 1rem;
+  --radius: 0.625rem;
 
   --background: #f4f6f5;
   --foreground: #10231f;
@@ -29,6 +30,11 @@
   --success-foreground: #166534;
   --warning: #fef3c7;
   --warning-foreground: #92400e;
+  /* Password strength meter: too short → fair → good → strong. */
+  --meter-1: #dc2626;
+  --meter-2: #ea580c;
+  --meter-3: #ca8a04;
+  --meter-4: #16a34a;
 
   --chart-1: #0f766e;
   --chart-2: #5eead4;

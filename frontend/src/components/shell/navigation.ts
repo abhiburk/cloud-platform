@@ -1,0 +1,16 @@
+import type { Component } from 'vue'
+import { CreditCard, LayoutGrid, Server, Users } from 'lucide-vue-next'
+
+export interface NavLink { title: string; to?: string }
+export interface NavSection { title: string; icon: Component; to?: string; items?: NavLink[] }
+
+/**
+ * The portal menu. A link without `to` belongs to a later slice and shows as "soon" instead of leading nowhere.
+ * The command palette and breadcrumbs read the same list.
+ */
+export const navigation: NavSection[] = [
+  { title: 'Dashboard', icon: LayoutGrid, to: '/' },
+  { title: 'Compute', icon: Server, items: [{ title: 'Machines' }, { title: 'Volumes' }, { title: 'Public IPs' }, { title: 'SSH keys' }] },
+  { title: 'Billing', icon: CreditCard, items: [{ title: 'Overview' }, { title: 'Invoices' }, { title: 'Payments' }, { title: 'Payment methods' }] },
+  { title: 'Organization', icon: Users, items: [{ title: 'Team' }, { title: 'Settings' }, { title: 'Security', to: '/security' }] },
+]

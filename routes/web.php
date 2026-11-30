@@ -15,4 +15,4 @@ Route::get('/{path?}', static function () {
     return is_file($index)
         ? response()->file($index, ['Cache-Control' => 'no-cache'])
         : response('The frontend has not been built yet. Run "npm ci && npm run build" in frontend/.', 503, ['Content-Type' => 'text/plain']);
-})->where('path', '^(?!api/|auth/|sanctum/|admin|up$).*$')->name('spa');
+})->where('path', '^(?!api/|auth/|sanctum/|admin|docs/|up$).*$')->name('spa');

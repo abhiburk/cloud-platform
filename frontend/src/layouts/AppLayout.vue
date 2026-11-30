@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
 
-import RailShellLayout from '@/layouts/shell/RailShellLayout.vue'
+import SidebarShellLayout from '@/layouts/shell/SidebarShellLayout.vue'
 import { activeTheme } from '@/themes'
 
-// The signed-in shell the active theme names (rail today; sidebar or top menu join the collection later).
-const layouts = { rail: RailShellLayout }
+// The signed-in shell the active theme names (`sidebar`: shadcn-vue sidebar-07; more join the collection later).
+const layouts = { sidebar: SidebarShellLayout }
 const layout = layouts[activeTheme.layouts.shell]
 </script>
 

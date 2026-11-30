@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Infrastructure\Simulated;
+
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Str;
+
+/** Seeds the simulator's zones, templates and compute offerings (idempotent; matched by code / name). */
+final readonly class SimulatedCatalog
+{
+    private const array ZONES = [['in-mum-1', 'Mumbai 1', '103.21.58.'], ['in-pnq-1', 'Pune 1', '103.21.60.']];
+
+    private const array TEMPLATES = [['Ubuntu 24.04 LTS', 'linux', 10], ['Debian 12', 'linux', 10], ['Rocky Linux 9', 'linux', 10], ['Windows Server 2022', 'windows', 40]];
+
+    private const array OFFERINGS = [['starter', 'Starter', 1, 2048, 40], ['basic', 'Basic', 2, 4096, 40], ['standard', 'Standard', 4, 8192, 80], ['performance', 'Performance', 8, 16384, 160], ['memory', 'Memory', 8, 32768, 200]];
+
+    public function __construct(private ConnectionInterface $db) {}
+
+    public function seed(): void
+    {
+        $now = now();
+        foreach (self::ZONES as [$code, $name, $prefix]) {
+            $zoneId = $this->db->table('sim_zones')->where('code', $code)->value('id');
+            if ($zoneId === null) {
+                $zoneId = (string) Str::uuid7();
+                $this->db->table('sim_zones')->insert(['id' => $zoneId, 'code' => $code, 'name' => $name, 'public_ip_prefix' => $prefix, 'created_at' => $now, 'updated_at' => $now]);
+            }
+            foreach (self::TEMPLATES as [$template, $os, $disk]) {
+                if (! $this->db->table('sim_templates')->where('zone_id', $zoneId)->where('name', $template)->exists()) {
+                    $this->db->table('sim_templates')->insert(['id' => (string) Str::uuid7(), 'zone_id' => $zoneId, 'name' => $template, 'os_family' => $os, 'min_disk_gb' => $disk, 'created_at' => $now, 'updated_at' => $now]);
+                }
+            }
+        }
+        foreach (self::OFFERINGS as [$code, $name, $cpu, $memory, $disk]) {
+            if (! $this->db->table('sim_compute_offerings')->where('code', $code)->exists()) {
+                $this->db->table('sim_compute_offerings')->insert(['id' => (string) Str::uuid7(), 'code' => $code, 'name' => $name, 'cpu' => $cpu, 'memory_mb' => $memory, 'disk_gb' => $disk, 'created_at' => $now, 'updated_at' => $now]);
+            }
+        }
+    }
+}

@@ -1,0 +1,30 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Infrastructure;
+
+use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Support\ServiceProvider;
+use Modules\Infrastructure\Contracts\CloudProvider;
+use Modules\Infrastructure\Simulated\SimulatedCloudStack;
+
+/** Infrastructure: the only module that talks to the cloud. The provider is configuration (`infrastructure.provider`). */
+final class InfrastructureServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->singleton(SimulatedCloudStack::class, static fn (Application $app): SimulatedCloudStack => new SimulatedCloudStack(
+            $app->make('db')->connection(), $app->make('cache')->store(), config()->integer('infrastructure.simulated.job_seconds'),
+        ));
+        $this->app->bind(CloudProvider::class, static fn (Application $app): CloudProvider => match (config('infrastructure.provider')) {
+            'simulated' => $app->make(SimulatedCloudStack::class),
+            default => throw new \LogicException('Unknown infrastructure.provider '.var_export(config('infrastructure.provider'), true).'.'),
+        });
+    }
+
+    public function boot(): void
+    {
+        $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
+    }
+}

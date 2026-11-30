@@ -76,6 +76,7 @@ it('reports health per dependency without leaking the key', function (): void {
     config(['cloudbill.key' => 'cbk_test_secret']);
     app()->forgetInstance(CloudBillClient::class);
     Http::fake(['cloud-bill.test/api/v1/me' => Http::response(['data' => ['object' => 'me']])]);
-    $response = $this->getJson('/api/v1/health')->assertOk()->assertJsonPath('status', 'ok');
+    $this->artisan('platform:simulator:seed')->assertSuccessful();
+    $response = $this->getJson('/api/v1/health')->assertOk()->assertJsonPath('status', 'ok')->assertJsonPath('checks.infrastructure.status', 'ok');
     expect($response->getContent())->not->toContain('cbk_test_secret');
 });

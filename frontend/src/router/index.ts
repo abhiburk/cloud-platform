@@ -10,6 +10,9 @@ declare module 'vue-router' {
     auth?: boolean
     /** Signed in, email not verified yet is fine. */
     signedIn?: boolean
+    /** Breadcrumb: the menu section and the page title. */
+    section?: string
+    title?: string
   }
 }
 
@@ -28,8 +31,8 @@ const router = createRouter({
       component: () => import('@/layouts/AppLayout.vue'),
       meta: { auth: true },
       children: [
-        { path: '', name: 'dashboard', component: () => import('@/views/app/DashboardView.vue') },
-        { path: 'security', name: 'security', component: () => import('@/views/app/SecurityView.vue') },
+        { path: '', name: 'dashboard', component: () => import('@/views/app/DashboardView.vue'), meta: { title: 'Dashboard' } },
+        { path: 'security', name: 'security', component: () => import('@/views/app/SecurityView.vue'), meta: { section: 'Organization', title: 'Security' } },
       ],
     },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue') },
