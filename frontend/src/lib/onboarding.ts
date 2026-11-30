@@ -16,9 +16,20 @@ export interface Requirements {
   default_legal_entity: boolean
   settings: Record<string, unknown>
 }
+/** Billing details on record in CloudBill (after setup). */
+export interface BillingDetails {
+  customer_type: 'business' | 'individual' | null
+  country_code: string | null
+  currency: string | null
+  payment_model: 'prepaid' | 'postpaid' | null
+  customer: { legal_name: string | null; email: string | null }
+  address: { line1: string | null; line2: string | null; city: string | null; region: string | null; subdivision_code: string | null; postal_code: string | null } | null
+  tax_id: { type: string; value: string } | null
+}
+
 export type Next =
   | 'billing_details' | 'verification' | 'verification_pending' | 'add_funds' | 'payment_method'
-  | 'approval' | 'postpaid_rejected' | 'blocked' | 'checking' | 'ready'
+  | 'approval' | 'postpaid_rejected' | 'blocked' | 'checking' | 'ready' | 'paused'
 export interface OnboardingState {
   set_up: boolean
   next: Next
@@ -40,6 +51,8 @@ const base = (org: string) => `/api/v1/organizations/${org}/billing`
 export const onboardingApi = {
   requirements: async (org: string) => (await api.get<{ data: Requirements }>(`${base(org)}/requirements`)).data.data,
   state: async (org: string) => (await api.get<{ data: OnboardingState }>(`${base(org)}/onboarding`)).data.data,
+  details: async (org: string) => (await api.get<{ data: BillingDetails }>(`${base(org)}/details`)).data.data,
+  updateDetails: async (org: string, body: unknown) => (await api.patch<{ data: BillingDetails }>(`${base(org)}/details`, body)).data.data,
   setUp: async (org: string, body: unknown) => (await api.post<{ data: OnboardingState }>(`${base(org)}/setup`, body)).data.data,
   verify: async (org: string, body: unknown) => (await api.post<{ data: OnboardingState }>(`${base(org)}/verification`, body)).data.data,
   topUpLink: async (org: string, amount: string) =>
@@ -68,12 +81,9 @@ export interface Step { key: string; title: string; hint: string }
 
 /** The steps this customer will see, from the choices made so far (the server's `next` decides where they are). */
 export function stepsFor(requirements: Requirements | undefined, type: string | null, model: string | null, settings: Record<string, unknown> = {}): Step[] {
-  const steps: Step[] = [
-    { key: 'organization', title: 'Organization', hint: 'name' },
-    { key: 'billing_details', title: 'Billing details', hint: 'for GST invoices' },
-  ]
+  const steps: Step[] = [{ key: 'billing_details', title: 'Billing details', hint: 'for your invoices' }]
   if (verificationApplies(requirements?.settings['customers.verification_required'] ?? settings['customers.verification_required'], type, model)) {
-    steps.push({ key: 'verification', title: 'Verify identity', hint: 'PAN or Aadhaar' })
+    steps.push({ key: 'verification', title: 'Verify identity', hint: 'a quick check' })
   }
   if (model === 'postpaid') {
     if (requirements?.settings['billing_accounts.postpaid_requires_approval'] === true) steps.push({ key: 'approval', title: 'Account review', hint: 'by our team' })

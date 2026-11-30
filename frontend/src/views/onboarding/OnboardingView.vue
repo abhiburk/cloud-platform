@@ -41,10 +41,23 @@ const { data: state, error: stateError } = useQuery({
 })
 const loadError = computed(() => requirementsError.value ?? stateError.value)
 
-// Back from a hosted page: wait for CloudBill's confirmation (up to 2 minutes); the return alone proves nothing.
+// Back from a hosted page: wait for CloudBill's confirmation; the return alone proves nothing. CloudBill asks the
+// payment provider before sending the payer back, so a paid checkout normally shows up within seconds; after 20
+// seconds the customer chooses: try again (failed or cancelled) or keep waiting (polling goes on either way).
 let giveUp: ReturnType<typeof setTimeout> | undefined
-if (confirming.value) giveUp = setTimeout(() => { timedOut.value = true }, 120_000)
+function wait(): void {
+  timedOut.value = false
+  clearTimeout(giveUp)
+  giveUp = setTimeout(() => { timedOut.value = true }, 20_000)
+}
+if (confirming.value) wait()
 onBeforeUnmount(() => clearTimeout(giveUp))
+function tryAgain(): void {
+  confirming.value = null
+  timedOut.value = false
+  clearTimeout(giveUp)
+  router.replace({ query: {} })
+}
 watch(state, (s) => {
   if (confirming.value && s && !['add_funds', 'payment_method', 'checking'].includes(s.next)) {
     confirming.value = null
@@ -58,7 +71,7 @@ const model = computed(() => state.value?.payment_model ?? choices.value.model)
 const steps = computed(() => stepsFor(requirements.value, type.value, model.value))
 const current = computed(() => {
   const next = state.value?.next ?? 'billing_details'
-  const key = next === 'verification_pending' ? 'verification' : next === 'postpaid_rejected' ? 'approval' : next
+  const key = next === 'verification_pending' ? 'verification' : next === 'postpaid_rejected' ? 'approval' : next === 'paused' ? 'billing_details' : next
   return steps.value.findIndex((s) => s.key === key)
 })
 
@@ -125,7 +138,15 @@ async function signOut(): Promise<void> {
         <Alert v-if="loadError" variant="destructive"><AlertDescription>{{ errorMessage(loadError) }} Reload the page to try again.</AlertDescription></Alert>
         <div v-else-if="!state || !requirements" class="flex flex-col gap-4" aria-busy="true"><Skeleton class="h-8 w-1/2" /><Skeleton class="h-4 w-3/4" /><Skeleton class="h-40 w-full" /></div>
 
-        <OutcomeStep v-else-if="confirming || ['checking', 'approval', 'postpaid_rejected', 'blocked', 'ready'].includes(state.next)" :state="state" :confirming="confirming" :timed-out="timedOut" @switch-to-prepaid="switchToPrepaid" />
+        <OutcomeStep
+          v-else-if="confirming || ['checking', 'approval', 'postpaid_rejected', 'blocked', 'ready', 'paused'].includes(state.next)"
+          :state="state"
+          :confirming="confirming"
+          :timed-out="timedOut"
+          @switch-to-prepaid="switchToPrepaid"
+          @try-again="tryAgain"
+          @keep-waiting="wait"
+        />
 
         <template v-else-if="state.next === 'billing_details'">
           <BillingDetailsStep

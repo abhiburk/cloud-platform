@@ -2,16 +2,24 @@
 
 declare(strict_types=1);
 
+use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
+use Modules\Billing\Application\BillingRequirements;
 use Modules\Billing\Application\Readiness;
+use Modules\Billing\Application\Verification;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\KycCheck;
+use Modules\Billing\Notifications\BillingStatusChanged;
+use Modules\Billing\Notifications\IdentityCheckReviewed;
 use Modules\Organizations\Domain\Member;
+use Modules\Organizations\Domain\Organization;
 
 /* Billing onboarding with CloudBill (slice 2b), against a fake CloudBill. */
 
@@ -23,12 +31,30 @@ beforeEach(function (): void {
         'billing_accounts.ready_minimum_balance' => ['INR' => '500.00'], 'wallet.top_up_minimums' => ['INR' => '100.00']];
     $this->readiness = ['ready_for_service' => false, 'reason' => 'awaiting_top_up', 'version' => 1];
     $this->sent = [];
+    $this->legalEntity = true;
+    // CloudBill's records for billing details (after setup).
+    $this->cb = ['customer' => ['id' => 'cus_1', 'type' => 'business', 'legal_name' => 'Globex Technologies Pvt Ltd', 'email' => 'accounts@globex.in', 'country_code' => 'IN'],
+        'account' => ['id' => 'ba_1', 'billing_address_id' => 'addr_1', 'tax' => ['tax_id_id' => 'tx_1']],
+        'addresses' => [['id' => 'addr_1', 'line1' => '4th floor, Lotus Park', 'line2' => null, 'city' => 'Mumbai', 'region' => null, 'subdivision_code' => 'IN-MH', 'postal_code' => '400069']],
+        'tax_ids' => [['id' => 'tx_1', 'type' => 'in_gstin', 'value' => '27AABCG1234M1Z5']]];
     Http::fake(function (Request $request) {
         $this->sent[] = $request;
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
+        $method = $request->method();
 
         return match (true) {
-            str_ends_with($path, '/billing-setup/options') => Http::response(['data' => ['payment_models' => ['prepaid', 'postpaid'], 'default_legal_entity' => true, 'countries' => [
+            $method === 'GET' && str_ends_with($path, '/customers/cus_1') => Http::response(['data' => $this->cb['customer']]),
+            $method === 'PATCH' && str_ends_with($path, '/customers/cus_1') => Http::response(['data' => $this->cb['customer']]),
+            $method === 'GET' && str_ends_with($path, '/billing-accounts/ba_1') => Http::response(['data' => $this->cb['account']]),
+            $method === 'PATCH' && str_ends_with($path, '/billing-accounts/ba_1') => Http::response(['data' => $this->cb['account']]),
+            $method === 'GET' && str_ends_with($path, '/customers/cus_1/addresses') => Http::response(['data' => $this->cb['addresses']]),
+            $method === 'PATCH' && str_contains($path, '/customers/cus_1/addresses/') => Http::response(['data' => $this->cb['addresses'][0]]),
+            $method === 'GET' && str_ends_with($path, '/customers/cus_1/tax-ids') => Http::response(['data' => $this->cb['tax_ids']]),
+            $method === 'POST' && str_ends_with($path, '/customers/cus_1/tax-ids') => str_starts_with((string) $request['value'], '27')
+                ? Http::response(['data' => ['id' => 'tx_2', 'type' => $request['type'], 'value' => $request['value']]], 201)
+                : Http::response(['code' => 'validation_failed', 'title' => 'Invalid', 'errors' => [['field' => 'value', 'message' => 'The GSTIN state code does not match the address.']]], 422),
+            $method === 'DELETE' && str_contains($path, '/customers/cus_1/tax-ids/') => Http::response(['data' => ['id' => 'tx_1', 'status' => 'archived']]),
+            str_ends_with($path, '/billing-setup/options') => Http::response(['data' => ['payment_models' => ['prepaid', 'postpaid'], 'default_legal_entity' => $this->legalEntity, 'countries' => [
                 ['code' => 'IN', 'name' => 'India', 'subdivisions' => [['code' => 'IN-MH', 'name' => 'Maharashtra']], 'subdivision_required' => true, 'tax_id_required_for_business' => true,
                     'tax_id_types' => [['type' => 'in_gstin', 'label' => 'GSTIN', 'format' => '15 characters', 'example' => '27AAPFU0939F1ZV']]]]]]),
             str_ends_with($path, '/pricing/currencies') => Http::response(['data' => [['currency' => 'INR', 'status' => 'active'], ['currency' => 'EUR', 'status' => 'retired']]]),
@@ -257,4 +283,97 @@ it('lets resources be created only while CloudBill says the account is ready', f
 
     // Someone outside the organization learns nothing.
     $this->actingAs(User::factory()->create()->fresh())->postJson($probe)->assertNotFound();
+});
+
+it('names an automatically created organization after the legal name, and keeps one the customer named', function (): void {
+    $priya = User::factory()->create(['name' => 'Priya Shah'])->fresh();
+    $personal = $this->actingAs($priya)->postJson('/api/v1/organizations', ['name' => 'Priya Shah'])->json('data.id');
+    $this->postJson("/api/v1/organizations/{$personal}/billing/setup", details())->assertCreated();
+    expect(Organization::query()->find($personal)->name)->toBe('Globex Technologies Pvt Ltd');
+    $setup = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/billing-setups'));
+    expect($setup['billing_account']['name'])->toBe('Globex Technologies Pvt Ltd');
+
+    BillingProfile::query()->where('organization_id', $personal)->delete();   // the fake CloudBill hands out the same ids
+    $this->actingAs($this->owner)->postJson("{$this->base}/setup", details())->assertCreated();
+    expect(Organization::query()->find($this->org)->name)->toBe('Globex Technologies');
+});
+
+it('tells the customer sign-ups are paused when CloudBill has no seller, and alerts staff once', function (): void {
+    $this->legalEntity = false;
+    Log::spy();
+    $this->getJson("{$this->base}/onboarding")->assertJsonPath('data.next', 'paused');
+    $this->getJson("{$this->base}/onboarding")->assertJsonPath('data.next', 'paused');
+    Log::shouldHaveReceived('critical')->once();
+});
+
+it('emails members with billing access when the account becomes ready or pay later is refused, once per change', function (): void {
+    Notification::fake();
+    $this->postJson("{$this->base}/setup", details())->assertCreated();
+    $member = User::factory()->create()->fresh();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $readiness = app(Readiness::class);
+
+    $readiness->apply(['billing_account_id' => 'ba_1', 'ready_for_service' => true, 'reason' => null, 'version' => 5, 'changed_at' => '2026-12-01T10:00:00Z']);
+    $readiness->apply(['billing_account_id' => 'ba_1', 'ready_for_service' => true, 'reason' => null, 'version' => 5, 'changed_at' => '2026-12-01T10:00:00Z']);
+    Notification::assertSentToTimes($this->owner, BillingStatusChanged::class, 1);
+    Notification::assertNotSentTo($member, BillingStatusChanged::class);   // no billing access, no billing email
+
+    $readiness->apply(['billing_account_id' => 'ba_1', 'ready_for_service' => false, 'reason' => 'postpaid_rejected', 'version' => 6, 'changed_at' => '2026-12-01T11:00:00Z']);
+    Notification::assertSentToTimes($this->owner, BillingStatusChanged::class, 2);
+});
+
+it('lets staff decide an identity check under review, tells CloudBill and emails the customer', function (): void {
+    Notification::fake();
+    $this->settings['customers.verification_required'] = 'all';
+    app(BillingRequirements::class)->forget();
+    $this->postJson("{$this->base}/setup", details())->assertCreated();
+    $this->readiness = ['ready_for_service' => false, 'reason' => 'awaiting_verification', 'version' => 2];
+    $this->postJson("{$this->base}/verification", ['method' => 'pan', 'pan' => 'AABCG1234P'])->assertOk()->assertJsonPath('data.next', 'verification_pending');
+
+    $check = KycCheck::query()->sole();
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $this->readiness = ['ready_for_service' => false, 'reason' => 'awaiting_top_up', 'version' => 3];
+    app(Verification::class)->review($check, 'verified', null, $staff);
+
+    expect($check->refresh()->status)->toBe('verified')->and($check->reviewed_by)->toBe($staff->id);
+    $sent = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/customers/cus_1/verification'));
+    expect($sent['status'])->toBe('verified')->and($sent['method'])->toBe('pan')->and($sent->body())->not->toContain('AABCG1234P');
+    Notification::assertSentTo($this->owner, IdentityCheckReviewed::class);
+    $this->getJson("{$this->base}/onboarding")->assertJsonPath('data.next', 'add_funds');
+
+    expect(fn () => app(Verification::class)->review($check, 'rejected', 'x', $staff))->toThrow(DomainException::class);
+});
+
+it('reads and corrects billing details in CloudBill after setup', function (): void {
+    $this->getJson("{$this->base}/details")->assertStatus(409);
+    $this->postJson("{$this->base}/setup", details())->assertCreated();
+
+    $this->getJson("{$this->base}/details")->assertOk()
+        ->assertJsonPath('data.customer.legal_name', 'Globex Technologies Pvt Ltd')->assertJsonPath('data.address.city', 'Mumbai')
+        ->assertJsonPath('data.tax_id.value', '27AABCG1234M1Z5')->assertJsonPath('data.country_code', 'IN')->assertJsonPath('data.payment_model', 'prepaid');
+
+    $body = ['customer' => ['legal_name' => 'Globex Technologies Pvt Ltd', 'email' => 'billing@globex.in'],
+        'address' => ['line1' => '4th floor, Lotus Park', 'city' => 'Mumbai', 'subdivision_code' => 'IN-MH', 'postal_code' => '400070'],
+        'tax_id' => ['type' => 'in_gstin', 'value' => '27 aabcg1234m1z6']];
+    $this->sent = [];
+    $this->patchJson("{$this->base}/details", $body)->assertOk();
+    $calls = collect($this->sent)->filter(fn (Request $r) => $r->method() !== 'GET')->map(fn (Request $r) => $r->method().' '.parse_url($r->url(), PHP_URL_PATH))->values()->all();
+    expect($calls)->toBe([
+        'PATCH /api/v1/customers/cus_1', 'PATCH /api/v1/customers/cus_1/addresses/addr_1',
+        'POST /api/v1/customers/cus_1/tax-ids', 'PATCH /api/v1/billing-accounts/ba_1', 'DELETE /api/v1/customers/cus_1/tax-ids/tx_1',
+    ]);
+    $customerPatch = collect($this->sent)->first(fn (Request $r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/customers/cus_1'));
+    expect($customerPatch->data())->toBe(['email' => 'billing@globex.in']);
+    $taxPost = collect($this->sent)->first(fn (Request $r) => $r->method() === 'POST');
+    expect($taxPost['value'])->toBe('27AABCG1234M1Z6')->and($taxPost->hasHeader('Idempotency-Key'))->toBeTrue();
+
+    // CloudBill's refusal lands on the form's own field; a business in India can't drop its GSTIN.
+    $this->patchJson("{$this->base}/details", [...$body, 'tax_id' => ['type' => 'in_gstin', 'value' => '29AABCG1234M1Z6']])
+        ->assertUnprocessable()->assertJsonValidationErrors(['tax_id.value' => 'state code']);
+    $this->patchJson("{$this->base}/details", [...$body, 'tax_id' => null])->assertUnprocessable()->assertJsonValidationErrors('tax_id.value');
+
+    // Only owner and billing roles change details.
+    $member = User::factory()->create()->fresh();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $this->actingAs($member)->patchJson("{$this->base}/details", $body)->assertForbidden();
 });

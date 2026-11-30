@@ -16,6 +16,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
@@ -68,6 +69,9 @@ class OrganizationResource extends Resource
                 TernaryFilter::make('ready_for_service')->label('Ready for service')
                     ->queries(true: fn (Builder $q) => $q->whereIn('id', self::profiles()->where('ready_for_service', true)),
                         false: fn (Builder $q) => $q->whereNotIn('id', self::profiles()->where('ready_for_service', true))),
+                Filter::make('identity_review')->label('Identity check waiting for review')
+                    ->query(fn (Builder $q) => $q->whereIn('id', self::profiles()->where('readiness_reason', 'awaiting_verification'))
+                        ->whereIn('id', KycCheck::query()->where('status', 'pending')->select('organization_id'))),
                 SelectFilter::make('payment_model')->options(['prepaid' => 'Prepaid wallet', 'postpaid' => 'Pay later by invoice'])
                     ->query(fn (Builder $q, array $data) => filled($data['value']) ? $q->whereIn('id', self::profiles()->where('payment_model', $data['value'])) : $q),
             ])

@@ -7,12 +7,14 @@ namespace Modules\Billing\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Billing\Application\BillingDetails;
 use Modules\Billing\Application\BillingRequirements;
 use Modules\Billing\Application\BillingSetup;
 use Modules\Billing\Application\Funding;
 use Modules\Billing\Application\Onboarding;
 use Modules\Billing\Application\Verification;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Billing\Http\Requests\BillingDetailsRequest;
 use Modules\Billing\Http\Requests\BillingSetupRequest;
 use Modules\Billing\Http\Requests\FundingRequest;
 use Modules\Billing\Http\Requests\VerificationRequest;
@@ -30,7 +32,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 final readonly class OnboardingController
 {
     public function __construct(private BillingRequirements $requirements, private BillingSetup $setup, private Onboarding $onboarding,
-        private Verification $verification, private Funding $funding) {}
+        private Verification $verification, private Funding $funding, private BillingDetails $details) {}
 
     /** Countries, states, tax ID types, payment models, currencies and the relevant CloudBill settings. */
     public function requirements(Request $request, Organization $organization): JsonResponse
@@ -55,6 +57,22 @@ final readonly class OnboardingController
         $this->setup->setUp($organization, $request->setup());
 
         return new JsonResponse(['data' => $this->onboarding->state($organization, refresh: false)], 201);
+    }
+
+    /** The billing details on record in CloudBill (legal name, email, invoice address, tax ID). */
+    public function details(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+
+        return new JsonResponse(['data' => $this->details->get($this->profile($organization))]);
+    }
+
+    /** Corrects billing details after setup; customer type, country, currency and payment model stay. */
+    public function updateDetails(BillingDetailsRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBillingDetails);
+
+        return new JsonResponse(['data' => $this->details->update($this->profile($organization), $request->details())]);
     }
 
     /** Runs an identity check and records only its result with CloudBill. */

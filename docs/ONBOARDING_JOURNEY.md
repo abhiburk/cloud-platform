@@ -39,7 +39,7 @@ invoice: we invoice you and charge your saved card automatically"**. Never "pay 
 ## 2. The journey
 
 ```
-Sign up → Verify email → Organization → Billing details ──► POST /billing-setups
+Sign up → Verify email → Billing details ──► POST /billing-setups
                                                 │
                                    readiness.reason decides the next screen:
              awaiting_verification ─► Verify identity (KYC) ─► POST /customers/{id}/verification
@@ -62,16 +62,17 @@ postpaid approval or top-up.
 | Work email | yes | becomes the login and the default billing email |
 | Password | yes | min 12, breached-password check |
 | Mobile number | yes for India, optional elsewhere | E.164; needed later for Aadhaar OTP |
-| Accept terms | yes | stored with version + time |
+| Accept terms | when the operator has published terms / privacy policy | each accepted version stored with time, IP and browser |
 
 Then email verification (link + 6-digit code). Nothing else unlocks until it is done.
 
-### Step 2 · Organization (platform only)
+### Step 2 · Organization (automatic, not a step)
 
-| Field | Required | Notes |
-|---|---|---|
-| Organization name | yes | display name; prefilled into legal name next |
-| What will you run? | optional | marketing / support context |
+Decided 2026-11-30: nobody is asked to name an organization. After email verification the portal creates one, named
+after the person, with them as owner (unless they arrived through an invitation: they join that one instead). Billing
+setup renames it to the legal name (and names the CloudBill billing account the same); a name the customer chose
+themselves is kept. The organization layer stays because invoices belong to the company, a team shares it with roles,
+ownership can be transferred, and one login can belong to several companies; CloudBill itself only knows the customer.
 
 ### Step 3 · Billing details → `POST /billing-setups` (one call, all or nothing)
 
@@ -128,7 +129,7 @@ store PAN or Aadhaar numbers; CloudBill refuses values that look like them.
 | Result | Screen |
 |---|---|
 | verified | continue |
-| pending (manual review) | "We're checking your details", usually minutes; email when done |
+| pending (manual review) | "We're checking your details". Staff approve or reject it in the admin (Organizations → Identity check waiting for review); CloudBill gets the result and the owner and billing members an email |
 | rejected | the provider's note, "Try another method"; readiness shows `verification_rejected` |
 
 KYC comes **before** payment on purpose: CloudBill checks verification first, and we never take money from someone who
@@ -143,8 +144,10 @@ can't pass KYC.
   A confirm screen shows CloudBill's `amount` + `tax` = `total` (GST only appears if the seller taxes at top-up), then
   sends the customer to the hosted page.
 - On return: a "Confirming your payment…" screen that waits for `billing_account.readiness_changed` (and polls
-  readiness every 3 s, for up to 2 min). **The return itself proves nothing.** Timeout: "Still confirming; we'll email
-  you", and the dashboard keeps the banner.
+  readiness every 3 s). **The return itself proves nothing.** CloudBill asks the payment provider before sending the payer
+  back, so a paid checkout shows up within seconds. After 20 s: "Your payment isn't confirmed yet" with **Try again**
+  (failed or cancelled) and **Keep waiting**, and "if money has left your account, don't pay again". Polling continues;
+  when the account becomes ready, the owner and billing members get an email.
 - The tax invoice and receipt emails come from CloudBill. We don't send our own.
 
 ### Step 5b · Pay later (postpaid)
@@ -182,18 +185,31 @@ Shown when `ready_for_service: true`. Quick actions: create a machine, add an SS
 | 4b | Pay-later customer removes their card | — | readiness `awaiting_payment_method` → banner, new resources blocked |
 | 5 | EU business (e.g. DE) | KYC business | Billing shows "VAT number" (format DE…); state field = free-text region if none shipped → KYC (later: documents) → Add funds |
 | 6 | US individual | defaults | Billing: state dropdown if shipped, no tax ID → Add funds |
-| 7 | Any | `default_legal_entity: false` | "Sign-ups are paused"; admin alert (setup error) |
+| 7 | Any | `default_legal_entity: false` | "Sign-ups are paused" instead of the billing form; a critical log entry for staff, at most once an hour |
 | 8 | Any, returns from payment page but payment fails | — | "Payment didn't go through", try again (readiness still `awaiting_top_up`) |
 | 9 | Customer leaves halfway | — | Next login resumes at the step readiness points to; incomplete organizations show a resume banner |
 | 10 | Account later suspended | — | readiness `account_suspended` → portal locks create actions, shows the billing banner (slice 6) |
 
-## 4. Platform data we keep
+## 4. After onboarding: billing details
+
+Portal → Billing → Billing details reads and corrects, in CloudBill: legal name, invoice email, the invoice address and
+the tax ID (`PATCH /customers/{id}`, `PATCH /customers/{id}/addresses/{address}`). A changed tax ID is added as a new
+registration, the billing account switched to it and the old one archived, so past invoices keep theirs. Customer
+type, country, currency and payment model are fixed ("contact support"). Owners and billing members edit; admins see.
+
+## 5. Emails the platform sends
+
+CloudBill sends payments, receipts and invoices. The platform sends: invitation; identity check approved or rejected
+(after manual review); account ready for service; pay later not approved. Each goes to the members whose role covers
+billing, once per change.
+
+## 6. Platform data we keep
 
 `users`, `organizations` (`onboarding_status`, `cloudbill_customer_id`, `cloudbill_billing_account_id`,
 `setup_idempotency_key`), `organization_members`, `kyc_checks` (provider, method, status, provider reference, never the
 ID number), `readiness_snapshots` (last reason + version, updated from the webhook; ignore older versions).
 
-## 5. Decisions (defaults taken; change any)
+## 7. Decisions (defaults taken; change any)
 
 1. Sign-up offers **both**: Prepaid wallet, and Pay later by invoice (card-backed, no staff step, starting limit ₹10,000).
    Higher limits and bank-transfer invoicing go through staff.

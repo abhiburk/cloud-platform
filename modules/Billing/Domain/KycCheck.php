@@ -19,6 +19,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $status
  * @property string|null $provider_reference
  * @property string|null $note
+ * @property string|null $reviewed_by
+ * @property CarbonImmutable|null $reviewed_at
  * @property CarbonImmutable $created_at
  */
 class KycCheck extends Model
@@ -30,6 +32,6 @@ class KycCheck extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+        return ['reviewed_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 }

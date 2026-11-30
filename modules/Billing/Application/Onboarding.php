@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Modules\Billing\Application;
 
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Organizations\Domain\Organization;
 
@@ -45,10 +47,26 @@ final readonly class Onboarding
         ];
     }
 
+    /**
+     * CloudBill needs a default selling company to create customers; without one every setup would fail. The customer
+     * sees "Sign-ups are paused" and staff get a critical log entry (once an hour, not once per page view).
+     */
+    private function signUpsOpen(): bool
+    {
+        if ($this->requirements->get()['default_legal_entity']) {
+            return true;
+        }
+        if (Cache::add('billing.signups-paused-alerted', true, 3600)) {
+            Log::critical('Billing sign-ups are paused: CloudBill has no default legal entity (seller) for this integration, so new customers cannot be created.');
+        }
+
+        return false;
+    }
+
     private function next(BillingProfile $profile, ?string $kycStatus): string
     {
         if (! $profile->isSetUp()) {
-            return 'billing_details';
+            return $this->signUpsOpen() ? 'billing_details' : 'paused';
         }
         if ($profile->ready_for_service) {
             return 'ready';

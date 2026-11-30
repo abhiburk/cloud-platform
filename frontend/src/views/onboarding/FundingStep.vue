@@ -76,7 +76,7 @@ const methods = [
         <FormField v-if="amount === 'other'" id="other-amount" label="Amount" :hint="`At least ${formatMoney(minimum, currency)}`">
           <Input id="other-amount" v-model="other" inputmode="decimal" placeholder="3000" class="h-10 max-w-48 font-mono" />
         </FormField>
-        <p class="text-[13px] text-muted-foreground">GST is added at checkout where it applies. You'll see the exact total before you pay.</p>
+        <p class="text-[13px] text-muted-foreground">Tax is added at checkout where it applies. You'll see the exact total before you pay.</p>
         <div class="flex flex-wrap justify-end gap-3 border-t pt-5">
           <Button class="h-11 px-6" :disabled="busy || !canPay || !chosen" @click="review">{{ busy ? 'Preparing…' : 'Continue to payment' }}</Button>
         </div>
@@ -85,7 +85,7 @@ const methods = [
       <template v-else>
         <div class="flex flex-col gap-2 rounded-2xl bg-muted p-4 text-sm">
           <div class="flex"><span class="text-muted-foreground">Wallet credit</span><span class="ml-auto font-mono">{{ formatMoney(quote.amount.amount, quote.amount.currency) }}</span></div>
-          <div v-if="quote.tax && quote.tax.amount !== '0.00'" class="flex"><span class="text-muted-foreground">GST</span><span class="ml-auto font-mono">{{ formatMoney(quote.tax.amount, quote.tax.currency) }}</span></div>
+          <div v-if="quote.tax && quote.tax.amount !== '0.00'" class="flex"><span class="text-muted-foreground">{{ quote.tax.currency === 'INR' ? 'GST' : 'Tax' }}</span><span class="ml-auto font-mono">{{ formatMoney(quote.tax.amount, quote.tax.currency) }}</span></div>
           <div class="flex border-t pt-2 font-bold"><span>You pay</span><span class="ml-auto font-mono">{{ formatMoney(quote.total.amount, quote.total.currency) }}</span></div>
         </div>
         <p class="text-[13px] text-muted-foreground">You'll pay on a secure page with UPI, card or net banking, and get a tax invoice by email. The link is valid for 24 hours.</p>

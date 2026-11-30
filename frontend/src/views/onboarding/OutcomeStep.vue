@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ban, CheckCircle2, Clock, Loader2, Mail } from 'lucide-vue-next'
+import { AlertTriangle, Ban, CheckCircle2, Clock, Loader2 } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -8,8 +8,8 @@ import { formatMoney, type OnboardingState } from '@/lib/onboarding'
 
 /** Screens that wait or finish: confirming a payment, review, rejection, blocked, ready. */
 const props = defineProps<{ state: OnboardingState; confirming: 'top-up' | 'payment-method' | null; timedOut: boolean }>()
-const emit = defineEmits<{ switchToPrepaid: [] }>()
-const kind = computed(() => (props.confirming ? (props.timedOut ? 'slow' : 'confirming') : props.state.next))
+const emit = defineEmits<{ switchToPrepaid: []; tryAgain: []; keepWaiting: [] }>()
+const kind = computed(() => (props.confirming ? (props.timedOut ? 'not_confirmed' : 'confirming') : props.state.next))
 </script>
 
 <template>
@@ -19,11 +19,23 @@ const kind = computed(() => (props.confirming ? (props.timedOut ? 'slow' : 'conf
       <h1 class="text-2xl font-bold" aria-live="polite">{{ confirming === 'payment-method' ? 'Confirming your card…' : 'Confirming your payment…' }}</h1>
       <p class="max-w-lg text-muted-foreground">We're waiting for the confirmation. This page moves on by itself, usually within a few seconds.</p>
     </template>
-    <template v-else-if="kind === 'slow'">
-      <span class="flex size-13 items-center justify-center rounded-2xl bg-secondary text-primary"><Mail class="size-6" aria-hidden="true" /></span>
-      <h1 class="text-2xl font-bold">Your bank is taking a little longer</h1>
-      <p class="max-w-lg text-muted-foreground">Don't pay again. We'll email you as soon as it's confirmed, and this page and your dashboard update by themselves.</p>
-      <Button as-child variant="outline" class="h-11"><RouterLink to="/">Go to dashboard</RouterLink></Button>
+    <template v-else-if="kind === 'not_confirmed'">
+      <span class="flex size-13 items-center justify-center rounded-2xl bg-warning text-warning-foreground"><AlertTriangle class="size-6" aria-hidden="true" /></span>
+      <h1 class="text-2xl font-bold" aria-live="polite">{{ confirming === 'payment-method' ? "Your card isn't confirmed yet" : "Your payment isn't confirmed yet" }}</h1>
+      <p class="max-w-lg text-muted-foreground">
+        If the payment failed or you closed the page, try again.
+        <strong class="font-semibold text-foreground">If money has already left your account, don't pay again:</strong>
+        it shows up here as soon as your bank confirms it, and we'll email you when your account is ready.
+      </p>
+      <div class="flex flex-wrap gap-3">
+        <Button class="h-11" @click="emit('tryAgain')">Try again</Button>
+        <Button variant="outline" class="h-11" @click="emit('keepWaiting')">Keep waiting</Button>
+      </div>
+    </template>
+    <template v-else-if="kind === 'paused'">
+      <span class="flex size-13 items-center justify-center rounded-2xl bg-secondary text-primary"><Clock class="size-6" aria-hidden="true" /></span>
+      <h1 class="text-2xl font-bold">Sign-ups are paused for a moment</h1>
+      <p class="max-w-lg text-muted-foreground">We can't set up new billing accounts right now. Our team has been alerted. Your account is saved, so please come back a little later and continue from here.</p>
     </template>
     <template v-else-if="kind === 'approval'">
       <span class="flex size-13 items-center justify-center rounded-2xl bg-warning text-warning-foreground"><Clock class="size-6" aria-hidden="true" /></span>

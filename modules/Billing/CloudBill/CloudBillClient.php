@@ -61,6 +61,12 @@ final readonly class CloudBillClient
         return $this->send('PATCH', $path, $body, $idempotencyKey);
     }
 
+    /** @return array<string, mixed> */
+    public function delete(string $path): array
+    {
+        return $this->send('DELETE', $path, [], null);
+    }
+
     /**
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>

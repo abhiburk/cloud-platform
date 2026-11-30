@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Billing\Application;
 
+use App\Models\User;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
@@ -31,11 +32,17 @@ final readonly class BillingSetup
             throw ValidationException::withMessages(['billing_account.payment_model' => 'Choose one of the offered ways to pay.']);
         }
 
+        // Organizations are created automatically, named after the person who signed up; the legal name is the better
+        // name (for the billing account too). One the customer named themselves is kept.
+        $creator = $organization->created_by === null ? null : User::query()->find($organization->created_by);
+        $legalName = is_string($input['customer']['legal_name'] ?? null) ? $input['customer']['legal_name'] : null;
+        $name = $creator !== null && $legalName !== null && $organization->name === $creator->name ? mb_substr($legalName, 0, 120) : $organization->name;
+
         $body = [
             'customer' => [...$input['customer'], 'external_id' => $organization->id],
             'address' => [...$input['address'], 'country_code' => $input['customer']['country_code'] ?? null],
             'tax_id' => $input['tax_id'] ?? null,
-            'billing_account' => [...$input['billing_account'], 'name' => $organization->name],
+            'billing_account' => [...$input['billing_account'], 'name' => $name],
         ];
         $body = array_filter($body, static fn (mixed $v): bool => $v !== null);
         try {
@@ -48,6 +55,9 @@ final readonly class BillingSetup
         }
 
         $data = is_array($result['data'] ?? null) ? $result['data'] : [];
+        if ($name !== $organization->name) {
+            $organization->forceFill(['name' => $name])->save();
+        }
         $profile->forceFill([
             'customer_type' => $input['customer']['type'] ?? null,
             'payment_model' => $input['billing_account']['payment_model'],

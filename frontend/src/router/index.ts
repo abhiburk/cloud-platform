@@ -41,6 +41,7 @@ const router = createRouter({
       meta: { auth: true, organization: true },
       children: [
         { path: '', name: 'dashboard', component: () => import('@/views/app/DashboardView.vue'), meta: { title: 'Dashboard' } },
+        { path: 'billing/details', name: 'billing-details', component: () => import('@/views/billing/BillingDetailsView.vue'), meta: { section: 'Billing', title: 'Billing details' } },
         { path: 'security', name: 'security', component: () => import('@/views/app/SecurityView.vue'), meta: { section: 'Organization', title: 'Security' } },
         { path: 'team', name: 'team', component: () => import('@/views/organization/TeamView.vue'), meta: { section: 'Organization', title: 'Team' } },
       ],
@@ -64,8 +65,17 @@ router.beforeEach(async (to) => {
   // A new version of the terms (or another document) that must be accepted before going on.
   if (to.meta.auth && user && user.pending_legal?.length && to.name !== 'legal-updates') return { name: 'legal-updates', query: { redirect: to.fullPath } }
   if (to.name === 'legal-updates' && user && !user.pending_legal?.length) return home
-  // No organization yet: join the one they were invited to, or name a new one (onboarding step 2).
-  if (to.meta.organization && user && !user.current_organization) return invitation ? home : { name: 'create-organization' }
+  // No organization yet: join the one they were invited to, or get one made for them (named after them; billing
+  // setup renames it to the legal name). Naming it is not a sign-up step.
+  if (to.meta.organization && user && !user.current_organization) {
+    if (invitation) return home
+    try {
+      await auth.createOrganization(user.name)
+      return to.fullPath
+    } catch {
+      return { name: 'create-organization' }
+    }
+  }
   return true
 })
 

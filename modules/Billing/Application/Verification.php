@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Modules\Billing\Application;
 
+use App\Models\Staff;
 use App\Models\User;
+use Illuminate\Support\Facades\Notification;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Billing\Kyc\KycProvider;
+use Modules\Billing\Notifications\IdentityCheckReviewed;
+use Modules\Organizations\Domain\Organization;
+use Modules\Organizations\Domain\Permission;
 
 /**
  * Identity check (onboarding step 4): the provider checks the details; we keep and send CloudBill only the result,
@@ -33,6 +38,30 @@ final readonly class Verification
             'status' => $result->status, 'method' => $method, 'reference' => $result->reference, 'note' => $result->note,
         ], static fn (?string $v): bool => $v !== null));
         $this->readiness->refresh($profile);
+
+        return $check;
+    }
+
+    /**
+     * Staff decide a check that went to manual review. CloudBill gets the result and the customer an email (the
+     * "We're checking your details" screen promised one).
+     *
+     * @param  'verified'|'rejected'  $status
+     */
+    public function review(KycCheck $check, string $status, ?string $note, Staff $staff): KycCheck
+    {
+        if ($check->status !== 'pending') {
+            throw new \DomainException('Only a check waiting for review can be decided.');
+        }
+        $profile = BillingProfile::query()->where('organization_id', $check->organization_id)->firstOrFail();
+        $this->cloudBill->post("customers/{$profile->cloudbill_customer_id}/verification", array_filter([
+            'status' => $status, 'method' => $check->method, 'reference' => $check->provider_reference, 'note' => $note,
+        ], static fn (?string $v): bool => $v !== null));
+        $check->forceFill(['status' => $status, 'note' => $note, 'reviewed_by' => $staff->id, 'reviewed_at' => now()])->save();
+        $this->readiness->refresh($profile);
+
+        $organization = Organization::query()->findOrFail($check->organization_id);
+        Notification::send(BillingContacts::of($organization->id, Permission::ManageBillingDetails), new IdentityCheckReviewed($check, $organization->name));
 
         return $check;
     }

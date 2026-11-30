@@ -11,12 +11,16 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { onboardingApi, scrollToTop, type OnboardingState, type Requirements } from '@/lib/onboarding'
+import { useAuth } from '@/stores/auth'
+import { useSite } from '@/stores/site'
 
 /**
  * Billing details (onboarding step 3). Everything it asks comes from CloudBill's requirements: the country's states,
  * whether they are required, tax ID types with label, format and example, and whether a business must give one.
  * Field errors come back from CloudBill under the same names (customer.legal_name, tax_id.value…).
  */
+const auth = useAuth()
+const site = useSite()
 const props = defineProps<{ org: string; requirements: Requirements; email: string; organizationName: string }>()
 const emit = defineEmits<{ done: [OnboardingState]; choices: [type: string | null, model: string | null] }>()
 
@@ -24,7 +28,8 @@ const form = reactive({
   type: 'business' as 'business' | 'individual' | null,
   legal_name: props.organizationName,
   email: props.email,
-  country: props.requirements.countries.some((c) => c.code === 'IN') ? 'IN' : (props.requirements.countries[0]?.code ?? ''),
+  // The country they signed up with, else the operator's default, else the first CloudBill offers.
+  country: [auth.user?.country_code, site.brand.default_country].find((c) => c && props.requirements.countries.some((x) => x.code === c)) ?? props.requirements.countries[0]?.code ?? '',
   line1: '',
   line2: '',
   city: '',
@@ -117,7 +122,7 @@ async function submit(): Promise<void> {
   <form class="flex flex-col gap-7" novalidate @submit.prevent="submit">
     <div>
       <h1 class="text-2xl font-bold">Billing details</h1>
-      <p class="mt-1.5 text-muted-foreground">These appear on your invoices. Business customers in India add a GSTIN to claim input tax credit.</p>
+      <p class="mt-1.5 text-muted-foreground">These appear on your invoices.<template v-if="india"> Business customers in India add a GSTIN to claim input tax credit.</template></p>
     </div>
     <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
     <Alert v-if="problems.length" variant="destructive">

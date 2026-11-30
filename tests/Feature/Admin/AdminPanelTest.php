@@ -10,8 +10,13 @@ use App\Filament\Resources\Organizations\Pages\ViewOrganization;
 use App\Filament\Resources\Organizations\RelationManagers\MembersRelationManager;
 use App\Models\Staff;
 use App\Models\User;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\CloudBillEvent;
+use Modules\Billing\Domain\KycCheck;
+use Modules\Billing\Notifications\IdentityCheckReviewed;
 use Modules\Organizations\Application\OrganizationService;
 use Modules\Site\Domain\Brand;
 use Modules\Site\Domain\LegalDocument;
@@ -89,4 +94,32 @@ it('shows organizations with their CloudBill status, members and the webhook inb
     expect(BillingProfile::query()->where('organization_id', $fresh->id)->exists())->toBeFalse();
 
     $this->get('/admin/cloud-bill-events')->assertOk()->assertSee('billing_account.readiness_changed');
+});
+
+it('lets staff approve or reject an identity check under review from the organization page', function (): void {
+    Notification::fake();
+    config(['cloudbill.key' => 'cbk_test_key']);
+    app()->forgetInstance(CloudBillClient::class);
+    Http::fake([
+        '*/customers/cus_1/verification' => Http::response(['data' => ['id' => 'cus_1']]),
+        '*/readiness' => Http::response(['data' => ['billing_account_id' => 'ba_1', 'ready_for_service' => false, 'reason' => 'awaiting_verification', 'version' => 2]]),
+    ]);
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops3@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $owner = User::factory()->create()->fresh();
+    $org = app(OrganizationService::class)->create($owner, 'Globex');
+    BillingProfile::for($org)->forceFill(['cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1', 'readiness_reason' => 'awaiting_verification'])->save();
+    $check = KycCheck::query()->create(['organization_id' => $org->id, 'requested_by' => $owner->id, 'provider' => 'simulated', 'method' => 'pan', 'status' => 'pending', 'provider_reference' => 'sim_1']);
+    $this->actingAs($staff, 'staff');
+
+    Livewire\Livewire::test(ListOrganizations::class)
+        ->filterTable('identity_review')->assertCanSeeTableRecords([$org]);
+    Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])
+        ->assertActionVisible('approveIdentity')
+        ->callAction('rejectIdentity', data: ['note' => ''])->assertHasActionErrors(['note' => 'required']);
+    Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])
+        ->callAction('rejectIdentity', data: ['note' => 'Name on PAN does not match.'])->assertHasNoActionErrors();
+
+    expect($check->refresh()->status)->toBe('rejected')->and($check->note)->toBe('Name on PAN does not match.')->and($check->reviewed_by)->toBe($staff->id);
+    Notification::assertSentTo($owner, IdentityCheckReviewed::class);
+    Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])->assertActionHidden('approveIdentity');
 });
