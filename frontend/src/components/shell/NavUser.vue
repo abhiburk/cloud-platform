@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ChevronsUpDown, LogOut, ShieldCheck } from 'lucide-vue-next'
+import { ChevronsUpDown, LogOut, Monitor, Moon, ShieldCheck, Sun, UserRound } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar'
+import { colorMode } from '@/lib/theme'
 import { useAuth } from '@/stores/auth'
 
 const { isMobile } = useSidebar()
@@ -47,8 +48,16 @@ async function signOut(): Promise<void> {
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuItem as-child><RouterLink :to="{ name: 'security' }"><ShieldCheck />Security</RouterLink></DropdownMenuItem>
+            <DropdownMenuItem as-child><RouterLink :to="{ name: 'account' }"><UserRound />Account</RouterLink></DropdownMenuItem>
+            <DropdownMenuItem as-child><RouterLink :to="{ name: 'security' }"><ShieldCheck />Sign-in and security</RouterLink></DropdownMenuItem>
           </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel class="text-xs font-normal text-muted-foreground">Theme</DropdownMenuLabel>
+          <DropdownMenuRadioGroup v-model="colorMode">
+            <DropdownMenuRadioItem value="light" @select.prevent><Sun />Light</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="dark" @select.prevent><Moon />Dark</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="auto" @select.prevent><Monitor />Same as my device</DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuItem @select="signOut"><LogOut />Sign out</DropdownMenuItem>
         </DropdownMenuContent>

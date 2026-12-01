@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Network\Http\Controllers;
 
+use App\Http\FilteredPage;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,16 +36,22 @@ final readonly class NetworkController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['region_id' => ['nullable', 'uuid']]);
-        $list = Network::query()->where('organization_id', $organization->id)->with(['region', 'offering'])
+        $page = FilteredPage::of($request, Network::query()->where('organization_id', $organization->id)->with(['region', 'offering'])
             ->when($request->filled('region_id'), fn ($q) => $q->where('region_id', $request->string('region_id')->toString()))
-            ->where(fn ($q) => $q->where('status', '!=', 'deleted')->orWhere('updated_at', '>', now()->subDays(7)))
-            ->latest()->get()->map(fn (Network $n): Network => $n->status->isLive() ? $this->networks->refresh($n)->load(['region', 'offering']) : $n);
+            ->where(fn ($q) => $q->where('status', '!=', 'deleted')->orWhere('updated_at', '>', now()->subDays(7)))->latest()->orderByDesc('id'), [
+                'live' => fn ($q) => $q->whereIn('status', ['allocated', 'implemented']),
+                'active' => fn ($q) => $q->where('status', 'implemented'),
+                'unused' => fn ($q) => $q->where('status', 'allocated'),
+                'gone' => fn ($q) => $q->where('status', 'deleted'),
+            ]);
+        $list = $page->items->map(fn (Network $n): Network => $n->status->isLive() ? $this->networks->refresh($n)->load(['region', 'offering']) : $n);
         $prices = $this->priced($organization, $list->values()->all());
         $machines = Machine::query()->whereIn('network_id', $list->modelKeys())->whereNotIn('status', ['destroyed', 'failed'])
             ->selectRaw('network_id, count(*) as n')->groupBy('network_id')->pluck('n', 'network_id');
 
-        return new JsonResponse(['data' => array_values($list->map(fn (Network $n): array => self::json($n, $prices[$n->id] ?? null, (int) ($machines[$n->id] ?? 0)))->all()),
-            'limits' => ['max_networks' => ComputeLimit::for($organization->id)['max_networks'], 'networks' => $list->filter(fn (Network $n): bool => $n->status->isLive())->count()]]);
+        return new JsonResponse(['data' => array_values($list->map(fn (Network $n): array => self::json($n, $prices[$n->id] ?? null, (int) ($machines[$n->id] ?? 0)))->all()), 'meta' => $page->meta,
+            'limits' => ['max_networks' => ComputeLimit::for($organization->id)['max_networks'],
+                'networks' => Network::query()->where('organization_id', $organization->id)->whereIn('status', ['allocated', 'implemented', 'deleting'])->count()]]);
     }
 
     /** Creates a network (allocated: billed from its first machine). `billing.ready`. */

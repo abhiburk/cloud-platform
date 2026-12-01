@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { computeApi, storageApi, unitShort, type BillingCycle } from '@/lib/compute'
+import { ALL_LIVE, computeApi, storageApi, unitShort, type BillingCycle } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -25,9 +25,9 @@ const queries = useQueryClient()
 const org = computed(() => auth.organization!.id)
 
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), staleTime: 5 * 60 * 1000 })
-const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value]), queryFn: () => computeApi.machines(org.value) })
+const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value, 'live']), queryFn: () => computeApi.machines(org.value, ALL_LIVE) })
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
-const { data: volumes } = useQuery({ queryKey: computed(() => ['volumes', org.value]), queryFn: () => storageApi.volumes(org.value) })
+const { data: volumes } = useQuery({ queryKey: computed(() => ['volumes', org.value, 'live']), queryFn: () => storageApi.volumes(org.value, { per_page: 1 }) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
 
 const preselected = typeof route.query.virtual_machine === 'string' ? route.query.virtual_machine : ''

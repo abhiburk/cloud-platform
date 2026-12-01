@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Compute\Http\Controllers;
 
+use App\Http\FilteredPage;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,13 +37,20 @@ final readonly class MachineController
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $list = Machine::query()->where('organization_id', $organization->id)->with(['region', 'image', 'size'])
-            ->where(fn ($q) => $q->whereNotIn('status', ['destroyed', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))
-            ->latest()->get()->map(fn (Machine $m): Machine => $m->status->isBusy() ? $this->machines->refresh($m)->load(['region', 'image', 'size']) : $m);
+        $gone = ['destroyed', 'failed'];
+        $page = FilteredPage::of($request, Machine::query()->where('organization_id', $organization->id)->with(['region', 'image', 'size'])
+            ->where(fn ($q) => $q->whereNotIn('status', $gone)->orWhere('updated_at', '>', now()->subDays(7)))->latest()->orderByDesc('id'), [
+                'live' => fn ($q) => $q->whereNotIn('status', $gone),
+                'running' => fn ($q) => $q->whereNotIn('status', [...$gone, 'stopped']),
+                'stopped' => fn ($q) => $q->where('status', 'stopped'),
+                'gone' => fn ($q) => $q->whereIn('status', $gone),
+            ]);
+        // Only the rows on this page are brought up to date with the cloud.
+        $list = $page->items->map(fn (Machine $m): Machine => $m->status->isBusy() ? $this->machines->refresh($m)->load(['region', 'image', 'size']) : $m);
         $prices = $this->priced($organization, $list->values()->all());
-        $live = $list->filter(fn (Machine $m): bool => $m->status->isLive());
+        $live = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', $gone)->with('size')->get();
 
-        return new JsonResponse(['data' => array_values($list->map(fn (Machine $m): array => MachineJson::of($m, $prices[$m->id] ?? null))->all()),
+        return new JsonResponse(['data' => array_values($list->map(fn (Machine $m): array => MachineJson::of($m, $prices[$m->id] ?? null))->all()), 'meta' => $page->meta,
             'limits' => [...ComputeLimit::for($organization->id), 'machines' => $live->count(), 'vcpus' => $live->sum(fn (Machine $m): int => $m->size->cpu)]]);
     }
 

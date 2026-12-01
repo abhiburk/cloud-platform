@@ -73,7 +73,7 @@ async function changeBilling(): Promise<void> {
 // Its data volumes (they outlive the machine), including ones on their way to it.
 const { data: volumes } = useQuery({
   queryKey: computed(() => ['volumes', org.value, id.value]),
-  queryFn: () => storageApi.volumes(org.value, id.value),
+  queryFn: () => storageApi.volumes(org.value, { virtual_machine_id: id.value, per_page: 100 }),
   refetchInterval: (q) => (q.state.data?.data.some((v) => v.busy) ? 3000 : false),
 })
 

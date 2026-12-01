@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query'
+import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { HardDrive, Plus } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import FilterTabs from '@/components/compute/FilterTabs.vue'
 import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import ViewToggle from '@/components/compute/ViewToggle.vue'
+import ListPager from '@/components/layout/ListPager.vue'
 import VolumeActions from '@/components/compute/VolumeActions.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -22,21 +23,24 @@ import { useAuth } from '@/stores/auth'
 const auth = useAuth()
 const org = computed(() => auth.organization!.id)
 const view = useViewMode('volumes')
+// The filter and page live on the server: 20 a page, counts for every tab.
+const filter = ref<'all' | 'attached' | 'available' | 'gone'>('all')
+const page = ref(1)
+watch(filter, () => { page.value = 1 })
 const { data, error } = useQuery({
-  queryKey: computed(() => ['volumes', org.value]),
-  queryFn: () => storageApi.volumes(org.value),
+  queryKey: computed(() => ['volumes', org.value, filter.value, page.value]),
+  queryFn: () => storageApi.volumes(org.value, { status: filter.value, page: page.value }),
+  placeholderData: keepPreviousData,
   refetchInterval: (q) => (q.state.data?.data.some((v) => v.busy) ? 3000 : false),
 })
 const gone = (v: Volume) => ['deleted', 'failed'].includes(v.status)
-const filters = { all: () => true, attached: (v: Volume) => v.status === 'attached', available: (v: Volume) => v.status === 'available', gone } as const
-const filter = ref<keyof typeof filters>('all')
-const list = computed(() => data.value?.data ?? [])
-const shown = computed(() => list.value.filter(filters[filter.value]))
+// This page's rows; the server already applied the filter.
+const shown = computed(() => data.value?.data ?? [])
 const tabs = computed(() => [
-  { value: 'all' as const, label: 'All', count: list.value.length },
-  { value: 'attached' as const, label: 'Attached', count: list.value.filter(filters.attached).length },
-  { value: 'available' as const, label: 'Not attached', count: list.value.filter(filters.available).length },
-  { value: 'gone' as const, label: 'Deleted', count: list.value.filter(gone).length },
+  { value: 'all' as const, label: 'All', count: data.value?.meta.counts.all },
+  { value: 'attached' as const, label: 'Attached', count: data.value?.meta.counts.attached },
+  { value: 'available' as const, label: 'Not attached', count: data.value?.meta.counts.available },
+  { value: 'gone' as const, label: 'Deleted', count: data.value?.meta.counts.gone },
 ])
 </script>
 
@@ -53,7 +57,7 @@ const tabs = computed(() => [
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <div v-else-if="!data" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><Skeleton v-for="i in 3" :key="i" class="h-52 rounded-[22px]" /></div>
 
-    <section v-else-if="!list.length" class="flex flex-col items-center gap-3 rounded-[22px] border bg-card p-10 text-center">
+    <section v-else-if="!data.meta.counts.all" class="flex flex-col items-center gap-3 rounded-[22px] border bg-card p-10 text-center">
       <span class="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><HardDrive class="size-6" aria-hidden="true" /></span>
       <h2 class="text-lg font-bold">No volumes yet</h2>
       <p class="max-w-md text-sm text-muted-foreground">Add storage that outlives a machine: attach it, detach it, move it to another machine in the same region.</p>
@@ -112,6 +116,7 @@ const tabs = computed(() => [
           </tbody>
         </table>
       </section>
+      <ListPager v-if="data" v-model="page" :meta="data.meta" label="Volumes" />
     </template>
   </div>
 </template>

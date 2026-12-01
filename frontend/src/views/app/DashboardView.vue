@@ -31,10 +31,10 @@ const nextLabel = computed(() => ({
 // Balance comes from CloudBill (BalanceCard); spend and machines arrive with billing and compute. Nothing is invented.
 const next = computed(() => [
   { icon: CreditCard, title: 'Set up billing', hint: 'Billing details, then a top-up or a saved card.', done: ready.value, to: '/onboarding' },
-  { icon: Server, title: 'Create your first machine', hint: 'Ready in about a minute once billing is set.', done: (machines.value?.data.length ?? 0) > 0, to: ready.value ? '/virtual-machines/create' : null },
+  { icon: Server, title: 'Create your first machine', hint: 'Ready in about a minute once billing is set.', done: (machines.value?.meta.total ?? 0) > 0, to: ready.value ? '/virtual-machines/create' : null },
   ...(auth.can('members.manage') ? [{ icon: Users, title: 'Invite your team', hint: 'Admins, billing and members.', done: false, to: '/team' }] : []),
 ])
-const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value.id]), queryFn: () => computeApi.machines(org.value.id) })
+const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value.id, 'count']), queryFn: () => computeApi.machines(org.value.id, { per_page: 1 }) })
 const doneCount = computed(() => next.value.filter((s) => s.done).length)
 </script>
 

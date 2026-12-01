@@ -56,3 +56,53 @@
   --hero-muted: #a7d8cf;
   --hero-accent: #5eead4;
 }
+
+/* Workspace, dark: the same teal on deep green-grey surfaces (html.dark, chosen in the user menu or by the system). */
+:root[data-theme='workspace'].dark {
+  color-scheme: dark;
+  --background: #0b1513;
+  --foreground: #e3efec;
+  --card: #111f1c;
+  --card-foreground: #e3efec;
+  --popover: #13231f;
+  --popover-foreground: #e3efec;
+  --primary: #2dd4bf;
+  --primary-foreground: #042f2a;
+  --secondary: #16322d;
+  --secondary-foreground: #99f6e4;
+  --muted: #0f1c19;
+  --muted-foreground: #93aba5;
+  --accent: #16322d;
+  --accent-foreground: #99f6e4;
+  --destructive: #f87171;
+  --border: #20332f;
+  --input: #2c4540;
+  --ring: #2dd4bf;
+  --success: #12352a;
+  --success-foreground: #86efac;
+  --warning: #3a2a0c;
+  --warning-foreground: #fcd34d;
+  --meter-1: #f87171;
+  --meter-2: #fb923c;
+  --meter-3: #facc15;
+  --meter-4: #4ade80;
+
+  --chart-1: #2dd4bf;
+  --chart-2: #5eead4;
+  --chart-3: #c4b5fd;
+  --chart-4: #fdba74;
+  --chart-5: #93c5fd;
+
+  --sidebar: #071a17;
+  --sidebar-foreground: #b9ddd6;
+  --sidebar-primary: #5eead4;
+  --sidebar-primary-foreground: #06302b;
+  --sidebar-accent: rgb(94 234 212 / 0.14);
+  --sidebar-accent-foreground: #5eead4;
+  --sidebar-border: rgb(255 255 255 / 0.08);
+  --sidebar-ring: #5eead4;
+  --hero: #0a2a26;
+  --hero-foreground: #e9f7f4;
+  --hero-muted: #a7d8cf;
+  --hero-accent: #5eead4;
+}

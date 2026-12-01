@@ -448,3 +448,20 @@ it('answers a malformed id filter with a validation error, not a server error', 
     $this->getJson("{$this->base}/networks?region_id=nope")->assertUnprocessable()->assertJsonValidationErrors('region_id');
     $this->getJson("{$this->base}/virtual-machines/01a22e2f")->assertNotFound();
 });
+
+it('pages resource lists with a status filter and counts for every filter', function (): void {
+    foreach (['web-01', 'web-02', 'web-03'] as $name) {
+        $this->postJson("{$this->base}/virtual-machines", order(['name' => $name, 'public_ipv4' => false]))->assertCreated();
+    }
+    $this->travel(9)->seconds();
+    $first = $this->getJson("{$this->base}/virtual-machines?per_page=2")->assertOk()->json();
+    expect($first['data'])->toHaveCount(2)->and($first['meta'])->toMatchArray(['page' => 1, 'per_page' => 2, 'total' => 3, 'last_page' => 2, 'status' => 'all'])
+        ->and($first['meta']['counts'])->toMatchArray(['all' => 3, 'live' => 3, 'running' => 3, 'stopped' => 0, 'gone' => 0])
+        ->and(array_column($first['data'], 'name'))->toBe(['web-03', 'web-02']);   // newest first
+    $this->getJson("{$this->base}/virtual-machines?per_page=2&page=2")->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'web-01');
+    $this->getJson("{$this->base}/virtual-machines?status=stopped")->assertJsonCount(0, 'data')->assertJsonPath('limits.machines', 3);
+    $this->getJson("{$this->base}/virtual-machines?status=nope")->assertUnprocessable()->assertJsonValidationErrors('status');
+    $this->getJson("{$this->base}/virtual-machines?per_page=500")->assertUnprocessable();
+    $this->getJson("{$this->base}/networks?status=active")->assertOk()->assertJsonPath('meta.counts.active', 1);
+    $this->getJson("{$this->base}/volumes")->assertOk()->assertJsonPath('meta.counts.all', 0);
+});

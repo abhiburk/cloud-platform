@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { computeApi, networkApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type Price, type SshKey } from '@/lib/compute'
+import { ALL_LIVE, computeApi, networkApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -37,7 +37,7 @@ const ready = computed(() => onboarding.value?.ready_for_service === true)
 const route = useRoute()
 const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle, network: String(route.query.network ?? '') })
 // The machine joins one of the region's networks, or (empty choice) the region's default network, made for it.
-const { data: networks } = useQuery({ queryKey: computed(() => ['networks', org.value]), queryFn: () => networkApi.networks(org.value) })
+const { data: networks } = useQuery({ queryKey: computed(() => ['networks', org.value, 'live']), queryFn: () => networkApi.networks(org.value, ALL_LIVE) })
 const networksHere = computed(() => (networks.value?.data ?? []).filter((n) => n.region.id === form.value.region && ['allocated', 'implemented'].includes(n.status)))
 const network = computed(() => networksHere.value.find((n) => n.id === form.value.network))
 watch(networksHere, (list) => {

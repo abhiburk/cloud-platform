@@ -5,14 +5,14 @@ import { computed, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { computeApi } from '@/lib/compute'
+import { ALL_LIVE, computeApi } from '@/lib/compute'
 
 /** Picks a running or stopped machine in one region (for attaching a volume or assigning an address). */
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{ org: string; regionId: string; title: string; description: string; confirm: string; busy?: boolean; error?: string }>()
 const emit = defineEmits<{ chosen: [machineId: string] }>()
 
-const { data } = useQuery({ queryKey: computed(() => ['machines', props.org]), queryFn: () => computeApi.machines(props.org), enabled: open })
+const { data } = useQuery({ queryKey: computed(() => ['machines', props.org, 'live']), queryFn: () => computeApi.machines(props.org, ALL_LIVE), enabled: open })
 const machines = computed(() => (data.value?.data ?? []).filter((m) => m.region.id === props.regionId && ['running', 'stopped'].includes(m.status)))
 const chosen = ref('')
 watch(machines, (list) => { if (!list.some((m) => m.id === chosen.value)) chosen.value = list[0]?.id ?? '' }, { immediate: true })

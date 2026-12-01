@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Storage\Http\Controllers;
 
+use App\Http\FilteredPage;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,17 +34,23 @@ final readonly class VolumeController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['virtual_machine_id' => ['nullable', 'uuid']]);
-        $list = Volume::query()->where('organization_id', $organization->id)->with(['region', 'machine'])
+        $gone = ['deleted', 'failed'];
+        $page = FilteredPage::of($request, Volume::query()->where('organization_id', $organization->id)->with(['region', 'machine'])
             // A machine's own, including those on their way to it (still being created, then attached).
             ->when($request->filled('virtual_machine_id'), fn ($q) => $q->where(fn ($w) => $w->where('machine_id', $request->string('virtual_machine_id')->toString())
                 ->orWhere('attach_to_machine_id', $request->string('virtual_machine_id')->toString())))
-            ->where(fn ($q) => $q->whereNotIn('status', ['deleted', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))
-            ->latest()->get()->map(fn (Volume $v): Volume => $v->status->isBusy() ? $this->volumes->refresh($v)->load(['region', 'machine']) : $v);
+            ->where(fn ($q) => $q->whereNotIn('status', $gone)->orWhere('updated_at', '>', now()->subDays(7)))->latest()->orderByDesc('id'), [
+                'live' => fn ($q) => $q->whereNotIn('status', $gone),
+                'attached' => fn ($q) => $q->where('status', 'attached'),
+                'available' => fn ($q) => $q->where('status', 'available'),
+                'gone' => fn ($q) => $q->whereIn('status', $gone),
+            ]);
+        $list = $page->items->map(fn (Volume $v): Volume => $v->status->isBusy() ? $this->volumes->refresh($v)->load(['region', 'machine']) : $v);
         $prices = $this->priced($organization, $list->values()->all());
-        $live = $list->filter(fn (Volume $v): bool => $v->status->isLive());
+        $usedGb = (int) Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', $gone)->sum('size_gb');
 
-        return new JsonResponse(['data' => array_values($list->map(fn (Volume $v): array => self::json($v, $prices[$v->id] ?? null))->all()),
-            'limits' => ['max_volume_gb' => ComputeLimit::for($organization->id)['max_volume_gb'], 'volume_gb' => $live->sum('size_gb'), 'min_gb' => Volumes::MIN_GB, 'max_gb' => Volumes::MAX_GB]]);
+        return new JsonResponse(['data' => array_values($list->map(fn (Volume $v): array => self::json($v, $prices[$v->id] ?? null))->all()), 'meta' => $page->meta,
+            'limits' => ['max_volume_gb' => ComputeLimit::for($organization->id)['max_volume_gb'], 'volume_gb' => $usedGb, 'min_gb' => Volumes::MIN_GB, 'max_gb' => Volumes::MAX_GB]]);
     }
 
     /** Creates a volume, optionally attaching it to a machine once it exists (`billing.ready`). */

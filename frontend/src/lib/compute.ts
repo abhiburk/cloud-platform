@@ -5,6 +5,12 @@ import type { Money } from '@/lib/onboarding'
 export interface Price { unit: string; amount: Money; monthly: Money | null; excludes_tax: boolean }
 
 export type BillingCycle = 'hourly' | 'monthly' | 'annual'
+
+/** One page of a resource list: the filter shown, and how many records each filter holds (the tab counts). */
+export interface ListMeta { page: number; per_page: number; total: number; last_page: number; status: string; counts: Record<string, number> }
+export interface ListQuery { page?: number; per_page?: number; status?: string }
+/** For pickers (choose a machine, a network): every live one, up to 100. */
+export const ALL_LIVE: ListQuery = { per_page: 100, status: 'live' }
 export type CyclePrices = { hourly: Price | null; monthly: Price | null; annual: Price | null }
 
 export interface Catalog {
@@ -58,7 +64,7 @@ const base = (org: string) => `/api/v1/organizations/${org}`
 
 export const computeApi = {
   catalog: async (org: string) => (await api.get<{ data: Catalog }>(`${base(org)}/catalog`)).data.data,
-  machines: async (org: string) => (await api.get<{ data: Machine[]; limits: Limits }>(`${base(org)}/virtual-machines`)).data,
+  machines: async (org: string, query: ListQuery = {}) => (await api.get<{ data: Machine[]; meta: ListMeta; limits: Limits }>(`${base(org)}/virtual-machines`, { params: query })).data,
   machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null } }>(`${base(org)}/virtual-machines`, body)).data.data,
   changeBilling: async (org: string, id: string, cycle: BillingCycle) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle })).data.data,
@@ -110,8 +116,8 @@ export interface OptionEstimate extends Omit<Estimate, 'total'> { offered: boole
 
 export const storageApi = {
   /** All volumes, or those of one machine (including ones on their way to it). */
-  volumes: async (org: string, machine?: string) =>
-    (await api.get<{ data: Volume[]; limits: { max_volume_gb: number; volume_gb: number; min_gb: number; max_gb: number } }>(`${base(org)}/volumes${machine ? `?virtual_machine_id=${machine}` : ''}`)).data,
+  volumes: async (org: string, query: ListQuery & { virtual_machine_id?: string } = {}) =>
+    (await api.get<{ data: Volume[]; meta: ListMeta; limits: { max_volume_gb: number; volume_gb: number; min_gb: number; max_gb: number } }>(`${base(org)}/volumes`, { params: query })).data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Volume }>(`${base(org)}/volumes`, body)).data.data,
   attach: async (org: string, id: string, machine: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/attach`, { virtual_machine_id: machine })).data.data,
   detach: async (org: string, id: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/detach`)).data.data,
@@ -142,8 +148,8 @@ export interface Network {
 }
 
 export const networkApi = {
-  networks: async (org: string, region?: string) =>
-    (await api.get<{ data: Network[]; limits: { max_networks: number; networks: number } }>(`${base(org)}/networks${region ? `?region_id=${region}` : ''}`)).data,
+  networks: async (org: string, query: ListQuery & { region_id?: string } = {}) =>
+    (await api.get<{ data: Network[]; meta: ListMeta; limits: { max_networks: number; networks: number } }>(`${base(org)}/networks`, { params: query })).data,
   network: async (org: string, id: string) => (await api.get<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Network }>(`${base(org)}/networks`, body)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,

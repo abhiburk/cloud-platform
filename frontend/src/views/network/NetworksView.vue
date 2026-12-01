@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query'
+import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { Network as NetworkIcon, Plus } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import FilterTabs from '@/components/compute/FilterTabs.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import ViewToggle from '@/components/compute/ViewToggle.vue'
+import ListPager from '@/components/layout/ListPager.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -21,21 +22,24 @@ import { useAuth } from '@/stores/auth'
 const auth = useAuth()
 const org = computed(() => auth.organization!.id)
 const view = useViewMode('networks')
+// The filter and page live on the server: 20 a page, counts for every tab.
+const filter = ref<'all' | 'active' | 'unused' | 'gone'>('all')
+const page = ref(1)
+watch(filter, () => { page.value = 1 })
 const { data, error } = useQuery({
-  queryKey: computed(() => ['networks', org.value]),
-  queryFn: () => networkApi.networks(org.value),
+  queryKey: computed(() => ['networks', org.value, filter.value, page.value]),
+  queryFn: () => networkApi.networks(org.value, { status: filter.value, page: page.value }),
+  placeholderData: keepPreviousData,
   refetchInterval: (q) => (q.state.data?.data.some((n) => n.busy) ? 3000 : false),
 })
 const gone = (n: Network) => n.status === 'deleted'
-const filters = { all: () => true, active: (n: Network) => n.status === 'implemented', unused: (n: Network) => n.status === 'allocated', gone } as const
-const filter = ref<keyof typeof filters>('all')
-const list = computed(() => data.value?.data ?? [])
-const shown = computed(() => list.value.filter(filters[filter.value]))
+// This page's rows; the server already applied the filter.
+const shown = computed(() => data.value?.data ?? [])
 const tabs = computed(() => [
-  { value: 'all' as const, label: 'All', count: list.value.length },
-  { value: 'active' as const, label: 'Active', count: list.value.filter(filters.active).length },
-  { value: 'unused' as const, label: 'Not in use', count: list.value.filter(filters.unused).length },
-  { value: 'gone' as const, label: 'Deleted', count: list.value.filter(gone).length },
+  { value: 'all' as const, label: 'All', count: data.value?.meta.counts.all },
+  { value: 'active' as const, label: 'Active', count: data.value?.meta.counts.active },
+  { value: 'unused' as const, label: 'Not in use', count: data.value?.meta.counts.unused },
+  { value: 'gone' as const, label: 'Deleted', count: data.value?.meta.counts.gone },
 ])
 const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amount, n.price.amount.currency)}/${n.price.unit}` : null)
 </script>
@@ -53,7 +57,7 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <div v-else-if="!data" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><Skeleton v-for="i in 3" :key="i" class="h-52 rounded-[22px]" /></div>
 
-    <section v-else-if="!list.length" class="flex flex-col items-center gap-3 rounded-[22px] border bg-card p-10 text-center">
+    <section v-else-if="!data.meta.counts.all" class="flex flex-col items-center gap-3 rounded-[22px] border bg-card p-10 text-center">
       <span class="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><NetworkIcon class="size-6" aria-hidden="true" /></span>
       <h2 class="text-lg font-bold">No networks yet</h2>
       <p class="max-w-md text-sm text-muted-foreground">Your first machine in a region gets a default network automatically. Create one yourself to choose its type and private range.</p>
@@ -110,6 +114,7 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
           </tbody>
         </table>
       </section>
+      <ListPager v-if="data" v-model="page" :meta="data.meta" label="Networks" />
     </template>
   </div>
 </template>
