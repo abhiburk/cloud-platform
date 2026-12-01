@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ArrowLeft, Copy, HardDrive, KeyRound, Maximize2, Receipt } from 'lucide-vue-next'
+import { Copy, HardDrive, KeyRound, Maximize2, Receipt, RefreshCw } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -76,6 +76,20 @@ async function resize(): Promise<void> {
   }
 }
 const resizing = ref(false)
+// Refresh: the machine (its status from the provider), its disks and its metrics.
+const refreshing = ref(false)
+async function refresh(): Promise<void> {
+  refreshing.value = true
+  try {
+    await Promise.all([
+      queries.invalidateQueries({ queryKey: ['machine', org.value, id.value] }),
+      queries.invalidateQueries({ queryKey: ['volumes', org.value, id.value] }),
+      queries.invalidateQueries({ queryKey: ['machine-metrics', org.value, id.value] }),
+    ])
+  } finally {
+    refreshing.value = false
+  }
+}
 const resizable = computed(() => canManage.value && !!machine.value?.boot_disk_separate && ['running', 'stopped'].includes(machine.value.status))
 const canChangeBilling = computed(() => canManage.value && ['running', 'stopped'].includes(machine.value?.status ?? '') && (sizePrices.value ? Object.values(sizePrices.value).filter(Boolean).length > 1 : false))
 
@@ -128,12 +142,13 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
     <Skeleton v-else-if="!machine" class="h-64 rounded-[22px]" />
 
     <template v-else>
-      <!-- Actions in one toolbar above the tabs: power buttons, Resize, then "More" (billing, volumes, Destroy). -->
-      <div class="flex flex-wrap items-center gap-3">
-        <RouterLink :to="{ name: 'virtual-machines.index' }" class="mr-auto inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft class="size-4" aria-hidden="true" />Virtual machines</RouterLink>
+      <!-- One toolbar above the tabs: Refresh, then power buttons, Resize and "More" (billing, volumes, Destroy). One line,
+           scrolled sideways on phones; always a button high, so nothing below moves while actions come and go. -->
+      <div class="-mx-1 flex min-h-10 items-center gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <Button variant="outline" class="mr-auto h-10 shrink-0" :disabled="refreshing" @click="refresh"><RefreshCw class="size-4" :class="refreshing ? 'animate-spin' : ''" aria-hidden="true" />Refresh</Button>
         <MachineActions v-if="canManage" :org="org" :machine="machine" variant="buttons" :attachments="volumes?.data.filter((v) => v.status === 'attached' && v.kind !== 'boot').length" @updated="updated">
           <template #buttons>
-            <Button v-if="resizable" variant="outline" class="h-10" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>
+            <Button v-if="resizable" variant="outline" class="h-10 shrink-0" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>
           </template>
           <template #more>
             <DropdownMenuItem v-if="canChangeBilling" @select="billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
@@ -156,35 +171,26 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
         <AlertDescription>We couldn't create this machine: {{ machine.failure_message ?? 'the cloud reported an error.' }} Nothing was charged. <RouterLink :to="{ name: 'virtual-machines.create' }" class="font-semibold underline">Try again</RouterLink></AlertDescription>
       </Alert>
       <Alert v-else-if="machine.failure_message"><AlertDescription>The last action didn't work: {{ machine.failure_message }}</AlertDescription></Alert>
-      <Alert v-if="machine.status === 'stopped'"><AlertDescription>A stopped machine is still charged, because its disk and address stay reserved. Destroy it to stop the charges.</AlertDescription></Alert>
 
       <div class="flex flex-wrap items-start gap-5">
         <!-- Who it is, how to reach it, where it runs and what it costs: the same on every tab. -->
         <aside class="min-w-0 flex-[1_1_300px] overflow-hidden rounded-[22px] border bg-card lg:max-w-[340px]">
           <div class="flex flex-col items-center gap-2.5 bg-muted px-6 py-6 text-center">
-            <div class="relative">
-              <ImageIcon :image="machine.image" size="lg" />
-              <CountryFlag :code="machine.region.country_code" size="lg" class="absolute -right-2.5 -bottom-1 ring-2 ring-muted" />
-            </div>
+            <ImageIcon :image="machine.image" size="lg" />
             <h1 class="max-w-full truncate font-mono text-xl font-bold">{{ machine.name }}</h1>
             <StatusBadge :status="machine.status" :busy="machine.busy" />
+            <!-- In the panel, not above the page, so stopping and starting never move the layout. -->
+            <p v-if="machine.status === 'stopped'" class="text-[12px] text-muted-foreground">Still charged while stopped: its disk and address stay reserved. Destroy it to stop the charges.</p>
           </div>
 
           <div class="flex flex-col gap-5 p-5 text-sm">
-            <section v-if="!['destroyed', 'failed'].includes(machine.status)" aria-labelledby="connect" class="flex flex-col gap-2">
-              <h2 id="connect" class="text-[12px] font-bold tracking-wider text-muted-foreground uppercase">Connect</h2>
-              <div v-if="machine.public_ip && machine.ssh_key_name" class="flex items-center gap-2" :title="`Signs in with your key ${machine.ssh_key_name}`">
-                <span class="text-muted-foreground">SSH</span>
-                <code class="min-w-0 flex-1 truncate text-right font-mono">ssh root@{{ machine.public_ip }}</code>
-                <CopyButton :text="`ssh root@${machine.public_ip}`" label="Copy SSH command" @copy="copy" />
-              </div>
-              <div class="flex items-center gap-2">
-                <span class="text-muted-foreground">Public IPv4</span>
-                <span class="ml-auto font-mono" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</span>
-                <CopyButton v-if="machine.public_ip" :text="machine.public_ip" label="Copy public IP" @copy="copy" />
-              </div>
-              <div class="flex items-center gap-2"><span class="text-muted-foreground">Private IP</span><span class="ml-auto font-mono">{{ machine.private_ip ?? '—' }}</span></div>
-            </section>
+            <dl v-if="!['destroyed', 'failed'].includes(machine.status)" class="flex flex-col gap-3">
+              <div v-if="machine.public_ip && machine.ssh_key_name"><dt class="text-[12px] text-muted-foreground">SSH, with your key {{ machine.ssh_key_name }}</dt>
+                <dd class="flex items-center gap-2"><code class="min-w-0 truncate font-mono">ssh root@{{ machine.public_ip }}</code><CopyButton :text="`ssh root@${machine.public_ip}`" label="Copy SSH command" @copy="copy" /></dd></div>
+              <div><dt class="text-[12px] text-muted-foreground">Public IPv4</dt>
+                <dd class="flex items-center gap-2"><span class="font-mono" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</span><CopyButton v-if="machine.public_ip" :text="machine.public_ip" label="Copy public IP" @copy="copy" /></dd></div>
+              <div><dt class="text-[12px] text-muted-foreground">Private IP</dt><dd class="font-mono">{{ machine.private_ip ?? '—' }}</dd></div>
+            </dl>
 
             <UsageNow :org="org" :machine="machine" />
 

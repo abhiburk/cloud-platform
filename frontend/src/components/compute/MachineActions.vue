@@ -80,16 +80,16 @@ async function destroy(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="anything" class="flex flex-wrap gap-2">
+  <div v-if="anything || variant === 'buttons'" class="flex shrink-0 gap-2">
     <template v-if="variant === 'buttons'">
-      <Button v-if="can.start" variant="outline" class="h-10" :disabled="busy || machine.busy" @click="act('start')"><Play class="size-4" aria-hidden="true" />Start</Button>
-      <Button v-if="can.reboot" variant="outline" class="h-10" :disabled="busy || machine.busy" @click="ask('reboot')"><RotateCw class="size-4" aria-hidden="true" />Reboot</Button>
-      <Button v-if="can.stop" variant="outline" class="h-10" :disabled="busy || machine.busy" @click="ask('stop')"><Power class="size-4" aria-hidden="true" />Stop</Button>
+      <Button v-if="can.start" variant="outline" class="h-10 shrink-0" :disabled="busy || machine.busy" @click="act('start')"><Play class="size-4" aria-hidden="true" />Start</Button>
+      <Button v-if="can.reboot" variant="outline" class="h-10 shrink-0" :disabled="busy || machine.busy" @click="ask('reboot')"><RotateCw class="size-4" aria-hidden="true" />Reboot</Button>
+      <Button v-if="can.stop" variant="outline" class="h-10 shrink-0" :disabled="busy || machine.busy" @click="ask('stop')"><Power class="size-4" aria-hidden="true" />Stop</Button>
       <slot name="buttons" />
       <!-- New actions go here, so the toolbar never grows past one row. -->
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
-          <Button variant="outline" class="h-10" :disabled="busy || machine.busy">More<ChevronDown class="size-4" aria-hidden="true" /></Button>
+          <Button variant="outline" class="h-10 shrink-0" :disabled="busy || machine.busy">More<ChevronDown class="size-4" aria-hidden="true" /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" class="w-56">
           <slot name="more" />

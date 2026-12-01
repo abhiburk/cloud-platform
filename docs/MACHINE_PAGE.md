@@ -6,10 +6,11 @@ in the portal's own style.
 
 ## Layout
 
-- **Toolbar** above the tabs, top right: power buttons (Start or Stop, Reboot), Resize, then **More ▾** with everything
-  else (Change billing, Add a volume, Destroy… last, in red). New actions go into More, so the row never grows.
-- **Side panel** (the same on every tab): the image's icon with the region's flag, name, status; *Connect* (SSH command,
-  public and private IP, each copyable); Region (flag) and Image (icon); size, boot disk, network, project, SSH key, ID,
+- **Toolbar** above the tabs: Refresh on the left; on the right power buttons (Start or Stop, Reboot), Resize, then **More ▾** with everything
+  else (Change billing, Add a volume, Destroy… last, in red). New actions go into More, so the row never grows. One line
+  (scrolled sideways on phones), always a button high: nothing below moves while actions come and go.
+- **Side panel** (the same on every tab): the image's icon, name, status (and, when stopped, that it is still charged);
+  SSH command, public and private IP (label over value, each copyable); Region (flag) and Image (icon); size, boot disk, network, project, SSH key, ID,
   created; price and spend since the last invoice.
 - **Tabs**, each with its own address (`/virtual-machines/:id/:tab`): Disks (default), Networking, Billing, Activity.
 
