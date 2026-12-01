@@ -19,6 +19,7 @@ use Modules\Compute\Domain\Machine;
 use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
 use Modules\Network\Http\Requests\NetworkRequest;
+use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -35,8 +36,9 @@ final readonly class NetworkController
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['region_id' => ['nullable', 'uuid']]);
-        $page = FilteredPage::of($request, Network::query()->where('organization_id', $organization->id)->with(['region', 'offering'])
+        $request->validate(['region_id' => ['nullable', 'uuid'], 'project_id' => ['nullable', 'uuid']]);
+        $page = FilteredPage::of($request, Network::query()->where('organization_id', $organization->id)->with(['region', 'offering', 'project'])
+            ->when($request->filled('project_id'), fn ($q) => $q->where('project_id', $request->string('project_id')->toString()))
             ->when($request->filled('region_id'), fn ($q) => $q->where('region_id', $request->string('region_id')->toString()))
             ->where(fn ($q) => $q->where('status', '!=', 'deleted')->orWhere('updated_at', '>', now()->subDays(7)))->latest()->orderByDesc('id'), [
                 'live' => fn ($q) => $q->whereIn('status', ['allocated', 'implemented']),
@@ -59,7 +61,7 @@ final readonly class NetworkController
     {
         $this->authorize($request, $organization, Permission::ManageResources);
         $user = $request->user();
-        $network = $this->networks->create($organization, $user instanceof User ? $user : throw new \LogicException, $request->network())->load(['region', 'offering']);
+        $network = $this->networks->create($organization, $user instanceof User ? $user : throw new \LogicException, [...$request->network(), 'project_id' => $this->project($request, $organization)])->load(['region', 'offering']);
 
         return new JsonResponse(['data' => self::json($network, $this->priced($organization, [$network])[$network->id] ?? null, 0)], 201);
     }
@@ -89,13 +91,13 @@ final readonly class NetworkController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['offering_id' => ['required', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual']]);
+        $request->validate(['offering_id' => ['required', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'project_id' => ['nullable', 'uuid']]);
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $offering = NetworkOffering::query()->offered()->find($request->string('offering_id')->toString()) ?? throw new NotFoundHttpException;
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         $price = $offering->reference($cycle);
         $total = $profile?->isSetUp() && $price !== null ? $this->ordering->total($profile, [$price]) : null;
-        $taken = Network::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')
+        $taken = Network::query()->where('organization_id', $organization->id)->where('project_id', $this->project($request, $organization))->where('status', '!=', 'deleted')
             ->when($request->filled('region_id'), fn ($q) => $q->where('region_id', $request->string('region_id')->toString()))->pluck('cidr')->all();
 
         return new JsonResponse(['data' => ['object' => 'network_estimate', 'billing_cycle' => $cycle->value, 'offered' => $price !== null,
@@ -111,7 +113,7 @@ final readonly class NetworkController
     public static function json(Network $n, ?array $price = null, ?int $machines = null): array
     {
         return [
-            'object' => 'network', 'id' => $n->id, 'name' => $n->name, 'status' => $n->status->value, 'busy' => $n->status->isBusy(), 'failure_message' => $n->failure_message,
+            'object' => 'network', 'id' => $n->id, 'name' => $n->name, 'project' => ['id' => $n->project_id, 'name' => $n->project->name], 'status' => $n->status->value, 'busy' => $n->status->isBusy(), 'failure_message' => $n->failure_message,
             'region' => ['id' => $n->region->id, 'code' => $n->region->code, 'name' => $n->region->name],
             'offering' => ['id' => $n->offering->id, 'name' => $n->offering->name, 'services' => $n->offering->services, 'egress_default_allow' => $n->offering->egress_default_allow],
             'cidr' => $n->cidr, 'gateway' => $n->gateway, 'dns' => $n->gateway, 'source_nat_ip' => $n->source_nat_ip,
@@ -152,5 +154,11 @@ final readonly class NetworkController
         if (! Membership::of($request, $organization)->can($permission)) {
             throw new AccessDeniedHttpException('Your role in this organization cannot do that.');
         }
+    }
+
+    /** The project a request works in: the one given (`project_id`, the organization's), else the member's current, else the default. */
+    private function project(Request $request, Organization $organization): string
+    {
+        return app(Projects::class)->resolve($organization, $request->filled('project_id') ? $request->string('project_id')->toString() : null, Membership::of($request, $organization))->id;
     }
 }

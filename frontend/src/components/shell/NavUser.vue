@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronsUpDown, LogOut, Monitor, Moon, ShieldCheck, Sun, UserRound } from 'lucide-vue-next'
+import { ChevronsUpDown, LogOut, Monitor, Moon, Sun, UserRound } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
@@ -49,8 +49,7 @@ async function signOut(): Promise<void> {
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuItem as-child><RouterLink :to="{ name: 'account' }"><UserRound />Account</RouterLink></DropdownMenuItem>
-            <DropdownMenuItem as-child><RouterLink :to="{ name: 'security' }"><ShieldCheck />Sign-in and security</RouterLink></DropdownMenuItem>
+            <DropdownMenuItem as-child><RouterLink :to="{ name: 'account' }"><UserRound />Account settings</RouterLink></DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuLabel class="text-xs font-normal text-muted-foreground">Theme</DropdownMenuLabel>

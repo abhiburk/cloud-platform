@@ -81,17 +81,19 @@ const remove = () => guarded(async () => {
         <Button variant="ghost" size="sm" class="text-destructive hover:text-destructive" :aria-label="`Remove ${p.name}`" :disabled="busy" @click="removing = p; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" />Remove</Button>
       </li>
     </ul>
-    <form v-if="needsPassword" class="flex max-w-md flex-col gap-3" @submit.prevent="confirmPassword">
+    <form v-if="needsPassword" class="flex flex-col gap-3" @submit.prevent="confirmPassword">
       <FormField id="passkey-password" label="Confirm your password" hint="Needed once before changing how you sign in.">
         <PasswordInput id="passkey-password" v-model="password" autocomplete="current-password" class="h-10" />
       </FormField>
       <Button type="submit" class="h-10 self-start" :disabled="busy || !password">Continue</Button>
     </form>
-    <form v-else-if="supported" class="flex flex-wrap items-end gap-3" @submit.prevent="add">
-      <FormField id="passkey-name" label="Name it" hint="So you know which device it is, e.g. MacBook Touch ID.">
-        <Input id="passkey-name" v-model="name" class="h-10 w-64" maxlength="60" placeholder="My laptop" />
-      </FormField>
-      <Button type="submit" class="h-10" :disabled="busy"><Fingerprint class="size-4" aria-hidden="true" />{{ busy ? 'Waiting for your device…' : 'Add a passkey' }}</Button>
+    <form v-else-if="supported" class="flex flex-col gap-1.5" @submit.prevent="add">
+      <label for="passkey-name" class="text-sm font-medium">Name it</label>
+      <div class="flex flex-wrap gap-3 sm:flex-nowrap">
+        <Input id="passkey-name" v-model="name" class="h-10 min-w-0 flex-1" maxlength="60" placeholder="My laptop" aria-describedby="passkey-name-hint" />
+        <Button type="submit" class="h-10" :disabled="busy"><Fingerprint class="size-4" aria-hidden="true" />{{ busy ? 'Waiting for your device…' : 'Add a passkey' }}</Button>
+      </div>
+      <p id="passkey-name-hint" class="text-[13px] text-muted-foreground">So you know which device it is, e.g. MacBook Touch ID.</p>
     </form>
     <p v-else class="text-sm text-muted-foreground">This browser can't make passkeys. Use a recent Chrome, Edge, Safari or Firefox.</p>
     <ConfirmDialog v-model:open="confirmOpen" :title="`Remove ${removing?.name ?? 'this passkey'}?`" description="You can no longer sign in with it. Your password and other passkeys keep working." confirm="Remove passkey" destructive @confirmed="remove" />

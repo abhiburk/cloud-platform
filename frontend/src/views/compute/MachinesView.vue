@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@/components/layout/PageHeader.vue'
+import { useProjects } from '@/lib/projects'
 import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { Plus, Server } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -23,13 +25,16 @@ import { useAuth } from '@/stores/auth'
 const auth = useAuth()
 const org = computed(() => auth.organization!.id)
 const view = useViewMode('virtual-machines')
-// The filter and page live on the server: 20 a page, counts for every tab.
+// The filter and page live on the server: 10 a page, counts for every tab.
 const filter = ref<'all' | 'running' | 'stopped' | 'gone'>('all')
 const page = ref(1)
 watch(filter, () => { page.value = 1 })
+// The current project's (all of them when none is chosen).
+const { currentId: projectId } = useProjects(org)
+watch(projectId, () => { page.value = 1 })
 const { data, error } = useQuery({
-  queryKey: computed(() => ['machines', org.value, filter.value, page.value]),
-  queryFn: () => computeApi.machines(org.value, { status: filter.value, page: page.value }),
+  queryKey: computed(() => ['machines', org.value, projectId.value, filter.value, page.value]),
+  queryFn: () => computeApi.machines(org.value, { status: filter.value, page: page.value, project_id: projectId.value ?? undefined }),
   placeholderData: keepPreviousData,
   refetchInterval: (q) => (q.state.data?.data.some((m) => m.busy) ? 3000 : false),
 })
@@ -46,13 +51,12 @@ const tabs = computed(() => [
 
 <template>
   <div class="flex flex-col gap-6">
-    <div class="flex flex-wrap items-end gap-3">
-      <div class="mr-auto">
-        <h1 class="text-[26px] font-bold tracking-tight">Virtual machines</h1>
-        <p v-if="data" class="mt-1 text-muted-foreground">{{ data.limits.machines }} of {{ data.limits.max_machines }} machines · {{ data.limits.vcpus }} of {{ data.limits.max_vcpus }} vCPUs in use</p>
-      </div>
-      <Button v-if="auth.can('resources.manage')" as-child class="h-11 px-5"><RouterLink :to="{ name: 'virtual-machines.create' }"><Plus class="size-4" aria-hidden="true" />New virtual machine</RouterLink></Button>
-    </div>
+    <PageHeader title="Virtual machines">
+      <template #description><span v-if="data">{{ data.limits.machines }} of {{ data.limits.max_machines }} machines · {{ data.limits.vcpus }} of {{ data.limits.max_vcpus }} vCPUs in use</span></template>
+      <template #actions>
+        <Button v-if="auth.can('resources.manage')" as-child class="h-10 px-3 sm:h-11 sm:px-5"><RouterLink :to="{ name: 'virtual-machines.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New virtual machine</span><span class="sm:hidden">New</span></RouterLink></Button>
+      </template>
+    </PageHeader>
 
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <div v-else-if="!data" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><Skeleton v-for="i in 3" :key="i" class="h-52 rounded-[22px]" /></div>
@@ -65,19 +69,19 @@ const tabs = computed(() => [
     </section>
 
     <template v-else>
-      <div class="flex flex-wrap items-center gap-3">
-        <FilterTabs v-model="filter" :options="tabs" label="Filter virtual machines" class="mr-auto" />
-        <ViewToggle v-model="view" />
+      <div class="flex items-center gap-3">
+        <FilterTabs v-model="filter" :options="tabs" label="Filter virtual machines" class="mr-auto min-w-0 flex-1" />
+        <ViewToggle v-model="view" class="shrink-0" />
       </div>
       <p v-if="!shown.length" class="text-muted-foreground">No machines with this status.</p>
       <div v-else-if="view === 'cards'" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <article v-for="m in shown" :key="m.id" class="relative flex flex-col gap-4 rounded-[22px] border bg-card p-5 transition-colors hover:border-primary/40" :class="gone(m) ? 'opacity-70' : ''">
+        <article v-for="m in shown" :key="m.id" class="relative flex min-w-0 flex-col gap-4 rounded-[22px] border bg-card p-5 transition-colors hover:border-primary/40" :class="gone(m) ? 'opacity-70' : ''">
           <div class="flex items-start gap-3">
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-sm font-bold text-primary">{{ m.image.name.slice(0, 2) }}</span>
             <div class="min-w-0 flex-1">
               <!-- The whole card opens the machine; the menu sits above the link. -->
               <RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="block truncate font-mono text-[15px] font-semibold after:absolute after:inset-0 after:rounded-[22px]">{{ m.name }}</RouterLink>
-              <p class="truncate text-[13px] text-muted-foreground">{{ m.image.name }} · {{ m.region.name }}</p>
+              <p class="truncate text-[13px] text-muted-foreground">{{ m.image.name }} · {{ m.region.name }}<template v-if="!projectId"> · {{ m.project.name }}</template></p>
             </div>
             <StatusBadge :status="m.status" :busy="m.busy" />
             <MachineActions v-if="auth.can('resources.manage')" :org="org" :machine="m" variant="menu" />
@@ -103,7 +107,7 @@ const tabs = computed(() => [
           </thead>
           <tbody class="divide-y">
             <tr v-for="m in shown" :key="m.id" :class="gone(m) ? 'opacity-60' : ''">
-              <td class="px-5 py-3"><RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="font-mono font-semibold hover:underline">{{ m.name }}</RouterLink><p class="text-[13px] text-muted-foreground">{{ m.image.name }} · {{ m.region.name }}</p></td>
+              <td class="px-5 py-3"><RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="font-mono font-semibold hover:underline">{{ m.name }}</RouterLink><p class="text-[13px] text-muted-foreground">{{ m.image.name }} · {{ m.region.name }}<template v-if="!projectId"> · {{ m.project.name }}</template></p></td>
               <td class="px-3 py-3"><StatusBadge :status="m.status" :busy="m.busy" /></td>
               <td class="px-3 py-3 font-mono">{{ m.size.cpu }} vCPU · {{ memory(m.size.memory_mb) }}</td>
               <td class="px-3 py-3 font-mono">{{ m.public_ip ?? '—' }}<p class="text-[13px] text-muted-foreground">{{ m.private_ip ?? '' }}</p></td>

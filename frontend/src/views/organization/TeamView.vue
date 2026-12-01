@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { dateText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Crown, LogOut, MoreHorizontal, RotateCw, UserMinus, X } from 'lucide-vue-next'
@@ -106,10 +107,9 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
 
 <template>
   <div class="flex flex-col gap-6">
-    <div>
-      <h1 class="text-[26px] font-bold tracking-tight">Team</h1>
-      <p class="mt-1 text-sm text-muted-foreground">{{ org.name }} · {{ plural(members?.length, 'member') }}<template v-if="invitations?.length">, {{ invitations.length }} invited</template></p>
-    </div>
+    <PageHeader title="Team">
+      <template #description>{{ org.name }} · {{ plural(members?.length, 'member') }}<template v-if="invitations?.length">, {{ invitations.length }} invited</template></template>
+    </PageHeader>
 
     <div class="flex flex-wrap items-start gap-5">
       <div class="flex min-w-0 flex-[999_1_560px] flex-col gap-5">

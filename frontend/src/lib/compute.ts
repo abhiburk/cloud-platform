@@ -8,7 +8,7 @@ export type BillingCycle = 'hourly' | 'monthly' | 'annual'
 
 /** One page of a resource list: the filter shown, and how many records each filter holds (the tab counts). */
 export interface ListMeta { page: number; per_page: number; total: number; last_page: number; status: string; counts: Record<string, number> }
-export interface ListQuery { page?: number; per_page?: number; status?: string }
+export interface ListQuery { page?: number; per_page?: number; status?: string; project_id?: string }
 /** For pickers (choose a machine, a network): every live one, up to 100. */
 export const ALL_LIVE: ListQuery = { per_page: 100, status: 'live' }
 export type CyclePrices = { hourly: Price | null; monthly: Price | null; annual: Price | null }
@@ -40,6 +40,7 @@ export interface Machine {
   /** The boot disk's size: chosen with the machine and billed as a volume (separate), or included in an older size. */
   boot_disk_gb: number
   boot_disk_separate: boolean
+  project: { id: string; name: string }
   status: MachineStatus
   busy: boolean
   pending_operation: string | null
@@ -76,7 +77,7 @@ export const computeApi = {
   changeBilling: async (org: string, id: string, cycle: BillingCycle) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle })).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
-  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[] }) =>
+  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string }) =>
     (await api.post<{ data: Estimate }>(`${base(org)}/virtual-machines/estimate`, body)).data.data,
   sshKeys: async (org: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`)).data.data,
   addSshKey: async (org: string, name: string, publicKey: string) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey })).data.data,
@@ -107,6 +108,7 @@ export interface Volume {
   name: string
   /** A machine's boot disk stays attached and goes with the machine. */
   kind: 'data' | 'boot'
+  project: { id: string; name: string }
   size_gb: number
   status: 'creating' | 'available' | 'attaching' | 'attached' | 'detaching' | 'deleting' | 'deleted' | 'failed' | 'resizing'
   busy: boolean
@@ -139,6 +141,7 @@ export const storageApi = {
 export interface Network {
   id: string
   name: string
+  project: { id: string; name: string }
   status: 'allocated' | 'implemented' | 'deleting' | 'deleted'
   busy: boolean
   failure_message: string | null
@@ -162,8 +165,8 @@ export const networkApi = {
   network: async (org: string, id: string) => (await api.get<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Network }>(`${base(org)}/networks`, body)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
-  estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle) =>
-    (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle })).data.data,
+  estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle, projectId?: string) =>
+    (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle, project_id: projectId || undefined })).data.data,
 }
 
 /** Friendly names for CloudStack's network services. */

@@ -52,7 +52,8 @@ export interface Spend {
   currency: string
   total: Money
   other: Money
-  resources: { kind: 'machine' | 'volume' | 'network' | 'other'; id: string; name: string | null; amount: Money; parts: { part: string; amount: string }[] }[]
+  resources: { kind: 'machine' | 'volume' | 'network' | 'other'; id: string; name: string | null; project_id: string | null; amount: Money; parts: { part: string; amount: string }[] }[]
+  projects: { id: string; name: string; amount: Money }[]
 }
 
 export const partText: Record<string, string> = { machine: 'Machine', public_ipv4: 'Public IPv4', licence: 'Licence', volume: 'Volume', network: 'Network' }

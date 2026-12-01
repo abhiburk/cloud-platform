@@ -29,6 +29,7 @@ final class UserResource extends JsonResource
             'mobile' => $this->mobile,
             // Null: dates show in the browser's time zone.
             'timezone' => $this->timezone,
+            'preferences' => (object) ($this->preferences ?? []),
             'avatar_url' => $this->avatar_path === null ? null : Storage::disk('public')->url($this->avatar_path),
             'two_factor_enabled' => $this->two_factor_confirmed_at !== null,
             'created_at' => $this->created_at?->toIso8601ZuluString(),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Billing\Application;
 
+use App\Http\FilteredPage;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 
@@ -16,22 +17,22 @@ final readonly class Payments
 {
     public function __construct(private CloudBillClient $cloudBill) {}
 
-    /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first, 25 a page */
+    /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first, 10 a page */
     public function list(BillingProfile $profile, ?string $cursor = null): array
     {
         $account = (string) $profile->cloudbill_billing_account_id;
-        $page = $this->cloudBill->get('payments', array_filter(['billing_account_id' => $account, 'sort' => '-id', 'limit' => 25, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
+        $page = $this->cloudBill->get('payments', array_filter(['billing_account_id' => $account, 'sort' => '-id', 'limit' => FilteredPage::PER_PAGE, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
         $mine = array_values(array_filter(is_array($page['data'] ?? null) ? $page['data'] : [], static fn (mixed $p): bool => is_array($p) && ($p['billing_account_id'] ?? null) === $account));
         $numbers = $this->invoiceNumbers($account, $mine);
 
         return ['data' => array_map(static fn (array $p): array => self::payment($p, $numbers), $mine), 'next_cursor' => self::cursor($page)];
     }
 
-    /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first, 25 a page */
+    /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first, 10 a page */
     public function walletHistory(BillingProfile $profile, ?string $cursor = null): array
     {
         $account = (string) $profile->cloudbill_billing_account_id;
-        $page = $this->cloudBill->get("billing-accounts/{$account}/wallet/transactions", array_filter(['limit' => 25, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
+        $page = $this->cloudBill->get("billing-accounts/{$account}/wallet/transactions", array_filter(['limit' => FilteredPage::PER_PAGE, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
         $rows = array_values(array_filter(is_array($page['data'] ?? null) ? $page['data'] : [], 'is_array'));
 
         return ['data' => array_map(static fn (array $t): array => [

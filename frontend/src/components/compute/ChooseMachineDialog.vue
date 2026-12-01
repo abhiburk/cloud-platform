@@ -9,10 +9,10 @@ import { ALL_LIVE, computeApi } from '@/lib/compute'
 
 /** Picks a running or stopped machine in one region (for attaching a volume or assigning an address). */
 const open = defineModel<boolean>('open', { required: true })
-const props = defineProps<{ org: string; regionId: string; title: string; description: string; confirm: string; busy?: boolean; error?: string }>()
+const props = defineProps<{ org: string; regionId: string; projectId?: string; title: string; description: string; confirm: string; busy?: boolean; error?: string }>()
 const emit = defineEmits<{ chosen: [machineId: string] }>()
 
-const { data } = useQuery({ queryKey: computed(() => ['machines', props.org, 'live']), queryFn: () => computeApi.machines(props.org, ALL_LIVE), enabled: open })
+const { data } = useQuery({ queryKey: computed(() => ['machines', props.org, 'live', props.projectId]), queryFn: () => computeApi.machines(props.org, { ...ALL_LIVE, project_id: props.projectId }), enabled: open })
 const machines = computed(() => (data.value?.data ?? []).filter((m) => m.region.id === props.regionId && ['running', 'stopped'].includes(m.status)))
 const chosen = ref('')
 watch(machines, (list) => { if (!list.some((m) => m.id === chosen.value)) chosen.value = list[0]?.id ?? '' }, { immediate: true })
@@ -28,7 +28,7 @@ watch(machines, (list) => { if (!list.some((m) => m.id === chosen.value)) chosen
       <p v-if="data && !machines.length" class="text-sm text-muted-foreground">No running or stopped machines in this region.</p>
       <Select v-else v-model="chosen">
         <SelectTrigger class="h-10 w-full" aria-label="Machine"><SelectValue placeholder="Choose a machine" /></SelectTrigger>
-        <SelectContent><SelectItem v-for="m in machines" :key="m.id" :value="m.id">{{ m.name }} · {{ m.status }}</SelectItem></SelectContent>
+        <SelectContent empty="No machines in this region to attach to."><SelectItem v-for="m in machines" :key="m.id" :value="m.id">{{ m.name }} · {{ m.status }}</SelectItem></SelectContent>
       </Select>
       <p v-if="error" class="text-sm font-medium text-destructive">{{ error }}</p>
       <DialogFooter>

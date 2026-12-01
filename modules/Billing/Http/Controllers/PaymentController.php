@@ -19,7 +19,7 @@ final readonly class PaymentController
 {
     public function __construct(private Payments $payments) {}
 
-    /** Newest first, 25 a page; `cursor` from `next_cursor`. */
+    /** Newest first, 10 a page; `cursor` from `next_cursor`. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $page = $this->payments->list($this->profile($request, $organization), $this->cursor($request));

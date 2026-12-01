@@ -16,6 +16,9 @@ final class ProfileRequest extends FormRequest
             'timezone' => ['sometimes', 'nullable', 'string', 'timezone:all'],
             'country_code' => ['sometimes', 'string', 'size:2', 'alpha:ascii'],
             'mobile' => ['sometimes', 'nullable', 'string', 'regex:/^\+[1-9]\d{7,14}$/D', 'required_if:country_code,IN'],
+            // Known preferences only (merged into what is saved).
+            'preferences' => ['sometimes', 'array:hide_getting_started'],
+            'preferences.hide_getting_started' => ['sometimes', 'boolean'],
         ];
     }
 

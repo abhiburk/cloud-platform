@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SelectContentEmits, SelectContentProps } from "reka-ui"
-import type { HTMLAttributes } from "vue"
+import type { HTMLAttributes, VNode } from "vue"
+import { Comment, Fragment, useSlots } from "vue"
 import { reactiveOmit } from "@vueuse/core"
 import { cn } from "cn"
 import {
@@ -16,14 +17,20 @@ defineOptions({
 })
 
 const props = withDefaults(
-  defineProps<SelectContentProps & { class?: HTMLAttributes["class"] }>(),
+  defineProps<SelectContentProps & { class?: HTMLAttributes["class"]; empty?: string }>(),
   {
     position: "popper",
+    empty: "Nothing to choose yet",
   },
 )
+
+// No options (an empty list, e.g. no SSH keys yet): say so instead of an empty box. Callers can word it (`empty`).
+const slots = useSlots()
+const real = (nodes: VNode[]): boolean => nodes.some((n) => n.type === Fragment ? real((n.children as VNode[] | null) ?? []) : n.type !== Comment)
+const hasOptions = () => real(slots.default?.() ?? [])
 const emits = defineEmits<SelectContentEmits>()
 
-const delegatedProps = reactiveOmit(props, "class")
+const delegatedProps = reactiveOmit(props, "class", "empty")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
@@ -43,7 +50,8 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     >
       <SelectScrollUpButton />
       <SelectViewport :class="cn('p-1', position === 'popper' && 'h-(--reka-select-trigger-height) w-full min-w-(--reka-select-trigger-width) scroll-my-1')">
-        <slot />
+        <slot v-if="hasOptions()" />
+        <p v-else data-slot="select-empty" class="px-2 py-3 text-center text-sm text-muted-foreground">{{ empty }}</p>
       </SelectViewport>
       <SelectScrollDownButton />
     </SelectContent>

@@ -10,12 +10,15 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Modules\Catalog\Domain\Region;
 use Modules\Compute\Domain\Machine;
+use Modules\Organizations\Domain\Project;
 
 /**
  * A data volume an organization keeps, and where it stands with the provider and with CloudBill.
  *
  * @property string $id
  * @property string $organization_id
+ * @property string $project_id
+ * @property-read Project $project
  * @property string $name
  * @property string $kind data | boot
  * @property int|null $billed_size_gb the size CloudBill was last told
@@ -70,5 +73,11 @@ class Volume extends Model
     public function device(): ?string
     {
         return $this->device_id === null ? null : '/dev/vd'.(range('a', 'z')[$this->device_id] ?? '?');
+    }
+
+    /** @return BelongsTo<Project, $this> */
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
     }
 }

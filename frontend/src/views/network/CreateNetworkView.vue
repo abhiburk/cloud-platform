@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TargetProject from '@/components/projects/TargetProject.vue'
+import { useProjects } from '@/lib/projects'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -36,9 +38,12 @@ const offering = computed(() => catalog.value?.network_offerings.find((o) => o.i
 const cycles = computed(() => (catalog.value?.billing_cycles ?? []).filter((c) => offering.value?.prices[c.code]))
 watch(cycles, (list) => { if (list.length && !list.some((c) => c.code === form.value.cycle)) form.value.cycle = list[0]!.code })
 
+// It goes into the project you work in (the default one under "All projects"): names and free ranges are its own.
+const { target } = useProjects(org)
+const projectId = computed(() => target.value?.id ?? '')
 const { data: estimate, isFetching } = useQuery({
-  queryKey: computed(() => ['network-estimate', org.value, form.value.offering, form.value.region, form.value.cycle]),
-  queryFn: () => networkApi.estimate(org.value, form.value.offering, form.value.region, form.value.cycle),
+  queryKey: computed(() => ['network-estimate', org.value, projectId.value, form.value.offering, form.value.region, form.value.cycle]),
+  queryFn: () => networkApi.estimate(org.value, form.value.offering, form.value.region, form.value.cycle, projectId.value),
   enabled: computed(() => !!form.value.offering && !!form.value.region),
 })
 // A free range in the region, until the customer types their own.
@@ -57,7 +62,7 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: form.value.cidr.trim() || null, billing_cycle: form.value.cycle })
+    const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: form.value.cidr.trim() || null, billing_cycle: form.value.cycle, project_id: projectId.value || null })
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
     toast.success(`Created ${n.name}`, { description: 'Billing starts with its first machine.' })
     await router.push({ name: 'networks.show', params: { network: n.id } })
@@ -129,6 +134,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
         <h2 class="text-[17px] font-bold">Summary</h2>
         <BillingCycleSwitch v-model="form.cycle" :cycles="cycles" />
         <dl class="flex flex-col gap-2.5 text-sm">
+          <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto">{{ region?.name ?? '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">{{ offering?.name ?? 'Type' }}</dt><dd class="ml-auto font-mono">{{ offering?.prices[form.cycle] ? `${formatMoney(offering.prices[form.cycle]!.amount.amount, offering.prices[form.cycle]!.amount.currency)}/${unitShort[offering.prices[form.cycle]!.unit]}` : '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Range</dt><dd class="ml-auto font-mono">{{ form.cidr || '—' }}</dd></div>

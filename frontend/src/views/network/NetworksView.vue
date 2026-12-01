@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@/components/layout/PageHeader.vue'
+import { useProjects } from '@/lib/projects'
 import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { Network as NetworkIcon, Plus } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -22,13 +24,16 @@ import { useAuth } from '@/stores/auth'
 const auth = useAuth()
 const org = computed(() => auth.organization!.id)
 const view = useViewMode('networks')
-// The filter and page live on the server: 20 a page, counts for every tab.
+// The filter and page live on the server: 10 a page, counts for every tab.
 const filter = ref<'all' | 'active' | 'unused' | 'gone'>('all')
 const page = ref(1)
 watch(filter, () => { page.value = 1 })
+// The current project's (all of them when none is chosen).
+const { currentId: projectId } = useProjects(org)
+watch(projectId, () => { page.value = 1 })
 const { data, error } = useQuery({
-  queryKey: computed(() => ['networks', org.value, filter.value, page.value]),
-  queryFn: () => networkApi.networks(org.value, { status: filter.value, page: page.value }),
+  queryKey: computed(() => ['networks', org.value, projectId.value, filter.value, page.value]),
+  queryFn: () => networkApi.networks(org.value, { status: filter.value, page: page.value, project_id: projectId.value ?? undefined }),
   placeholderData: keepPreviousData,
   refetchInterval: (q) => (q.state.data?.data.some((n) => n.busy) ? 3000 : false),
 })
@@ -46,13 +51,12 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
 
 <template>
   <div class="flex flex-col gap-6">
-    <div class="flex flex-wrap items-end gap-3">
-      <div class="mr-auto">
-        <h1 class="text-[26px] font-bold tracking-tight">Networks</h1>
-        <p class="mt-1 text-muted-foreground">Private networks for your machines. Each has a router for outbound internet{{ data ? ` · ${data.limits.networks} of ${data.limits.max_networks} networks` : '' }}.</p>
-      </div>
-      <Button v-if="auth.can('resources.manage')" as-child class="h-11 px-5"><RouterLink :to="{ name: 'networks.create' }"><Plus class="size-4" aria-hidden="true" />New network</RouterLink></Button>
-    </div>
+    <PageHeader title="Networks">
+      <template #description><span>Private networks for your machines. Each has a router for outbound internet{{ data ? ` · ${data.limits.networks} of ${data.limits.max_networks} networks` : '' }}.</span></template>
+      <template #actions>
+        <Button v-if="auth.can('resources.manage')" as-child class="h-10 px-3 sm:h-11 sm:px-5"><RouterLink :to="{ name: 'networks.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New network</span><span class="sm:hidden">New</span></RouterLink></Button>
+      </template>
+    </PageHeader>
 
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <div v-else-if="!data" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><Skeleton v-for="i in 3" :key="i" class="h-52 rounded-[22px]" /></div>
@@ -65,19 +69,19 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
     </section>
 
     <template v-else>
-      <div class="flex flex-wrap items-center gap-3">
-        <FilterTabs v-model="filter" :options="tabs" label="Filter networks" class="mr-auto" />
-        <ViewToggle v-model="view" />
+      <div class="flex items-center gap-3">
+        <FilterTabs v-model="filter" :options="tabs" label="Filter networks" class="mr-auto min-w-0 flex-1" />
+        <ViewToggle v-model="view" class="shrink-0" />
       </div>
       <p v-if="!shown.length" class="text-muted-foreground">No networks with this status.</p>
 
       <div v-else-if="view === 'cards'" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <article v-for="n in shown" :key="n.id" class="relative flex flex-col gap-4 rounded-[22px] border bg-card p-5 transition-colors hover:border-primary/40" :class="gone(n) ? 'opacity-70' : ''">
+        <article v-for="n in shown" :key="n.id" class="relative flex min-w-0 flex-col gap-4 rounded-[22px] border bg-card p-5 transition-colors hover:border-primary/40" :class="gone(n) ? 'opacity-70' : ''">
           <div class="flex items-start gap-3">
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><NetworkIcon class="size-5" aria-hidden="true" /></span>
             <div class="min-w-0 flex-1">
               <RouterLink :to="{ name: 'networks.show', params: { network: n.id } }" class="block truncate font-mono text-[15px] font-semibold after:absolute after:inset-0 after:rounded-[22px]">{{ n.name }}</RouterLink>
-              <p class="truncate text-[13px] text-muted-foreground">{{ n.offering.name }} · {{ n.region.name }}</p>
+              <p class="truncate text-[13px] text-muted-foreground">{{ n.offering.name }} · {{ n.region.name }}<template v-if="!projectId"> · {{ n.project.name }}</template></p>
             </div>
             <StatusBadge :status="n.status" :busy="n.busy" />
             <NetworkActions v-if="auth.can('resources.manage')" :org="org" :network="n" />
@@ -103,7 +107,7 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
           </thead>
           <tbody class="divide-y">
             <tr v-for="n in shown" :key="n.id" :class="gone(n) ? 'opacity-60' : ''">
-              <td class="px-5 py-3"><RouterLink :to="{ name: 'networks.show', params: { network: n.id } }" class="font-mono font-semibold hover:underline">{{ n.name }}</RouterLink><p class="text-[13px] text-muted-foreground">{{ n.offering.name }} · {{ n.region.name }}</p></td>
+              <td class="px-5 py-3"><RouterLink :to="{ name: 'networks.show', params: { network: n.id } }" class="font-mono font-semibold hover:underline">{{ n.name }}</RouterLink><p class="text-[13px] text-muted-foreground">{{ n.offering.name }} · {{ n.region.name }}<template v-if="!projectId"> · {{ n.project.name }}</template></p></td>
               <td class="px-3 py-3"><StatusBadge :status="n.status" :busy="n.busy" /></td>
               <td class="px-3 py-3 font-mono">{{ n.cidr }}</td>
               <td class="px-3 py-3 font-mono">{{ n.source_nat_ip ?? '—' }}</td>

@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $organization_id
  * @property string $user_id
  * @property Role $role
+ * @property string|null $current_project_id the project this member works in (null: all)
  * @property CarbonImmutable $created_at
  * @property-read User $user
  * @property-read Organization $organization

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { useQuery } from '@tanstack/vue-query'
 import { ReceiptText } from 'lucide-vue-next'
 import { computed } from 'vue'
@@ -24,10 +25,9 @@ const prepaid = computed(() => data.value?.balance.payment_model === 'prepaid')
 
 <template>
   <div class="flex flex-col gap-6">
-    <div>
-      <h1 class="text-[26px] font-bold tracking-tight">Billing</h1>
-      <p class="mt-1 text-muted-foreground">{{ prepaid ? 'Prepaid: charges come out of your wallet as you go.' : data ? 'Pay later: you get an invoice for what you used.' : 'Your balance, charges and invoices.' }}</p>
-    </div>
+    <PageHeader title="Billing">
+      <template #description>{{ prepaid ? 'Prepaid: charges come out of your wallet as you go.' : data ? 'Pay later: you get an invoice for what you used.' : 'Your balance, charges and invoices.' }}</template>
+    </PageHeader>
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>
     <Alert v-else-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <template v-else-if="!data"><Skeleton class="h-28 rounded-[22px]" /><div class="grid gap-4 md:grid-cols-2"><Skeleton class="h-40 rounded-[22px]" /><Skeleton class="h-40 rounded-[22px]" /></div></template>

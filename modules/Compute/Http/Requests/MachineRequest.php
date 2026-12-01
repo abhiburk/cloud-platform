@@ -21,6 +21,7 @@ final class MachineRequest extends FormRequest
             'public_ipv4' => ['boolean'],
             'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
             'network_id' => ['nullable', 'uuid'],
+            'project_id' => ['nullable', 'uuid'],
             'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
             'volumes' => ['sometimes', 'array', 'max:'.config()->integer('platform.compute.max_volumes_with_machine')],
             'volumes.*' => ['integer', 'between:10,2000'],

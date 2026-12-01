@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { CreditCard, Smartphone } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
@@ -84,16 +85,15 @@ const postpaid = computed(() => balance.value?.payment_model === 'postpaid')
 
 <template>
   <div class="flex flex-col gap-6">
-    <div class="flex flex-wrap items-end gap-3">
-      <div class="mr-auto">
-        <h1 class="text-[26px] font-bold tracking-tight">Payment methods</h1>
-        <p class="mt-1 text-muted-foreground">Saved securely with our payment partner. We never see your full card number.</p>
-      </div>
-      <template v-if="auth.can('billing.manage')">
-        <Button variant="outline" class="h-11" :disabled="!!busy" @click="add('upi_autopay')"><Smartphone class="size-4" aria-hidden="true" />Add UPI AutoPay</Button>
-        <Button class="h-11" :disabled="!!busy" @click="add('card')"><CreditCard class="size-4" aria-hidden="true" />{{ busy === 'card' ? 'Opening…' : 'Add a card' }}</Button>
+    <PageHeader title="Payment methods">
+      <template #description><span>Saved securely with our payment partner. We never see your full card number.</span></template>
+      <template #actions>
+        <template v-if="auth.can('billing.manage')">
+        <Button variant="outline" class="h-10 sm:h-11" :disabled="!!busy" @click="add('upi_autopay')"><Smartphone class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Add UPI AutoPay</span><span class="sm:hidden">UPI</span></Button>
+        <Button class="h-10 sm:h-11" :disabled="!!busy" @click="add('card')"><CreditCard class="size-4" aria-hidden="true" /><span class="hidden sm:inline"><span class="hidden sm:inline">{{ busy === 'card' ? 'Opening…' : 'Add a card' }}</span><span class="sm:hidden">Card</span></span><span class="sm:hidden">Card</span></Button>
+        </template>
       </template>
-    </div>
+    </PageHeader>
 
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>
     <Alert v-else-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
@@ -106,7 +106,7 @@ const postpaid = computed(() => balance.value?.payment_model === 'postpaid')
         <p class="max-w-md text-sm text-muted-foreground">Save a card or UPI AutoPay to pay invoices without typing your details each time.</p>
       </section>
       <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <article v-for="m in methods" :key="m.id" class="flex flex-col gap-4 rounded-[22px] border bg-card p-5" :class="m.is_default ? 'border-primary ring-1 ring-primary' : ''">
+        <article v-for="m in methods" :key="m.id" class="flex min-w-0 flex-col gap-4 rounded-[22px] border bg-card p-5" :class="m.is_default ? 'border-primary ring-1 ring-primary' : ''">
           <div class="flex items-start gap-3">
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><component :is="m.type === 'card' ? CreditCard : Smartphone" class="size-5" aria-hidden="true" /></span>
             <div class="min-w-0 flex-1">

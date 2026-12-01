@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TargetProject from '@/components/projects/TargetProject.vue'
+import { useProjects } from '@/lib/projects'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Check, Plus } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -37,7 +39,11 @@ const ready = computed(() => onboarding.value?.ready_for_service === true)
 const route = useRoute()
 const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle, network: String(route.query.network ?? '') })
 // The machine joins one of the region's networks, or (empty choice) the region's default network, made for it.
-const { data: networks } = useQuery({ queryKey: computed(() => ['networks', org.value, 'live']), queryFn: () => networkApi.networks(org.value, ALL_LIVE) })
+// It goes into the project you work in (the default one under "All projects"): that project's networks are offered.
+const { target } = useProjects(org)
+const projectId = computed(() => target.value?.id ?? '')
+const { data: networks } = useQuery({ queryKey: computed(() => ['networks', org.value, 'live', projectId.value]), queryFn: () => networkApi.networks(org.value, { ...ALL_LIVE, project_id: projectId.value }),
+  enabled: computed(() => !!projectId.value) })
 const networksHere = computed(() => (networks.value?.data ?? []).filter((n) => n.region.id === form.value.region && ['allocated', 'implemented'].includes(n.status)))
 const network = computed(() => networksHere.value.find((n) => n.id === form.value.network))
 watch(networksHere, (list) => {
@@ -87,9 +93,9 @@ const diskPrice = computed(() => (disk.value ? optionPrice(disk.value.prices) : 
 const diskOrder = computed(() => ({ boot_disk_gb: separateDisk.value ? bootGb.value : null, volumes: volumes.value }))
 
 const { data: estimate, isFetching: estimating } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, form.value.size, form.value.ipv4, form.value.cycle, regionImageId.value, form.value.network, form.value.region, diskOrder.value]),
+  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, regionImageId.value, form.value.network, form.value.region, diskOrder.value]),
   queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle,
-    network_id: form.value.network || null, region_id: form.value.region, ...diskOrder.value }),
+    network_id: form.value.network || null, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value }),
   enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
 })
@@ -111,7 +117,7 @@ async function create(): Promise<void> {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
       ssh_key_id: windows.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle,
-      network_id: form.value.network || null, ...diskOrder.value,
+      network_id: form.value.network || null, project_id: projectId.value || null, ...diskOrder.value,
     })
     queries.invalidateQueries({ queryKey: ['machines', org.value] })
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
@@ -266,7 +272,7 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
             <div class="flex flex-wrap gap-2">
               <Select v-model="form.key">
                 <SelectTrigger id="ssh-key" class="h-10 min-w-64 flex-1" :aria-invalid="!!errors.ssh_key_id"><SelectValue placeholder="Add a key first" /></SelectTrigger>
-                <SelectContent><SelectItem v-for="k in keys ?? []" :key="k.id" :value="k.id">{{ k.name }} ({{ k.type.replace('ssh-', '') }})</SelectItem></SelectContent>
+                <SelectContent empty="No SSH keys yet. Use “Add a new key”."><SelectItem v-for="k in keys ?? []" :key="k.id" :value="k.id">{{ k.name }} ({{ k.type.replace('ssh-', '') }})</SelectItem></SelectContent>
               </Select>
               <Button type="button" variant="outline" class="h-10" @click="adding = true"><Plus class="size-4" aria-hidden="true" />Add a new key</Button>
             </div>
@@ -285,6 +291,7 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
         <h2 class="text-[17px] font-bold">Summary</h2>
         <BillingCycleSwitch v-model="form.cycle" :cycles="cycles" />
         <dl class="flex flex-col gap-2.5 text-sm">
+          <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto text-right">{{ region?.name ?? '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Image</dt><dd class="ml-auto text-right">{{ image?.name ?? '—' }}</dd></div>
           <div class="flex gap-3">

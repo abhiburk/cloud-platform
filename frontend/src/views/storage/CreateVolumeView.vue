@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TargetProject from '@/components/projects/TargetProject.vue'
+import { useProjects } from '@/lib/projects'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -25,7 +27,11 @@ const queries = useQueryClient()
 const org = computed(() => auth.organization!.id)
 
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), staleTime: 5 * 60 * 1000 })
-const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value, 'live']), queryFn: () => computeApi.machines(org.value, ALL_LIVE) })
+// It goes into the project you work in (the default one under "All projects"): only its machines can take the volume.
+const { target } = useProjects(org)
+const projectId = computed(() => target.value?.id ?? '')
+const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value, 'live', projectId.value]), queryFn: () => computeApi.machines(org.value, { ...ALL_LIVE, project_id: projectId.value }),
+  enabled: computed(() => !!projectId.value) })
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
 const { data: volumes } = useQuery({ queryKey: computed(() => ['volumes', org.value, 'live']), queryFn: () => storageApi.volumes(org.value, { per_page: 1 }) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
@@ -56,7 +62,7 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, size_gb: size.value, billing_cycle: form.value.cycle, virtual_machine_id: form.value.machine || null })
+    const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, size_gb: size.value, billing_cycle: form.value.cycle, virtual_machine_id: form.value.machine || null, project_id: projectId.value || null })
     queries.invalidateQueries({ queryKey: ['volumes', org.value] })
     toast.success(`Creating ${volume.name}`, { description: form.value.machine ? 'It is attached as soon as it exists.' : 'Ready in a few seconds.' })
     await router.push(preselected ? { name: 'virtual-machines.show', params: { virtualMachine: preselected } } : { name: 'volumes.index' })
@@ -107,7 +113,7 @@ async function create(): Promise<void> {
           <FormField id="volume-machine" label="Attach to" :error="errors.virtual_machine_id">
             <Select v-model="form.machine">
               <SelectTrigger id="volume-machine" class="h-10 w-full"><SelectValue placeholder="Don't attach yet" /></SelectTrigger>
-              <SelectContent><SelectItem v-for="m in machinesHere" :key="m.id" :value="m.id">{{ m.name }}</SelectItem></SelectContent>
+              <SelectContent empty="No running or stopped machines in this region."><SelectItem v-for="m in machinesHere" :key="m.id" :value="m.id">{{ m.name }}</SelectItem></SelectContent>
             </Select>
           </FormField>
           <FormField id="volume-name" label="Name" :error="errors.name" hint="Lowercase letters, numbers and hyphens.">
@@ -120,6 +126,7 @@ async function create(): Promise<void> {
         <h2 class="text-[17px] font-bold">Summary</h2>
         <BillingCycleSwitch v-model="form.cycle" :cycles="cycles" />
         <dl class="flex flex-col gap-2.5 text-sm">
+          <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Size</dt><dd class="ml-auto font-mono">{{ size }} GB</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Per GB</dt><dd class="ml-auto font-mono">{{ estimate?.unit_price ? `${formatMoney(estimate.unit_price.amount.amount, estimate.unit_price.amount.currency)}/${unitShort[estimate.unit_price.unit]}` : '—' }}</dd></div>
         </dl>

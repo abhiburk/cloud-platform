@@ -14,6 +14,7 @@ use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Compute\Domain\ComputeLimit;
+use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -33,9 +34,10 @@ final readonly class VolumeController
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['virtual_machine_id' => ['nullable', 'uuid']]);
+        $request->validate(['virtual_machine_id' => ['nullable', 'uuid'], 'project_id' => ['nullable', 'uuid']]);
         $gone = ['deleted', 'failed'];
-        $page = FilteredPage::of($request, Volume::query()->where('organization_id', $organization->id)->with(['region', 'machine'])
+        $page = FilteredPage::of($request, Volume::query()->where('organization_id', $organization->id)->with(['region', 'machine', 'project'])
+            ->when($request->filled('project_id'), fn ($q) => $q->where('project_id', $request->string('project_id')->toString()))
             // A machine's own, including those on their way to it (still being created, then attached).
             ->when($request->filled('virtual_machine_id'), fn ($q) => $q->where(fn ($w) => $w->where('machine_id', $request->string('virtual_machine_id')->toString())
                 ->orWhere('attach_to_machine_id', $request->string('virtual_machine_id')->toString())))
@@ -57,7 +59,7 @@ final readonly class VolumeController
     public function store(VolumeRequest $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $volume = $this->volumes->create($organization, $this->user($request), $request->volume())->load(['region', 'machine']);
+        $volume = $this->volumes->create($organization, $this->user($request), [...$request->volume(), 'project_id' => $this->project($request, $organization)])->load(['region', 'machine']);
 
         return new JsonResponse(['data' => self::json($volume, $this->priced($organization, [$volume])[$volume->id] ?? null)], 201);
     }
@@ -130,7 +132,7 @@ final readonly class VolumeController
             'object' => 'volume', 'id' => $v->id, 'name' => $v->name, 'size_gb' => $v->size_gb, 'status' => $v->status->value, 'busy' => $v->status->isBusy(),
             'billing_cycle' => $v->billing_cycle, 'failure_message' => $v->failure_message,
             'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name],
-            'kind' => $v->kind, 'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
+            'kind' => $v->kind, 'project' => ['id' => $v->project_id, 'name' => $v->project->name], 'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
             'price' => $price, 'created_at' => $v->created_at->toIso8601ZuluString(), 'ready_at' => $v->ready_at?->toIso8601ZuluString(),
         ];
     }
@@ -174,5 +176,11 @@ final readonly class VolumeController
         $user = $request->user();
 
         return $user instanceof User ? $user : throw new \LogicException('Route requires a signed-in user.');
+    }
+
+    /** The project a request works in: the one given (`project_id`, the organization's), else the member's current, else the default. */
+    private function project(Request $request, Organization $organization): string
+    {
+        return app(Projects::class)->resolve($organization, $request->filled('project_id') ? $request->string('project_id')->toString() : null, Membership::of($request, $organization))->id;
     }
 }

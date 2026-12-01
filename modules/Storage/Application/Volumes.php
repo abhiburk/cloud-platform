@@ -48,13 +48,13 @@ final readonly class Volumes
     }
 
     /**
-     * @param  array{name: string, region_id: string, size_gb: int, billing_cycle: string, virtual_machine_id: string|null}  $input
+     * @param  array{name: string, region_id: string, size_gb: int, billing_cycle: string, virtual_machine_id: string|null, project_id: string}  $input
      */
     public function create(Organization $organization, User $user, array $input, bool $prechecked = false): Volume
     {
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
-        $machine = $input['virtual_machine_id'] === null ? null : $this->attachable($organization->id, $input['virtual_machine_id'], $region->id);
+        $machine = $input['virtual_machine_id'] === null ? null : $this->attachable($organization->id, $input['virtual_machine_id'], $region->id, $input['project_id']);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $price = $this->price($profile, $input['size_gb'], $cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "Volumes are not offered {$cycle->label()} right now."]);
         if (! $prechecked) {   // ordered with a machine: the wallet and the limit were checked with that order
@@ -69,12 +69,12 @@ final readonly class Volumes
             if ($used > $limit && ! $prechecked) {
                 throw ValidationException::withMessages(['size_gb' => "This would use {$used} of your {$limit} GB of volume storage. Choose a smaller size, or ask us to raise the limit."]);
             }
-            if ($live->contains(fn (Volume $v): bool => $v->name === $input['name'])) {
-                throw ValidationException::withMessages(['name' => 'You already have a volume with this name.']);
+            if ($live->contains(fn (Volume $v): bool => $v->name === $input['name'] && $v->project_id === $input['project_id'])) {
+                throw ValidationException::withMessages(['name' => 'This project already has a volume with this name.']);
             }
 
             return Volume::query()->create([
-                'organization_id' => $organization->id, 'name' => $input['name'], 'region_id' => $region->id, 'size_gb' => $input['size_gb'],
+                'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'size_gb' => $input['size_gb'],
                 'billing_cycle' => $cycle->value, 'price_reference' => $price->toArray(), 'status' => VolumeStatus::Creating, 'pending_operation' => 'create',
                 'attach_to_machine_id' => $machine?->id, 'created_by' => $user->id,
             ]);
@@ -97,7 +97,7 @@ final readonly class Volumes
         if ($volume->status !== VolumeStatus::Available) {
             throw new ConflictHttpException("This volume is {$volume->status->value}; it can be attached once it is available.");
         }
-        $machine = $this->attachable($volume->organization_id, $machineId, $volume->region_id);
+        $machine = $this->attachable($volume->organization_id, $machineId, $volume->region_id, $volume->project_id);
 
         return $this->start($volume, 'attach', fn () => $this->provider->attachVolume((string) $volume->provider_volume_id, (string) $machine->provider_vm_id), VolumeStatus::Attaching, ['attach_to_machine_id' => $machine->id]);
     }
@@ -180,12 +180,12 @@ final readonly class Volumes
         }
     }
 
-    /** A machine of the organization that can take a volume in this region: running or stopped there. */
-    private function attachable(string $organizationId, string $machineId, string $regionId): Machine
+    /** A machine that can take a volume: the same project and region, running or stopped. */
+    private function attachable(string $organizationId, string $machineId, string $regionId, string $projectId): Machine
     {
         $machine = Machine::query()->where('organization_id', $organizationId)->find($machineId);
-        if ($machine === null || $machine->region_id !== $regionId || ! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true)) {
-            throw ValidationException::withMessages(['virtual_machine_id' => 'Choose a running or stopped machine in the volume\'s region.']);
+        if ($machine === null || $machine->region_id !== $regionId || $machine->project_id !== $projectId || ! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true)) {
+            throw ValidationException::withMessages(['virtual_machine_id' => 'Choose a running or stopped machine in the volume\'s project and region.']);
         }
 
         return $machine;
@@ -275,7 +275,7 @@ final readonly class Volumes
                 $profile = BillingProfile::query()->where('organization_id', $volume->organization_id)->firstOrFail();
                 $reference = $volume->price_reference;
                 $this->billing->register($profile, 'storage.volume', $volume->id, $reference['offering'], "{$volume->name} ({$volume->size_gb} GB)", $readyAt,
-                    [], $reference['billing_cycle'], $reference['quantity'] ?? (string) $volume->size_gb);
+                    ['project_id' => $volume->project_id, 'project' => (string) $volume->project->name], $reference['billing_cycle'], $reference['quantity'] ?? (string) $volume->size_gb);
                 $volume->forceFill(['billed_at' => now(), 'billed_size_gb' => $volume->size_gb])->save();
             }
             if ($grew) {

@@ -102,6 +102,7 @@ async function confirmed(): Promise<void> {
       v-model:open="attachOpen"
       :org="org"
       :region-id="volume.region.id"
+      :project-id="volume.project.id"
       :title="`Attach ${volume.name}`"
       description="It appears as a new disk on the machine. Format and mount it the first time you use it."
       confirm="Attach"

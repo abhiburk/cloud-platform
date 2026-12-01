@@ -10,12 +10,15 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
+use Modules\Organizations\Domain\Project;
 
 /**
  * An organization's isolated guest network, and where it stands with the provider and with CloudBill.
  *
  * @property string $id
  * @property string $organization_id
+ * @property string $project_id
+ * @property-read Project $project
  * @property string $name
  * @property string $region_id
  * @property string $offering_id
@@ -61,5 +64,11 @@ class Network extends Model
     public function offering(): BelongsTo
     {
         return $this->belongsTo(NetworkOffering::class, 'offering_id');
+    }
+
+    /** @return BelongsTo<Project, $this> */
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
     }
 }

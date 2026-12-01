@@ -12,12 +12,15 @@ use Illuminate\Http\Request;
 
 /**
  * One page of a resource list with its status filter: `?status=` (one of the list's filters), `?page=`, `?per_page=`
- * (20 by default, up to 100), plus how many records each filter holds (the tab counts).
+ * (10 by default, up to 100), plus how many records each filter holds (the tab counts).
  *
  * @template TModel of Model
  */
 final readonly class FilteredPage
 {
+    /** Rows per page in every list of the portal unless asked otherwise (`per_page`, up to 100). */
+    public const int PER_PAGE = 10;
+
     /**
      * @param  Collection<int, TModel>  $items
      * @param  array{page: int, per_page: int, total: int, last_page: int, status: string, counts: array<string, int>}  $meta
@@ -45,7 +48,7 @@ final readonly class FilteredPage
         }, $filters);
         $page = clone $query;
         $filters[$status]($page);
-        $paginator = $page->paginate(perPage: $request->integer('per_page', 20) ?: 20, page: $request->integer('page', 1) ?: 1);
+        $paginator = $page->paginate(perPage: $request->integer('per_page', self::PER_PAGE) ?: self::PER_PAGE, page: $request->integer('page', 1) ?: 1);
 
         /** @var Collection<int, T> $items */
         $items = new Collection($paginator->items());

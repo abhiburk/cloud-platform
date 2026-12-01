@@ -192,7 +192,7 @@ it('keeps to the organization\'s limits and only builds when CloudBill says the 
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'a', 'size_id' => Size::query()->where('code', 'standard')->value('id')]))->assertCreated();   // 4 vCPU
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'b', 'size_id' => Size::query()->where('code', 'performance')->value('id')]))
         ->assertUnprocessable()->assertJsonValidationErrors(['size_id' => '12 of your 6 vCPUs']);
-    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'a']))->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already have a machine']);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'a']))->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already has a machine']);
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'b']))->assertCreated();
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'c']))->assertUnprocessable()->assertJsonValidationErrors(['size_id' => 'up to 2 machines']);
     $this->getJson("{$this->base}/virtual-machines")->assertJsonPath('limits.machines', 2)->assertJsonPath('limits.vcpus', 5);
@@ -394,7 +394,7 @@ it('creates networks with a private range of their own, and bills one only once 
     foreach (['8.8.8.0/24', '10.0.0.0/8', '10.1.1.0/29', 'banana'] as $bad) {
         $this->postJson("{$this->base}/networks", ['name' => 'bad', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => $bad])->assertUnprocessable()->assertJsonValidationErrors('cidr');
     }
-    $this->postJson("{$this->base}/networks", ['name' => 'backend-prod', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already have']);
+    $this->postJson("{$this->base}/networks", ['name' => 'backend-prod', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already has']);
     expect(collect($this->sent)->contains(fn (Request $r) => str_ends_with($r->url(), '/resources')))->toBeFalse();   // nothing running: not billed
 
     $machine = $this->postJson("{$this->base}/virtual-machines", order(['network_id' => $network['id'], 'public_ipv4' => false]))->assertCreated()->json('data');
@@ -460,6 +460,7 @@ it('pages resource lists with a status filter and counts for every filter', func
         ->and(array_column($first['data'], 'name'))->toBe(['web-03', 'web-02']);   // newest first
     $this->getJson("{$this->base}/virtual-machines?per_page=2&page=2")->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'web-01');
     $this->getJson("{$this->base}/virtual-machines?status=stopped")->assertJsonCount(0, 'data')->assertJsonPath('limits.machines', 3);
+    $this->getJson("{$this->base}/virtual-machines")->assertJsonPath('meta.per_page', 10);   // the portal's default
     $this->getJson("{$this->base}/virtual-machines?status=nope")->assertUnprocessable()->assertJsonValidationErrors('status');
     $this->getJson("{$this->base}/virtual-machines?per_page=500")->assertUnprocessable();
     $this->getJson("{$this->base}/networks?status=active")->assertOk()->assertJsonPath('meta.counts.active', 1);
@@ -580,4 +581,53 @@ it('keeps machines whose size includes the disk on that size', function (): void
     $this->travel(9)->seconds();
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => Size::query()->where('code', 'standard')->value('id')])
         ->assertConflict()->assertJsonPath('message', fn (string $m) => str_contains($m, 'keeps that size'));
+});
+
+it('groups resources in projects: a default one, the current one for new resources, names and networks per project', function (): void {
+    $projects = $this->getJson("{$this->base}/projects")->assertOk()->json();
+    expect($projects['data'])->toHaveCount(1)->and($projects['data'][0])->toMatchArray(['name' => 'Default', 'is_default' => true]);
+    $default = $projects['data'][0]['id'];
+
+    $shop = $this->postJson("{$this->base}/projects", ['name' => 'Shop', 'icon' => 'shopping-cart', 'color' => 'violet'])->assertCreated()->json('data');
+    $this->postJson("{$this->base}/projects", ['name' => 'shop'])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already have a project']);
+    $this->postJson("{$this->base}/projects", ['name' => 'X', 'icon' => 'skull'])->assertUnprocessable()->assertJsonValidationErrors('icon');
+    $this->patchJson("{$this->base}/projects/{$shop['id']}", ['description' => 'The web shop', 'purpose' => 'production'])->assertOk()
+        ->assertJsonPath('data.description', 'The web shop')->assertJsonPath('data.purpose', 'production');
+    $this->patchJson("{$this->base}/projects/{$shop['id']}", ['purpose' => 'fun'])->assertUnprocessable()->assertJsonValidationErrors('purpose');
+
+    // Working in Shop: a new machine goes there, with Shop's own default network.
+    $this->putJson("{$this->base}/current-project", ['project_id' => $shop['id']])->assertOk();
+    $inShop = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->assertJsonPath('data.project.name', 'Shop')->json('data');
+    // The same name in another project is fine; and a machine can't use another project's network.
+    $inDefault = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false, 'project_id' => $default]))->assertCreated()->json('data');
+    expect($inDefault['network']['id'])->not->toBe($inShop['network']['id'])->and($inDefault['network']['name'])->toBe($inShop['network']['name']);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02', 'public_ipv4' => false, 'project_id' => $default, 'network_id' => $inShop['network']['id']]))
+        ->assertUnprocessable()->assertJsonValidationErrors(['network_id' => "this project's networks"]);
+
+    $this->getJson("{$this->base}/virtual-machines?project_id={$shop['id']}")->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $inShop['id']);
+    $this->getJson("{$this->base}/virtual-machines")->assertJsonCount(2, 'data');   // all projects
+    $this->getJson("{$this->base}/projects/{$shop['id']}")->assertJsonPath('data.resources', ['machines' => 1, 'volumes' => 0, 'networks' => 1]);
+
+    // A project with resources, or the default one, stays.
+    $this->deleteJson("{$this->base}/projects/{$shop['id']}")->assertConflict()->assertJsonPath('message', 'The project still has 2 resources. Destroy or delete them first.');
+    $this->deleteJson("{$this->base}/projects/{$default}")->assertConflict();
+    $empty = $this->postJson("{$this->base}/projects", ['name' => 'Scratch'])->json('data.id');
+    $this->deleteJson("{$this->base}/projects/{$empty}")->assertNoContent();
+
+    // CloudBill learns the project of what it bills.
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$inShop['id']}");
+    $registered = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_id'] === $inShop['id']);
+    expect($registered['metadata'])->toMatchArray(['project_id' => $shop['id'], 'project' => 'Shop']);
+});
+
+it('keeps projects to the organization and their changes to the right roles', function (): void {
+    $member = User::factory()->create()->fresh();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'billing']);
+    $this->actingAs($member)->postJson("{$this->base}/projects", ['name' => 'Nope'])->assertForbidden();
+    $this->actingAs($member)->getJson("{$this->base}/projects")->assertOk();
+    $other = $this->actingAs(User::factory()->create()->fresh())->postJson('/api/v1/organizations', ['name' => 'Other'])->json('data.id');
+    $foreign = $this->getJson("/api/v1/organizations/{$other}/projects")->json('data.0.id');
+    $this->actingAs($this->owner)->putJson("{$this->base}/current-project", ['project_id' => $foreign])->assertNotFound();
+    $this->actingAs($this->owner)->postJson("{$this->base}/virtual-machines", order(['project_id' => $foreign]))->assertUnprocessable()->assertJsonValidationErrors('project_id');
 });

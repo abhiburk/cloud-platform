@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { dateText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { KeyRound, Plus, Trash2 } from 'lucide-vue-next'
@@ -45,13 +46,12 @@ async function remove(): Promise<void> {
 
 <template>
   <div class="flex flex-col gap-6">
-    <div class="flex flex-wrap items-end gap-3">
-      <div class="mr-auto">
-        <h1 class="text-[26px] font-bold tracking-tight">SSH keys</h1>
-        <p class="mt-1 text-muted-foreground">Public keys you can put on new machines to sign in without a password.</p>
-      </div>
-      <Button v-if="canManage" class="h-11 px-5" @click="adding = true"><Plus class="size-4" aria-hidden="true" />Add SSH key</Button>
-    </div>
+    <PageHeader title="SSH keys">
+      <template #description><span>Public keys you can put on new machines to sign in without a password.</span></template>
+      <template #actions>
+        <Button v-if="canManage" class="h-10 px-3 sm:h-11 sm:px-5" @click="adding = true"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Add SSH key</span><span class="sm:hidden">Add</span></Button>
+      </template>
+    </PageHeader>
 
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!keys" class="h-40 w-full rounded-[22px]" />

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Modules\Billing\Application;
 
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 
@@ -22,7 +24,8 @@ final readonly class Spend
 
     /**
      * @return array{as_of: string|null, currency: string, total: array{amount: string, currency: string}, other: array{amount: string, currency: string},
-     *     resources: list<array{kind: string, id: string, name: string|null, amount: array{amount: string, currency: string}, parts: list<array{part: string, amount: string}>}>}
+     *     resources: list<array{kind: string, id: string, name: string|null, project_id: string|null, amount: array{amount: string, currency: string}, parts: list<array{part: string, amount: string}>}>,
+     *     projects: list<array{id: string, name: string, amount: array{amount: string, currency: string}}>}
      */
     public function of(BillingProfile $profile): array
     {
@@ -52,13 +55,37 @@ final readonly class Spend
                 $grouped[$key]['name'] = is_string($r['display_name'] ?? null) ? $r['display_name'] : null;
             }
         }
-        $resources = array_values(array_map(static fn (array $g): array => ['kind' => $g['kind'], 'id' => $g['id'], 'name' => $g['name'],
-            'amount' => ['amount' => $g['total'], 'currency' => $currency], 'parts' => $g['parts']], $grouped));
+        // Each resource's project, and the totals per project (resources of a deleted project count as "other").
+        // shortcut: reads the resource tables directly; move behind contracts if those modules leave this database.
+        $projectOf = [];
+        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks'] as $kind => $table) {
+            $ids = array_values(array_filter(array_map(static fn (array $g): string => (string) $g['id'], array_filter($grouped, static fn (array $g): bool => $g['kind'] === $kind)),
+                Str::isUuid(...)));   // CloudBill's references are opaque: only ours are ids
+            foreach ($ids === [] ? [] : DB::table($table)->whereIn('id', $ids)->pluck('project_id', 'id')->all() as $id => $project) {
+                $projectOf["{$kind}:{$id}"] = (string) $project;
+            }
+        }
+        $resources = [];
+        $byProject = [];
+        foreach ($grouped as $key => $g) {
+            $project = $projectOf[$key] ?? null;
+            $resources[] = ['kind' => $g['kind'], 'id' => $g['id'], 'name' => $g['name'], 'project_id' => $project,
+                'amount' => ['amount' => $g['total'], 'currency' => $currency], 'parts' => $g['parts']];
+            if ($project !== null) {
+                $byProject[$project] = bcadd($byProject[$project] ?? '0', $g['total'], 2);
+            }
+        }
         usort($resources, static fn (array $a, array $b): int => bccomp($b['amount']['amount'], $a['amount']['amount'], 2));
+        $names = $byProject === [] ? [] : DB::table('projects')->whereIn('id', array_keys($byProject))->pluck('name', 'id')->all();
+        $projects = [];
+        foreach ($byProject as $id => $amount) {
+            $projects[] = ['id' => $id, 'name' => (string) ($names[$id] ?? ''), 'amount' => ['amount' => $amount, 'currency' => $currency]];
+        }
+        usort($projects, static fn (array $a, array $b): int => bccomp($b['amount']['amount'], $a['amount']['amount'], 2));
 
         return ['as_of' => is_string($data['as_of'] ?? null) ? $data['as_of'] : null, 'currency' => $currency,
             'total' => ['amount' => bcadd(self::decimal($data['total']['amount'] ?? null), '0', 2), 'currency' => $currency],
-            'other' => ['amount' => bcadd(self::decimal($data['other']['amount'] ?? null), '0', 2), 'currency' => $currency], 'resources' => $resources];
+            'other' => ['amount' => bcadd(self::decimal($data['other']['amount'] ?? null), '0', 2), 'currency' => $currency], 'resources' => $resources, 'projects' => $projects];
     }
 
     /** @return numeric-string */

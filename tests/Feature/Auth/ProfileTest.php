@@ -27,6 +27,9 @@ it('keeps a time zone, country and mobile on the profile', function (): void {
     $this->actingAs($this->user)->getJson('/api/v1/me')->assertJsonPath('data.timezone', null);   // the browser's until chosen
     $this->actingAs($this->user)->patchJson('/api/v1/me', ['timezone' => 'Asia/Kolkata', 'country_code' => 'de', 'mobile' => null], $this->spa)
         ->assertOk()->assertJsonPath('data.timezone', 'Asia/Kolkata')->assertJsonPath('data.country_code', 'DE')->assertJsonPath('data.mobile', null);
+    $this->actingAs($this->user)->patchJson('/api/v1/me', ['preferences' => ['hide_getting_started' => true]], $this->spa)->assertOk()->assertJsonPath('data.preferences.hide_getting_started', true)
+        ->assertJsonPath('data.timezone', 'Asia/Kolkata');   // other fields untouched
+    $this->actingAs($this->user)->patchJson('/api/v1/me', ['preferences' => ['anything' => true]], $this->spa)->assertUnprocessable();
     $this->actingAs($this->user)->patchJson('/api/v1/me', ['timezone' => 'Mars/Olympus'], $this->spa)->assertUnprocessable()->assertJsonValidationErrors('timezone');
     $this->actingAs($this->user)->patchJson('/api/v1/me', ['country_code' => 'IN', 'mobile' => null], $this->spa)->assertUnprocessable()->assertJsonValidationErrors('mobile');
 });

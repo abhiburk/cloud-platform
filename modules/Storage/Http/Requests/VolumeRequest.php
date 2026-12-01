@@ -18,6 +18,7 @@ final class VolumeRequest extends FormRequest
             'region_id' => ['required', 'uuid'],
             'size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB],
             'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            'project_id' => ['nullable', 'uuid'],
             'virtual_machine_id' => ['nullable', 'uuid'],
         ];
     }

@@ -26,6 +26,7 @@ final class MachineJson
             'size' => ['id' => $m->size->id, 'code' => $m->size->code, 'name' => $m->size->name, 'cpu' => $m->size->cpu, 'memory_mb' => $m->size->memory_mb, 'disk_gb' => $m->size->disk_gb],
             // The boot disk: chosen with the machine (billed as a volume), or included in an older size.
             'boot_disk_gb' => $m->boot_disk_gb ?? $m->size->disk_gb, 'boot_disk_separate' => $m->boot_disk_gb !== null,
+            'project' => ['id' => $m->project_id, 'name' => $m->project->name],
             'network' => ($n = $m->network_id === null ? null : Network::query()->whereKey($m->network_id)->first()) === null ? null : ['id' => $n->id, 'name' => $n->name, 'cidr' => $n->cidr],
             'billing_cycle' => $m->billing_cycle, 'billing_change_pending' => $m->pending_billing_change !== null, 'licence_name' => $m->licence_name,
             'public_ipv4' => $m->public_ipv4, 'public_ip' => $m->public_ip, 'private_ip' => $m->private_ip, 'ssh_key_name' => $m->ssh_key_name,

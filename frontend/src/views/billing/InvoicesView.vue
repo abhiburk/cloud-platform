@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -35,10 +36,9 @@ const tabs = [{ value: 'all' as const, label: 'All' }, { value: 'open' as const,
 
 <template>
   <div class="flex flex-col gap-6">
-    <div>
-      <h1 class="text-[26px] font-bold tracking-tight">Invoices</h1>
-      <p class="mt-1 text-muted-foreground">Tax invoices for what you used, newest first. Corrections come as credit notes on the invoice.</p>
-    </div>
+    <PageHeader title="Invoices">
+      <template #description>Tax invoices for what you used, newest first. Corrections come as credit notes on the invoice.</template>
+    </PageHeader>
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>
     <template v-else>
       <FilterTabs v-model="filter" :options="tabs" label="Filter invoices" />

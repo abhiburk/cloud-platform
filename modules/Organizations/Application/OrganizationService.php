@@ -30,7 +30,8 @@ final class OrganizationService
         return DB::transaction(function () use ($user, $name): Organization {
             $organization = Organization::query()->create(['name' => $name, 'created_by' => $user->id]);
             $organization->forceFill(['account_number' => app(AccountNumbers::class)->next()])->save();
-            $organization->members()->create(['user_id' => $user->id, 'role' => Role::Owner]);
+            $project = app(Projects::class)->defaultFor($organization, $user->id);
+            $organization->members()->create(['user_id' => $user->id, 'role' => Role::Owner])->forceFill(['current_project_id' => $project->id])->save();
             $user->forceFill(['current_organization_id' => $organization->id])->save();
 
             return $organization;

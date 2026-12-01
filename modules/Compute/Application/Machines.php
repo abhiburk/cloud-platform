@@ -54,7 +54,7 @@ final readonly class Machines
     public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks) {}
 
     /**
-     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>}  $input
+     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string}  $input
      * @return array{0: Machine, 1: string|null} the machine, and the Windows Administrator password (shown once, never stored)
      */
     public function create(Organization $organization, User $user, array $input): array
@@ -75,8 +75,8 @@ final readonly class Machines
         $diskPrices = array_map(fn (int $gb): PriceReference => $this->diskPrice($profile, $gb, $cycle), $bootGb === null ? $volumes : [$bootGb, ...$volumes]);
         $bootPrice = $bootGb === null ? null : $diskPrices[0];
         // Every machine joins a network (CloudStack advanced zone): the one chosen, or the region's default one.
-        $network = $input['network_id'] === null ? null : (Network::query()->where('organization_id', $organization->id)->where('region_id', $region->id)
-            ->whereIn('status', ['allocated', 'implemented'])->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => 'Choose one of your networks in this region.']));
+        $network = $input['network_id'] === null ? null : (Network::query()->where('organization_id', $organization->id)->where('project_id', $input['project_id'])->where('region_id', $region->id)
+            ->whereIn('status', ['allocated', 'implemented'])->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => 'Choose one of this project\'s networks in this region.']));
         $key = $input['ssh_key_id'] === null ? null : (SshKey::query()->where('organization_id', $organization->id)->find($input['ssh_key_id'])
             ?? throw ValidationException::withMessages(['ssh_key_id' => 'Choose one of your SSH keys.']));
         $windows = $image->os_family === 'windows';
@@ -84,10 +84,10 @@ final readonly class Machines
             throw ValidationException::withMessages(['ssh_key_id' => 'Choose an SSH key: it is how you sign in to a Linux machine.']);
         }
         // A network this machine will implement (new, or never used) starts billing with it: part of the order.
-        $networkPrice = $network === null ? $this->networks->defaultPrice($organization, $region, $cycle)
+        $networkPrice = $network === null ? $this->networks->defaultPrice($organization, $region, $cycle, $input['project_id'])
             : ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null);
         $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices])), $cycle === BillingCycle::Hourly ? null : $cycle->unit());
-        $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle);
+        $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle, $input['project_id']);
 
         $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $network, $bootGb, $bootPrice, $volumes): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
@@ -101,8 +101,8 @@ final readonly class Machines
             if ($vcpus > $limits['max_vcpus']) {
                 throw ValidationException::withMessages(['size_id' => "This would use {$vcpus} of your {$limits['max_vcpus']} vCPUs. Choose a smaller size, or ask us to raise the limit."]);
             }
-            if ($live->contains(fn (Machine $m): bool => $m->name === $input['name'])) {
-                throw ValidationException::withMessages(['name' => 'You already have a machine with this name.']);
+            if ($live->contains(fn (Machine $m): bool => $m->name === $input['name'] && $m->project_id === $input['project_id'])) {
+                throw ValidationException::withMessages(['name' => 'This project already has a machine with this name.']);
             }
             // Boot disks and volumes share the organization's storage limit.
             $storage = (int) Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', ['deleted', 'failed'])->sum('size_gb')
@@ -112,7 +112,7 @@ final readonly class Machines
                 throw ValidationException::withMessages(['boot_disk_gb' => "This would use {$storage} of your {$limits['max_volume_gb']} GB of disk storage. Choose smaller disks, or ask us to raise the limit."]);
             }
             $machine = Machine::query()->create([
-                'organization_id' => $organization->id, 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
+                'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
                 'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'public_ipv4' => $input['public_ipv4'], 'billing_cycle' => $cycle->value, 'network_id' => $network->id,
                 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
                 'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice), 'licence_name' => $image->licence?->name,
@@ -146,7 +146,7 @@ final readonly class Machines
      * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null}
      */
     public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, ?Network $network = null, ?Region $region = null,
-        ?int $bootDiskGb = null, array $volumes = []): array
+        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null): array
     {
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         if ($profile === null || ! $profile->isSetUp()) {
@@ -158,7 +158,7 @@ final readonly class Machines
         }
         // The network's price joins when this machine would implement it (a new default network, or one never used).
         $networkPrice = $network !== null ? ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null)
-            : ($region === null ? null : $this->networks->defaultPrice($organization, $region, $cycle));
+            : ($region === null || $projectId === null ? null : $this->networks->defaultPrice($organization, $region, $cycle, $projectId));
         if ($networkPrice !== null) {
             $references[] = $networkPrice;
         }
@@ -421,7 +421,8 @@ final readonly class Machines
                 $names = ['compute.instance' => $machine->name, 'network.ip_address' => "{$machine->name} public IPv4", 'license.os' => "{$machine->name} ".($machine->licence_name ?? 'licence')];
                 foreach (self::resources($machine) as [$type, $reference]) {
                     $this->billing->register($profile, $type, $machine->id, $reference['offering'], $names[$type], $runningSince,
-                        $type === 'compute.instance' ? ['region' => $machine->region->code, 'size' => $machine->size->code] : [], $reference['billing_cycle'], $reference['quantity'] ?? '1');
+                        [...($type === 'compute.instance' ? ['region' => $machine->region->code, 'size' => $machine->size->code] : []),
+                            'project_id' => $machine->project_id, 'project' => (string) $machine->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1');
                 }
                 $machine->forceFill(['billed_at' => now()])->save();
             }

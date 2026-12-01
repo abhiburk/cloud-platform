@@ -26,6 +26,8 @@ export interface User {
   /** Null: dates show in the browser's time zone. */
   timezone: string | null
   avatar_url: string | null
+  /** Small portal preferences that follow the user to every device. */
+  preferences: { hide_getting_started?: boolean }
   two_factor_enabled: boolean
   current_organization: Organization | null
   organization_count: number

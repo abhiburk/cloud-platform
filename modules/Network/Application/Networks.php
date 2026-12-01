@@ -35,7 +35,7 @@ final readonly class Networks
 {
     public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering) {}
 
-    /** @param  array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string}  $input */
+    /** @param  array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string, project_id: string}  $input */
     public function create(Organization $organization, User $user, array $input): Network
     {
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
@@ -52,12 +52,14 @@ final readonly class Networks
             if ($live->count() + 1 > $limit) {
                 throw ValidationException::withMessages(['name' => "Your organization can have up to {$limit} networks. Delete one, or ask us to raise the limit."]);
             }
-            if ($live->contains(fn (Network $n): bool => $n->name === $input['name'])) {
-                throw ValidationException::withMessages(['name' => 'You already have a network with this name.']);
+            // Names, and private ranges in a region, are the project's own (each project's networks have their own routers).
+            $mine = $live->where('project_id', $input['project_id']);
+            if ($mine->contains(fn (Network $n): bool => $n->name === $input['name'])) {
+                throw ValidationException::withMessages(['name' => 'This project already has a network with this name.']);
             }
-            $cidr = $input['cidr'] ?? self::suggestCidr(array_values(array_map(strval(...), $live->where('region_id', $region->id)->pluck('cidr')->all())));
+            $cidr = $input['cidr'] ?? self::suggestCidr(array_values(array_map(strval(...), $mine->where('region_id', $region->id)->pluck('cidr')->all())));
             $range = Cidr::parse($cidr) ?? throw ValidationException::withMessages(['cidr' => 'Use a private range (10.x, 172.16–31.x or 192.168.x) from /16 to /28, like 10.1.2.0/24.']);
-            foreach ($live->where('region_id', $region->id) as $other) {
+            foreach ($mine->where('region_id', $region->id) as $other) {
                 if (Cidr::overlaps($range, Cidr::parse($other->cidr))) {
                     throw ValidationException::withMessages(['cidr' => "It overlaps {$other->name} ({$other->cidr}). Choose another range."]);
                 }
@@ -69,7 +71,7 @@ final readonly class Networks
             }
 
             return Network::query()->create([
-                'organization_id' => $organization->id, 'name' => $input['name'], 'region_id' => $region->id, 'offering_id' => $offering->id,
+                'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'offering_id' => $offering->id,
                 'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => $cycle->value, 'price_reference' => $price->toArray(),
                 'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
             ]);
@@ -77,29 +79,29 @@ final readonly class Networks
     }
 
     /**
-     * The organization's default network in a region, created when a first machine needs one ("default-<region>",
+     * A project's default network in a region, created when a first machine there needs one ("default-<region>",
      * the first offered network type, billed like the machine).
      */
-    public function defaultFor(Organization $organization, User $user, Region $region, BillingCycle $cycle): Network
+    public function defaultFor(Organization $organization, User $user, Region $region, BillingCycle $cycle, string $projectId): Network
     {
         $name = 'default-'.$region->code;
-        $existing = Network::query()->where('organization_id', $organization->id)->where('region_id', $region->id)->where('name', $name)->where('status', '!=', 'deleted')->first();
+        $existing = Network::query()->where('project_id', $projectId)->where('region_id', $region->id)->where('name', $name)->where('status', '!=', 'deleted')->first();
         if ($existing !== null) {
             return $existing;
         }
         $offering = NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get()->first(fn (NetworkOffering $o): bool => $o->reference($cycle) !== null)
             ?? throw ValidationException::withMessages(['network_id' => 'Networks are not offered right now.']);
 
-        return $this->create($organization, $user, ['name' => $name, 'region_id' => $region->id, 'offering_id' => $offering->id, 'cidr' => null, 'billing_cycle' => $cycle->value]);
+        return $this->create($organization, $user, ['name' => $name, 'region_id' => $region->id, 'offering_id' => $offering->id, 'cidr' => null, 'billing_cycle' => $cycle->value, 'project_id' => $projectId]);
     }
 
     /**
      * The price a new default network would have in a region (null when the region already has a used default network,
      * since it then costs nothing more).
      */
-    public function defaultPrice(Organization $organization, Region $region, BillingCycle $cycle): ?PriceReference
+    public function defaultPrice(Organization $organization, Region $region, BillingCycle $cycle, string $projectId): ?PriceReference
     {
-        $existing = Network::query()->where('organization_id', $organization->id)->where('region_id', $region->id)->where('name', 'default-'.$region->code)->where('status', '!=', 'deleted')->first();
+        $existing = Network::query()->where('organization_id', $organization->id)->where('project_id', $projectId)->where('region_id', $region->id)->where('name', 'default-'.$region->code)->where('status', '!=', 'deleted')->first();
         if ($existing !== null) {
             return $existing->status === NetworkStatus::Allocated ? PriceReference::fromArray($existing->price_reference) : null;
         }
@@ -179,7 +181,7 @@ final readonly class Networks
                 $profile = BillingProfile::query()->where('organization_id', $network->organization_id)->firstOrFail();
                 $reference = $network->price_reference;
                 $this->billing->register($profile, 'network.network', $network->id, $reference['offering'], "Network {$network->name}", $implementedAt,
-                    ['cidr' => $network->cidr], $reference['billing_cycle'], $reference['quantity'] ?? '1');
+                    ['cidr' => $network->cidr, 'project_id' => $network->project_id, 'project' => (string) $network->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1');
                 $network->forceFill(['billed_at' => now()])->save();
             }
             if ($network->status === NetworkStatus::Deleted && $network->billed_at !== null && $network->billing_ended_at === null) {

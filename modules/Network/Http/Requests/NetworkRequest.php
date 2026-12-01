@@ -18,6 +18,7 @@ final class NetworkRequest extends FormRequest
             'offering_id' => ['required', 'uuid'],
             'cidr' => ['nullable', 'string', 'max:18'],
             'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            'project_id' => ['nullable', 'uuid'],
         ];
     }
 

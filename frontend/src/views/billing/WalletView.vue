@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { dateTimeText } from '@/lib/dates'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
@@ -28,10 +29,9 @@ const when = dateTimeText
 
 <template>
   <div class="flex flex-col gap-6">
-    <div>
-      <h1 class="text-[26px] font-bold tracking-tight">Wallet</h1>
-      <p class="mt-1 text-muted-foreground">Funds you added and what your services used, hour by hour.</p>
-    </div>
+    <PageHeader title="Wallet">
+      <template #description>Funds you added and what your services used, hour by hour.</template>
+    </PageHeader>
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>
     <template v-else>
       <BalanceCard />

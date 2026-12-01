@@ -21,6 +21,7 @@ use Modules\Compute\Domain\Machine;
 use Modules\Compute\Http\MachineJson;
 use Modules\Compute\Http\Requests\MachineRequest;
 use Modules\Network\Domain\Network;
+use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -38,7 +39,9 @@ final readonly class MachineController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $gone = ['destroyed', 'failed'];
-        $page = FilteredPage::of($request, Machine::query()->where('organization_id', $organization->id)->with(['region', 'image', 'size'])
+        $request->validate(['project_id' => ['nullable', 'uuid']]);
+        $page = FilteredPage::of($request, Machine::query()->where('organization_id', $organization->id)->with(['region', 'image', 'size', 'project'])
+            ->when($request->filled('project_id'), fn ($q) => $q->where('project_id', $request->string('project_id')->toString()))
             ->where(fn ($q) => $q->whereNotIn('status', $gone)->orWhere('updated_at', '>', now()->subDays(7)))->latest()->orderByDesc('id'), [
                 'live' => fn ($q) => $q->whereNotIn('status', $gone),
                 'running' => fn ($q) => $q->whereNotIn('status', [...$gone, 'stopped']),
@@ -58,7 +61,7 @@ final readonly class MachineController
     public function store(MachineRequest $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        [$machine, $password] = $this->machines->create($organization, $this->user($request), $request->machine());
+        [$machine, $password] = $this->machines->create($organization, $this->user($request), [...$request->machine(), 'project_id' => $this->project($request, $organization)]);
         $machine->load(['region', 'image', 'size']);
 
         // A Windows machine's Administrator password: in this answer only, never stored or shown again.
@@ -102,7 +105,7 @@ final readonly class MachineController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_id' => ['required', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+        $request->validate(['size_id' => ['required', 'uuid'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
             'network_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
             'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000']]);
         $size = Size::query()->offered()->find($request->string('size_id')->toString()) ?? throw new NotFoundHttpException;
@@ -111,7 +114,7 @@ final readonly class MachineController
         $network = $request->filled('network_id') ? Network::query()->where('organization_id', $organization->id)->find($request->string('network_id')->toString()) : null;
         $region = $request->filled('region_id') ? Region::query()->find($request->string('region_id')->toString()) : null;
         $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle, $network, $region,
-            $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))));
+            $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))), $this->project($request, $organization));
 
         return new JsonResponse(['data' => ['object' => 'machine_estimate', 'billing_cycle' => $cycle->value, 'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(),
             'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true]]);
@@ -176,5 +179,11 @@ final readonly class MachineController
         $user = $request->user();
 
         return $user instanceof User ? $user : throw new \LogicException('Route requires a signed-in user.');
+    }
+
+    /** The project a request works in: the one given (`project_id`, the organization's), else the member's current, else the default. */
+    private function project(Request $request, Organization $organization): string
+    {
+        return app(Projects::class)->resolve($organization, $request->filled('project_id') ? $request->string('project_id')->toString() : null, Membership::of($request, $organization))->id;
     }
 }

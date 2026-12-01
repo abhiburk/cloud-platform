@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Billing\Application;
 
+use App\Http\FilteredPage;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
@@ -36,8 +37,8 @@ final readonly class Invoices
         });
     }
 
-    /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first */
-    public function list(BillingProfile $profile, ?string $status = null, ?string $cursor = null, int $limit = 25): array
+    /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first, 10 a page */
+    public function list(BillingProfile $profile, ?string $status = null, ?string $cursor = null, int $limit = FilteredPage::PER_PAGE): array
     {
         $page = $this->cloudBill->get('invoices', array_filter(['billing_account_id' => $this->account($profile), 'status' => $status, 'sort' => '-id',
             'limit' => $limit, 'cursor' => $cursor], static fn ($v): bool => $v !== null));

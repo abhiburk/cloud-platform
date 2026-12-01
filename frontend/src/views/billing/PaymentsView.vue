@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -28,10 +29,9 @@ const money = (m: { amount: string; currency: string }) => formatMoney(m.amount,
 
 <template>
   <div class="flex flex-col gap-6">
-    <div>
-      <h1 class="text-[26px] font-bold tracking-tight">Payments</h1>
-      <p class="mt-1 text-muted-foreground">Money you paid us, newest first. A receipt is emailed for each one.</p>
-    </div>
+    <PageHeader title="Payments">
+      <template #description>Money you paid us, newest first. A receipt is emailed for each one.</template>
+    </PageHeader>
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>
     <Alert v-else-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!data" class="h-64 rounded-[22px]" />

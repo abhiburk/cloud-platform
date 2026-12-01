@@ -151,10 +151,14 @@ final readonly class Prices
         $priced = [];
         $i = 0;
         foreach ($references as $key => $reference) {
-            $one = $lines[$i++]['total'] ?? null;
+            $line = $lines[$i++] ?? [];
+            $one = $line['total'] ?? null;
             $month = $reference->unit === 'hour' ? ($lines[$i++]['total'] ?? null) : ($reference->unit === 'month' ? $one : null);
             if (is_array($one) && is_string($one['amount'] ?? null)) {
-                $priced[$key] = ['unit' => $reference->unit, 'amount' => ['amount' => $one['amount'], 'currency' => (string) $one['currency']],
+                // A rate below the currency's smallest unit (₹0.011 per GB-hour) is shown as it is: the line's exact amount
+                // (after the customer's pricing rules), not its total rounded to paise.
+                $exact = is_string($line['amount'] ?? null) && is_numeric($line['amount']) && $reference->unit !== 'month' ? self::trimmed($line['amount']) : $one['amount'];
+                $priced[$key] = ['unit' => $reference->unit, 'amount' => ['amount' => $exact, 'currency' => (string) $one['currency']],
                     'monthly' => is_array($month) && is_string($month['amount'] ?? null) ? ['amount' => $month['amount'], 'currency' => (string) $month['currency']] : null];
             }
         }
@@ -171,5 +175,13 @@ final readonly class Prices
         }
 
         return is_string($unit) && $unit !== '' ? $unit : 'unit';
+    }
+
+    /** "0.0110" → "0.011", "2.5000" → "2.50": at least two decimals, no trailing zeros beyond them. */
+    private static function trimmed(string $decimal): string
+    {
+        [$whole, $fraction] = array_pad(explode('.', $decimal, 2), 2, '');
+
+        return $whole.'.'.str_pad(rtrim($fraction, '0'), 2, '0');
     }
 }

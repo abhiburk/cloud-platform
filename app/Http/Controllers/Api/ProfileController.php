@@ -7,12 +7,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Requests\ProfileRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Support\SquareImage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Your own profile (docs/CUSTOMER_PLAN.md §3): time zone, country and mobile, profile photo, where you are signed in,
@@ -27,29 +27,20 @@ final class ProfileController
         if (isset($data['country_code'])) {
             $data['country_code'] = strtoupper((string) $data['country_code']);
         }
+        if (isset($data['preferences'])) {
+            $data['preferences'] = [...($user->preferences ?? []), ...array_map('boolval', (array) $data['preferences'])];
+        }
         $user->forceFill($data)->save();
 
         return (new UserResource($user))->response()->setStatusCode(200);
     }
 
-    /** A profile photo: JPEG, PNG or WebP up to 2 MB, cropped to a square and kept at 256 × 256 (WebP). */
+    /** A profile photo: JPEG, PNG or WebP up to 2 MB, kept as a 256 × 256 WebP square. */
     public function storeAvatar(Request $request): JsonResponse
     {
-        $request->validate(['photo' => ['required', 'file', 'image', 'mimes:jpeg,png,webp', 'max:2048', 'dimensions:min_width=64,min_height=64,max_width=6000,max_height=6000']]);
+        $request->validate(['photo' => SquareImage::rules()]);
         $user = self::user($request);
-        $source = @imagecreatefromstring((string) file_get_contents($request->file('photo')->getRealPath()));
-        if ($source === false) {
-            throw ValidationException::withMessages(['photo' => 'This image could not be read. Try a JPEG or PNG.']);
-        }
-        // Centre square, scaled to 256 px; re-encoding also drops anything hidden in the upload (EXIF, scripts).
-        $side = min(imagesx($source), imagesy($source));
-        $square = imagecreatetruecolor(256, 256);
-        imagecopyresampled($square, $source, 0, 0, intdiv(imagesx($source) - $side, 2), intdiv(imagesy($source) - $side, 2), 256, 256, $side, $side);
-        ob_start();
-        imagewebp($square, null, 85);
-        $bytes = (string) ob_get_clean();
-        $path = 'avatars/'.$user->id.'-'.Str::lower(Str::random(10)).'.webp';
-        Storage::disk('public')->put($path, $bytes, 'public');
+        $path = SquareImage::store($request->file('photo'), 'avatars', 'photo');
         if ($user->avatar_path !== null) {
             Storage::disk('public')->delete($user->avatar_path);
         }

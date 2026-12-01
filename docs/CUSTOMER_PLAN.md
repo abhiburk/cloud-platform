@@ -1,4 +1,4 @@
-# Customer and account — plan (approved 2026-12-01; C1 built)
+# Customer and account — plan (approved 2026-12-01; C1 and C2 built)
 
 Goal: finish everything a customer and their people need around their account before more infrastructure. Billing
 completion (subscriptions, richer invoice pages, …) follows as its own plan.
@@ -102,7 +102,7 @@ CloudStack projects group resources inside an account, with their own members an
 | Slice | Scope |
 |---|---|
 | C1 Profile ✓ | account number, time zone (+ one date helper), profile photo, mobile, sessions and devices, passkeys |
-| C2 Projects | projects (default one, icons), switcher, every resource in a project, project page with its resources and spend |
+| C2 Projects ✓ | projects (default one, icons), switcher, every resource in a project, project page with its resources and spend |
 | C3 Notifications | preferences, in-portal inbox, the platform's emails by category, billing contacts preferences |
 | C4 API | tokens (abilities, expiry, revoke), Bearer auth on the API, customer API docs, Developers page |
 | C5 Leaving | delete my account, close organization (resources, dues, CloudBill close, final refund, grace period) |
@@ -131,3 +131,50 @@ Then the billing completion plan (subscriptions / fixed terms, invoice page, sta
 - **Passkeys**: add (after a password confirmation), remove, list; "Sign in with a passkey" on the sign-in page — the
   browser's native WebAuthn JSON helpers, no library. Checked in Chrome with a virtual authenticator.
 
+
+## 11. C2 as built
+
+- **Projects** (`projects`): name (unique per organization, any case), description, an optional purpose (production,
+  staging, development, testing, client work, personal), icon and colour from fixed lists,
+  or an uploaded image (128 px WebP); one default project per organization (made with it, backfilled), never deleted;
+  others deleted only when empty (owners/admins). API: `apiResource('projects')`, `POST|DELETE /projects/{project}/icon`,
+  `PUT /current-project {project_id|null}`; managing resources lets a member create and edit projects.
+- **Current project** per member (`organization_members.current_project_id`, null = all projects): the project picker,
+  first in the top bar's breadcrumb (as Google Cloud and Vercel do; on phones the bar holds only it and the wallet;
+  search lives at the top of the menu), sets it; lists show it (with the project's name on each row under "All projects"); new resources
+  go into it, and **under "All projects" into the default project** — each create page's summary names it (the reason in a
+  tooltip), and
+  its networks and machines are that project's (the API also takes `project_id`; without either: the default project).
+- **Resources**: `project_id` on machines, volumes and networks (existing ones in the default project). Names are
+  unique within a project. A machine uses its project's networks; each project gets its own `default-<region>` network,
+  and its private ranges need only avoid its own networks. Volumes attach only to machines of their project; boot disks
+  and volumes ordered with a machine are in its project. Lists take `?project_id=`.
+- **Billing**: each resource is registered in CloudBill with `project_id` and `project` in its metadata; spend since the
+  last invoice is given per project (`/billing/spend` → `projects`, and `project_id` on each resource), shown on the
+  Projects page and each project's page.
+- **Pages**: Projects (cards: icon, description, counts, spend, current or "Switch"), New project, a project page (counts that
+  open the lists in that project, spend and the costliest resources, settings, delete).
+- Later: SSH keys per project (shared by all today), project members and roles, per-project limits, moving resources
+  between projects, separate invoices per project.
+
+## 12. Account settings layout
+
+`/account/<tab>`: Profile (photo, name, email, country, mobile), Time zone, Password, Two-step sign-in, Passkeys, Devices, Appearance — tabs down the
+side on wide screens, across the top on phones; the chosen one fills the rest of the width. `/security` redirects to the
+two-step tab. Single-column organization forms (Billing details, Add funds, New project) are centred.
+
+Dashboard: "Get started" is first, with a close button that hides it for good (`users.preferences.hide_getting_started`,
+set through `PATCH /api/v1/me`, so it follows the user to every device).
+
+## 13. Portal conventions (2026-12-01)
+
+- **List pages** share one header (`PageHeader`): title and actions on one row, the description under it; on phones the
+  actions shorten ("+ New"). Lists show **10 per page** (`FilteredPage::PER_PAGE`; CloudBill-backed lists too).
+- **Search** is the first item of the menu (⌘K / Ctrl K anywhere); the top bar holds the project picker and the wallet.
+- **Filter chips** stay on one row and scroll sideways on narrow screens.
+- **Project cards**: icon, name, purpose and ⋯ menu; the description (two lines); one quiet line of resource counts; a
+  footer band with spend since the last invoice and either "✓ Current" or a "Switch" button.
+- **A project's page**: header (purpose, Default and "✓ Current" chips; description clamped, "Show more"; created — no
+  switch button: the top bar and the cards switch), then tabs — Overview (counts,
+  spend) and Settings (the form, then "Delete project" at the bottom: only when empty, never the default one, the reason
+  shown otherwise; also in each card's menu). `/projects/:project/settings`.

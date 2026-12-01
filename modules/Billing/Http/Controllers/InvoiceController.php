@@ -43,7 +43,7 @@ final readonly class InvoiceController
         return new JsonResponse(['data' => ['object' => 'billing_spend', ...$this->spend->of($this->profile($organization))]]);
     }
 
-    /** Newest first, 25 a page; `status` = open, paid, void or uncollectible; `cursor` from `next_cursor`. */
+    /** Newest first, 10 a page; `status` = open, paid, void or uncollectible; `cursor` from `next_cursor`. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewBilling);
