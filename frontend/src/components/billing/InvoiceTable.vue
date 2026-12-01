@@ -49,7 +49,8 @@ const money = (m: { amount: string; currency: string }) => formatMoney(m.amount,
       </thead>
       <tbody class="divide-y">
         <tr v-for="i in invoices" :key="i.id">
-          <td class="px-5 py-3"><RouterLink :to="{ name: 'invoices.show', params: { invoice: i.id } }" class="font-mono font-semibold hover:underline">{{ i.number ?? '—' }}</RouterLink></td>
+          <td class="px-5 py-3"><RouterLink :to="{ name: 'invoices.show', params: { invoice: i.id } }" class="font-mono font-semibold hover:underline">{{ i.number ?? '—' }}</RouterLink>
+            <p v-if="i.kind === 'prepayment'" class="text-[12px] text-muted-foreground">Top-up (tax invoice)</p></td>
           <td class="px-3 py-3 whitespace-nowrap">{{ periodText(i.period) }}</td>
           <td class="px-3 py-3 whitespace-nowrap">{{ dateText(i.issue_date) }}</td>
           <td class="px-3 py-3"><StatusBadge :status="i.status" />

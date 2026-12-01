@@ -87,10 +87,10 @@ final readonly class Funding
      * @param  'card'|'upi_autopay'  $type
      * @return array{url: string, type: string, expires_at: mixed}
      */
-    public function paymentMethodLink(BillingProfile $profile, string $type): array
+    public function paymentMethodLink(BillingProfile $profile, string $type, string $returnPath = '/onboarding'): array
     {
         $data = $this->post("billing-accounts/{$profile->cloudbill_billing_account_id}/payment-methods/setup-links", [
-            'type' => $type, 'return_url' => $this->returnUrl('payment-method'), 'expires_in_hours' => 24,
+            'type' => $type, 'return_url' => $this->returnUrl('payment-method', $returnPath), 'expires_in_hours' => 24,
         ], 'type');
 
         return ['url' => (string) ($data['url'] ?? ''), 'type' => $type, 'expires_at' => $data['expires_at'] ?? null];
@@ -116,9 +116,9 @@ final readonly class Funding
         return is_array($result['data'] ?? null) ? $result['data'] : [];
     }
 
-    private function returnUrl(string $what): string
+    private function returnUrl(string $what, string $path = '/onboarding'): string
     {
-        return rtrim(config()->string('app.frontend_url'), '/').'/onboarding?returned='.$what;
+        return rtrim(config()->string('app.frontend_url'), '/').$path.'?returned='.$what;
     }
 
     /** @return numeric-string|null */

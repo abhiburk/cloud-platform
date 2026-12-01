@@ -56,6 +56,7 @@ const router = createRouter({
         { path: 'billing/invoices/:invoice', name: 'invoices.show', component: () => import('@/views/billing/InvoiceView.vue'), meta: { section: 'Billing', title: 'Invoice' } },
         { path: 'billing/payments', name: 'payments.index', component: () => import('@/views/billing/PaymentsView.vue'), meta: { section: 'Billing', title: 'Payments' } },
         { path: 'billing/wallet', name: 'wallet-transactions.index', component: () => import('@/views/billing/WalletView.vue'), meta: { section: 'Billing', title: 'Wallet' } },
+        { path: 'billing/payment-methods', name: 'payment-methods.index', component: () => import('@/views/billing/PaymentMethodsView.vue'), meta: { section: 'Billing', title: 'Payment methods' } },
         { path: 'billing/add-funds', name: 'add-funds', component: () => import('@/views/billing/AddFundsView.vue'), meta: { section: 'Billing', title: 'Add funds' } },
         { path: 'billing/details', name: 'billing-details', component: () => import('@/views/billing/BillingDetailsView.vue'), meta: { section: 'Billing', title: 'Billing details' } },
         { path: 'security', name: 'security', component: () => import('@/views/app/SecurityView.vue'), meta: { section: 'Organization', title: 'Security' } },

@@ -7,6 +7,7 @@ use Modules\Billing\Http\Controllers\CloudBillWebhookController;
 use Modules\Billing\Http\Controllers\InvoiceController;
 use Modules\Billing\Http\Controllers\OnboardingController;
 use Modules\Billing\Http\Controllers\PaymentController;
+use Modules\Billing\Http\Controllers\PaymentMethodController;
 
 // Mounted under /api/v1 with the API middleware (BillingServiceProvider).
 
@@ -31,6 +32,10 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
 Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {
     Route::apiResource('invoices', InvoiceController::class)->only(['index', 'show'])->names('api.v1.invoices')->where(['invoice' => '[0-9a-f-]{36}']);
     Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->whereUuid('invoice')->middleware('throttle:30,1')->name('api.v1.invoices.pdf');
+    Route::apiResource('payment-methods', PaymentMethodController::class)->only(['index', 'store', 'destroy'])->names('api.v1.payment-methods')
+        ->middlewareFor(['store', 'destroy'], 'throttle:10,1')->where(['payment_method' => '[0-9a-f-]{36}']);
+    Route::post('/payment-methods/{payment_method}/make-default', [PaymentMethodController::class, 'makeDefault'])->whereUuid('payment_method')
+        ->middleware('throttle:10,1')->name('api.v1.payment-methods.make-default');
     Route::get('/payments', [PaymentController::class, 'index'])->name('api.v1.payments.index');
     Route::get('/wallet-transactions', [PaymentController::class, 'walletTransactions'])->name('api.v1.wallet-transactions.index');
     Route::post('/invoices/{invoice}/payment-link', [InvoiceController::class, 'paymentLink'])->whereUuid('invoice')->middleware('throttle:10,1')->name('api.v1.invoices.payment-link');

@@ -66,6 +66,18 @@ export interface Payment {
   applied_to: { kind: 'invoice' | 'wallet' | 'debit_note'; invoice_id: string | null; invoice_number: string | null; amount: Money }[]
 }
 
+export interface PaymentMethod {
+  id: string
+  type: 'card' | 'upi_autopay' | 'emandate' | string
+  brand: string | null
+  last4: string | null
+  expiry_month: number | null
+  expiry_year: number | null
+  mandate: { max_amount: Money; expires_at: string | null } | null
+  is_default: boolean
+  added_at: string | null
+}
+
 export interface WalletTransaction {
   id: string
   type: string
@@ -96,6 +108,10 @@ export const billingApi = {
     (await api.get<{ data: Payment[]; next_cursor: string | null }>(`${org$(org)}/payments`, { params: { cursor: cursor || undefined } })).data,
   walletTransactions: async (org: string, cursor: string | null) =>
     (await api.get<{ data: WalletTransaction[]; next_cursor: string | null }>(`${org$(org)}/wallet-transactions`, { params: { cursor: cursor || undefined } })).data,
+  paymentMethods: async (org: string) => (await api.get<{ data: PaymentMethod[] }>(`${org$(org)}/payment-methods`)).data.data,
+  addPaymentMethod: async (org: string, type: 'card' | 'upi_autopay') => (await api.post<{ data: { url: string } }>(`${org$(org)}/payment-methods`, { type })).data.data,
+  makeDefault: async (org: string, id: string) => (await api.post<{ data: PaymentMethod }>(`${org$(org)}/payment-methods/${id}/make-default`)).data.data,
+  removePaymentMethod: async (org: string, id: string) => { await api.delete(`${org$(org)}/payment-methods/${id}`) },
   invoice: async (org: string, id: string) => (await api.get<{ data: InvoiceDetail }>(`${org$(org)}/invoices/${id}`)).data.data,
   payLink: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${org$(org)}/invoices/${id}/payment-link`)).data.data,
   /** Saves the PDF (fetched with the session, so it never needs a token in a URL). */
