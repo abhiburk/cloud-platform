@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import FilterTabs from '@/components/compute/FilterTabs.vue'
+import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import ViewToggle from '@/components/compute/ViewToggle.vue'
 import VolumeActions from '@/components/compute/VolumeActions.vue'
@@ -87,6 +88,7 @@ const tabs = computed(() => [
           </div>
           <p v-if="v.price" class="text-sm text-muted-foreground">
             <span class="font-mono font-semibold text-foreground">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span>/{{ v.price.unit }} · {{ cycleLabel[v.billing_cycle] }}
+            <br><SpendSoFar kind="volume" :id="v.id" compact />
           </p>
           <p v-if="v.failure_message" class="text-sm text-destructive">{{ v.failure_message }}</p>
         </article>
@@ -103,7 +105,8 @@ const tabs = computed(() => [
               <td class="px-3 py-3 font-mono">{{ v.size_gb }} GB</td>
               <td class="px-3 py-3"><RouterLink v-if="v.virtual_machine" :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="font-mono hover:underline">{{ v.virtual_machine.name }}</RouterLink><span v-else class="text-muted-foreground">—</span>
                 <span v-if="v.device" class="ml-1 font-mono text-[12px] text-muted-foreground">{{ v.device }}</span></td>
-              <td class="px-3 py-3"><template v-if="v.price"><span class="font-mono">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}/{{ v.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ cycleLabel[v.billing_cycle] }}</span></template></td>
+              <td class="px-3 py-3"><template v-if="v.price"><span class="font-mono">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}/{{ v.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ cycleLabel[v.billing_cycle] }}</span></template>
+                <p><SpendSoFar kind="volume" :id="v.id" compact /></p></td>
               <td class="px-5 py-3 text-right"><VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" /></td>
             </tr>
           </tbody>

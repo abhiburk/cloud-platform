@@ -32,6 +32,7 @@ final readonly class VolumeController
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
+        $request->validate(['virtual_machine_id' => ['nullable', 'uuid']]);
         $list = Volume::query()->where('organization_id', $organization->id)->with(['region', 'machine'])
             // A machine's own, including those on their way to it (still being created, then attached).
             ->when($request->filled('virtual_machine_id'), fn ($q) => $q->where(fn ($w) => $w->where('machine_id', $request->string('virtual_machine_id')->toString())

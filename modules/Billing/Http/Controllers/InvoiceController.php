@@ -10,6 +10,7 @@ use Illuminate\Http\Response;
 use Modules\Billing\Application\Accruals;
 use Modules\Billing\Application\Balance;
 use Modules\Billing\Application\Invoices;
+use Modules\Billing\Application\Spend;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -20,7 +21,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 /** Billing overview and invoices. Seeing needs `billing.view`; paying needs `billing.manage`. */
 final readonly class InvoiceController
 {
-    public function __construct(private Invoices $invoices, private Balance $balance, private Accruals $accruals) {}
+    public function __construct(private Invoices $invoices, private Balance $balance, private Accruals $accruals, private Spend $spend) {}
 
     /** Balance or credit, prepaid charges since the last invoice, what is due, and the latest invoices. */
     public function overview(Request $request, Organization $organization): JsonResponse
@@ -30,7 +31,16 @@ final readonly class InvoiceController
 
         return new JsonResponse(['data' => ['object' => 'billing_overview', 'balance' => $this->balance->of($profile),
             'accruing' => $profile->payment_model === 'prepaid' ? $this->accruals->of($profile) : null,
+            'unbilled' => $this->spend->of($profile)['total'],
             'due' => $this->invoices->due($profile), 'recent_invoices' => $this->invoices->list($profile, null, null, 5)['data']]]);
+    }
+
+    /** Since the last invoice, before tax, per machine (with its IPv4 and licence), volume and network: CloudBill's estimate. */
+    public function spend(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+
+        return new JsonResponse(['data' => ['object' => 'billing_spend', ...$this->spend->of($this->profile($organization))]]);
     }
 
     /** Newest first, 25 a page; `status` = open, paid, void or uncollectible; `cursor` from `next_cursor`. */

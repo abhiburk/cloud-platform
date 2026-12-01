@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
+import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import { computeApi, cycleLabel, memory, storageApi, unitShort, type BillingCycle, type Machine } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
@@ -162,6 +163,7 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
           <p v-if="machine.billing_change_pending" class="text-[13px] text-warning-foreground">A billing change is being finished.</p>
           <Button v-if="canManage && ['running', 'stopped'].includes(machine.status) && (sizePrices ? Object.values(sizePrices).filter(Boolean).length > 1 : false)" variant="outline" class="h-9 self-start" @click="billingOpen = true">Change billing</Button>
           <p v-if="machine.running_since" class="text-[13px] text-muted-foreground">Billed since {{ when(machine.running_since) }}<template v-if="machine.destroyed_at"> until {{ when(machine.destroyed_at) }}</template>.</p>
+          <SpendSoFar kind="machine" :id="machine.id" />
         </section>
       </div>
 

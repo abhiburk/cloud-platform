@@ -54,6 +54,12 @@ beforeEach(function (): void {
                 ['id' => 'cn_x', 'number' => 'CN-OTHER', 'billing_account_id' => 'ba_other']]]),
             str_ends_with($path, '/prepaid-accruals') => Http::response(['data' => [['billing_account_id' => 'ba_1', 'estimated' => $money('412.30'), 'charged' => $money('400.00')],
                 ['billing_account_id' => 'ba_1', 'estimated' => $money('87.70'), 'charged' => $money('87.70')]]]),
+            str_ends_with($path, '/billing-accounts/ba_1/unbilled-charges') => Http::response(['data' => ['currency' => 'INR', 'as_of' => '2026-12-01T11:00:00Z',
+                'total' => $money('9.46'), 'other' => $money('0.50'), 'resources' => [
+                    ['external_resource_type' => 'compute.instance', 'external_resource_id' => 'vm_1', 'display_name' => 'web-01', 'amount' => $money('6.00')],
+                    ['external_resource_type' => 'network.ip_address', 'external_resource_id' => 'vm_1', 'display_name' => 'web-01 public IPv4', 'amount' => $money('1.64')],
+                    ['external_resource_type' => 'storage.volume', 'external_resource_id' => 'vol_1', 'display_name' => 'web-01-data (50 GB)', 'amount' => $money('1.10')],
+                    ['external_resource_type' => 'network.network', 'external_resource_id' => 'net_1', 'display_name' => 'Network default', 'amount' => $money('0.22')]]]]),
             str_ends_with($path, '/billing-accounts/ba_1/credit') => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'over_limit' => false,
                 'wallet' => ['cash' => $money('2000.00'), 'reserved' => $money('0.00'), 'available' => $money('2000.00')]]]),
             str_ends_with($path, '/billing-accounts/ba_1/wallet') => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
@@ -118,4 +124,13 @@ it('keeps billing to members with billing access; paying needs billing.manage', 
 
     $stranger = User::factory()->create()->fresh();
     $this->actingAs($stranger)->getJson("{$this->base}/invoices")->assertStatus(404);
+});
+
+it('groups spend since the last invoice per machine (with its IPv4), volume and network, largest first', function (): void {
+    $spend = $this->getJson("{$this->base}/billing/spend")->assertOk()->json('data');
+    expect($spend['total'])->toBe(['amount' => '9.46', 'currency' => 'INR'])
+        ->and(array_column($spend['resources'], 'kind'))->toBe(['machine', 'volume', 'network'])
+        ->and($spend['resources'][0])->toMatchArray(['id' => 'vm_1', 'name' => 'web-01', 'amount' => ['amount' => '7.64', 'currency' => 'INR']])
+        ->and($spend['resources'][0]['parts'])->toBe([['part' => 'machine', 'amount' => '6.00'], ['part' => 'public_ipv4', 'amount' => '1.64']]);
+    $this->getJson("{$this->base}/billing/overview")->assertJsonPath('data.unbilled.amount', '9.46');
 });

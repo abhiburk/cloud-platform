@@ -44,10 +44,23 @@ export interface InvoiceDetail extends Invoice {
   credit_notes: { id: string; number: string | null; reason: string | null; total: string | null; issued_at: string | null }[]
 }
 
+/** Since the last invoice, before tax, per machine (with its IPv4 and licence), volume and network (CloudBill's estimate). */
+export interface Spend {
+  as_of: string | null
+  currency: string
+  total: Money
+  other: Money
+  resources: { kind: 'machine' | 'volume' | 'network' | 'other'; id: string; name: string | null; amount: Money; parts: { part: string; amount: string }[] }[]
+}
+
+export const partText: Record<string, string> = { machine: 'Machine', public_ipv4: 'Public IPv4', licence: 'Licence', volume: 'Volume', network: 'Network' }
+
 export interface BillingOverview {
   balance: Balance
   /** Prepaid only: charges since the last invoice (estimated) and how much the wallet has paid of them. */
   accruing: { estimated: Money; charged: Money } | null
+  /** Everything since the last invoice, before tax (prepaid and pay later). */
+  unbilled: Money
   due: { count: number; amount: Money }
   recent_invoices: Invoice[]
 }
@@ -101,6 +114,7 @@ const org$ = (org: string) => `/api/v1/organizations/${org}`
 
 export const billingApi = {
   balance: async (org: string) => (await api.get<{ data: Balance }>(`${org$(org)}/billing/balance`)).data.data,
+  spend: async (org: string) => (await api.get<{ data: Spend }>(`${org$(org)}/billing/spend`)).data.data,
   overview: async (org: string) => (await api.get<{ data: BillingOverview }>(`${org$(org)}/billing/overview`)).data.data,
   invoices: async (org: string, status: string | null, cursor: string | null) =>
     (await api.get<{ data: Invoice[]; next_cursor: string | null }>(`${org$(org)}/invoices`, { params: { status: status || undefined, cursor: cursor || undefined } })).data,
@@ -148,3 +162,14 @@ export function useBalance(org: Ref<string | undefined>, enabled: Ref<boolean>) 
 /** Text colour for a balance level. */
 export const levelClass = (level: Balance['level'] | undefined) =>
   level === 'critical' ? 'text-destructive' : level === 'low' ? 'text-warning-foreground' : 'text-foreground'
+
+/** Spend since the last invoice, shared by the dashboard and every resource page (one request a minute). */
+export function useSpend(org: Ref<string | undefined>, enabled: Ref<boolean>) {
+  return useQuery({
+    queryKey: computed(() => ['billing-spend', org.value]),
+    queryFn: () => billingApi.spend(org.value!),
+    enabled: computed(() => enabled.value && !!org.value),
+    staleTime: 60_000,
+    retry: false,
+  })
+}

@@ -442,3 +442,9 @@ it('deletes a network only once it has no machines, ending its billing', functio
     $this->postJson("{$this->base}/networks", ['name' => 'a', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertCreated();
     $this->postJson("{$this->base}/networks", ['name' => 'b', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'up to 1 networks']);
 });
+
+it('answers a malformed id filter with a validation error, not a server error', function (): void {
+    $this->getJson("{$this->base}/volumes?virtual_machine_id=01a22e2f")->assertUnprocessable()->assertJsonValidationErrors('virtual_machine_id');
+    $this->getJson("{$this->base}/networks?region_id=nope")->assertUnprocessable()->assertJsonValidationErrors('region_id');
+    $this->getJson("{$this->base}/virtual-machines/01a22e2f")->assertNotFound();
+});

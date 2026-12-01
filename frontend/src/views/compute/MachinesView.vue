@@ -6,6 +6,7 @@ import { RouterLink } from 'vue-router'
 
 import FilterTabs from '@/components/compute/FilterTabs.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
+import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import ViewToggle from '@/components/compute/ViewToggle.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -103,7 +104,8 @@ const tabs = computed(() => [
               <td class="px-3 py-3 font-mono">{{ m.size.cpu }} vCPU · {{ memory(m.size.memory_mb) }}</td>
               <td class="px-3 py-3 font-mono">{{ m.public_ip ?? '—' }}<p class="text-[13px] text-muted-foreground">{{ m.private_ip ?? '' }}</p></td>
               <td class="px-3 py-3"><RouterLink v-if="m.network" :to="{ name: 'networks.show', params: { network: m.network.id } }" class="font-mono hover:underline">{{ m.network.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
-              <td class="px-3 py-3"><template v-if="m.price"><span class="font-mono">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}/{{ m.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ cycleLabel[m.billing_cycle] }}</span></template></td>
+              <td class="px-3 py-3"><template v-if="m.price"><span class="font-mono">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}/{{ m.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ cycleLabel[m.billing_cycle] }}</span></template>
+                <p><SpendSoFar kind="machine" :id="m.id" compact /></p></td>
               <td class="px-5 py-3 text-right"><MachineActions v-if="auth.can('resources.manage')" :org="org" :machine="m" variant="menu" /></td>
             </tr>
           </tbody>

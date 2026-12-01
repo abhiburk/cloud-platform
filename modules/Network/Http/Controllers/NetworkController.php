@@ -34,6 +34,7 @@ final readonly class NetworkController
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
+        $request->validate(['region_id' => ['nullable', 'uuid']]);
         $list = Network::query()->where('organization_id', $organization->id)->with(['region', 'offering'])
             ->when($request->filled('region_id'), fn ($q) => $q->where('region_id', $request->string('region_id')->toString()))
             ->where(fn ($q) => $q->where('status', '!=', 'deleted')->orWhere('updated_at', '>', now()->subDays(7)))

@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
@@ -84,6 +85,7 @@ async function copy(text: string): Promise<void> {
             <template v-else-if="network.status === 'allocated'">Not billed yet: billing starts with its first machine.</template>
             <template v-else>No longer billed.</template>
           </p>
+          <SpendSoFar kind="network" :id="network.id" />
         </section>
       </div>
 

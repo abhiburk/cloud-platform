@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import BalanceCard from '@/components/billing/BalanceCard.vue'
+import SpendCard from '@/components/billing/SpendCard.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Button } from '@/components/ui/button'
 import { computeApi } from '@/lib/compute'
@@ -53,6 +54,7 @@ const doneCount = computed(() => next.value.filter((s) => s.done).length)
     </section>
 
     <BalanceCard v-if="onboarding?.set_up" />
+    <SpendCard v-if="onboarding?.set_up" />
 
     <section class="rounded-[22px] border bg-card p-6">
       <SectionHeader title="Get started" :hint="ready ? 'Your account is ready for service.' : 'A few steps to your first machine.'">

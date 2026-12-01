@@ -35,6 +35,11 @@ const prepaid = computed(() => data.value?.balance.payment_model === 'prepaid')
     <template v-else>
       <BalanceCard />
       <div class="grid gap-4 md:grid-cols-2">
+        <section v-if="!data.accruing" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Since your last invoice" hint="Charges so far, before tax. They go on your next invoice." />
+          <p class="font-mono text-3xl font-bold">{{ formatMoney(data.unbilled.amount, data.unbilled.currency) }}</p>
+          <p class="text-[13px] text-muted-foreground">An estimate, updated hourly. The invoice is the final amount.</p>
+        </section>
         <section v-if="data.accruing" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
           <SectionHeader title="Since your last invoice" hint="Charges so far, before tax. They go on your next invoice." />
           <p class="font-mono text-3xl font-bold">{{ formatMoney(data.accruing.estimated.amount, data.accruing.estimated.currency) }}</p>
