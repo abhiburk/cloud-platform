@@ -63,6 +63,23 @@ export interface Machine {
   events: { action: string; outcome: string; message: string | null; user: string | null; at: string }[] | null
 }
 
+/** A machine's metrics (CloudStack listVirtualMachinesMetrics, read every 5 minutes); rates in KB/s. */
+export type MetricsRange = '1h' | '24h' | '7d' | '30d'
+export interface MachineMetrics {
+  range: MetricsRange
+  bucket: string
+  /** null unless a reading is recent (machine running, sampling working) */
+  latest: {
+    sampled_at: string; cpu_percent: number; cpu_count: number; memory_used_mb: number; memory_total_mb: number
+    boot_disk_used_gb: number | null; boot_disk_gb: number
+    disk_read_kbps: number | null; disk_write_kbps: number | null; net_in_kbps: number | null; net_out_kbps: number | null
+  } | null
+  points: { t: string; cpu_percent: number; cpu_max_percent: number; memory_used_mb: number; disk_read_kbps: number | null; disk_write_kbps: number | null; net_in_kbps: number | null; net_out_kbps: number | null }[]
+}
+
+/** 512 KB/s, 3.4 MB/s */
+export const rate = (kbps: number | null | undefined) => (kbps == null ? '—' : kbps >= 1024 ? `${(kbps / 1024).toFixed(1)} MB/s` : `${Math.round(kbps)} KB/s`)
+
 export interface Limits { max_machines: number; max_vcpus: number; machines: number; vcpus: number }
 export interface SshKey { id: string; name: string; type: string; fingerprint: string; created_at: string }
 
@@ -71,6 +88,7 @@ const base = (org: string) => `/api/v1/organizations/${org}`
 export const computeApi = {
   catalog: async (org: string) => (await api.get<{ data: Catalog }>(`${base(org)}/catalog`)).data.data,
   machines: async (org: string, query: ListQuery = {}) => (await api.get<{ data: Machine[]; meta: ListMeta; limits: Limits }>(`${base(org)}/virtual-machines`, { params: query })).data,
+  metrics: async (org: string, id: string, range: MetricsRange) => (await api.get<{ data: MachineMetrics }>(`${base(org)}/virtual-machines/${id}/metrics`, { params: { range } })).data.data,
   machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null } }>(`${base(org)}/virtual-machines`, body)).data.data,
   resize: async (org: string, id: string, sizeId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId })).data.data,

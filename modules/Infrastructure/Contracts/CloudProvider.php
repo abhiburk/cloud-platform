@@ -65,6 +65,9 @@ interface CloudProvider
     /** CloudStack scaleVirtualMachine: moves a stopped machine to another compute offering (bigger or smaller). */
     public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId): AsyncJob;
 
+    /** CloudStack listVirtualMachinesMetrics for one machine: null unless it is running. */
+    public function virtualMachineMetrics(string $virtualMachineId): ?VirtualMachineMetrics;
+
     /** The job's current state; a finished job has its result applied. */
     public function job(string $jobId): AsyncJob;
 }

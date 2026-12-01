@@ -21,9 +21,21 @@ in the portal's own style.
 - Flags come from `flag-icons` (MIT, every country): the bundle holds each flag's URL and the browser loads only the one
   shown. An image without an icon shows its first letters (blue for Windows).
 
-## Part 2 (next): metrics
+## Part 2 as built: metrics
 
-The simulated CloudStack reports CPU, memory, disk and network figures per machine as CloudStack does
-(`listVirtualMachinesMetrics` / usage history); the portal keeps a history. Then: *Usage now* bars in the side panel and a
-**Metrics** tab (first) with four charts (CPU, memory, disk read/write, network in/out) and a time range (1 h, 24 h, 7 d,
-30 d). Snapshots, a console and settings tabs come with their own features.
+- **Provider:** `CloudProvider::virtualMachineMetrics(id)`, CloudStack's `listVirtualMachinesMetrics` for one machine:
+  `cpuused`, `memorykbs` / `memoryintfreekbs`, disk and network counters in KB since boot (`diskkbsread/write`,
+  `networkkbsread/write`) and the ROOT volume's `physicalsize`; null unless running. The simulator works the figures out
+  from the time and the machine (a level of its own, waves over hours, a busy hour a day), without storing anything.
+- **Readings:** `platform:machines:metrics` every five minutes reads each running machine into `machine_metrics`
+  (one row per machine and minute, so a repeat run adds nothing). Disk and network rates come from the counters'
+  change since the previous reading; after a reboot, when counters start again, that reading has no rates. Readings older
+  than 30 days are dropped by the same command. Stopped machines are not read.
+- **API:** `GET /virtual-machines/{virtual_machine}/metrics?range=1h|24h|7d|30d` (default 24h; members who can see
+  resources): `latest` (null unless a reading is under 15 minutes old and the machine runs) and `points`, averaged per
+  bucket (5 min, 15 min, 2 h, 6 h) with the CPU's busiest reading per bucket.
+- **Page:** a **Metrics** tab (first): CPU (average and busiest), memory, disk (write, read) and network (in, out),
+  gaps where the machine wasn't running, the theme's chart colours. The side panel's **Usage now** shows CPU, memory and
+  boot disk bars from the latest reading.
+
+Later tabs: snapshots, a console and settings, each with its own feature.

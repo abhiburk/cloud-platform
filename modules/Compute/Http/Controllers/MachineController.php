@@ -15,10 +15,12 @@ use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Compute\Application\MachineMetrics;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Http\MachineJson;
+use Modules\Compute\Http\Requests\MachineMetricsRequest;
 use Modules\Compute\Http\Requests\MachineRequest;
 use Modules\Network\Domain\Network;
 use Modules\Organizations\Application\Projects;
@@ -74,6 +76,14 @@ final readonly class MachineController
         $found = $this->machines->refresh($this->find($organization, $virtualMachine))->load(['region', 'image', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
+    }
+
+    /** CPU, memory, disk and network: the latest reading (null unless it is recent) and a chart series for `range`. */
+    public function metrics(MachineMetricsRequest $request, Organization $organization, string $virtualMachine, MachineMetrics $metrics): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+
+        return new JsonResponse(['data' => $metrics->series($this->find($organization, $virtualMachine)->load('size'), $request->range())]);
     }
 
     /** start (needs a ready account), stop, reboot. */

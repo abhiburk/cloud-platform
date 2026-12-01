@@ -7,6 +7,7 @@ namespace Modules\Infrastructure\Simulated;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\AsyncJob;
@@ -18,6 +19,7 @@ use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
+use Modules\Infrastructure\Contracts\VirtualMachineMetrics;
 use Modules\Infrastructure\Contracts\Volume;
 use Modules\Infrastructure\Contracts\Zone;
 use stdClass;
@@ -127,6 +129,37 @@ final readonly class SimulatedCloudStack implements CloudProvider
 
         return $vm === null ? null : new VirtualMachine($vm->id, $vm->name, $vm->state, $vm->zone_id, $vm->template_id, $vm->compute_offering_id, $vm->public_ip, $vm->private_ip, $vm->network_id,
             $root === null ? null : (string) $root);
+    }
+
+    /**
+     * Believable figures without storing anything: each machine gets its own steady level from its id, waves over
+     * minutes and hours, and a busy hour a day. Counters grow with time at a rate that always stays above zero, so they
+     * only go up (as a real machine's do between reboots).
+     */
+    public function virtualMachineMetrics(string $virtualMachineId): ?VirtualMachineMetrics
+    {
+        $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first();
+        if ($vm === null || $vm->state !== 'Running') {
+            return null;
+        }
+        $memoryKbs = (int) $this->db->table('sim_compute_offerings')->where('id', $vm->compute_offering_id)->value('memory_mb') * 1024;
+        $rootGb = $this->db->table('sim_volumes')->where('virtual_machine_id', $vm->id)->where('type', 'ROOT')->value('size_gb');
+        $seed = crc32($vm->id);
+        $phase = ($seed % 628) / 100;
+        $t = (float) Date::now()->getTimestamp();
+        $busy = ((int) ($t / 3600) + $seed % 24) % 24 === 20 ? 30.0 : 0.0;
+        $cpu = 10 + $seed % 25 + 12 * sin($t / 1800 + $phase) + 6 * sin($t / 420 + 2 * $phase) + $busy;
+        $used = 0.45 + ($seed % 20) / 100 + 0.05 * sin($t / 7200 + $phase);
+        // ∫ rate·(1 + 0.55·cos(t/p + φ) + 0.25·cos(t/p₂ + 2φ)) dt: busier and quieter over hours, a little jitter on top;
+        // the rate never drops below 0.2·rate, so the counter only grows.
+        $counter = static fn (float $rate, float $period): int => (int) ($rate * $t + 0.55 * $rate * $period * sin($t / $period + $phase)
+            + 0.25 * $rate * ($period / 7) * sin($t / ($period / 7) + 2 * $phase));
+
+        return new VirtualMachineMetrics(
+            round(max(0.5, min(99.5, $cpu)), 2), $memoryKbs, (int) ($memoryKbs * (1 - $used)),
+            $counter(200 + $seed % 300, 5400), $counter(400 + $seed % 500, 7200), $counter(60 + $seed % 100, 4800), $counter(25 + $seed % 50, 6600),
+            $rootGb === null ? null : (int) ($rootGb * (0.25 + ($seed % 40) / 100) * 1024 ** 3),
+        );
     }
 
     public function job(string $jobId): AsyncJob

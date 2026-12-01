@@ -10,6 +10,8 @@ import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import ImageIcon from '@/components/catalog/ImageIcon.vue'
 import CopyButton from '@/components/compute/CopyButton.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
+import MachineMetricsTab from '@/components/compute/MachineMetricsTab.vue'
+import UsageNow from '@/components/compute/UsageNow.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import VolumeActions from '@/components/compute/VolumeActions.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
@@ -26,7 +28,7 @@ import { useAuth } from '@/stores/auth'
 
 /**
  * One machine (design "B3"): a toolbar of actions above the tabs; a side panel with who it is, how to reach it, where it
- * runs and what it costs; tabs for disks, networking, billing and activity (/virtual-machines/:id/:tab). Polls while it
+ * runs and what it costs; tabs for metrics, disks, networking, billing and activity (/virtual-machines/:id/:tab). Polls while it
  * is changing.
  */
 const auth = useAuth()
@@ -77,7 +79,7 @@ const resizing = ref(false)
 const resizable = computed(() => canManage.value && !!machine.value?.boot_disk_separate && ['running', 'stopped'].includes(machine.value.status))
 const canChangeBilling = computed(() => canManage.value && ['running', 'stopped'].includes(machine.value?.status ?? '') && (sizePrices.value ? Object.values(sizePrices.value).filter(Boolean).length > 1 : false))
 
-const tabs = [{ key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
+const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
 const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
 const newCycle = ref<BillingCycle>('hourly')
@@ -184,6 +186,8 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
               <div class="flex items-center gap-2"><span class="text-muted-foreground">Private IP</span><span class="ml-auto font-mono">{{ machine.private_ip ?? '—' }}</span></div>
             </section>
 
+            <UsageNow :org="org" :machine="machine" />
+
             <div class="flex flex-col gap-3 border-t pt-4">
               <div class="flex items-center gap-3">
                 <span class="flex w-[30px] justify-center"><CountryFlag :code="machine.region.country_code" size="lg" /></span>
@@ -222,7 +226,9 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
               :class="tab === t.key ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'">{{ t.label }}</RouterLink>
           </nav>
 
-          <section v-if="tab === 'disks'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+          <MachineMetricsTab v-if="tab === 'metrics'" :org="org" :machine="machine" />
+
+          <section v-else-if="tab === 'disks'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Disks" :hint="machine.boot_disk_separate ? 'The boot disk goes with the machine. Volumes outlive it: destroying the machine detaches them, and they stay billed until deleted.' : 'Volumes outlive the machine: destroying it detaches them, and they stay billed until deleted.'">
               <Button v-if="canManage && !['destroyed', 'failed'].includes(machine.status)" as-child variant="outline" size="sm"><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }">Add a volume</RouterLink></Button>
             </SectionHeader>

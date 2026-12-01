@@ -10,5 +10,6 @@ Artisan::command('inspire', function () {
 
 // Settle machine jobs and finish open CloudBill calls (run `php artisan schedule:work` locally, cron in production).
 Schedule::command('platform:machines:sync')->everyMinute()->withoutOverlapping();
+Schedule::command('platform:machines:metrics')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('platform:volumes:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:networks:sync')->everyMinute()->withoutOverlapping();

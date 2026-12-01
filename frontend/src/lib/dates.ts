@@ -17,6 +17,10 @@ export function userTimeZone(): string {
 const format = (iso: string | Date, options: Intl.DateTimeFormatOptions, timeZone = userTimeZone()) =>
   new Intl.DateTimeFormat(undefined, { timeZone, ...options }).format(typeof iso === 'string' ? new Date(iso) : iso)
 
+/** 17:42 */
+export const timeText = (iso: string) => format(iso, { hour: '2-digit', minute: '2-digit' })
+/** 1 Dec */
+export const dayText = (iso: string) => format(iso, { day: 'numeric', month: 'short' })
 /** 1 Dec 2026 */
 export const dateText = (iso: string | null | undefined) => (iso ? format(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 /** 1 Dec, 17:42 */

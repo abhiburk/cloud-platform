@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -637,4 +638,44 @@ it('keeps projects to the organization and their changes to the right roles', fu
     $foreign = $this->getJson("/api/v1/organizations/{$other}/projects")->json('data.0.id');
     $this->actingAs($this->owner)->putJson("{$this->base}/current-project", ['project_id' => $foreign])->assertNotFound();
     $this->actingAs($this->owner)->postJson("{$this->base}/virtual-machines", order(['project_id' => $foreign]))->assertUnprocessable()->assertJsonValidationErrors('project_id');
+});
+
+it('reads running machines\' metrics every few minutes, works out rates, charts them per range and keeps 30 days', function (): void {
+    $id = runningMachine();
+    $metrics = fn (string $range = '1h') => $this->getJson("{$this->base}/virtual-machines/{$id}/metrics?range={$range}")->assertOk()->json('data');
+
+    $this->artisan('platform:machines:metrics')->assertSuccessful();
+    $this->artisan('platform:machines:metrics')->assertSuccessful();   // same minute: no second reading
+    expect(DB::table('machine_metrics')->count())->toBe(1)
+        ->and(DB::table('machine_metrics')->value('disk_read_kbps'))->toBeNull();   // a rate needs two readings
+
+    $this->travel(5)->minutes();
+    $this->artisan('platform:machines:metrics')->assertSuccessful();
+    $second = DB::table('machine_metrics')->orderByDesc('sampled_at')->first();
+    expect((float) $second->disk_read_kbps)->toBeGreaterThan(0)->and((float) $second->net_out_kbps)->toBeGreaterThan(0);
+
+    $data = $metrics();
+    expect($data['latest']['cpu_percent'])->toBeGreaterThan(0)->toBeLessThan(100)
+        ->and($data['latest']['memory_total_mb'])->toBe(Size::query()->where('code', 'starter')->value('memory_mb'))
+        ->and($data['latest']['memory_used_mb'])->toBeLessThan($data['latest']['memory_total_mb'])
+        ->and($data['points'])->toHaveCount(2)->and($data['bucket'])->toBe('5 minutes');
+    expect($metrics('30d')['points'])->toHaveCount(1);   // both readings fall in one 6-hour bucket
+    $this->getJson("{$this->base}/virtual-machines/{$id}/metrics?range=1y")->assertUnprocessable()->assertJsonValidationErrors('range');
+
+    // Another organization never sees it.
+    $this->actingAs(User::factory()->create());
+    $this->getJson("{$this->base}/virtual-machines/{$id}/metrics")->assertNotFound();
+    $this->actingAs($this->owner);
+
+    // Stopped: nothing read, and no "now".
+    $this->postJson("{$this->base}/virtual-machines/{$id}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'stopped');
+    $this->travel(5)->minutes();
+    $this->artisan('platform:machines:metrics')->assertSuccessful();
+    expect(DB::table('machine_metrics')->count())->toBe(2)->and($metrics()['latest'])->toBeNull();
+
+    $this->travel(31)->days();
+    $this->artisan('platform:machines:metrics')->assertSuccessful();
+    expect(DB::table('machine_metrics')->count())->toBe(0);
 });
