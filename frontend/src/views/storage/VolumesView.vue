@@ -76,7 +76,7 @@ const tabs = computed(() => [
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><HardDrive class="size-5" aria-hidden="true" /></span>
             <div class="min-w-0 flex-1">
               <p class="truncate font-mono text-[15px] font-semibold">{{ v.name }}</p>
-              <p class="truncate text-[13px] text-muted-foreground">SSD block storage · {{ v.region.name }}</p>
+              <p class="truncate text-[13px] text-muted-foreground">{{ v.kind === 'boot' ? 'Boot disk' : 'SSD block storage' }} · {{ v.region.name }}</p>
             </div>
             <StatusBadge :status="v.status" :busy="v.busy" />
             <VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" />
@@ -104,7 +104,7 @@ const tabs = computed(() => [
           </thead>
           <tbody class="divide-y">
             <tr v-for="v in shown" :key="v.id" :class="gone(v) ? 'opacity-60' : ''">
-              <td class="px-5 py-3"><span class="font-mono font-semibold">{{ v.name }}</span><p class="text-[13px] text-muted-foreground">SSD block storage · {{ v.region.name }}</p></td>
+              <td class="px-5 py-3"><span class="font-mono font-semibold">{{ v.name }}</span><p class="text-[13px] text-muted-foreground">{{ v.kind === 'boot' ? 'Boot disk' : 'SSD block storage' }} · {{ v.region.name }}</p></td>
               <td class="px-3 py-3"><StatusBadge :status="v.status" :busy="v.busy" /></td>
               <td class="px-3 py-3 font-mono">{{ v.size_gb }} GB</td>
               <td class="px-3 py-3"><RouterLink v-if="v.virtual_machine" :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="font-mono hover:underline">{{ v.virtual_machine.name }}</RouterLink><span v-else class="text-muted-foreground">—</span>

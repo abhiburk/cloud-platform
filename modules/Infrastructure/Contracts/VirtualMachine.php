@@ -17,5 +17,7 @@ final readonly class VirtualMachine
         public ?string $publicIp,
         public ?string $privateIp,
         public ?string $networkId = null,
+        /** Its ROOT volume (the boot disk) when it has one of its own (sizes without a disk). */
+        public ?string $rootVolumeId = null,
     ) {}
 }

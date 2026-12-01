@@ -50,21 +50,23 @@ final readonly class Volumes
     /**
      * @param  array{name: string, region_id: string, size_gb: int, billing_cycle: string, virtual_machine_id: string|null}  $input
      */
-    public function create(Organization $organization, User $user, array $input): Volume
+    public function create(Organization $organization, User $user, array $input, bool $prechecked = false): Volume
     {
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $machine = $input['virtual_machine_id'] === null ? null : $this->attachable($organization->id, $input['virtual_machine_id'], $region->id);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $price = $this->price($profile, $input['size_gb'], $cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "Volumes are not offered {$cycle->label()} right now."]);
-        $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        if (! $prechecked) {   // ordered with a machine: the wallet and the limit were checked with that order
+            $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        }
 
-        $volume = DB::transaction(function () use ($organization, $user, $input, $region, $machine, $price, $cycle): Volume {
+        $volume = DB::transaction(function () use ($organization, $user, $input, $region, $machine, $price, $cycle, $prechecked): Volume {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $live = Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', ['deleted', 'failed'])->get();
             $limit = ComputeLimit::for($organization->id)['max_volume_gb'];
             $used = $live->sum('size_gb') + $input['size_gb'];
-            if ($used > $limit) {
+            if ($used > $limit && ! $prechecked) {
                 throw ValidationException::withMessages(['size_gb' => "This would use {$used} of your {$limit} GB of volume storage. Choose a smaller size, or ask us to raise the limit."]);
             }
             if ($live->contains(fn (Volume $v): bool => $v->name === $input['name'])) {
@@ -90,6 +92,7 @@ final readonly class Volumes
 
     public function attach(Volume $volume, string $machineId): Volume
     {
+        self::notBoot($volume);
         $volume = $this->refresh($volume);
         if ($volume->status !== VolumeStatus::Available) {
             throw new ConflictHttpException("This volume is {$volume->status->value}; it can be attached once it is available.");
@@ -101,6 +104,7 @@ final readonly class Volumes
 
     public function detach(Volume $volume): Volume
     {
+        self::notBoot($volume);
         $volume = $this->refresh($volume);
         if ($volume->status !== VolumeStatus::Attached) {
             throw new ConflictHttpException('This volume is not attached.');
@@ -111,6 +115,7 @@ final readonly class Volumes
 
     public function delete(Volume $volume): Volume
     {
+        self::notBoot($volume);
         $volume = $this->refresh($volume);
         if ($volume->status !== VolumeStatus::Available) {
             throw new ConflictHttpException($volume->status === VolumeStatus::Attached ? 'Detach the volume first.' : "This volume is {$volume->status->value}; it cannot be deleted now.");
@@ -138,6 +143,13 @@ final readonly class Volumes
         $this->syncBilling($volume);
 
         return $volume;
+    }
+
+    private static function notBoot(Volume $volume): void
+    {
+        if ($volume->kind === 'boot') {
+            throw new ConflictHttpException('This is a machine\'s boot disk: it stays attached and is removed with the machine.');
+        }
     }
 
     /** A machine of the organization that can take a volume in this region: running or stopped there. */

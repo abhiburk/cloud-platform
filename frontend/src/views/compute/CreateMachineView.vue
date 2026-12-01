@@ -75,10 +75,21 @@ watch([image, size], ([i, s]) => {
   if (!form.value.name && i && s) form.value.name = `${i.name.split(' ')[0]!.toLowerCase()}-${s.code}-01`
 }, { immediate: true })
 
+// Disks are sold apart from CPU and memory: a size without a disk takes a boot disk of the customer's size, plus any
+// volumes to create and attach with the machine (docs/COMPUTE_AND_DISK_PRICING.md).
+const disk = computed(() => catalog.value?.disk ?? null)
+const separateDisk = computed(() => size.value?.disk_gb === 0)
+const minBoot = computed(() => Math.max(image.value?.min_disk_gb ?? 10, disk.value?.min_boot_gb ?? 20))
+const bootGb = ref(40)
+watch(minBoot, (min) => { if (bootGb.value < min) bootGb.value = min }, { immediate: true })
+const volumes = ref<number[]>([])
+const diskPrice = computed(() => (disk.value ? optionPrice(disk.value.prices) : null))
+const diskOrder = computed(() => ({ boot_disk_gb: separateDisk.value ? bootGb.value : null, volumes: volumes.value }))
+
 const { data: estimate, isFetching: estimating } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, form.value.size, form.value.ipv4, form.value.cycle, regionImageId.value, form.value.network, form.value.region]),
+  queryKey: computed(() => ['machine-estimate', org.value, form.value.size, form.value.ipv4, form.value.cycle, regionImageId.value, form.value.network, form.value.region, diskOrder.value]),
   queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle,
-    network_id: form.value.network || null, region_id: form.value.region }),
+    network_id: form.value.network || null, region_id: form.value.region, ...diskOrder.value }),
   enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
 })
@@ -100,7 +111,7 @@ async function create(): Promise<void> {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
       ssh_key_id: windows.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle,
-      network_id: form.value.network || null,
+      network_id: form.value.network || null, ...diskOrder.value,
     })
     queries.invalidateQueries({ queryKey: ['machines', org.value] })
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
@@ -170,7 +181,7 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="Size" hint="CPU, memory and boot disk.">
+          <SectionHeader title="Size" hint="CPU and memory. Disks are chosen below and can grow later.">
             <span v-if="size" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ {{ size.name }}</span>
           </SectionHeader>
           <div role="radiogroup" aria-label="Size" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -180,19 +191,43 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
               type="button"
               role="radio"
               :aria-checked="form.size === s.id"
-              :disabled="(!!image && image.min_disk_gb > s.disk_gb) || !s.prices[form.cycle]"
+              :disabled="(!!image && s.disk_gb > 0 && image.min_disk_gb > s.disk_gb) || !s.prices[form.cycle]"
               class="flex flex-col gap-2 rounded-2xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50"
               :class="choice(form.size === s.id)"
               @click="form.size = s.id"
             >
               <span class="font-semibold">{{ s.name }}</span>
-              <span class="flex gap-3 font-mono text-[13px] text-muted-foreground"><span>{{ s.cpu }} vCPU</span><span>{{ memory(s.memory_mb) }}</span><span>{{ s.disk_gb }} GB SSD</span></span>
+              <span class="flex gap-3 font-mono text-[13px] text-muted-foreground"><span>{{ s.cpu }} vCPU</span><span>{{ memory(s.memory_mb) }}</span><span v-if="s.disk_gb">{{ s.disk_gb }} GB SSD</span></span>
               <template v-if="s.prices[form.cycle]">
                 <span class="mt-1"><span class="font-mono text-lg font-bold">{{ formatMoney(s.prices[form.cycle]!.amount.amount, s.prices[form.cycle]!.amount.currency) }}</span><span class="text-sm text-muted-foreground">/{{ unitShort[s.prices[form.cycle]!.unit] }}</span></span>
                 <span v-if="form.cycle === 'hourly' && s.prices.hourly?.monthly" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(s.prices.hourly.monthly.amount, s.prices.hourly.monthly.currency) }}/mo</span>
               </template>
               <span v-else class="mt-1 text-[13px] text-muted-foreground">Not offered {{ cycleLabel[form.cycle].toLowerCase() }}</span>
             </button>
+          </div>
+        </section>
+
+        <section v-if="disk" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Disks" :hint="diskPrice ? `SSD block storage, ${per(diskPrice)} per GB. Disks can grow later, never shrink.` : 'SSD block storage.'" />
+          <div v-if="separateDisk" class="flex flex-col gap-2">
+            <label for="boot-disk" class="text-sm font-medium">Boot disk <span class="font-normal text-muted-foreground">· the operating system's disk, from {{ minBoot }} GB</span></label>
+            <div class="flex max-w-xl items-center gap-4">
+              <input id="boot-disk-range" v-model.number="bootGb" type="range" :min="minBoot" :max="500" step="10" class="flex-1 accent-primary" aria-label="Boot disk size in GB" />
+              <div class="flex items-center gap-2"><Input id="boot-disk" v-model.number="bootGb" type="number" :min="minBoot" :max="disk.max_gb" class="h-10 w-24 font-mono" :aria-invalid="!!errors.boot_disk_gb" /><span class="text-sm text-muted-foreground">GB</span></div>
+            </div>
+            <p v-if="errors.boot_disk_gb" class="text-sm text-destructive">{{ errors.boot_disk_gb }}</p>
+          </div>
+          <p v-else class="text-sm text-muted-foreground">This size includes its boot disk ({{ size?.disk_gb }} GB).</p>
+          <div class="flex flex-col gap-2">
+            <p class="text-sm font-medium">Extra volumes <span class="font-normal text-muted-foreground">· created and attached with the machine; they outlive it</span></p>
+            <div v-for="(_, i) in volumes" :key="i" class="flex max-w-xl items-center gap-3">
+              <span class="w-28 font-mono text-[13px] text-muted-foreground">/dev/vd{{ 'bcdefg'[i] }}</span>
+              <Input :id="`volume-${i}`" v-model.number="volumes[i]" type="number" :min="disk.min_gb" :max="disk.max_gb" step="10" class="h-10 w-28 font-mono" :aria-label="`Volume ${i + 1} size in GB`" />
+              <span class="text-sm text-muted-foreground">GB</span>
+              <Button type="button" variant="ghost" size="sm" class="ml-auto text-destructive hover:text-destructive" @click="volumes.splice(i, 1)">Remove</Button>
+            </div>
+            <p v-if="errors.volumes" class="text-sm text-destructive">{{ errors.volumes }}</p>
+            <Button v-if="volumes.length < disk.max_volumes_with_machine" type="button" variant="outline" size="sm" class="self-start" @click="volumes.push(50)"><Plus class="size-4" aria-hidden="true" />Add a volume</Button>
           </div>
         </section>
 
@@ -263,6 +298,9 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
               <span v-if="image.licence.per === 'vcpu' && size" class="block font-sans text-[12px] text-muted-foreground">per vCPU × {{ size.cpu }}</span>
             </dd>
           </div>
+          <div v-if="separateDisk" class="flex gap-3"><dt class="text-muted-foreground">Boot disk</dt><dd class="ml-auto text-right font-mono">{{ bootGb }} GB
+            <span v-if="diskPrice" class="block font-sans text-[12px] text-muted-foreground">{{ per(diskPrice) }} per GB</span></dd></div>
+          <div v-if="volumes.length" class="flex gap-3"><dt class="text-muted-foreground">Volumes</dt><dd class="ml-auto text-right font-mono">{{ volumes.map((v) => `${v} GB`).join(' + ') }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Network</dt><dd class="ml-auto text-right font-mono">{{ network?.name ?? `default-${region?.code ?? ''} (new)` }}
             <span v-if="(!network || network.status === 'allocated') && (network ? network.price : defaultOffering?.prices[form.cycle])" class="block font-sans text-[12px] text-muted-foreground">starts billing with this machine</span></dd></div>
           <div v-if="ipv4 && form.ipv4" class="flex gap-3"><dt class="text-muted-foreground">Public IPv4</dt><dd class="ml-auto font-mono">{{ optionPrice(ipv4.prices) ? per(optionPrice(ipv4.prices)!) : '—' }}</dd></div>

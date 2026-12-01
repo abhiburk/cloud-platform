@@ -110,6 +110,10 @@ final readonly class CustomerCatalog
                 return array_filter($prices) === [] ? null : ['id' => $o->id, 'code' => $o->code, 'name' => $o->name, 'description' => $o->description,
                     'services' => $o->services, 'egress_default_allow' => $o->egress_default_allow, 'prices' => $prices];
             }, $networkOfferings->all()))),
+            // Disks (boot disks of sizes without one, and volumes): price per GB for each cycle, and the bounds.
+            'disk' => ($storage = $extras->firstWhere('kind', 'volume')) === null ? null : ['name' => $storage->name, 'prices' => $option($storage),
+                'min_boot_gb' => config()->integer('platform.compute.min_boot_disk_gb'), 'min_gb' => 10, 'max_gb' => 2000,
+                'max_volumes_with_machine' => config()->integer('platform.compute.max_volumes_with_machine')],
             'extras' => array_values($extras->where('kind', 'public_ipv4')->map(static fn (Extra $e): array => [
                 'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'per' => $e->quantity_basis, 'prices' => $option($e),
             ])->filter(static fn (array $e): bool => array_filter($e['prices']) !== [])->all()),

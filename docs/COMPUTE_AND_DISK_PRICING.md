@@ -1,4 +1,4 @@
-# Compute and disk priced separately — plan (2026-12-01)
+# Compute and disk priced separately (plan 2026-12-01; D1 built)
 
 Today a size (Starter: 1 vCPU, 2 GB, **40 GB disk**, ₹1.50/h) sells CPU, memory and the boot disk as one price. A disk
 can grow but never shrink, so a machine could never move to a smaller size without losing disk. CloudStack keeps them
@@ -35,5 +35,23 @@ apart, and so will we.
 
 | Slice | Scope |
 |---|---|
-| D1 | simulator: compute offerings without disk, `rootDiskGb` on deploy, ROOT volumes; catalog sizes without disk + new prices; boot disk volume billed per GB; create page: boot disk + extra volumes |
-| D2 | grow boot disk; resize machine (stopped) up or down, with CloudBill offering change; limits count boot disks in storage |
+| D1 ✓ | simulator: compute offerings without disk, `rootDiskGb` on deploy, ROOT volumes; catalog sizes without disk + new prices; boot disk volume billed per GB; create page: boot disk + extra volumes |
+| D2 | grow boot disk and volumes; resize machine (stopped) up or down, with CloudBill offering change |
+
+## D1 as built
+
+- **Simulator:** compute offerings `c1-2`, `c2-4`, `c4-8`, `c8-16`, `m8-32` have no disk; `DeployVirtualMachine::rootDiskGb`
+  makes a ROOT volume (device 0, at least the template's minimum), reported as `VirtualMachine::rootVolumeId`; it cannot
+  be detached and is destroyed with the machine. The old offerings (`starter` … `memory`, disk included) stay for
+  existing machines; staff hid their sizes from new orders.
+- **Order:** `boot_disk_gb` (from max(image minimum, `PLATFORM_MIN_BOOT_DISK_GB` = 20) to 2,000) and `volumes` (up to 4
+  sizes, 10–2,000 GB). Each disk is priced as a volume on the machine's cycle; all of it is in the estimate, the wallet
+  check and the storage limit (boot disks count). Nothing is created or billed before the machine runs.
+- **When it runs** (`MachineDeployed`): Storage records the boot disk (`volumes.kind = boot`, `/dev/vda`, attached,
+  billed as `storage.volume` from then) and creates and attaches the ordered volumes. Destroyed (`MachineDestroyed`): the
+  boot disk is deleted and its billing ends; data volumes stay, detached.
+- **CloudBill (local):** offerings `compute.std.<size>` (hourly, meter `compute.instance.hours`) and `.term` (monthly,
+  annual): Starter ₹1.06/h · ₹679/mo, Basic ₹2.56 · ₹1,679, Standard ₹5.12 · ₹3,359, Performance ₹10.24 · ₹6,719,
+  Memory ₹12.80 · ₹8,399 (yearly = 10 months).
+- **Portal:** Size cards show vCPU and memory; a *Disks* section (boot disk slider, extra volumes); the summary lists
+  them; machines, the machine page and volume lists show the boot disk (no detach or delete on it).

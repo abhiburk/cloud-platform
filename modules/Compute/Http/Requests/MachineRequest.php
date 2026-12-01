@@ -21,6 +21,9 @@ final class MachineRequest extends FormRequest
             'public_ipv4' => ['boolean'],
             'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
             'network_id' => ['nullable', 'uuid'],
+            'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
+            'volumes' => ['sometimes', 'array', 'max:'.config()->integer('platform.compute.max_volumes_with_machine')],
+            'volumes.*' => ['integer', 'between:10,2000'],
         ];
     }
 
@@ -30,12 +33,14 @@ final class MachineRequest extends FormRequest
         return ['name.regex' => 'Use lowercase letters, numbers and hyphens (not at the start or end), like web-prod-01.'];
     }
 
-    /** @return array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, network_id: string|null} */
+    /** @return array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, network_id: string|null, boot_disk_gb: int|null, volumes: list<int>} */
     public function machine(): array
     {
         return ['name' => $this->string('name')->toString(), 'region_id' => $this->string('region_id')->toString(), 'image_id' => $this->string('image_id')->toString(),
             'size_id' => $this->string('size_id')->toString(), 'ssh_key_id' => $this->filled('ssh_key_id') ? $this->string('ssh_key_id')->toString() : null,
             'public_ipv4' => $this->boolean('public_ipv4', true), 'billing_cycle' => $this->string('billing_cycle', 'hourly')->toString(),
-            'network_id' => $this->filled('network_id') ? $this->string('network_id')->toString() : null];
+            'network_id' => $this->filled('network_id') ? $this->string('network_id')->toString() : null,
+            'boot_disk_gb' => $this->filled('boot_disk_gb') ? $this->integer('boot_disk_gb') : null,
+            'volumes' => array_values(array_map('intval', (array) $this->input('volumes', [])))];
     }
 }

@@ -145,7 +145,7 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
           <div class="grid grid-cols-3 gap-2 rounded-2xl bg-muted p-3 text-center">
             <div><p class="text-[11px] text-muted-foreground uppercase">vCPU</p><p class="font-mono font-semibold">{{ machine.size.cpu }}</p></div>
             <div><p class="text-[11px] text-muted-foreground uppercase">Memory</p><p class="font-mono font-semibold">{{ memory(machine.size.memory_mb) }}</p></div>
-            <div><p class="text-[11px] text-muted-foreground uppercase">Disk</p><p class="font-mono font-semibold">{{ machine.size.disk_gb }} GB</p></div>
+            <div><p class="text-[11px] text-muted-foreground uppercase">Disk</p><p class="font-mono font-semibold">{{ machine.boot_disk_gb }} GB</p></div>
           </div>
           <p class="text-[13px] text-muted-foreground">{{ machine.region.name }}<template v-if="machine.region.location"> · {{ machine.region.location }}</template></p>
         </section>
@@ -157,7 +157,7 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
           <template v-if="machine.price">
             <p><span class="font-mono text-2xl font-bold">{{ formatMoney(machine.price.amount.amount, machine.price.amount.currency) }}</span><span class="text-muted-foreground">/{{ machine.price.unit }}</span></p>
             <p v-if="machine.price.monthly && machine.billing_cycle === 'hourly'" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(machine.price.monthly.amount, machine.price.monthly.currency) }} for a month of use.</p>
-            <p v-if="machine.public_ipv4 || machine.licence_name" class="text-[13px] text-muted-foreground">Plus {{ [machine.public_ipv4 ? 'the public IPv4 address' : null, machine.licence_name].filter(Boolean).join(' and ') }}.</p>
+            <p v-if="machine.public_ipv4 || machine.licence_name || machine.boot_disk_separate" class="text-[13px] text-muted-foreground">Plus {{ [machine.public_ipv4 ? 'the public IPv4 address' : null, machine.licence_name, machine.boot_disk_separate ? 'its disks (billed per GB, below)' : null].filter(Boolean).join(' and ') }}.</p>
           </template>
           <p v-else class="text-sm text-muted-foreground">{{ ['destroyed', 'failed'].includes(machine.status) ? 'No longer charged.' : 'Not available right now.' }}</p>
           <p v-if="machine.billing_change_pending" class="text-[13px] text-warning-foreground">A billing change is being finished.</p>
@@ -171,11 +171,11 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
         <SectionHeader title="Volumes" hint="Extra disks. They outlive the machine: destroying it detaches them, and they stay billed until deleted.">
           <Button v-if="canManage" as-child variant="outline" size="sm"><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }">Add a volume</RouterLink></Button>
         </SectionHeader>
-        <p v-if="volumes && !volumes.data.length" class="text-sm text-muted-foreground">None yet. The boot disk ({{ machine.size.disk_gb }} GB) is included with the size.</p>
+        <p v-if="volumes && !volumes.data.length" class="text-sm text-muted-foreground">{{ machine.boot_disk_separate ? 'None yet.' : `None yet. The boot disk (${machine.boot_disk_gb} GB) is included with the size.` }}</p>
         <ul class="divide-y">
           <li v-for="v in volumes?.data ?? []" :key="v.id" class="flex flex-wrap items-center gap-3 py-2.5 text-sm">
             <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary"><HardDrive class="size-4" aria-hidden="true" /></span>
-            <span class="min-w-0 flex-1"><span class="block truncate font-mono font-semibold">{{ v.name }}</span><span class="block text-[13px] text-muted-foreground">{{ v.size_gb }} GB<template v-if="v.device"> · {{ v.device }}</template></span></span>
+            <span class="min-w-0 flex-1"><span class="block truncate font-mono font-semibold">{{ v.name }}</span><span class="block text-[13px] text-muted-foreground"><template v-if="v.kind === 'boot'">Boot disk · </template>{{ v.size_gb }} GB<template v-if="v.device"> · {{ v.device }}</template></span></span>
             <StatusBadge :status="v.status" :busy="v.busy" />
             <VolumeActions v-if="canManage" :org="org" :volume="v" />
           </li>

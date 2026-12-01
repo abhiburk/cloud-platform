@@ -61,8 +61,14 @@ final readonly class SimulatedCloudStack implements CloudProvider
     {
         return $this->db->transaction(function () use ($request): AsyncJob {
             $template = $this->db->table('sim_templates')->where('id', $request->templateId)->where('zone_id', $request->zoneId)->first();
-            if ($template === null || ! $this->db->table('sim_compute_offerings')->where('id', $request->computeOfferingId)->exists()) {
+            $offering = $this->db->table('sim_compute_offerings')->where('id', $request->computeOfferingId)->first();
+            if ($template === null || $offering === null) {
                 throw new ProviderError('Unknown zone, template or compute offering.');
+            }
+            // An offering without a disk takes the boot disk size at deploy (CloudStack rootdisksize), never below the template's.
+            $rootGb = (int) $offering->disk_gb === 0 ? ($request->rootDiskGb ?? throw new ProviderError('Give the boot disk size for this compute offering.')) : null;
+            if ($rootGb !== null && $rootGb < (int) $template->min_disk_gb) {
+                throw new ProviderError("The boot disk must be at least {$template->min_disk_gb} GB for this template.");
             }
             $privateIp = $this->nextPrivateIp();
             if ($request->networkId !== null) {
@@ -83,6 +89,10 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 'public_ip' => $request->publicIp ? $this->freePublicIp($request->zoneId) : null, 'private_ip' => $privateIp,
                 'created_at' => $this->now(), 'updated_at' => $this->now(),
             ]);
+            if ($rootGb !== null) {
+                $this->db->table('sim_volumes')->insert(['id' => (string) Str::uuid7(), 'name' => "ROOT-{$request->name}", 'type' => 'ROOT', 'state' => 'Ready', 'zone_id' => $request->zoneId,
+                    'size_gb' => $rootGb, 'virtual_machine_id' => $id, 'device_id' => 0, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+            }
 
             return $this->startJob('deploy', $id);
         });
@@ -113,7 +123,10 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $this->settle($this->pendingJobIds($virtualMachineId));
         $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first();
 
-        return $vm === null ? null : new VirtualMachine($vm->id, $vm->name, $vm->state, $vm->zone_id, $vm->template_id, $vm->compute_offering_id, $vm->public_ip, $vm->private_ip, $vm->network_id);
+        $root = $vm === null ? null : $this->db->table('sim_volumes')->where('virtual_machine_id', $vm->id)->where('type', 'ROOT')->value('id');
+
+        return $vm === null ? null : new VirtualMachine($vm->id, $vm->name, $vm->state, $vm->zone_id, $vm->template_id, $vm->compute_offering_id, $vm->public_ip, $vm->private_ip, $vm->network_id,
+            $root === null ? null : (string) $root);
     }
 
     public function job(string $jobId): AsyncJob
@@ -205,6 +218,9 @@ final readonly class SimulatedCloudStack implements CloudProvider
             $volume = $this->lockVolume($volumeId);
             if ($volume->virtual_machine_id === null) {
                 throw new ProviderError('The volume is not attached.');
+            }
+            if ($volume->type === 'ROOT') {
+                throw new ProviderError('A ROOT volume cannot be detached from its virtual machine.');
             }
 
             return $this->startJob('detach_volume', $volume->virtual_machine_id, $volumeId);
@@ -304,7 +320,9 @@ final readonly class SimulatedCloudStack implements CloudProvider
                         ->update(['state' => $state, 'updated_at' => $this->now(), ...($state === 'Destroyed' ? ['public_ip' => null] : [])]);
                 }
                 if ($state === 'Destroyed') {
-                    // CloudStack keeps data disks: they are detached, not deleted.
+                    // The boot disk goes with the machine; data disks are kept, detached (CloudStack).
+                    $this->db->table('sim_volumes')->where('virtual_machine_id', $job->virtual_machine_id)->where('type', 'ROOT')
+                        ->update(['state' => 'Destroy', 'virtual_machine_id' => null, 'device_id' => null, 'updated_at' => $this->now()]);
                     $this->db->table('sim_volumes')->where('virtual_machine_id', $job->virtual_machine_id)->update(['virtual_machine_id' => null, 'device_id' => null, 'updated_at' => $this->now()]);
                 }
                 $this->db->table('sim_async_jobs')->where('id', $job->id)->update(['status' => $failed ? 'failed' : 'succeeded', 'updated_at' => $this->now()]);

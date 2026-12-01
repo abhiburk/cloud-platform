@@ -465,3 +465,57 @@ it('pages resource lists with a status filter and counts for every filter', func
     $this->getJson("{$this->base}/networks?status=active")->assertOk()->assertJsonPath('meta.counts.active', 1);
     $this->getJson("{$this->base}/volumes")->assertOk()->assertJsonPath('meta.counts.all', 0);
 });
+
+it('sells CPU and memory apart from disks: a boot disk of the customer\'s size and volumes ordered with the machine', function (): void {
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
+        'price_unit' => 'hour', 'is_enabled' => true]);
+    $this->rates['compute.std.basic|'] = '2.56';
+    $basic = Size::query()->where('code', 'c2-4')->value('id');
+
+    // The boot disk is required for such a size, within the image's and the platform's minimum (20 GB).
+    $this->postJson("{$this->base}/virtual-machines", order(['size_id' => $basic]))->assertUnprocessable()->assertJsonValidationErrors(['boot_disk_gb' => 'from 20 to 2000 GB']);
+    $this->postJson("{$this->base}/virtual-machines", order(['size_id' => $basic, 'boot_disk_gb' => 15]))->assertUnprocessable()->assertJsonValidationErrors('boot_disk_gb');
+    $this->postJson("{$this->base}/virtual-machines", order(['size_id' => $basic, 'boot_disk_gb' => 40, 'volumes' => [10, 10, 10, 10, 10]]))->assertUnprocessable()->assertJsonValidationErrors('volumes');
+
+    // CloudBill's month: 2.56 + 40 GB × 0.011 + 20 GB × 0.011 per hour (no IPv4), and the new default network's 0.80.
+    $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => $basic, 'public_ipv4' => false, 'boot_disk_gb' => 40, 'volumes' => [20],
+        'region_id' => Region::query()->where('code', 'in-mum-1')->value('id')])->assertOk()->assertJsonPath('data.total.amount', bcmul(bcadd(bcadd('2.56', '0.66', 2), '0.80', 2), '730', 2));
+
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['size_id' => $basic, 'boot_disk_gb' => 40, 'volumes' => [20], 'public_ipv4' => false]))
+        ->assertCreated()->assertJsonPath('data.boot_disk_gb', 40)->assertJsonPath('data.boot_disk_separate', true)->json('data');
+    $this->assertDatabaseCount('volumes', 0);   // nothing exists, or is billed, before the machine runs
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
+
+    $volumes = collect($this->getJson("{$this->base}/volumes?virtual_machine_id={$machine['id']}")->json('data'))->keyBy('kind');
+    expect($volumes['boot'])->toMatchArray(['name' => 'web-prod-01-boot', 'size_gb' => 40, 'status' => 'attached', 'device' => '/dev/vda'])
+        ->and($volumes['data'])->toMatchArray(['name' => 'web-prod-01-data-1', 'size_gb' => 20]);
+    $this->travel(9)->seconds();   // created…
+    $this->getJson("{$this->base}/volumes/{$volumes['data']['id']}")->assertJsonPath('data.status', 'attaching');
+    $this->travel(9)->seconds();   // …then attached
+    $this->getJson("{$this->base}/volumes/{$volumes['data']['id']}")->assertJsonPath('data.status', 'attached')->assertJsonPath('data.device', '/dev/vdb');
+    $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.volume');
+    expect($registered->pluck('quantity')->sort()->values()->all())->toBe(['20', '40'])
+        ->and($registered->firstWhere('external_resource_id', $volumes['boot']['id'])['offering_reference'])->toBe('storage.volume.hourly');
+
+    // The boot disk stays with its machine…
+    $this->postJson("{$this->base}/volumes/{$volumes['boot']['id']}/detach")->assertConflict();
+    $this->deleteJson("{$this->base}/volumes/{$volumes['boot']['id']}")->assertConflict();
+    // …and goes with it; the data volume stays, detached.
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed');
+    $this->getJson("{$this->base}/volumes/{$volumes['boot']['id']}")->assertJsonPath('data.status', 'deleted');
+    $this->getJson("{$this->base}/volumes/{$volumes['data']['id']}")->assertJsonPath('data.status', 'available');
+    $ended = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $volumes['boot']['id']);
+    expect($ended['type'])->toBe('terminated');
+});
+
+it('counts boot disks and ordered volumes in the storage limit', function (): void {
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
+        'price_unit' => 'hour', 'is_enabled' => true]);
+    $this->rates['compute.std.basic|'] = '2.56';
+    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 100]);
+    $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'c2-4')->value('id'), 'boot_disk_gb' => 80, 'volumes' => [30]]))
+        ->assertUnprocessable()->assertJsonValidationErrors(['boot_disk_gb' => '110 of your 100 GB']);
+});

@@ -22,7 +22,7 @@ beforeEach(function (): void {
 function deploy(CloudProvider $cloud, string $name = 'web-prod-01'): array
 {
     $zone = $cloud->zones()[0];
-    $job = $cloud->deployVirtualMachine(new DeployVirtualMachine($name, $zone->id, $cloud->templates($zone->id)[0]->id, $cloud->computeOfferings()[1]->id));
+    $job = $cloud->deployVirtualMachine(new DeployVirtualMachine($name, $zone->id, $cloud->templates($zone->id)[0]->id, collect($cloud->computeOfferings())->firstWhere('code', 'basic')->id));
 
     return [$job, $zone];
 }
@@ -30,7 +30,8 @@ function deploy(CloudProvider $cloud, string $name = 'web-prod-01'): array
 it('offers the seeded zones, templates and sizes once', function (): void {
     expect(array_map(fn ($z) => $z->code, $this->cloud->zones()))->toBe(['in-mum-1', 'in-pnq-1'])
         ->and($this->cloud->templates($this->cloud->zones()[0]->id))->toHaveCount(4)
-        ->and(array_map(fn ($o) => [$o->code, $o->cpu, $o->memoryMb], $this->cloud->computeOfferings())[1])->toBe(['basic', 2, 4096]);
+        ->and(collect($this->cloud->computeOfferings())->map(fn ($o) => [$o->code, $o->cpu, $o->memoryMb, $o->diskGb])->keyBy(0)->only(['basic', 'c2-4'])->values()->all())
+        ->toBe([['basic', 2, 4096, 40], ['c2-4', 2, 4096, 0]]);   // legacy with a disk, and CPU + memory only
 });
 
 it('deploys asynchronously: Starting until the job finishes, then Running with addresses', function (): void {
@@ -94,4 +95,31 @@ it('refuses unknown templates and machines', function (): void {
     expect(fn () => $this->cloud->deployVirtualMachine(new DeployVirtualMachine('x', $zone->id, '01a00000-0000-7000-8000-000000000000', $this->cloud->computeOfferings()[0]->id)))
         ->toThrow(ProviderError::class)
         ->and(fn () => $this->cloud->stopVirtualMachine('01a00000-0000-7000-8000-000000000000'))->toThrow(ProviderError::class, 'Unknown virtual machine.');
+});
+
+it('gives a disk-less offering a ROOT volume of the asked size, kept with the machine and destroyed with it', function (): void {
+    $cloud = $this->cloud;
+    $zone = $cloud->zones()[0];
+    $template = $cloud->templates($zone->id)[0];   // Ubuntu: 10 GB minimum
+    $offering = collect($cloud->computeOfferings())->firstWhere('code', 'c2-4')->id;
+    expect(fn () => $cloud->deployVirtualMachine(new DeployVirtualMachine('no-disk', $zone->id, $template->id, $offering)))->toThrow(ProviderError::class, 'boot disk size');
+    expect(fn () => $cloud->deployVirtualMachine(new DeployVirtualMachine('tiny', $zone->id, $template->id, $offering, rootDiskGb: 5)))->toThrow(ProviderError::class, 'at least 10 GB');
+
+    $job = $cloud->deployVirtualMachine(new DeployVirtualMachine('web-01', $zone->id, $template->id, $offering, rootDiskGb: 60));
+    $this->travel(9)->seconds();
+    $vm = $cloud->virtualMachine($job->virtualMachineId);
+    $root = $cloud->volume((string) $vm->rootVolumeId);
+    expect($vm->state)->toBe('Running')->and($root->sizeGb)->toBe(60)->and($root->deviceId)->toBe(0)->and($root->virtualMachineId)->toBe($vm->id);
+    expect(fn () => $cloud->detachVolume($root->id))->toThrow(ProviderError::class, 'ROOT');
+
+    $data = $cloud->createVolume('web-01-data', $zone->id, 20);
+    $this->travel(9)->seconds();
+    $cloud->attachVolume((string) $data->resourceId, $vm->id);
+    $this->travel(9)->seconds();
+    $cloud->destroyVirtualMachine($vm->id);
+    $this->travel(9)->seconds();
+    expect($cloud->virtualMachine($vm->id)->state)->toBe('Destroyed')
+        ->and($cloud->volume($root->id)->state)->toBe('Destroy')                                  // the boot disk goes with it
+        ->and($cloud->volume((string) $data->resourceId)->virtualMachineId)->toBeNull()          // the data disk stays, detached
+        ->and($cloud->volume((string) $data->resourceId)->state)->toBe('Ready');
 });

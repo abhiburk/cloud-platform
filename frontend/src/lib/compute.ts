@@ -23,6 +23,8 @@ export interface Catalog {
   sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; prices: CyclePrices; price: Price }[]
   extras: { code: string; name: string; description: string | null; per: 'machine' | 'vcpu'; prices: CyclePrices }[]
   network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices }[]
+  /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
+  disk: { name: string; prices: CyclePrices; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null
 }
 
 export interface Estimate { billing_cycle: BillingCycle; period: string; hours: number | null; total: Money | null; wallet_covers: boolean | null }
@@ -35,6 +37,9 @@ export type MachineStatus = 'provisioning' | 'running' | 'starting' | 'stopping'
 export interface Machine {
   id: string
   name: string
+  /** The boot disk's size: chosen with the machine and billed as a volume (separate), or included in an older size. */
+  boot_disk_gb: number
+  boot_disk_separate: boolean
   status: MachineStatus
   busy: boolean
   pending_operation: string | null
@@ -70,7 +75,7 @@ export const computeApi = {
   changeBilling: async (org: string, id: string, cycle: BillingCycle) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle })).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
-  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; network_id?: string | null; region_id?: string }) =>
+  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[] }) =>
     (await api.post<{ data: Estimate }>(`${base(org)}/virtual-machines/estimate`, body)).data.data,
   sshKeys: async (org: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`)).data.data,
   addSshKey: async (org: string, name: string, publicKey: string) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey })).data.data,
@@ -99,6 +104,8 @@ export const statusTone = (status: string) => ({
 export interface Volume {
   id: string
   name: string
+  /** A machine's boot disk stays attached and goes with the machine. */
+  kind: 'data' | 'boot'
   size_gb: number
   status: 'creating' | 'available' | 'attaching' | 'attached' | 'detaching' | 'deleting' | 'deleted' | 'failed'
   busy: boolean

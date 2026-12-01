@@ -121,7 +121,7 @@ final readonly class VolumeController
             'object' => 'volume', 'id' => $v->id, 'name' => $v->name, 'size_gb' => $v->size_gb, 'status' => $v->status->value, 'busy' => $v->status->isBusy(),
             'billing_cycle' => $v->billing_cycle, 'failure_message' => $v->failure_message,
             'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name],
-            'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
+            'kind' => $v->kind, 'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
             'price' => $price, 'created_at' => $v->created_at->toIso8601ZuluString(), 'ready_at' => $v->ready_at?->toIso8601ZuluString(),
         ];
     }

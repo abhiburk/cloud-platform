@@ -103,13 +103,15 @@ final readonly class MachineController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['size_id' => ['required', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
-            'network_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid']]);
+            'network_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
+            'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000']]);
         $size = Size::query()->offered()->find($request->string('size_id')->toString()) ?? throw new NotFoundHttpException;
         $image = $request->filled('image_id') ? Image::query()->with('licence')->find($request->string('image_id')->toString()) : null;
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $network = $request->filled('network_id') ? Network::query()->where('organization_id', $organization->id)->find($request->string('network_id')->toString()) : null;
         $region = $request->filled('region_id') ? Region::query()->find($request->string('region_id')->toString()) : null;
-        $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle, $network, $region);
+        $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle, $network, $region,
+            $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))));
 
         return new JsonResponse(['data' => ['object' => 'machine_estimate', 'billing_cycle' => $cycle->value, 'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(),
             'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true]]);

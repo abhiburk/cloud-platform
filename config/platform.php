@@ -15,5 +15,8 @@ return [
         'max_vcpus' => (int) env('PLATFORM_MAX_VCPUS', 20),
         'max_volume_gb' => (int) env('PLATFORM_MAX_VOLUME_GB', 2000),
         'max_networks' => (int) env('PLATFORM_MAX_NETWORKS', 5),
+        // Boot disks are at least this big (and at least the image's own minimum); extra volumes ordered with a machine.
+        'min_boot_disk_gb' => (int) env('PLATFORM_MIN_BOOT_DISK_GB', 20),
+        'max_volumes_with_machine' => 4,
     ],
 ];

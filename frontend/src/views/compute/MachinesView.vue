@@ -88,7 +88,7 @@ const tabs = computed(() => [
           <div class="grid grid-cols-3 gap-2 rounded-2xl bg-muted p-3 text-center">
             <div><p class="text-[11px] text-muted-foreground uppercase">vCPU</p><p class="font-mono font-semibold">{{ m.size.cpu }}</p></div>
             <div><p class="text-[11px] text-muted-foreground uppercase">Memory</p><p class="font-mono font-semibold">{{ memory(m.size.memory_mb) }}</p></div>
-            <div><p class="text-[11px] text-muted-foreground uppercase">Disk</p><p class="font-mono font-semibold">{{ m.size.disk_gb }} GB</p></div>
+            <div><p class="text-[11px] text-muted-foreground uppercase">Disk</p><p class="font-mono font-semibold">{{ m.boot_disk_gb }} GB</p></div>
           </div>
           <p v-if="m.price" class="text-sm text-muted-foreground">
             <span class="font-mono font-semibold text-foreground">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}</span>/{{ m.price.unit }} · {{ cycleLabel[m.billing_cycle] }}

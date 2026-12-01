@@ -24,6 +24,7 @@ use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Compute\Domain\SshKey;
+use Modules\Compute\Events\MachineDeployed;
 use Modules\Compute\Events\MachineDestroyed;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\CloudProvider;
@@ -33,6 +34,8 @@ use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
 use Modules\Organizations\Domain\Organization;
+use Modules\Storage\Application\Volumes;
+use Modules\Storage\Domain\Volume;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
@@ -51,7 +54,7 @@ final readonly class Machines
     public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks) {}
 
     /**
-     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, network_id: string|null}  $input
+     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>}  $input
      * @return array{0: Machine, 1: string|null} the machine, and the Windows Administrator password (shown once, never stored)
      */
     public function create(Organization $organization, User $user, array $input): array
@@ -61,11 +64,16 @@ final readonly class Machines
         $image = Image::query()->offered()->with('licence')->where('region_id', $region->id)->find($input['image_id'])
             ?? throw ValidationException::withMessages(['image_id' => 'This image is not offered in the chosen region.']);
         $size = Size::query()->offered()->find($input['size_id']) ?? throw ValidationException::withMessages(['size_id' => 'Choose one of the offered sizes.']);
-        if ($image->min_disk_gb > $size->disk_gb) {
+        if ($size->disk_gb > 0 && $image->min_disk_gb > $size->disk_gb) {
             throw ValidationException::withMessages(['size_id' => "{$image->name} needs at least {$image->min_disk_gb} GB of disk; choose a larger size."]);
         }
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         [$price, $ipPrice, $licencePrice] = $this->references($size, $image, $input['public_ipv4'], $cycle, $profile);
+        // Sizes without a disk take a boot disk of the customer's size, billed like a volume (docs/COMPUTE_AND_DISK_PRICING.md).
+        $bootGb = $size->disk_gb > 0 ? null : self::bootDiskGb($image, $input['boot_disk_gb'] ?? null);
+        $volumes = $input['volumes'] ?? [];
+        $diskPrices = array_map(fn (int $gb): PriceReference => $this->diskPrice($profile, $gb, $cycle), $bootGb === null ? $volumes : [$bootGb, ...$volumes]);
+        $bootPrice = $bootGb === null ? null : $diskPrices[0];
         // Every machine joins a network (CloudStack advanced zone): the one chosen, or the region's default one.
         $network = $input['network_id'] === null ? null : (Network::query()->where('organization_id', $organization->id)->where('region_id', $region->id)
             ->whereIn('status', ['allocated', 'implemented'])->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => 'Choose one of your networks in this region.']));
@@ -78,10 +86,10 @@ final readonly class Machines
         // A network this machine will implement (new, or never used) starts billing with it: part of the order.
         $networkPrice = $network === null ? $this->networks->defaultPrice($organization, $region, $cycle)
             : ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null);
-        $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice])), $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices])), $cycle === BillingCycle::Hourly ? null : $cycle->unit());
         $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle);
 
-        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $network): Machine {
+        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $network, $bootGb, $bootPrice, $volumes): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();
             $live = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', ['destroyed', 'failed'])->with('size')->get();
@@ -96,11 +104,19 @@ final readonly class Machines
             if ($live->contains(fn (Machine $m): bool => $m->name === $input['name'])) {
                 throw ValidationException::withMessages(['name' => 'You already have a machine with this name.']);
             }
+            // Boot disks and volumes share the organization's storage limit.
+            $storage = (int) Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', ['deleted', 'failed'])->sum('size_gb')
+                + (int) $live->where('status', MachineStatus::Provisioning)->sum(fn (Machine $m): int => ($m->boot_disk_gb ?? 0) + array_sum($m->extra_volumes ?? []))
+                + ($bootGb ?? 0) + array_sum($volumes);
+            if ($storage > $limits['max_volume_gb']) {
+                throw ValidationException::withMessages(['boot_disk_gb' => "This would use {$storage} of your {$limits['max_volume_gb']} GB of disk storage. Choose smaller disks, or ask us to raise the limit."]);
+            }
             $machine = Machine::query()->create([
                 'organization_id' => $organization->id, 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
                 'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'public_ipv4' => $input['public_ipv4'], 'billing_cycle' => $cycle->value, 'network_id' => $network->id,
                 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
                 'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice), 'licence_name' => $image->licence?->name,
+                'boot_disk_gb' => $bootGb, 'boot_disk_price_reference' => $bootPrice === null ? null : Machine::store($bootPrice), 'extra_volumes' => $volumes ?: null,
                 'status' => MachineStatus::Provisioning, 'pending_operation' => 'deploy', 'created_by' => $user->id,
             ]);
             $this->log($machine, 'create', 'requested', null, $user);
@@ -111,7 +127,7 @@ final readonly class Machines
         $password = $windows ? Str::password(20, symbols: false) : null;
         try {
             $job = $this->provider->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $image->provider_template_id,
-                $size->provider_offering_id, $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id));
+                $size->provider_offering_id, $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb));
             $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
             $machine->forceFill(['status' => MachineStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
@@ -126,15 +142,20 @@ final readonly class Machines
      * CloudBill's total for one period of a choice (hourly: about a month, 730 h; fixed term: one month or year) and,
      * for a prepaid fixed term, whether the wallet covers it.
      *
+     * @param  list<int>  $volumes  extra volumes' sizes
      * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null}
      */
-    public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, ?Network $network = null, ?Region $region = null): array
+    public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, ?Network $network = null, ?Region $region = null,
+        ?int $bootDiskGb = null, array $volumes = []): array
     {
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         if ($profile === null || ! $profile->isSetUp()) {
             return ['total' => null, 'wallet_covers' => null];
         }
         $references = array_values(array_filter($this->references($size, $image, $publicIpv4, $cycle, $profile)));
+        foreach ([...($size->disk_gb > 0 || $bootDiskGb === null ? [] : [$bootDiskGb]), ...$volumes] as $gb) {
+            $references[] = $this->diskPrice($profile, $gb, $cycle);
+        }
         // The network's price joins when this machine would implement it (a new default network, or one never used).
         $networkPrice = $network !== null ? ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null)
             : ($region === null ? null : $this->networks->defaultPrice($organization, $region, $cycle));
@@ -255,6 +276,26 @@ final readonly class Machines
         return [$price, $ipPrice, $licencePrice];
     }
 
+    /** The boot disk asked for, within the image's minimum (and the platform's) and the largest volume. */
+    private static function bootDiskGb(Image $image, ?int $asked): int
+    {
+        $min = max($image->min_disk_gb, config()->integer('platform.compute.min_boot_disk_gb'));
+        if ($asked === null || $asked < $min || $asked > Volumes::MAX_GB) {
+            throw ValidationException::withMessages(['boot_disk_gb' => "Choose a boot disk from {$min} to ".Volumes::MAX_GB.' GB.']);
+        }
+
+        return $asked;
+    }
+
+    /** Block storage's price for a disk of this size on the machine's billing cycle (the volume price). */
+    private function diskPrice(BillingProfile $profile, int $gb, BillingCycle $cycle): PriceReference
+    {
+        $storage = Extra::query()->where('kind', 'volume')->where('is_enabled', true)->first();
+
+        return ($storage === null ? null : $this->ordering->first($profile, $storage->candidates($cycle, $gb)))
+            ?? throw ValidationException::withMessages(['boot_disk_gb' => "Disks are not offered {$cycle->label()} right now."]);
+    }
+
     private function option(?Extra $extra, BillingCycle $cycle, int $vcpus, BillingProfile $profile): ?PriceReference
     {
         return $extra === null ? null : $this->ordering->first($profile, $extra->candidates($cycle, $vcpus));
@@ -282,6 +323,9 @@ final readonly class Machines
         $machine->forceFill($changes)->save();
         if ($operation === 'destroy' && $ok) {
             MachineDestroyed::dispatch($machine->id);
+        }
+        if ($operation === 'deploy' && $ok) {
+            MachineDeployed::dispatch($machine->id, $vm?->rootVolumeId);
         }
         // The first machine implements its network (router, outbound address): bill the network from now.
         $network = $operation === 'deploy' && $ok && $machine->network_id !== null ? Network::query()->whereKey($machine->network_id)->first() : null;

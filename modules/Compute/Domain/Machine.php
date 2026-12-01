@@ -26,6 +26,9 @@ use Modules\Catalog\Domain\Size;
  * @property string|null $ssh_key_id
  * @property string|null $ssh_key_name
  * @property string|null $network_id
+ * @property int|null $boot_disk_gb
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string|null, quantity?: string}|null $boot_disk_price_reference
+ * @property list<int>|null $extra_volumes
  * @property bool $public_ipv4
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $ip_price_reference
@@ -60,7 +63,7 @@ class Machine extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'pending_billing_change' => 'array', 'billing_version' => 'integer',
+        return ['status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer',
             'running_since' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }

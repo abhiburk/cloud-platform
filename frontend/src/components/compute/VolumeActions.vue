@@ -58,7 +58,7 @@ async function confirmed(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="can.attach || can.detach || can.delete">
+  <div v-if="volume.kind !== 'boot' && (can.attach || can.detach || can.delete)">
     <DropdownMenu>
       <DropdownMenuTrigger as-child>
         <Button variant="ghost" size="icon" class="relative z-10 size-8" :aria-label="`Actions for ${volume.name}`" :disabled="busy || volume.busy"><MoreHorizontal class="size-4" aria-hidden="true" /></Button>

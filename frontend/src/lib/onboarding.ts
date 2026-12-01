@@ -69,7 +69,9 @@ export function formatMoney(amount: string, currency: string): string {
   const [whole = '0', fraction = '00'] = amount.split('.')
   const grouped = currency === 'INR' ? whole.replace(/(\d)(?=(\d\d)+\d$)/g, '$1,') : whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   const symbol = ({ INR: '₹', USD: '$', EUR: '€', GBP: '£' } as Record<string, string>)[currency] ?? `${currency} `
-  return `${symbol}${grouped}.${fraction.padEnd(2, '0').slice(0, 2)}`
+  // At least two decimals; more only when CloudBill's amount has them (a ₹0.011 per GB-hour rate), never cut.
+  const decimals = fraction.replace(/0+$/, '').padEnd(2, '0')
+  return `${symbol}${grouped}.${decimals}`
 }
 
 /** Does the tenant ask this customer for an identity check? Mirrors CloudBill's `customers.verification_required`. */

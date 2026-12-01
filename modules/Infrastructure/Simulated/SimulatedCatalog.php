@@ -14,7 +14,9 @@ final readonly class SimulatedCatalog
 
     private const array TEMPLATES = [['Ubuntu 24.04 LTS', 'linux', 10], ['Debian 12', 'linux', 10], ['Rocky Linux 9', 'linux', 10], ['Windows Server 2022', 'windows', 40]];
 
-    private const array OFFERINGS = [['starter', 'Starter', 1, 2048, 40], ['basic', 'Basic', 2, 4096, 40], ['standard', 'Standard', 4, 8192, 80], ['performance', 'Performance', 8, 16384, 160], ['memory', 'Memory', 8, 32768, 200]];
+    /** Legacy sizes with a boot disk included (machines made before 2026-12), then CPU + memory only (the boot disk is chosen at deploy). */
+    private const array OFFERINGS = [['starter', 'Starter', 1, 2048, 40], ['basic', 'Basic', 2, 4096, 40], ['standard', 'Standard', 4, 8192, 80], ['performance', 'Performance', 8, 16384, 160], ['memory', 'Memory', 8, 32768, 200],
+        ['c1-2', 'Starter', 1, 2048, 0], ['c2-4', 'Basic', 2, 4096, 0], ['c4-8', 'Standard', 4, 8192, 0], ['c8-16', 'Performance', 8, 16384, 0], ['m8-32', 'Memory', 8, 32768, 0]];
 
     /** CloudStack-style network offerings: the default isolated one, and one that denies outbound traffic by default. */
     private const array NETWORK_OFFERINGS = [

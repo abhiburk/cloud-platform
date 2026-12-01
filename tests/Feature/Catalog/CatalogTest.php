@@ -68,7 +68,7 @@ function price(Size $size, string $offering): void
 }
 
 it('copies regions, images and sizes from the cloud hidden, keeps staff names, and marks what the cloud dropped', function (): void {
-    expect(app(CatalogSync::class)->sync())->toBe(['regions' => 2, 'images' => 8, 'sizes' => 5, 'network_offerings' => 2, 'missing' => 0])
+    expect(app(CatalogSync::class)->sync())->toBe(['regions' => 2, 'images' => 8, 'sizes' => 10, 'network_offerings' => 2, 'missing' => 0])
         ->and(app(CatalogSync::class)->sync())->toBe(['regions' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0])
         ->and(Region::query()->where('is_enabled', true)->count() + Image::query()->where('is_enabled', true)->count() + Size::query()->where('is_enabled', true)->count())->toBe(0);
 

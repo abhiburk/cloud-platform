@@ -17,6 +17,7 @@ use Modules\Compute\Domain\Machine;
  * @property string $id
  * @property string $organization_id
  * @property string $name
+ * @property string $kind data | boot
  * @property string $region_id
  * @property int $size_gb
  * @property string $billing_cycle

@@ -16,5 +16,7 @@ final readonly class DeployVirtualMachine
         #[\SensitiveParameter] public ?string $password = null,
         /** The guest network it joins (CloudStack requires one in an advanced zone); null only for machines from before networks. */
         public ?string $networkId = null,
+        /** The boot disk's size (CloudStack `rootdisksize`), for compute offerings without a disk; at least the template's minimum. */
+        public ?int $rootDiskGb = null,
     ) {}
 }
