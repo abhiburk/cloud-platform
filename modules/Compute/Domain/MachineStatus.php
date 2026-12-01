@@ -15,6 +15,7 @@ enum MachineStatus: string
     case Destroying = 'destroying';
     case Destroyed = 'destroyed';
     case Failed = 'failed';
+    case Resizing = 'resizing';
 
     /** Still counts towards limits and holds its name. */
     public function isLive(): bool
@@ -24,6 +25,6 @@ enum MachineStatus: string
 
     public function isBusy(): bool
     {
-        return in_array($this, [self::Provisioning, self::Starting, self::Stopping, self::Rebooting, self::Destroying], true);
+        return in_array($this, [self::Provisioning, self::Starting, self::Stopping, self::Rebooting, self::Destroying, self::Resizing], true);
     }
 }

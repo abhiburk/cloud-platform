@@ -18,6 +18,7 @@ use Modules\Compute\Domain\Machine;
  * @property string $organization_id
  * @property string $name
  * @property string $kind data | boot
+ * @property int|null $billed_size_gb the size CloudBill was last told
  * @property string $region_id
  * @property int $size_gb
  * @property string $billing_cycle

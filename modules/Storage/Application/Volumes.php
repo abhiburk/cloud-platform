@@ -113,6 +113,34 @@ final readonly class Volumes
         return $this->start($volume, 'detach', fn () => $this->provider->detachVolume((string) $volume->provider_volume_id), VolumeStatus::Detaching);
     }
 
+    /**
+     * Grows a volume, boot disk or data (CloudStack resizeVolume): never shrinks. CloudBill bills the new size from then;
+     * a fixed term needs the wallet to cover the new size's period.
+     */
+    public function grow(Volume $volume, int $sizeGb): Volume
+    {
+        $volume = $this->refresh($volume);
+        if (! in_array($volume->status, [VolumeStatus::Available, VolumeStatus::Attached], true) || $volume->provider_volume_id === null) {
+            throw new ConflictHttpException("This volume is {$volume->status->value}; it can grow once it is available or attached.");
+        }
+        if ($sizeGb <= $volume->size_gb || $sizeGb > self::MAX_GB) {
+            throw ValidationException::withMessages(['size_gb' => "Choose a size above {$volume->size_gb} GB, up to ".self::MAX_GB.' GB. A disk can grow but never shrink.']);
+        }
+        $limit = ComputeLimit::for($volume->organization_id)['max_volume_gb'];
+        $used = (int) Volume::query()->where('organization_id', $volume->organization_id)->whereNotIn('status', ['deleted', 'failed'])->sum('size_gb') - $volume->size_gb + $sizeGb;
+        if ($used > $limit) {
+            throw ValidationException::withMessages(['size_gb' => "This would use {$used} of your {$limit} GB of disk storage. Choose a smaller size, or ask us to raise the limit."]);
+        }
+        $cycle = BillingCycle::from($volume->billing_cycle);
+        $profile = BillingProfile::query()->where('organization_id', $volume->organization_id)->firstOrFail();
+        $price = $this->price($profile, $sizeGb, $cycle) ?? throw ValidationException::withMessages(['size_gb' => 'Disks are not offered right now.']);
+        if ($cycle !== BillingCycle::Hourly) {
+            $this->ordering->check($profile, [$price], $cycle->unit());
+        }
+
+        return $this->start($volume, 'resize', fn () => $this->provider->resizeVolume((string) $volume->provider_volume_id, $sizeGb), VolumeStatus::Resizing);
+    }
+
     public function delete(Volume $volume): Volume
     {
         self::notBoot($volume);
@@ -191,9 +219,15 @@ final readonly class Volumes
                 : ['status' => VolumeStatus::Available, 'attach_to_machine_id' => null],
             'detach' => $ok ? ['status' => VolumeStatus::Available, 'machine_id' => null, 'device_id' => null] : ['status' => VolumeStatus::Attached],
             'delete' => $ok ? ['status' => VolumeStatus::Deleted, 'removed_at' => now()] : ['status' => VolumeStatus::Available],
+            'resize' => ['status' => $volume->machine_id === null ? VolumeStatus::Available : VolumeStatus::Attached,
+                ...($ok && $disk !== null ? ['size_gb' => $disk->sizeGb, 'price_reference' => $this->grownPrice($volume, $disk->sizeGb)] : [])],
             default => [],
         };
         $volume->forceFill($changes)->save();
+        // A grown boot disk is the machine's disk size too.
+        if ($operation === 'resize' && $ok && $volume->kind === 'boot' && $volume->machine_id !== null) {
+            Machine::query()->whereKey($volume->machine_id)->update(['boot_disk_gb' => $volume->size_gb]);
+        }
 
         // Ordered "create and attach": attach as soon as the disk exists, if the machine still can take it.
         if ($operation === 'create' && $ok && $volume->attach_to_machine_id !== null) {
@@ -205,13 +239,35 @@ final readonly class Volumes
         }
     }
 
-    /** Registers a volume that exists, and terminates a deleted one, in CloudBill; retried by the sync until it works. */
+    /**
+     * The price for the grown size on the volume's cycle (the old reference, with the new quantity, when CloudBill
+     * can't be asked now).
+     *
+     * @return array<string, mixed>
+     */
+    private function grownPrice(Volume $volume, int $sizeGb): array
+    {
+        try {
+            $profile = BillingProfile::query()->where('organization_id', $volume->organization_id)->firstOrFail();
+            $price = $this->price($profile, $sizeGb, BillingCycle::from($volume->billing_cycle));
+            if ($price !== null) {
+                return $price->toArray();
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+
+        return [...$volume->price_reference, 'quantity' => (string) $sizeGb];
+    }
+
+    /** Registers a volume that exists, tells CloudBill when it grew, and terminates a deleted one; retried by the sync until it works. */
     private function syncBilling(Volume $volume): void
     {
         $readyAt = $volume->ready_at;
         $needsRegistration = $volume->billed_at === null;
         $needsTermination = $volume->status === VolumeStatus::Deleted && $volume->billed_at !== null && $volume->billing_ended_at === null;
-        if (($readyAt === null || ! $needsRegistration) && ! $needsTermination) {
+        $grew = $volume->billed_at !== null && $volume->status->isLive() && $volume->billed_size_gb !== null && $volume->billed_size_gb !== $volume->size_gb;
+        if (($readyAt === null || ! $needsRegistration) && ! $needsTermination && ! $grew) {
             return;
         }
         try {
@@ -220,7 +276,11 @@ final readonly class Volumes
                 $reference = $volume->price_reference;
                 $this->billing->register($profile, 'storage.volume', $volume->id, $reference['offering'], "{$volume->name} ({$volume->size_gb} GB)", $readyAt,
                     [], $reference['billing_cycle'], $reference['quantity'] ?? (string) $volume->size_gb);
-                $volume->forceFill(['billed_at' => now()])->save();
+                $volume->forceFill(['billed_at' => now(), 'billed_size_gb' => $volume->size_gb])->save();
+            }
+            if ($grew) {
+                $this->billing->change('storage.volume', $volume->id, "resized:storage.volume:{$volume->id}:{$volume->size_gb}", now(), null, null, (string) $volume->size_gb);
+                $volume->forceFill(['billed_size_gb' => $volume->size_gb])->save();
             }
             if ($volume->status === VolumeStatus::Deleted && $volume->billed_at !== null && $volume->billing_ended_at === null) {
                 $this->billing->terminate('storage.volume', $volume->id, $volume->removed_at ?? now());

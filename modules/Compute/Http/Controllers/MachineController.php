@@ -118,6 +118,16 @@ final readonly class MachineController
     }
 
     /** Moves the machine to hourly, monthly or yearly billing (prorated in CloudBill; unused prepaid time credited). */
+    /** Moves a stopped machine to another size (CPU and memory; its disks stay). */
+    public function resize(Request $request, Organization $organization, string $virtualMachine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['size_id' => ['required', 'uuid']]);
+        $found = $this->machines->resize($this->find($organization, $virtualMachine), $request->string('size_id')->toString(), $this->user($request))->load(['region', 'image', 'size']);
+
+        return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
+    }
+
     public function billing(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);

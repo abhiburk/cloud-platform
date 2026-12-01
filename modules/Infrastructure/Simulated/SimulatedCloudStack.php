@@ -257,6 +257,41 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_volumes')->where('id', $volumeId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown volume.');
     }
 
+    public function resizeVolume(string $volumeId, int $sizeGb): AsyncJob
+    {
+        return $this->db->transaction(function () use ($volumeId, $sizeGb): AsyncJob {
+            $volume = $this->lockVolume($volumeId);
+            if ($volume->state !== 'Ready') {
+                throw new ProviderError('Only a ready volume can be resized.');
+            }
+            if ($sizeGb <= (int) $volume->size_gb) {
+                throw new ProviderError("A volume can only grow: it is {$volume->size_gb} GB.");
+            }
+
+            return $this->startJob('resize_volume', $volume->virtual_machine_id, $volumeId, ['size_gb' => $sizeGb]);
+        });
+    }
+
+    public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId): AsyncJob
+    {
+        $offering = $this->db->table('sim_compute_offerings')->where('id', $computeOfferingId)->first() ?? throw new ProviderError('Unknown compute offering.');
+        // The boot disk is the ROOT volume's business: a machine with one moves only between offerings without a disk.
+        $hasRoot = $this->db->table('sim_volumes')->where('virtual_machine_id', $virtualMachineId)->where('type', 'ROOT')->exists();
+        if ($hasRoot !== ((int) $offering->disk_gb === 0)) {
+            throw new ProviderError('This compute offering does not match how the machine keeps its boot disk.');
+        }
+
+        return $this->db->transaction(function () use ($virtualMachineId, $computeOfferingId): AsyncJob {
+            $this->settle($this->pendingJobIds($virtualMachineId));
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown virtual machine.');
+            if ($vm->state !== 'Stopped') {
+                throw new ProviderError('Stop the machine to change its compute offering.');
+            }
+
+            return $this->startJob('scale', $virtualMachineId, null, ['compute_offering_id' => $computeOfferingId]);
+        });
+    }
+
     /** @param  list<string>  $allowedFrom */
     private function transition(string $virtualMachineId, string $operation, array $allowedFrom, ?string $during): AsyncJob
     {
@@ -274,12 +309,14 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
-    private function startJob(string $operation, ?string $virtualMachineId, ?string $resourceId = null): AsyncJob
+    /** @param  array<string, mixed>|null  $payload */
+    private function startJob(string $operation, ?string $virtualMachineId, ?string $resourceId = null, ?array $payload = null): AsyncJob
     {
         $failure = $this->cache->pull(self::FAIL_KEY.$operation);
         $id = (string) Str::uuid7();
         $this->db->table('sim_async_jobs')->insert([
             'id' => $id, 'operation' => $operation, 'status' => 'pending', 'virtual_machine_id' => $virtualMachineId, 'resource_id' => $resourceId,
+            'payload' => $payload === null ? null : json_encode($payload),
             'will_fail' => is_string($failure), 'error' => is_string($failure) ? mb_substr($failure, 0, 500) : null,
             'completes_at' => $this->now()->addSeconds($this->jobSeconds), 'created_at' => $this->now(), 'updated_at' => $this->now(),
         ]);
@@ -312,8 +349,13 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     'start' => ['Running', 'Stopped'],
                     'stop' => ['Stopped', 'Running'],
                     'reboot' => ['Running', 'Running'],
+                    'scale' => ['Stopped', 'Stopped'],
                     default => ['Destroyed', null],
                 };
+                if ($job->operation === 'scale' && ! $failed) {
+                    $this->db->table('sim_virtual_machines')->where('id', $job->virtual_machine_id)
+                        ->update(['compute_offering_id' => json_decode((string) $job->payload, true)['compute_offering_id'], 'updated_at' => $this->now()]);
+                }
                 $state = $failed ? $failure : $success;
                 if ($state !== null) {
                     $this->db->table('sim_virtual_machines')->where('id', $job->virtual_machine_id)
@@ -348,6 +390,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 'device_id' => 1 + (int) $this->db->table('sim_volumes')->where('virtual_machine_id', $job->virtual_machine_id)->max('device_id')]),
             'detach_volume' => $failed ? null : $volumes->update(['virtual_machine_id' => null, 'device_id' => null, 'updated_at' => $now]),
             'delete_volume' => $failed ? null : $volumes->update(['state' => 'Destroy', 'updated_at' => $now]),
+            'resize_volume' => $failed ? null : $volumes->update(['size_gb' => json_decode((string) $job->payload, true)['size_gb'], 'updated_at' => $now]),
             default => null,
         };
     }

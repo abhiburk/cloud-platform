@@ -45,6 +45,26 @@ if (initialPassword.value) history.replaceState({ ...history.state, initialPassw
 // Changing billing: the options CloudBill prices for this size, and CloudBill's total for the first period.
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), staleTime: 5 * 60 * 1000 })
 const sizePrices = computed(() => catalog.value?.sizes.find((s) => s.id === machine.value?.size.id)?.prices)
+// Resizing (sizes without a disk only, while stopped): CPU and memory change, the disks stay.
+const resizeOpen = ref(false)
+const resizeTo = ref('')
+const resizeError = ref('')
+const resizeChoices = computed(() => (catalog.value?.sizes ?? []).filter((s) => s.disk_gb === 0 && s.prices[machine.value?.billing_cycle ?? 'hourly']))
+function openResize(): void { resizeTo.value = ''; resizeError.value = ''; resizeOpen.value = true }
+async function resize(): Promise<void> {
+  resizing.value = true
+  resizeError.value = ''
+  try {
+    updated(await computeApi.resize(org.value, id.value, resizeTo.value))
+    resizeOpen.value = false
+    toast.success('Resizing', { description: 'It stays stopped; start it when the new size is in place.' })
+  } catch (e) {
+    resizeError.value = fieldErrors(e)?.size_id ?? errorMessage(e)
+  } finally {
+    resizing.value = false
+  }
+}
+const resizing = ref(false)
 const billingOpen = ref(false)
 const newCycle = ref<BillingCycle>('hourly')
 const billingError = ref('')
@@ -82,7 +102,7 @@ async function copy(text: string): Promise<void> {
   toast.success('Copied')
 }
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-const actionLabel: Record<string, string> = { create: 'Create', start: 'Start', stop: 'Stop', reboot: 'Reboot', destroy: 'Destroy', billing: 'Billing change' }
+const actionLabel: Record<string, string> = { create: 'Create', start: 'Start', stop: 'Stop', reboot: 'Reboot', destroy: 'Destroy', billing: 'Billing change', resize: 'Resize' }
 const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded: 'finished', failed: 'failed' }
 </script>
 
@@ -141,13 +161,14 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
         </section>
 
         <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="Size" hint="CPU, memory and boot disk." />
+          <SectionHeader title="Size" :hint="machine.boot_disk_separate ? 'CPU and memory; the boot disk is a volume below.' : 'CPU, memory and boot disk.'" />
           <div class="grid grid-cols-3 gap-2 rounded-2xl bg-muted p-3 text-center">
             <div><p class="text-[11px] text-muted-foreground uppercase">vCPU</p><p class="font-mono font-semibold">{{ machine.size.cpu }}</p></div>
             <div><p class="text-[11px] text-muted-foreground uppercase">Memory</p><p class="font-mono font-semibold">{{ memory(machine.size.memory_mb) }}</p></div>
             <div><p class="text-[11px] text-muted-foreground uppercase">Disk</p><p class="font-mono font-semibold">{{ machine.boot_disk_gb }} GB</p></div>
           </div>
           <p class="text-[13px] text-muted-foreground">{{ machine.region.name }}<template v-if="machine.region.location"> · {{ machine.region.location }}</template></p>
+          <Button v-if="canManage && machine.boot_disk_separate && ['running', 'stopped'].includes(machine.status)" variant="outline" class="h-9 self-start" @click="openResize">Resize</Button>
         </section>
 
         <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
@@ -224,6 +245,28 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
           <DialogFooter>
             <Button type="button" variant="outline" @click="billingOpen = false">Cancel</Button>
             <Button :disabled="changing || newCycle === machine.billing_cycle || billingEstimate?.wallet_covers === false" @click="changeBilling">Change billing</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog v-model:open="resizeOpen">
+        <DialogContent class="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Resize {{ machine.name }}</DialogTitle>
+            <DialogDescription>Change its CPU and memory, bigger or smaller. Its disks stay as they are. Billing moves to the new size's price.</DialogDescription>
+          </DialogHeader>
+          <Alert v-if="machine.status !== 'stopped'"><AlertDescription>Stop the machine first: its size changes while it is stopped.</AlertDescription></Alert>
+          <div role="radiogroup" aria-label="New size" class="grid gap-2">
+            <button v-for="s in resizeChoices" :key="s.id" type="button" role="radio" :aria-checked="resizeTo === s.id" :disabled="s.id === machine.size.id"
+              class="flex items-center gap-3 rounded-xl border p-3 text-left text-sm disabled:opacity-50" :class="resizeTo === s.id ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="resizeTo = s.id">
+              <span class="font-semibold">{{ s.name }}</span><span class="font-mono text-muted-foreground">{{ s.cpu }} vCPU · {{ memory(s.memory_mb) }}</span>
+              <span v-if="s.id === machine.size.id" class="text-[12px] text-muted-foreground">current</span>
+              <span class="ml-auto font-mono">{{ s.prices[machine.billing_cycle] ? `${formatMoney(s.prices[machine.billing_cycle]!.amount.amount, s.prices[machine.billing_cycle]!.amount.currency)}/${unitShort[s.prices[machine.billing_cycle]!.unit]}` : '' }}</span>
+            </button>
+          </div>
+          <p v-if="resizeError" class="text-sm text-destructive">{{ resizeError }}</p>
+          <DialogFooter>
+            <Button variant="outline" @click="resizeOpen = false">Cancel</Button>
+            <Button :disabled="resizing || !resizeTo || machine.status !== 'stopped'" @click="resize">{{ resizing ? 'Resizing…' : 'Resize' }}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

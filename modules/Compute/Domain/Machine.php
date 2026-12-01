@@ -27,6 +27,7 @@ use Modules\Catalog\Domain\Size;
  * @property string|null $ssh_key_name
  * @property string|null $network_id
  * @property int|null $boot_disk_gb
+ * @property string|null $resize_to_size_id
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string|null, quantity?: string}|null $boot_disk_price_reference
  * @property list<int>|null $extra_volumes
  * @property bool $public_ipv4

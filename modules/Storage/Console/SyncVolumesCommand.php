@@ -20,7 +20,8 @@ final class SyncVolumesCommand extends Command
     {
         $open = Volume::query()->where(fn ($q) => $q->whereNotNull('pending_operation')
             ->orWhere(fn ($q) => $q->whereNotNull('ready_at')->whereNull('billed_at'))
-            ->orWhere(fn ($q) => $q->where('status', 'deleted')->whereNotNull('billed_at')->whereNull('billing_ended_at')))->limit(500)->get();
+            ->orWhere(fn ($q) => $q->where('status', 'deleted')->whereNotNull('billed_at')->whereNull('billing_ended_at'))
+            ->orWhere(fn ($q) => $q->whereNotNull('billed_size_gb')->whereColumn('billed_size_gb', '!=', 'size_gb')))->limit(500)->get();
         foreach ($open as $volume) {
             try {
                 $volumes->refresh($volume);

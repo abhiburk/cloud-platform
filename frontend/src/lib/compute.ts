@@ -32,7 +32,7 @@ export interface Estimate { billing_cycle: BillingCycle; period: string; hours: 
 export const cycleLabel: Record<BillingCycle, string> = { hourly: 'Hourly', monthly: 'Monthly', annual: 'Yearly' }
 export const unitShort: Record<string, string> = { hour: 'h', month: 'mo', year: 'yr' }
 
-export type MachineStatus = 'provisioning' | 'running' | 'starting' | 'stopping' | 'stopped' | 'rebooting' | 'destroying' | 'destroyed' | 'failed'
+export type MachineStatus = 'provisioning' | 'running' | 'starting' | 'stopping' | 'stopped' | 'rebooting' | 'destroying' | 'destroyed' | 'failed' | 'resizing'
 
 export interface Machine {
   id: string
@@ -72,6 +72,7 @@ export const computeApi = {
   machines: async (org: string, query: ListQuery = {}) => (await api.get<{ data: Machine[]; meta: ListMeta; limits: Limits }>(`${base(org)}/virtual-machines`, { params: query })).data,
   machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null } }>(`${base(org)}/virtual-machines`, body)).data.data,
+  resize: async (org: string, id: string, sizeId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId })).data.data,
   changeBilling: async (org: string, id: string, cycle: BillingCycle) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle })).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
@@ -88,7 +89,7 @@ export const memory = (mb: number) => `${Number.isInteger(mb / 1024) ? mb / 1024
 const statusWords: Record<string, string> = {
   provisioning: 'Creating', creating: 'Creating', running: 'Running', starting: 'Starting', stopping: 'Stopping', stopped: 'Stopped',
   rebooting: 'Rebooting', destroying: 'Destroying', destroyed: 'Destroyed', failed: 'Failed', available: 'Available', attaching: 'Attaching',
-  attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted', implemented: 'Active', allocated: 'Not in use', open: 'Due', paid: 'Paid', succeeded: 'Succeeded', pending: 'Processing', requires_action: 'Not completed', canceled: 'Cancelled', refunded: 'Refunded', partially_refunded: 'Partly refunded', void: 'Void', uncollectible: 'Written off',
+  attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted', implemented: 'Active', allocated: 'Not in use', resizing: 'Resizing', open: 'Due', paid: 'Paid', succeeded: 'Succeeded', pending: 'Processing', requires_action: 'Not completed', canceled: 'Cancelled', refunded: 'Refunded', partially_refunded: 'Partly refunded', void: 'Void', uncollectible: 'Written off',
 }
 export const statusText = (status: string) => statusWords[status] ?? status
 
@@ -107,7 +108,7 @@ export interface Volume {
   /** A machine's boot disk stays attached and goes with the machine. */
   kind: 'data' | 'boot'
   size_gb: number
-  status: 'creating' | 'available' | 'attaching' | 'attached' | 'detaching' | 'deleting' | 'deleted' | 'failed'
+  status: 'creating' | 'available' | 'attaching' | 'attached' | 'detaching' | 'deleting' | 'deleted' | 'failed' | 'resizing'
   busy: boolean
   billing_cycle: BillingCycle
   failure_message: string | null
@@ -128,6 +129,7 @@ export const storageApi = {
   create: async (org: string, body: unknown) => (await api.post<{ data: Volume }>(`${base(org)}/volumes`, body)).data.data,
   attach: async (org: string, id: string, machine: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/attach`, { virtual_machine_id: machine })).data.data,
   detach: async (org: string, id: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/detach`)).data.data,
+  grow: async (org: string, id: string, sizeGb: number) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/resize`, { size_gb: sizeGb })).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}`)).data.data,
   estimate: async (org: string, sizeGb: number, cycle: BillingCycle) =>
     (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle })).data.data,

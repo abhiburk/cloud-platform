@@ -59,6 +59,12 @@ interface CloudProvider
 
     public function volume(string $volumeId): ?Volume;
 
+    /** CloudStack resizeVolume: grows a volume (boot or data) to a larger size; never shrinks. */
+    public function resizeVolume(string $volumeId, int $sizeGb): AsyncJob;
+
+    /** CloudStack scaleVirtualMachine: moves a stopped machine to another compute offering (bigger or smaller). */
+    public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId): AsyncJob;
+
     /** The job's current state; a finished job has its result applied. */
     public function job(string $jobId): AsyncJob;
 }

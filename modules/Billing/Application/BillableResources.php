@@ -74,11 +74,12 @@ final readonly class BillableResources
      * Bills a resource differently from `$at` on: another offering (hourly ↔ fixed term) and/or another billing cycle
      * (ADR-0049 §6 in CloudBill). The event id names the change, so a retry replays instead of switching twice.
      */
-    public function change(string $type, string $id, string $eventId, DateTimeInterface $at, ?string $offering, ?string $billingCycle): void
+    public function change(string $type, string $id, string $eventId, DateTimeInterface $at, ?string $offering, ?string $billingCycle, ?string $quantity = null): void
     {
+        $changes = array_filter(['offering_reference' => $offering, 'quantity' => $quantity], static fn (?string $v): bool => $v !== null);
         $this->cloudBill->post('resource-events', array_filter([
             'event_id' => $eventId, 'type' => 'updated', 'external_resource_type' => $type, 'external_resource_id' => $id,
-            'occurred_at' => $at->format(DATE_RFC3339_EXTENDED), 'changes' => $offering === null ? null : ['offering_reference' => $offering],
+            'occurred_at' => $at->format(DATE_RFC3339_EXTENDED), 'changes' => $changes === [] ? null : $changes,
             'billing_cycle' => $billingCycle,
         ], static fn (mixed $v): bool => $v !== null), $eventId);
     }

@@ -197,6 +197,53 @@ final readonly class Machines
         return $machine;
     }
 
+    /**
+     * Moves a stopped machine to another size, bigger or smaller (CloudStack scaleVirtualMachine): CPU and memory only,
+     * its disks stay. Machines whose old size included the disk keep their size. CloudBill follows once it is done.
+     */
+    public function resize(Machine $machine, string $sizeId, User $user): Machine
+    {
+        $machine = $this->refresh($machine);
+        if ($machine->boot_disk_gb === null) {
+            throw new ConflictHttpException('This machine\'s size includes its disk, so it keeps that size. Create a new machine to use another one.');
+        }
+        if ($machine->status !== MachineStatus::Stopped) {
+            throw new ConflictHttpException('Stop the machine first: its size changes while it is stopped.');
+        }
+        if ($machine->pending_billing_change !== null) {
+            throw new ConflictHttpException('A change of billing is still being finished. Try again in a minute.');
+        }
+        $machine->loadMissing(['size', 'image.licence']);
+        $size = Size::query()->offered()->find($sizeId);
+        if ($size === null || $size->disk_gb > 0) {
+            throw ValidationException::withMessages(['size_id' => 'Choose one of the offered sizes.']);
+        }
+        if ($size->id === $machine->size_id) {
+            return $machine;
+        }
+        $limits = ComputeLimit::for($machine->organization_id);
+        $vcpus = Machine::query()->where('organization_id', $machine->organization_id)->whereNotIn('status', ['destroyed', 'failed'])->with('size')->get()
+            ->sum(fn (Machine $m): int => $m->size->cpu) - $machine->size->cpu + $size->cpu;
+        if ($vcpus > $limits['max_vcpus']) {
+            throw ValidationException::withMessages(['size_id' => "This would use {$vcpus} of your {$limits['max_vcpus']} vCPUs. Choose a smaller size, or ask us to raise the limit."]);
+        }
+        $cycle = BillingCycle::from($machine->billing_cycle);
+        $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+        [$price, $ipPrice, $licencePrice] = $this->references($size, $machine->image, $machine->public_ipv4, $cycle, $profile);
+        if ($cycle !== BillingCycle::Hourly) {
+            $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle->unit());
+        }
+        try {
+            $job = $this->provider->scaleVirtualMachine((string) $machine->provider_vm_id, $size->provider_offering_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $machine->forceFill(['status' => MachineStatus::Resizing, 'pending_operation' => 'resize', 'provider_job_id' => $job->id, 'resize_to_size_id' => $size->id, 'failure_message' => null])->save();
+        $this->log($machine, 'resize', 'requested', "{$machine->size->name} → {$size->name}", $user);
+
+        return $machine;
+    }
+
     /** start | stop | reboot | destroy, from the states that allow it. */
     public function act(Machine $machine, string $action, User $user): Machine
     {
@@ -312,6 +359,7 @@ final readonly class Machines
             $operation === 'destroy' => $ok ? MachineStatus::Destroyed : ($vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running),
             $operation === 'stop' => $ok ? MachineStatus::Stopped : MachineStatus::Running,
             $operation === 'start' => $ok ? MachineStatus::Running : MachineStatus::Stopped,
+            $operation === 'resize' => MachineStatus::Stopped,
             default => MachineStatus::Running,
         };
         if ($operation === 'deploy' && $ok) {
@@ -326,6 +374,9 @@ final readonly class Machines
         }
         if ($operation === 'deploy' && $ok) {
             MachineDeployed::dispatch($machine->id, $vm?->rootVolumeId);
+        }
+        if ($operation === 'resize') {
+            $this->finishResize($machine, $ok);
         }
         // The first machine implements its network (router, outbound address): bill the network from now.
         $network = $operation === 'deploy' && $ok && $machine->network_id !== null ? Network::query()->whereKey($machine->network_id)->first() : null;
@@ -390,6 +441,28 @@ final readonly class Machines
      * Sends CloudBill the events of a saved billing change (same event ids and time on every attempt, so a retry
      * replays). Returns whether it is done. A refusal from CloudBill drops the change and keeps the old billing.
      */
+    /** The new size is in place: the machine's prices follow, and CloudBill is told (retried by the sync until it agrees). */
+    private function finishResize(Machine $machine, bool $ok): void
+    {
+        $to = $machine->resize_to_size_id === null ? null : Size::query()->find($machine->resize_to_size_id);
+        $machine->forceFill(['resize_to_size_id' => null])->save();
+        if (! $ok || $to === null) {
+            return;
+        }
+        $machine->loadMissing('image.licence');
+        $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+        [$price, $ipPrice, $licencePrice] = $this->references($to, $machine->image, $machine->public_ipv4, BillingCycle::from($machine->billing_cycle), $profile);
+        $machine->forceFill(['size_id' => $to->id, 'pending_billing_change' => ['billing_cycle' => $machine->billing_cycle, 'version' => $machine->billing_version + 1,
+            'at' => now()->toIso8601ZuluString(), 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
+            'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice)]])->save();
+        $machine->unsetRelation('size');
+        try {
+            $this->finishBillingChange($machine);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
     private function finishBillingChange(Machine $machine): bool
     {
         $change = $machine->pending_billing_change;
@@ -406,9 +479,11 @@ final readonly class Machines
                 }
                 $offering = $reference['offering'] !== $old[$type]['offering'] ? $reference['offering'] : null;
                 $cycle = $reference['billing_cycle'] !== $old[$type]['billing_cycle'] ? $reference['billing_cycle'] : null;
-                if ($offering !== null || $cycle !== null) {
+                // A resize changes quantities too (a licence per vCPU).
+                $quantity = ($reference['quantity'] ?? '1') !== ($old[$type]['quantity'] ?? '1') ? ($reference['quantity'] ?? '1') : null;
+                if ($offering !== null || $cycle !== null || $quantity !== null) {
                     // An offering move into a fixed term names the cycle too (the term's price has several).
-                    $this->billing->change($type, $machine->id, "billing:{$type}:{$machine->id}:{$change['version']}", $at, $offering, $cycle ?? $reference['billing_cycle']);
+                    $this->billing->change($type, $machine->id, "billing:{$type}:{$machine->id}:{$change['version']}", $at, $offering, $cycle ?? $reference['billing_cycle'], $quantity);
                 }
             }
         } catch (CloudBillException $exception) {

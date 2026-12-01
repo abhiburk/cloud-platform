@@ -519,3 +519,65 @@ it('counts boot disks and ordered volumes in the storage limit', function (): vo
     $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'c2-4')->value('id'), 'boot_disk_gb' => 80, 'volumes' => [30]]))
         ->assertUnprocessable()->assertJsonValidationErrors(['boot_disk_gb' => '110 of your 100 GB']);
 });
+
+/** Sizes without a disk (D1), priced in the fake CloudBill. */
+function diskSeparateSizes(object $test): void
+{
+    foreach (['c1-2' => ['starter', '1.06'], 'c2-4' => ['basic', '2.56'], 'c4-8' => ['standard', '5.12']] as $code => [$name, $rate]) {
+        Size::query()->where('code', $code)->update(['cloudbill_offering' => "compute.std.{$name}", 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
+            'price_unit' => 'hour', 'is_enabled' => true]);
+        $test->rates = [...$test->rates, "compute.std.{$name}|" => $rate];
+    }
+}
+
+it('grows a boot disk and a data volume, never shrinks them, and tells CloudBill the new size', function (): void {
+    diskSeparateSizes($this);
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'c1-2')->value('id'), 'boot_disk_gb' => 40, 'public_ipv4' => false]))->json('data');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
+    $boot = collect($this->getJson("{$this->base}/volumes?virtual_machine_id={$machine['id']}")->json('data'))->firstWhere('kind', 'boot');
+
+    $this->postJson("{$this->base}/volumes/{$boot['id']}/resize", ['size_gb' => 30])->assertUnprocessable()->assertJsonValidationErrors(['size_gb' => 'never shrink']);
+    $this->postJson("{$this->base}/volumes/{$boot['id']}/resize", ['size_gb' => 100])->assertOk()->assertJsonPath('data.status', 'resizing')->assertJsonPath('data.busy', true);
+    $this->postJson("{$this->base}/volumes/{$boot['id']}/resize", ['size_gb' => 120])->assertConflict();   // one change at a time
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$boot['id']}")->assertJsonPath('data.status', 'attached')->assertJsonPath('data.size_gb', 100);
+    $resized = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $boot['id'] && $r['type'] === 'updated');
+    expect($resized['changes'])->toBe(['quantity' => '100'])->and($resized['event_id'])->toBe("resized:storage.volume:{$boot['id']}:100");
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.boot_disk_gb', 100);   // the machine shows its grown disk
+
+    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 150]);
+    $this->postJson("{$this->base}/volumes/{$boot['id']}/resize", ['size_gb' => 200])->assertUnprocessable()->assertJsonValidationErrors(['size_gb' => '200 of your 150 GB']);
+});
+
+it('resizes a stopped machine up or down, its disks untouched, and moves it to the new size in CloudBill', function (): void {
+    diskSeparateSizes($this);
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'c2-4')->value('id'), 'boot_disk_gb' => 40, 'public_ipv4' => false]))->json('data');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
+    $small = Size::query()->where('code', 'c1-2')->value('id');
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => $small])->assertConflict()->assertJsonPath('message', 'Stop the machine first: its size changes while it is stopped.');
+
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => Size::query()->where('code', 'starter')->value('id')])->assertUnprocessable();   // an old size with a disk
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => $small])->assertOk()->assertJsonPath('data.status', 'resizing');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'stopped')->assertJsonPath('data.size.code', 'c1-2')->assertJsonPath('data.boot_disk_gb', 40);
+    $moved = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $machine['id'] && $r['type'] === 'updated');
+    expect($moved['changes'])->toBe(['offering_reference' => 'compute.std.starter'])->and($moved['external_resource_type'])->toBe('compute.instance');
+
+    // Up again, within the vCPU limit only.
+    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 3, 'max_volume_gb' => 2000]);
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => Size::query()->where('code', 'c4-8')->value('id')])
+        ->assertUnprocessable()->assertJsonValidationErrors(['size_id' => '4 of your 3 vCPUs']);
+});
+
+it('keeps machines whose size includes the disk on that size', function (): void {
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->json('data');
+    $this->travel(9)->seconds();
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/stop");
+    $this->travel(9)->seconds();
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => Size::query()->where('code', 'standard')->value('id')])
+        ->assertConflict()->assertJsonPath('message', fn (string $m) => str_contains($m, 'keeps that size'));
+});

@@ -1,4 +1,4 @@
-# Compute and disk priced separately (plan 2026-12-01; D1 built)
+# Compute and disk priced separately (plan 2026-12-01; D1 and D2 built)
 
 Today a size (Starter: 1 vCPU, 2 GB, **40 GB disk**, ₹1.50/h) sells CPU, memory and the boot disk as one price. A disk
 can grow but never shrink, so a machine could never move to a smaller size without losing disk. CloudStack keeps them
@@ -36,7 +36,7 @@ apart, and so will we.
 | Slice | Scope |
 |---|---|
 | D1 ✓ | simulator: compute offerings without disk, `rootDiskGb` on deploy, ROOT volumes; catalog sizes without disk + new prices; boot disk volume billed per GB; create page: boot disk + extra volumes |
-| D2 | grow boot disk and volumes; resize machine (stopped) up or down, with CloudBill offering change |
+| D2 ✓ | grow boot disk and volumes; resize machine (stopped) up or down, with CloudBill offering change |
 
 ## D1 as built
 
@@ -55,3 +55,19 @@ apart, and so will we.
   Memory ₹12.80 · ₹8,399 (yearly = 10 months).
 - **Portal:** Size cards show vCPU and memory; a *Disks* section (boot disk slider, extra volumes); the summary lists
   them; machines, the machine page and volume lists show the boot disk (no detach or delete on it).
+
+## D2 as built
+
+- **Provider:** `resizeVolume(id, sizeGb)` (grow only, a ready volume, attached or not) and
+  `scaleVirtualMachine(id, offering)` (stopped machines; a machine with a ROOT volume only moves between offerings
+  without a disk), both async jobs.
+- **Grow a disk** (`POST /volumes/{volume}/resize {size_gb}`): boot or data, available or attached, larger only, within
+  the storage limit; a fixed term needs the wallet to cover the new size's period. Status `resizing` until done; then
+  CloudBill gets an `updated` event with the new `quantity` (event `resized:storage.volume:{id}:{gb}`, retried by
+  `platform:volumes:sync` while `billed_size_gb` differs). A grown boot disk is the machine's disk size too.
+- **Resize a machine** (`POST /virtual-machines/{virtual_machine}/resize {size_id}`): stopped, to an offered size without a
+  disk, bigger or smaller, within the vCPU limit (and the wallet for a fixed term). Status `resizing`, then stopped on the
+  new size; the machine's prices follow and CloudBill gets the offering change (and a per-vCPU licence's new quantity)
+  through the versioned billing change, retried until accepted. Machines whose size includes a disk keep their size.
+- **Portal:** *Grow…* on every disk (the only action on a boot disk); *Resize* on the machine page (sizes with their
+  price, "stop the machine first" while running).

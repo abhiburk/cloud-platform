@@ -94,6 +94,15 @@ final readonly class VolumeController
         return new JsonResponse(['data' => self::json($this->volumes->detach($this->find($organization, $volume))->load(['region', 'machine']))]);
     }
 
+    /** Grows a volume (boot disk or data) to a larger size; never shrinks. */
+    public function resize(Request $request, Organization $organization, string $volume): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['size_gb' => ['required', 'integer', 'between:1,2000']]);
+
+        return new JsonResponse(['data' => self::json($this->volumes->grow($this->find($organization, $volume), $request->integer('size_gb'))->load(['region', 'machine']))]);
+    }
+
     /** CloudBill's total for one period of a volume size (hourly: about a month) and, for a prepaid fixed term, whether the wallet covers it. */
     public function estimate(Request $request, Organization $organization): JsonResponse
     {

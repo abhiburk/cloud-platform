@@ -15,5 +15,6 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::prefix('/volumes/{volume}')->whereUuid('volume')->name('api.v1.volumes.')->middleware('throttle:30,1')->group(function (): void {
         Route::post('/attach', [VolumeController::class, 'attach'])->name('attach');
         Route::post('/detach', [VolumeController::class, 'detach'])->name('detach');
+        Route::post('/resize', [VolumeController::class, 'resize'])->middleware('billing.ready')->name('resize');
     });
 });

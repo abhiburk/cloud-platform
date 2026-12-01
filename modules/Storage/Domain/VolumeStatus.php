@@ -14,6 +14,7 @@ enum VolumeStatus: string
     case Deleting = 'deleting';
     case Deleted = 'deleted';
     case Failed = 'failed';
+    case Resizing = 'resizing';
 
     /** Still exists: counts towards limits, holds its name, is billed. */
     public function isLive(): bool
@@ -23,6 +24,6 @@ enum VolumeStatus: string
 
     public function isBusy(): bool
     {
-        return in_array($this, [self::Creating, self::Attaching, self::Detaching, self::Deleting], true);
+        return in_array($this, [self::Creating, self::Attaching, self::Detaching, self::Deleting, self::Resizing], true);
     }
 }
