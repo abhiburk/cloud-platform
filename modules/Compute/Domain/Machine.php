@@ -26,8 +26,13 @@ use Modules\Catalog\Domain\Size;
  * @property string|null $ssh_key_id
  * @property string|null $ssh_key_name
  * @property bool $public_ipv4
- * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string} $price_reference
- * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string}|null $ip_price_reference
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $ip_price_reference
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $licence_price_reference
+ * @property string|null $licence_name
+ * @property string $billing_cycle
+ * @property int $billing_version
+ * @property array{billing_cycle: string, version: int, at: string, price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}, ip_price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null, licence_price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null}|null $pending_billing_change
  * @property MachineStatus $status
  * @property string|null $pending_operation
  * @property string|null $provider_vm_id
@@ -54,7 +59,7 @@ class Machine extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array',
+        return ['status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'pending_billing_change' => 'array', 'billing_version' => 'integer',
             'running_since' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
@@ -83,15 +88,15 @@ class Machine extends Model
         return $this->hasMany(MachineEvent::class);
     }
 
-    /** @param  array{offering: string, charge_type: string, meter?: string|null, billing_cycle?: string|null, unit: string}|null  $stored */
+    /** @param  array{offering: string, charge_type: string, meter?: string|null, billing_cycle?: string|null, unit: string, quantity?: string}|null  $stored */
     public static function reference(?array $stored): ?PriceReference
     {
-        return $stored === null ? null : new PriceReference($stored['offering'], $stored['charge_type'], $stored['meter'] ?? null, $stored['billing_cycle'] ?? null, $stored['unit']);
+        return $stored === null ? null : new PriceReference($stored['offering'], $stored['charge_type'], $stored['meter'] ?? null, $stored['billing_cycle'] ?? null, $stored['unit'], is_numeric($stored['quantity'] ?? null) ? (string) $stored['quantity'] : '1');
     }
 
-    /** @return array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string} */
+    /** @return array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} */
     public static function store(PriceReference $reference): array
     {
-        return ['offering' => $reference->offering, 'charge_type' => $reference->chargeType, 'meter' => $reference->meter, 'billing_cycle' => $reference->billingCycle, 'unit' => $reference->unit];
+        return ['offering' => $reference->offering, 'charge_type' => $reference->chargeType, 'meter' => $reference->meter, 'billing_cycle' => $reference->billingCycle, 'unit' => $reference->unit, 'quantity' => $reference->quantity];
     }
 }

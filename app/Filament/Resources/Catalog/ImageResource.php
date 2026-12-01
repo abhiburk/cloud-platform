@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Catalog;
 
 use BackedEnum;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
@@ -15,6 +16,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 
 /** Operating system images per region. Customers see an image by its name, in every region it is enabled in. */
@@ -33,6 +35,8 @@ class ImageResource extends Resource
         return $schema->components([
             TextInput::make('name')->required()->maxLength(100)->helperText('The same name in several regions shows as one image.'),
             TextInput::make('sort')->numeric()->default(0),
+            Select::make('licence_extra_id')->label('Licence')->options(fn (): array => Extra::query()->where('kind', 'licence')->pluck('name', 'id')->all())->nullable()
+                ->helperText('Billed with every machine from this image, following its billing (e.g. Windows Server).'),
             Toggle::make('is_enabled')->label('Offered to customers'),
         ]);
     }
@@ -42,6 +46,7 @@ class ImageResource extends Resource
         return $table->defaultSort('sort')->defaultGroup('region.name')->columns([
             TextColumn::make('name')->weight('semibold')->searchable(),
             TextColumn::make('os_family')->label('OS')->badge(),
+            TextColumn::make('licence.name')->label('Licence')->placeholder('—'),
             TextColumn::make('min_disk_gb')->label('Min disk')->suffix(' GB'),
             ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Image $i) => $i->missing_at !== null),
             TextColumn::make('missing_at')->label('Provider')->badge()->state(fn (Image $i) => $i->missing_at === null ? 'Available' : 'Gone')

@@ -22,6 +22,7 @@ final readonly class BillableResources
     public const array TYPES = [
         'compute.instance' => ['Virtual machine', 'compute'],
         'network.ip_address' => ['Public IP address', 'networking'],
+        'license.os' => ['Operating system licence', 'software'],
     ];
 
     public function __construct(private CloudBillClient $cloudBill) {}
@@ -39,22 +40,23 @@ final readonly class BillableResources
                 }
             }
         }
-        Cache::forever('cloudbill.resource-setup.v1', true);
+        Cache::forever('cloudbill.resource-setup.v2', true);
     }
 
     /**
      * @param  array<string, string>  $metadata
      */
-    public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = []): void
+    public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = [], ?string $billingCycle = null, string $quantity = '1'): void
     {
-        if (! Cache::get('cloudbill.resource-setup.v1')) {
+        if (! Cache::get('cloudbill.resource-setup.v2')) {
             $this->setUp();
         }
         $this->subscription($profile);
         $this->call(fn () => $this->cloudBill->post('resources', [
             'event_id' => "registered:{$type}:{$id}", 'external_resource_type' => $type, 'external_resource_id' => $id,
             'customer_reference' => $profile->organization_id, 'offering_reference' => $offering, 'display_name' => $displayName,
-            'quantity' => '1', 'metadata' => $metadata, 'started_at' => $startedAt->format(DATE_RFC3339_EXTENDED),
+            'quantity' => $quantity, 'metadata' => $metadata, 'started_at' => $startedAt->format(DATE_RFC3339_EXTENDED),
+            ...($billingCycle === null ? [] : ['billing_cycle' => $billingCycle]),
         ], "registered:{$type}:{$id}"), 'resource_already_registered');
     }
 
@@ -64,6 +66,19 @@ final readonly class BillableResources
             'event_id' => "terminated:{$type}:{$id}", 'type' => 'terminated', 'external_resource_type' => $type, 'external_resource_id' => $id,
             'occurred_at' => $at->format(DATE_RFC3339_EXTENDED),
         ], "terminated:{$type}:{$id}"), 'invalid_resource_event');
+    }
+
+    /**
+     * Bills a resource differently from `$at` on: another offering (hourly ↔ fixed term) and/or another billing cycle
+     * (ADR-0049 §6 in CloudBill). The event id names the change, so a retry replays instead of switching twice.
+     */
+    public function change(string $type, string $id, string $eventId, DateTimeInterface $at, ?string $offering, ?string $billingCycle): void
+    {
+        $this->cloudBill->post('resource-events', array_filter([
+            'event_id' => $eventId, 'type' => 'updated', 'external_resource_type' => $type, 'external_resource_id' => $id,
+            'occurred_at' => $at->format(DATE_RFC3339_EXTENDED), 'changes' => $offering === null ? null : ['offering_reference' => $offering],
+            'billing_cycle' => $billingCycle,
+        ], static fn (mixed $v): bool => $v !== null), $eventId);
     }
 
     /** The organization's subscription resources attach to, created once (same idempotency key every time). */

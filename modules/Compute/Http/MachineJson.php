@@ -23,6 +23,7 @@ final class MachineJson
             'region' => ['id' => $m->region->id, 'code' => $m->region->code, 'name' => $m->region->name, 'location' => $m->region->location],
             'image' => ['id' => $m->image->id, 'name' => $m->image->name, 'os_family' => $m->image->os_family],
             'size' => ['id' => $m->size->id, 'code' => $m->size->code, 'name' => $m->size->name, 'cpu' => $m->size->cpu, 'memory_mb' => $m->size->memory_mb, 'disk_gb' => $m->size->disk_gb],
+            'billing_cycle' => $m->billing_cycle, 'billing_change_pending' => $m->pending_billing_change !== null, 'licence_name' => $m->licence_name,
             'public_ipv4' => $m->public_ipv4, 'public_ip' => $m->public_ip, 'private_ip' => $m->private_ip, 'ssh_key_name' => $m->ssh_key_name,
             'price' => $price,
             'created_at' => $m->created_at->toIso8601ZuluString(), 'running_since' => $m->running_since?->toIso8601ZuluString(),

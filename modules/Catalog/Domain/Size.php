@@ -27,6 +27,7 @@ use Modules\Billing\Application\PriceReference;
  * @property string|null $cloudbill_meter
  * @property string|null $cloudbill_billing_cycle
  * @property string|null $price_unit
+ * @property string|null $term_offering
  * @property CarbonImmutable|null $missing_at
  */
 class Size extends Model
@@ -47,6 +48,16 @@ class Size extends Model
     public function scopeOffered(Builder $query): void
     {
         $query->where('is_enabled', true)->whereNull('missing_at');
+    }
+
+    /** The price this size is sold at for a billing cycle: its hourly usage price, or its fixed-term offering per period. */
+    public function reference(BillingCycle $cycle): ?PriceReference
+    {
+        if ($cycle === BillingCycle::Hourly) {
+            return $this->priceReference();
+        }
+
+        return $this->term_offering === null ? null : new PriceReference($this->term_offering, 'recurring', null, $cycle->cloudBillCycle(), $cycle->unit());
     }
 
     public function priceReference(): ?PriceReference

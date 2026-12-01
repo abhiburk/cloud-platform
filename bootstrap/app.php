@@ -4,6 +4,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Modules\Billing\CloudBill\CloudBillException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -21,4 +22,16 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+        // CloudBill unreachable (or refusing something the platform did not expect): a clear answer instead of a 500.
+        // Nothing was changed by the failed call; the customer can try again.
+        $exceptions->render(function (CloudBillException $e, Request $request) {
+            if (! ($request->is('api/*') || $request->expectsJson())) {
+                return null;
+            }
+            report($e);
+
+            return $e->isTransient()
+                ? response()->json(['message' => 'Billing is temporarily unavailable. Please try again in a minute.', 'code' => 'billing_unavailable'], 503, ['Retry-After' => (string) ($e->retryAfterSeconds ?? 30)])
+                : response()->json(['message' => 'Billing could not complete this request. Please try again, or contact support if it keeps happening.', 'code' => 'billing_error'], 502);
+        });
     })->create();

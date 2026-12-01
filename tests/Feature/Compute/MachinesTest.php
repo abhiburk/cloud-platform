@@ -34,22 +34,54 @@ beforeEach(function (): void {
     foreach (['starter' => 'compute.vm.starter', 'standard' => 'compute.vm.standard', 'performance' => 'compute.vm.performance'] as $code => $offering) {
         Size::query()->where('code', $code)->update(['cloudbill_offering' => $offering, 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true]);
     }
-    Extra::query()->where('code', 'public_ipv4')->update(['cloudbill_offering' => 'network.public_ip.v4', 'cloudbill_charge_type' => 'recurring', 'cloudbill_billing_cycle' => 'monthly', 'price_unit' => 'month', 'is_enabled' => true]);
+    Extra::query()->where('code', 'public_ipv4')->update(['cloudbill_offering' => 'network.ipv4.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.ip_address.hours',
+        'price_unit' => 'hour', 'term_offering' => 'network.public_ip.v4', 'is_enabled' => true]);
+    Size::query()->where('code', 'starter')->update(['term_offering' => 'compute.vm.starter.term']);
+    $licence = Extra::query()->where('code', 'licence_windows_server')->sole();
+    $licence->update(['cloudbill_offering' => 'license.windows-server.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'license.os.hours', 'price_unit' => 'hour',
+        'term_offering' => 'license.windows-server.term', 'quantity_basis' => 'vcpu', 'is_enabled' => true]);
+    Image::query()->where('os_family', 'windows')->update(['licence_extra_id' => $licence->id, 'is_enabled' => true]);
+
+    // CloudBill's rates by offering and cycle ('' = hourly usage). The IPv4 has no annual price. Lines are rate × quantity.
+    $this->rates = ['compute.vm.starter|' => '1.50', 'compute.vm.standard|' => '6.00', 'compute.vm.performance|' => '12.00',
+        'compute.vm.starter.term|monthly' => '999.00', 'compute.vm.starter.term|annual' => '10990.00',
+        'network.ipv4.hourly|' => '0.41', 'network.public_ip.v4|monthly' => '300.00',
+        'license.windows-server.hourly|' => '0.40', 'license.windows-server.term|monthly' => '250.00', 'license.windows-server.term|annual' => '2500.00'];
+    $this->wallet = '20000.00';
 
     $this->ready = true;
     $this->sent = [];
     $this->cloudBillDown = false;
+    $this->eventsDown = false;
     Http::fake(function (Request $request) {
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
-        if ($this->cloudBillDown && ! str_contains($path, 'readiness')) {
+        if (($this->cloudBillDown && ! str_contains($path, 'readiness')) || ($this->eventsDown && str_ends_with($path, '/resource-events'))) {
             return Http::response(['code' => 'unavailable'], 503);
         }
         $this->sent[] = $request;
 
         return match (true) {
             str_ends_with($path, '/readiness') => Http::response(['data' => ['billing_account_id' => 'ba_1', 'ready_for_service' => $this->ready, 'reason' => $this->ready ? null : 'awaiting_top_up', 'version' => $this->ready ? 10 : 11]]),
-            str_ends_with($path, '/pricing/quotes') => Http::response(['data' => ['currency' => 'INR', 'totals' => ['total' => ['amount' => '1395.00', 'currency' => 'INR']],
-                'lines' => array_map(fn (array $i) => ['total' => ['amount' => $i['quantity'] === '730' ? '1095.00' : '1.50', 'currency' => 'INR']], $request['items'])]]),
+            str_ends_with($path, '/pricing/quotes') => (function () use ($request) {
+                $lines = [];
+                $total = '0';
+                foreach ($request['items'] as $i) {
+                    $rate = $this->rates[$i['offering'].'|'.($i['billing_cycle'] ?? '')] ?? null;
+                    if ($rate === null) {
+                        return Http::response(['code' => 'validation_failed', 'title' => 'No price', 'errors' => [['field' => 'items.0.billing_cycle', 'message' => 'Not priced.']]], 422);
+                    }
+                    $lines[] = ['total' => ['amount' => bcmul($rate, $i['quantity'], 2), 'currency' => 'INR']];
+                    $total = bcadd($total, bcmul($rate, $i['quantity'], 2), 2);
+                }
+
+                return Http::response(['data' => ['currency' => 'INR', 'lines' => $lines, 'totals' => ['total' => ['amount' => $total, 'currency' => 'INR']]]]);
+            })(),
+            str_ends_with($path, '/credit') => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'over_limit' => false,
+                'wallet' => ['available' => ['amount' => $this->wallet, 'currency' => 'INR'], 'cash' => ['amount' => $this->wallet, 'currency' => 'INR'], 'reserved' => ['amount' => '0.00', 'currency' => 'INR']]]]),
+            str_ends_with($path, '/wallet') => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
+            str_ends_with($path, '/billing-setup/options') => Http::response(['data' => ['payment_models' => ['prepaid'], 'default_legal_entity' => true, 'countries' => []]]),
+            str_ends_with($path, '/pricing/currencies') => Http::response(['data' => [['currency' => 'INR', 'status' => 'active']]]),
+            str_ends_with($path, '/settings') => Http::response(['data' => ['settings' => ['billing_accounts.ready_minimum_balance' => ['INR' => '500.00']]]]),
             str_ends_with($path, '/subscriptions') => Http::response(['data' => ['id' => 'sub_1']], 201),
             str_contains($path, '/resource-types/') => Http::response(['data' => ['object' => 'resource_type']]),
             str_ends_with($path, '/catalog/mappings') => Http::response(['data' => ['object' => 'catalog_mapping']], 201),
@@ -92,12 +124,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     expect($shown['public_ip'])->not->toBeNull()->and($shown['private_ip'])->not->toBeNull();
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->values();
     expect($registered[0]['external_resource_type'])->toBe('compute.instance')->and($registered[0]['offering_reference'])->toBe('compute.vm.starter')
         ->and($registered[0]['customer_reference'])->toBe($this->org)->and($registered[0]['event_id'])->toBe("registered:compute.instance:{$machine['id']}")
-        ->and($registered[1]['external_resource_type'])->toBe('network.ip_address')->and($registered[1]['offering_reference'])->toBe('network.public_ip.v4');
+        ->and($registered[1]['external_resource_type'])->toBe('network.ip_address')->and($registered[1]['offering_reference'])->toBe('network.ipv4.hourly')
+        ->and($registered[1]->data())->not->toHaveKey('billing_cycle');   // an hourly machine's address is hourly too
     $subscription = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/subscriptions'));
     expect($subscription['auto_attach_resources'])->toBeTrue()->and($subscription['billing_account_id'])->toBe('ba_1');
 
@@ -109,13 +142,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(7);
+    expect(billingCalls())->toHaveCount(9);
 
     $this->deleteJson("{$this->base}/machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 7))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 9))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -176,9 +209,13 @@ it('refuses choices that are not offered and checks roles', function (): void {
 
 it('estimates a month with CloudBill\'s own total', function (): void {
     $this->postJson("{$this->base}/machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'public_ipv4' => true])
-        ->assertOk()->assertJsonPath('data.monthly_total.amount', '1395.00')->assertJsonPath('data.hours', 730);
+        ->assertOk()->assertJsonPath('data.total.amount', '1394.30')->assertJsonPath('data.hours', 730)->assertJsonPath('data.wallet_covers', null);
     $quote = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/pricing/quotes'));
-    expect(collect($quote['items'])->map(fn ($i) => "{$i['offering']}×{$i['quantity']}")->all())->toBe(['compute.vm.starter×730', 'network.public_ip.v4×1']);
+    expect(collect($quote['items'])->map(fn ($i) => "{$i['offering']}×{$i['quantity']}")->all())->toBe(['compute.vm.starter×730', 'network.ipv4.hourly×730']);
+
+    // A year upfront: the machine's year and the IPv4's month (it has no annual price, so it stays monthly).
+    $this->postJson("{$this->base}/machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'public_ipv4' => true, 'billing_cycle' => 'annual'])
+        ->assertOk()->assertJsonPath('data.total.amount', '11290.00')->assertJsonPath('data.period', 'year')->assertJsonPath('data.wallet_covers', true);
 });
 
 it('keeps SSH keys checked, fingerprinted like ssh-keygen, and unique per organization', function (): void {
@@ -188,4 +225,78 @@ it('keeps SSH keys checked, fingerprinted like ssh-keygen, and unique per organi
         ->assertUnprocessable()->assertJsonValidationErrors('public_key');
     $this->deleteJson("{$this->base}/ssh-keys/{$this->key}")->assertNoContent();
     $this->getJson("{$this->base}/ssh-keys")->assertJsonCount(0, 'data');
+});
+
+it('sells a fixed term upfront from the wallet, with the options following the term where CloudBill prices it', function (): void {
+    $this->wallet = '10000.00';
+    $this->postJson("{$this->base}/machines", order(['billing_cycle' => 'annual']))->assertUnprocessable()
+        ->assertJsonValidationErrors(['billing_cycle' => 'charged upfront: INR 11290.00 plus tax']);
+    $this->postJson("{$this->base}/machines", order(['billing_cycle' => 'annual', 'size_id' => Size::query()->where('code', 'standard')->value('id')]))
+        ->assertUnprocessable()->assertJsonValidationErrors(['billing_cycle' => 'not offered Yearly']);
+
+    $this->wallet = '20000.00';
+    $id = $this->postJson("{$this->base}/machines", order(['billing_cycle' => 'annual']))->assertCreated()->assertJsonPath('data.billing_cycle', 'annual')
+        ->assertJsonPath('data.price.amount.amount', '10990.00')->assertJsonPath('data.price.unit', 'year')->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/machines/{$id}")->assertJsonPath('data.status', 'running');
+    $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
+    expect($registered['compute.instance']['offering_reference'])->toBe('compute.vm.starter.term')->and($registered['compute.instance']['billing_cycle'])->toBe('annual')
+        ->and($registered['network.ip_address']['offering_reference'])->toBe('network.public_ip.v4')->and($registered['network.ip_address']['billing_cycle'])->toBe('monthly');
+});
+
+it('creates a Windows machine with its licence and a one-time Administrator password', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
+    $windows = Image::query()->where('region_id', $mumbai->id)->where('os_family', 'windows')->sole();
+    $catalog = $this->getJson("{$this->base}/catalog")->json('data');
+    $licence = collect($catalog['images'])->firstWhere('os_family', 'windows')['licence'];
+    expect($licence['per'])->toBe('vcpu')->and($licence['prices']['hourly']['amount']['amount'])->toBe('0.40')->and($licence['prices']['annual']['amount']['amount'])->toBe('2500.00')
+        ->and(collect($catalog['sizes'])->firstWhere('code', 'starter')['prices']['annual']['amount']['amount'])->toBe('10990.00')
+        ->and(collect($catalog['extras'])->firstWhere('code', 'public_ipv4')['prices']['annual']['unit'])->toBe('month');   // no yearly IPv4 price: monthly
+
+    $created = $this->postJson("{$this->base}/machines", order(['image_id' => $windows->id, 'ssh_key_id' => null, 'size_id' => Size::query()->where('code', 'standard')->value('id')]))
+        ->assertCreated()->assertJsonPath('data.licence_name', 'Windows Server licence')->json('data');
+    expect($created['initial_password'])->toBeString()->toHaveLength(20);
+    $this->travel(9)->seconds();
+    $shown = $this->getJson("{$this->base}/machines/{$created['id']}")->json('data');
+    expect($shown)->not->toHaveKey('initial_password')->and(json_encode(Machine::query()->find($created['id'])->toArray()))->not->toContain($created['initial_password']);
+    $licence = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'license.os');
+    expect($licence['offering_reference'])->toBe('license.windows-server.hourly')->and($licence['quantity'])->toBe('4')   // per vCPU on a 4-vCPU machine
+        ->and($licence->data())->not->toHaveKey('billing_cycle');
+    $this->postJson("{$this->base}/machines/estimate", ['size_id' => Size::query()->where('code', 'standard')->value('id'), 'image_id' => $windows->id, 'public_ipv4' => false])
+        ->assertJsonPath('data.total.amount', '5548.00');   // 6.00 × 730 + 0.40 × 4 × 730, as CloudBill quotes it
+});
+
+it('switches billing between hourly and fixed terms in CloudBill, finishing after an outage with the same events', function (): void {
+    $id = $this->postJson("{$this->base}/machines", order())->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/machines/{$id}")->assertJsonPath('data.status', 'running');
+
+    $this->postJson("{$this->base}/machines/{$id}/billing", ['billing_cycle' => 'monthly'])->assertOk()->assertJsonPath('data.billing_cycle', 'monthly')
+        ->assertJsonPath('data.price.amount.amount', '999.00');
+    $events = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events'))->values();
+    expect($events)->toHaveCount(2)   // the machine and its IPv4 both move from hourly to the monthly term
+        ->and($events[0]['changes'])->toBe(['offering_reference' => 'compute.vm.starter.term'])->and($events[0]['billing_cycle'])->toBe('monthly')
+        ->and($events[0]['event_id'])->toBe("billing:compute.instance:{$id}:1")
+        ->and($events[1]['changes'])->toBe(['offering_reference' => 'network.public_ip.v4'])->and($events[1]['billing_cycle'])->toBe('monthly');
+
+    // CloudBill fails while recording the next switch: saved, then finished by the sync with the same event and time.
+    $this->eventsDown = true;
+    $this->postJson("{$this->base}/machines/{$id}/billing", ['billing_cycle' => 'annual'])->assertStatus(409);
+    $this->eventsDown = false;
+    expect(Machine::query()->find($id)->pending_billing_change)->not->toBeNull();
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    $machine = Machine::query()->find($id);
+    expect($machine->billing_cycle)->toBe('annual')->and($machine->pending_billing_change)->toBeNull()->and($machine->billing_version)->toBe(2);
+    $last = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events'))->last();
+    expect($last['event_id'])->toBe("billing:compute.instance:{$id}:2")->and($last['billing_cycle'])->toBe('annual')->and($last->data())->not->toHaveKey('changes');
+
+    $this->postJson("{$this->base}/machines/{$id}/billing", ['billing_cycle' => 'hourly'])->assertOk()->assertJsonPath('data.billing_cycle', 'hourly');
+    $back = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events'))->slice(-2)->values();
+    expect($back[0]['changes'])->toBe(['offering_reference' => 'compute.vm.starter'])->and($back[1]['changes'])->toBe(['offering_reference' => 'network.ipv4.hourly']);
+    expect(collect($this->getJson("{$this->base}/machines/{$id}")->json('data.events'))->where('action', 'billing')->pluck('outcome')->all())->toContain('succeeded');
+
+    // CloudBill completely down: a clear 503, nothing changed.
+    $this->cloudBillDown = true;
+    $this->postJson("{$this->base}/machines/{$id}/billing", ['billing_cycle' => 'monthly'])->assertStatus(503)->assertJsonPath('code', 'billing_unavailable');
+    expect(Machine::query()->find($id)->pending_billing_change)->toBeNull();
 });

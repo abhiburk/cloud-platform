@@ -13,6 +13,9 @@ use Modules\Billing\Application\PriceReference;
  *
  * @property string $id
  * @property string $code
+ * @property string $kind
+ * @property string|null $term_offering
+ * @property string $quantity_basis
  * @property string $name
  * @property string|null $description
  * @property bool $is_enabled
@@ -41,6 +44,27 @@ class Extra extends Model
     public static function offered(string $code): ?self
     {
         return self::query()->where('code', $code)->where('is_enabled', true)->first();
+    }
+
+    /**
+     * The prices this option could be billed at for a machine's cycle, best first, at its quantity (1, or the vCPUs for
+     * a per-vCPU licence). The option follows the machine (hourly → its hourly price; monthly / yearly → its fixed-term
+     * offering at that cycle) and falls back when that has no price: a yearly machine's option to the monthly term, an
+     * hourly machine's option without an hourly price to the monthly term (prorated).
+     *
+     * @return list<PriceReference>
+     */
+    public function candidates(BillingCycle $cycle, int $vcpus): array
+    {
+        $quantity = $this->quantity_basis === 'vcpu' ? max(1, $vcpus) : 1;
+        $term = fn (BillingCycle $c): ?PriceReference => $this->term_offering === null ? null : new PriceReference($this->term_offering, 'recurring', null, $c->cloudBillCycle(), $c->unit());
+        $order = match ($cycle) {
+            BillingCycle::Hourly => [$this->priceReference(), $term(BillingCycle::Monthly)],
+            BillingCycle::Monthly => [$term(BillingCycle::Monthly), $this->priceReference()],
+            BillingCycle::Annual => [$term(BillingCycle::Annual), $term(BillingCycle::Monthly)],
+        };
+
+        return array_values(array_map(static fn (PriceReference $r): PriceReference => $r->times($quantity), array_filter($order)));
     }
 
     public function priceReference(): ?PriceReference

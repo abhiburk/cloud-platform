@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Modules\Catalog\Application;
 
+use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
@@ -13,9 +15,10 @@ use Modules\Catalog\Domain\Size;
 use Modules\Organizations\Domain\Organization;
 
 /**
- * What an organization can choose: enabled regions, the images enabled in them (grouped by name, with the image id in
- * each region) and enabled sizes with CloudBill's price for this organization's billing account. A size CloudBill
- * can't price for the account is left out rather than shown without a price.
+ * What an organization can choose: enabled regions, images enabled in them (grouped by name, with each region's image
+ * id and the licence an image needs), and enabled sizes with CloudBill's price for this organization's billing
+ * account at every billing cycle CloudBill can price (hourly, monthly, yearly). Anything CloudBill can't price is left
+ * out rather than shown without a price: a size with no cycle, an image whose licence has none.
  */
 final readonly class CustomerCatalog
 {
@@ -25,39 +28,86 @@ final readonly class CustomerCatalog
     public function for(Organization $organization): array
     {
         $regions = Region::query()->offered()->orderBy('sort')->orderBy('name')->get();
-        $images = Image::query()->offered()->whereIn('region_id', $regions->modelKeys())->orderBy('sort')->orderBy('name')->get();
+        $images = Image::query()->offered()->with('licence')->whereIn('region_id', $regions->modelKeys())->orderBy('sort')->orderBy('name')->get();
         $sizes = Size::query()->offered()->orderBy('sort')->orderBy('cpu')->orderBy('memory_mb')->get();
-
         $extras = Extra::query()->where('is_enabled', true)->orderBy('name')->get();
 
-        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         $references = [];
-        foreach ([...$sizes, ...$extras] as $item) {
-            if (($reference = $item->priceReference()) !== null) {
-                $references[$item->id] = $reference;
+        foreach ($sizes as $size) {
+            foreach (BillingCycle::cases() as $cycle) {
+                $this->add($references, "{$size->id}:{$cycle->value}", $size->reference($cycle));
             }
         }
+        foreach ($extras as $extra) {
+            foreach (BillingCycle::cases() as $cycle) {
+                foreach ($extra->candidates($cycle, 1) as $i => $candidate) {
+                    $this->add($references, "{$extra->id}:{$cycle->value}:{$i}", $candidate);
+                }
+            }
+        }
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         $priced = $profile === null ? [] : $this->prices->quote($profile, $references);
+        $at = static fn (string $id, array $cycles): array => array_combine(
+            array_map(static fn (BillingCycle $c): string => $c->value, $cycles),
+            array_map(static fn (BillingCycle $c): ?array => isset($priced["{$id}:{$c->value}"]) ? $priced["{$id}:{$c->value}"] + ['excludes_tax' => true] : null, $cycles),
+        );
 
+        // An option's price per unit (machine or vCPU) for each machine cycle: its first candidate CloudBill priced.
+        $option = static function (Extra $e) use ($priced): array {
+            $prices = [];
+            foreach (BillingCycle::cases() as $c) {
+                $prices[$c->value] = null;
+                foreach (array_keys($e->candidates($c, 1)) as $i) {
+                    if (isset($priced["{$e->id}:{$c->value}:{$i}"])) {
+                        $prices[$c->value] = $priced["{$e->id}:{$c->value}:{$i}"] + ['excludes_tax' => true];
+                        break;
+                    }
+                }
+            }
+
+            return $prices;
+        };
+        $licence = static fn (?Extra $e): ?array => $e === null ? null : ['code' => $e->code, 'name' => $e->name, 'per' => $e->quantity_basis, 'prices' => $option($e)];
         $grouped = [];
         foreach ($images as $image) {
-            $grouped[$image->name] ??= ['name' => $image->name, 'os_family' => $image->os_family, 'min_disk_gb' => $image->min_disk_gb, 'regions' => []];
+            $needs = $image->licence_extra_id === null ? null : ($image->licence?->is_enabled ? $licence($image->licence) : false);
+            if ($needs === false || ($needs !== null && array_filter($needs['prices']) === [])) {
+                continue;   // its licence is not offered or not priced: it can't be billed
+            }
+            $grouped[$image->name] ??= ['name' => $image->name, 'os_family' => $image->os_family, 'min_disk_gb' => $image->min_disk_gb, 'licence' => $needs, 'regions' => []];
             $grouped[$image->name]['regions'][] = ['region_id' => $image->region_id, 'image_id' => $image->id];
+        }
+
+        $sizeList = [];
+        foreach ($sizes as $s) {
+            $prices = $at($s->id, BillingCycle::cases());
+            if (array_filter($prices) === []) {
+                continue;
+            }
+            $sizeList[] = ['id' => $s->id, 'code' => $s->code, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb,
+                'prices' => $prices, 'price' => array_values(array_filter($prices))[0]];
         }
 
         return [
             'object' => 'catalog',
             'currency' => $profile?->currency,
             'prices_available' => $profile?->isSetUp() === true,
+            'billing_cycles' => array_values(array_filter(array_map(static fn (BillingCycle $c): ?array => collect($sizeList)->contains(fn (array $s): bool => $s['prices'][$c->value] !== null)
+                ? ['code' => $c->value, 'label' => $c->label(), 'unit' => $c->unit()] : null, BillingCycle::cases()))),
             'regions' => array_values($regions->map(static fn (Region $r): array => ['id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'location' => $r->location])->all()),
             'images' => array_values($grouped),
-            'sizes' => array_values($sizes->filter(static fn (Size $s): bool => isset($priced[$s->id]))->map(static fn (Size $s): array => [
-                'id' => $s->id, 'code' => $s->code, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb,
-                'price' => $priced[$s->id] + ['excludes_tax' => true],
-            ])->all()),
-            'extras' => array_values($extras->filter(static fn (Extra $e): bool => isset($priced[$e->id]))->map(static fn (Extra $e): array => [
-                'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'price' => $priced[$e->id] + ['excludes_tax' => true],
-            ])->all()),
+            'sizes' => $sizeList,
+            'extras' => array_values($extras->where('kind', 'public_ipv4')->map(static fn (Extra $e): array => [
+                'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'per' => $e->quantity_basis, 'prices' => $option($e),
+            ])->filter(static fn (array $e): bool => array_filter($e['prices']) !== [])->all()),
         ];
+    }
+
+    /** @param  array<string, PriceReference>  $references */
+    private function add(array &$references, string $key, ?PriceReference $reference): void
+    {
+        if ($reference !== null) {
+            $references[$key] = $reference;
+        }
     }
 }

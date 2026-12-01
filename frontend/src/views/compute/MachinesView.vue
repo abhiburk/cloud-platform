@@ -88,7 +88,8 @@ const live = computed(() => (data.value?.data ?? []).filter((m) => !['destroyed'
           </div>
           <p v-if="m.price" class="text-sm text-muted-foreground">
             <span class="font-mono font-semibold text-foreground">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}</span>/{{ m.price.unit }}
-            <template v-if="m.price.monthly"> · ≈ <span class="font-mono">{{ formatMoney(m.price.monthly.amount, m.price.monthly.currency) }}</span>/month</template>
+            <template v-if="m.price.monthly && m.billing_cycle === 'hourly'"> · ≈ <span class="font-mono">{{ formatMoney(m.price.monthly.amount, m.price.monthly.currency) }}</span>/month</template>
+            <template v-if="m.billing_cycle !== 'hourly'"> · {{ m.billing_cycle === 'annual' ? 'yearly' : 'monthly' }}</template>
           </p>
           <p v-else-if="m.failure_message" class="text-sm text-destructive">{{ m.failure_message }}</p>
         </RouterLink>

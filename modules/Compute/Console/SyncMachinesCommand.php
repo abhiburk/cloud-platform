@@ -21,7 +21,7 @@ final class SyncMachinesCommand extends Command
 
     public function handle(Machines $machines): int
     {
-        $open = Machine::query()->where(fn ($q) => $q->whereNotNull('pending_operation')
+        $open = Machine::query()->where(fn ($q) => $q->whereNotNull('pending_operation')->orWhereNotNull('pending_billing_change')
             ->orWhere(fn ($q) => $q->whereNotNull('running_since')->whereNull('billed_at'))
             ->orWhere(fn ($q) => $q->where('status', 'destroyed')->whereNotNull('billed_at')->whereNull('billing_ended_at')))->limit(500)->get();
         foreach ($open as $machine) {

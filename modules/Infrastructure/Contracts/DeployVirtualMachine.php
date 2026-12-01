@@ -13,5 +13,6 @@ final readonly class DeployVirtualMachine
         public string $computeOfferingId,
         public ?string $sshPublicKey = null,
         public bool $publicIp = true,
+        #[\SensitiveParameter] public ?string $password = null,
     ) {}
 }

@@ -10,7 +10,8 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
-use Modules\Catalog\Domain\Extra;
+use Modules\Catalog\Domain\BillingCycle;
+use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\ComputeLimit;
@@ -47,9 +48,11 @@ final readonly class MachineController
     public function store(MachineRequest $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $machine = $this->machines->create($organization, $this->user($request), $request->machine())->load(['region', 'image', 'size']);
+        [$machine, $password] = $this->machines->create($organization, $this->user($request), $request->machine());
+        $machine->load(['region', 'image', 'size']);
 
-        return new JsonResponse(['data' => MachineJson::of($machine, $this->priced($organization, [$machine])[$machine->id] ?? null, events: true)], 201);
+        // A Windows machine's Administrator password: in this answer only, never stored or shown again.
+        return new JsonResponse(['data' => [...MachineJson::of($machine, $this->priced($organization, [$machine])[$machine->id] ?? null, events: true), 'initial_password' => $password]], 201);
     }
 
     public function show(Request $request, Organization $organization, string $machine): JsonResponse
@@ -82,16 +85,31 @@ final readonly class MachineController
         return new JsonResponse(['data' => MachineJson::of($found, events: true)]);
     }
 
-    /** CloudBill's total for about a month of this size (and its public IPv4), for the summary before ordering. */
+    /**
+     * CloudBill's total for one period of a choice (hourly: about a month, 730 h; monthly / yearly: one period, charged
+     * upfront) and, for a prepaid fixed term, whether the wallet covers it.
+     */
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_id' => ['required', 'uuid'], 'public_ipv4' => ['boolean']]);
+        $request->validate(['size_id' => ['required', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual']]);
         $size = Size::query()->offered()->find($request->string('size_id')->toString()) ?? throw new NotFoundHttpException;
-        $references = array_values(array_filter([$size->priceReference(), $request->boolean('public_ipv4', true) ? Extra::offered(Extra::PUBLIC_IPV4)?->priceReference() : null]));
-        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        $image = $request->filled('image_id') ? Image::query()->with('licence')->find($request->string('image_id')->toString()) : null;
+        $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
+        $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle);
 
-        return new JsonResponse(['data' => ['object' => 'machine_estimate', 'monthly_total' => $profile === null ? null : $this->prices->monthlyTotal($profile, $references), 'hours' => (int) Prices::HOURS_PER_MONTH, 'excludes_tax' => true]]);
+        return new JsonResponse(['data' => ['object' => 'machine_estimate', 'billing_cycle' => $cycle->value, 'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(),
+            'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true]]);
+    }
+
+    /** Moves the machine to hourly, monthly or yearly billing (prorated in CloudBill; unused prepaid time credited). */
+    public function billing(Request $request, Organization $organization, string $machine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual']]);
+        $found = $this->machines->changeBillingCycle($this->find($organization, $machine), $request->string('billing_cycle')->toString(), $this->user($request))->load(['region', 'image', 'size']);
+
+        return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }
 
     /**

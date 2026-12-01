@@ -19,6 +19,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         ->middleware('throttle:30,1')->name('api.v1.machines.stop');
     Route::post('/machines/{machine}/reboot', [MachineController::class, 'act'])->whereUuid('machine')->defaults('action', 'reboot')
         ->middleware('throttle:30,1')->name('api.v1.machines.reboot');
+    Route::post('/machines/{machine}/billing', [MachineController::class, 'billing'])->whereUuid('machine')->middleware(['billing.ready', 'throttle:10,1'])->name('api.v1.machines.billing');
     Route::delete('/machines/{machine}', [MachineController::class, 'destroy'])->whereUuid('machine')->middleware('throttle:30,1')->name('api.v1.machines.destroy');
 
     Route::get('/ssh-keys', [SshKeyController::class, 'index'])->name('api.v1.ssh-keys.index');

@@ -42,7 +42,9 @@ class SizeResource extends Resource
             TextInput::make('sort')->numeric()->default(0)->helperText('Smaller first.'),
             Select::make('price')->label('CloudBill price')->options(fn (): array => array_map(fn (array $o): string => $o['label'], self::priceOptions()))
                 ->searchable()->live()->helperText('From CloudBill\'s default price book. Customers on another price book get their own price for the same offering.'),
-            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')))
+            Select::make('term_offering')->label('Fixed-term offering (monthly / yearly)')->options(fn (): array => self::termOfferings())->searchable()->nullable()
+                ->helperText('A separate CloudBill offering whose recurring price has monthly and/or annual rates. Leave empty to sell this size hourly only.'),
+            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering')))
                 ->helperText('Needs a CloudBill price.'),
         ]);
     }
@@ -59,6 +61,21 @@ class SizeResource extends Resource
         }
     }
 
+    /** @return array<string, string> offerings with a recurring monthly or annual price → label */
+    public static function termOfferings(): array
+    {
+        $terms = [];
+        foreach (self::priceOptions() as $option) {
+            $r = $option['reference'];
+            if ($r->chargeType === 'recurring' && in_array($r->billingCycle, ['monthly', 'annual'], true)) {
+                $terms[$r->offering] = isset($terms[$r->offering]) ? $terms[$r->offering].' · '.$option['label'] : $option['label'];
+            }
+        }
+        ksort($terms);
+
+        return $terms;
+    }
+
     /**
      * The form's "price" choice ⇄ the size's CloudBill columns.
      *
@@ -71,7 +88,7 @@ class SizeResource extends Resource
         unset($data['price']);
         $data = [...$data, 'cloudbill_offering' => $reference?->offering, 'cloudbill_charge_type' => $reference?->chargeType,
             'cloudbill_meter' => $reference?->meter, 'cloudbill_billing_cycle' => $reference?->billingCycle, 'price_unit' => $reference?->unit];
-        if ($reference === null) {
+        if ($reference === null && blank($data['term_offering'] ?? null)) {
             $data['is_enabled'] = false;
         }
 
@@ -87,7 +104,8 @@ class SizeResource extends Resource
             TextColumn::make('disk_gb')->label('Disk')->suffix(' GB'),
             TextColumn::make('cloudbill_offering')->label('CloudBill price')->placeholder('No price yet')->fontFamily('mono')
                 ->description(fn (Size $s) => $s->price_unit === null ? null : 'per '.$s->price_unit),
-            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Size $s) => $s->missing_at !== null || $s->priceReference() === null),
+            TextColumn::make('term_offering')->label('Fixed term')->placeholder('Hourly only')->fontFamily('mono'),
+            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Size $s) => $s->missing_at !== null || ($s->priceReference() === null && $s->term_offering === null)),
             TextColumn::make('missing_at')->label('Provider')->badge()->state(fn (Size $s) => $s->missing_at === null ? 'Available' : 'Gone')
                 ->color(fn (string $state) => $state === 'Gone' ? 'danger' : 'gray'),
         ])->recordActions([

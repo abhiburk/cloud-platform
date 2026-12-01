@@ -71,13 +71,14 @@ final readonly class Prices
     }
 
     /**
-     * CloudBill's total for a set of items over about a month (hourly prices × 730 hours, monthly ones × 1), for the
-     * summary before something is created. The platform never sums prices itself.
+     * CloudBill's total for a set of items over one period (hourly prices × 730 hours, i.e. about a month; recurring
+     * ones × 1 of their cycle), for the summary and the wallet check before something is ordered. The platform never
+     * sums prices itself. A price CloudBill can't quote makes the whole call fail (validation): the order is refused.
      *
      * @param  list<PriceReference>  $references
      * @return array{amount: string, currency: string}|null
      */
-    public function monthlyTotal(BillingProfile $profile, array $references): ?array
+    public function periodTotal(BillingProfile $profile, array $references): ?array
     {
         if ($references === [] || ! $profile->isSetUp()) {
             return null;

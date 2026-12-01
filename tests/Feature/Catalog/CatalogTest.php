@@ -127,12 +127,12 @@ it('lets staff price a size from CloudBill\'s price book and then offer it', fun
 
     $this->get('/admin/catalog/sizes')->assertOk()->assertSee('No price yet');
     Livewire::test(ManageSizes::class)
-        ->callTableAction('edit', $size, data: ['name' => 'Basic', 'price' => 'compute.gp.small|usage|compute.instance.hours||hour', 'is_enabled' => true])
+        ->callTableAction('edit', $size, data: ['name' => 'Basic', 'price' => 'compute.gp.small|usage|compute.instance.hours||hour|1', 'is_enabled' => true])
         ->assertHasNoTableActionErrors();
     expect($size->refresh()->is_enabled)->toBeTrue()->and($size->cloudbill_offering)->toBe('compute.gp.small')->and($size->price_unit)->toBe('hour');
 
     // Archived prices are not offered; a monthly recurring one is "per month".
-    expect(array_keys(SizeResource::priceOptions()))->toBe(['compute.gp.small|usage|compute.instance.hours||hour', 'network.public_ip.v4|recurring||monthly|month']);
+    expect(array_keys(SizeResource::priceOptions()))->toBe(['compute.gp.small|usage|compute.instance.hours||hour|1', 'network.public_ip.v4|recurring||monthly|month|1']);
 
     $this->get('/admin/catalog/regions')->assertOk();
     $this->get('/admin/catalog/images')->assertOk();

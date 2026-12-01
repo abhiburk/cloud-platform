@@ -41,6 +41,43 @@ running | stopped ─► destroying ─► destroyed ─► terminated in CloudB
 - A CloudBill call that fails leaves `billed_at` / `billing_ended_at` empty and the sync retries it; deterministic
   event ids make every retry safe (an "already registered / already terminated" answer counts as done).
 
+## Billing cycles (3b.1, decisions 2026-12-01)
+
+The customer chooses how a machine is billed in the create page's summary (Hourly · Monthly · Yearly: a payment
+choice, not a service, so it sits with the price, not among the service sections), and can change it later
+(Machine → Change billing):
+
+| Cycle | CloudBill price | Charged |
+|---|---|---|
+| Hourly | the size's usage price on `compute.instance.hours` (e.g. `compute.vm.starter`) | per hour of existence |
+| Monthly / Yearly | the size's **fixed-term offering** (`compute.vm.starter.term`), a recurring price with monthly and annual rates | in advance per period; prepaid: from the wallet |
+
+- Hourly and fixed-term prices live on **separate offerings**: CloudBill bills a resource for every price its offering
+  has, so one offering with both would charge twice. Staff set a size's fixed-term offering in admin → Catalog → Sizes.
+- **Options follow the machine's billing**: the public IPv4 and an image's licence are priced like sizes, with an
+  hourly usage price (on their own hours meter: `network.ip_address.hours`, `license.os.hours`) and a fixed-term
+  offering (monthly / annual), each on separate offerings (`network.ipv4.hourly` / `network.public_ip.v4`,
+  `license.windows-server.hourly` / `license.windows-server.term`). Hourly machine → hourly options; monthly / yearly
+  → the option's term at that cycle. When CloudBill has no price for that (the local IPv4 has no annual rate), the
+  option falls back to its monthly term (`Extra::candidates`), and the summary says so.
+- **Per-vCPU licences**: an option can be priced per vCPU (admin → Options and licences → "Priced per"). It is then
+  quoted and registered with quantity = the machine's vCPUs (CloudBill multiplies; a minimum, if wanted, is set on the
+  price in CloudBill). Duration meters multiply time by quantity, so vCPU-hours bill correctly.
+- **Licences**: an image can carry a licence (admin → Catalog → Images), e.g. Windows Server, registered as its own
+  resource (`license.os` → CloudBill service `software`). Windows machines get a generated Administrator password,
+  passed to the provider and shown to the customer once (in the create answer only; never stored or logged).
+- **Ordering** first asks CloudBill for the total of everything at the chosen cycle (which also proves CloudBill can
+  bill it). A prepaid fixed term needs the wallet to cover that total, since it is charged upfront.
+  *Shortcut:* the total is before tax, so a wallet covering only that may end slightly short once tax is charged;
+  CloudBill retries what it couldn't charge and collections follow.
+- **Destroying early credits the unused time** (CloudBill, ADR-0049): policy (a), chosen 2026-12-01. Commitments
+  without refunds (deeper discounts) are a later decision.
+- **Switching** sends `updated` events: hourly ↔ fixed term is an offering change (naming the cycle when moving into a
+  term), monthly ↔ yearly a `billing_cycle` change (CloudBill ADR-0049 §6, added for this). The change is saved first
+  (`pending_billing_change`: cycle, version, time) and the events carry `billing:{type}:{machine}:{version}` ids and
+  the saved time, so a retry after an outage replays instead of switching twice; the sync finishes it.
+- A CloudBill outage answers `503 billing_unavailable` instead of an error page; nothing is changed.
+
 ## Prices shown
 
 The list, detail and create pages show CloudBill's quote for the machine's offering (hourly, and CloudBill's quote for
@@ -57,6 +94,7 @@ The list, detail and create pages show CloudBill's quote for the machine's offer
 | `GET /organizations/{org}/machines/{id}` | one machine, with its activity |
 | `POST …/machines/{id}/start` (`billing.ready`), `/stop`, `/reboot` | power |
 | `DELETE …/machines/{id}` with `confirm_name` | destroy |
+| `POST …/machines/{id}/billing` `{billing_cycle}` (`billing.ready`) | change hourly / monthly / yearly |
 | `GET/POST /organizations/{org}/ssh-keys`, `DELETE …/ssh-keys/{id}` | SSH public keys (fingerprints as `ssh-keygen -l`) |
 
 Viewing needs `resources.view`; everything else `resources.manage` (owner, admin, member).
@@ -64,4 +102,4 @@ Viewing needs `resources.view`; everything else `resources.manage` (owner, admin
 ## Not yet
 
 Volumes, more public IPs, snapshots and firewalls (3c and later); console and metrics (the simulator has no real
-data); resizing; Windows images (need a licence price in CloudBill first).
+data); resizing; commitments without refunds; resetting a Windows password.

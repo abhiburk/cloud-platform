@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $min_disk_gb
  * @property bool $is_enabled
  * @property int $sort
+ * @property string|null $licence_extra_id
  * @property CarbonImmutable|null $missing_at
  * @property-read Region $region
  */
@@ -42,6 +43,12 @@ class Image extends Model
     public function region(): BelongsTo
     {
         return $this->belongsTo(Region::class);
+    }
+
+    /** @return BelongsTo<Extra, $this> the licence this image needs (Windows), billed with the machine */
+    public function licence(): BelongsTo
+    {
+        return $this->belongsTo(Extra::class, 'licence_extra_id');
     }
 
     /** @param  Builder<self>  $query */

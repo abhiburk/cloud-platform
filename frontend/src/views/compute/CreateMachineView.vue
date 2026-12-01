@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { computeApi, memory, type SshKey } from '@/lib/compute'
+import { computeApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -33,12 +33,19 @@ const { data: keys } = useQuery({ queryKey: computed(() => ['ssh-keys', org.valu
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
 
-const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '' })
+const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle })
 const imagesHere = computed(() => (catalog.value?.images ?? []).filter((i) => i.regions.some((r) => r.region_id === form.value.region)))
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
 const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image))
 const size = computed(() => catalog.value?.sizes.find((s) => s.id === form.value.size))
 const ipv4 = computed(() => catalog.value?.extras.find((e) => e.code === 'public_ipv4'))
+const windows = computed(() => image.value?.os_family === 'windows')
+const regionImageId = computed(() => image.value?.regions.find((r) => r.region_id === form.value.region)?.image_id)
+/** The billing options of the chosen size (CloudBill has a price for each). */
+const cycles = computed(() => (catalog.value?.billing_cycles ?? []).filter((c) => size.value?.prices[c.code]))
+/** An option's price for the machine's billing choice (CloudBill's; may be monthly on a yearly machine). */
+const optionPrice = (prices: CyclePrices | undefined): Price | null => prices?.[form.value.cycle] ?? null
+const per = (p: Price) => `${formatMoney(p.amount.amount, p.amount.currency)}/${unitShort[p.unit] ?? p.unit}`
 
 // Sensible first choices, kept valid as the catalog and the region change.
 watch(catalog, (c) => {
@@ -50,15 +57,18 @@ watch(catalog, (c) => {
 watch(imagesHere, (list) => {
   if (!list.some((i) => i.name === form.value.image)) form.value.image = list[0]?.name ?? ''
 }, { immediate: true })
+watch(cycles, (list) => {
+  if (list.length && !list.some((c) => c.code === form.value.cycle)) form.value.cycle = list[0]!.code
+}, { immediate: true })
 watch(keys, (k) => { if (k && !k.some((x) => x.id === form.value.key)) form.value.key = k[0]?.id ?? '' }, { immediate: true })
 watch([image, size], ([i, s]) => {
   if (!form.value.name && i && s) form.value.name = `${i.name.split(' ')[0]!.toLowerCase()}-${s.code}-01`
 }, { immediate: true })
 
 const { data: estimate, isFetching: estimating } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, form.value.size, form.value.ipv4]),
-  queryFn: () => computeApi.estimate(org.value, form.value.size, form.value.ipv4),
-  enabled: computed(() => !!form.value.size),
+  queryKey: computed(() => ['machine-estimate', org.value, form.value.size, form.value.ipv4, form.value.cycle, regionImageId.value]),
+  queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle }),
+  enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
 })
 
@@ -76,14 +86,15 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const regionImage = image.value?.regions.find((r) => r.region_id === form.value.region)?.image_id
     const machine = await computeApi.create(org.value, {
-      name: form.value.name.trim(), region_id: form.value.region, image_id: regionImage, size_id: form.value.size,
-      ssh_key_id: form.value.key || null, public_ipv4: form.value.ipv4,
+      name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
+      ssh_key_id: windows.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle,
     })
     queries.invalidateQueries({ queryKey: ['machines', org.value] })
+    queries.invalidateQueries({ queryKey: ['billing-balance', org.value] })
     toast.success(`Creating ${machine.name}`, { description: 'It will be ready in about a minute.' })
-    await router.push({ name: 'machine', params: { id: machine.id } })
+    // A Windows password is in this answer only: hand it to the next page in memory, never in the URL or storage.
+    await router.push({ name: 'machine', params: { id: machine.id }, state: machine.initial_password ? { initialPassword: machine.initial_password } : undefined })
   } catch (error) {
     errors.value = fieldErrors(error) ?? {}
     failure.value = Object.keys(errors.value).length ? '' : errorMessage(error)
@@ -156,15 +167,18 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
               type="button"
               role="radio"
               :aria-checked="form.size === s.id"
-              :disabled="!!image && image.min_disk_gb > s.disk_gb"
+              :disabled="(!!image && image.min_disk_gb > s.disk_gb) || !s.prices[form.cycle]"
               class="flex flex-col gap-2 rounded-2xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50"
               :class="choice(form.size === s.id)"
               @click="form.size = s.id"
             >
               <span class="font-semibold">{{ s.name }}</span>
               <span class="flex gap-3 font-mono text-[13px] text-muted-foreground"><span>{{ s.cpu }} vCPU</span><span>{{ memory(s.memory_mb) }}</span><span>{{ s.disk_gb }} GB SSD</span></span>
-              <span class="mt-1"><span class="font-mono text-lg font-bold">{{ formatMoney(s.price.amount.amount, s.price.amount.currency) }}</span><span class="text-sm text-muted-foreground">/{{ s.price.unit === 'hour' ? 'h' : s.price.unit }}</span></span>
-              <span v-if="s.price.monthly && s.price.unit === 'hour'" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(s.price.monthly.amount, s.price.monthly.currency) }}/mo</span>
+              <template v-if="s.prices[form.cycle]">
+                <span class="mt-1"><span class="font-mono text-lg font-bold">{{ formatMoney(s.prices[form.cycle]!.amount.amount, s.prices[form.cycle]!.amount.currency) }}</span><span class="text-sm text-muted-foreground">/{{ unitShort[s.prices[form.cycle]!.unit] }}</span></span>
+                <span v-if="form.cycle === 'hourly' && s.prices.hourly?.monthly" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(s.prices.hourly.monthly.amount, s.prices.hourly.monthly.currency) }}/mo</span>
+              </template>
+              <span v-else class="mt-1 text-[13px] text-muted-foreground">Not offered {{ cycleLabel[form.cycle].toLowerCase() }}</span>
             </button>
           </div>
         </section>
@@ -174,11 +188,14 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
           <label v-if="ipv4" class="flex items-center gap-4 rounded-2xl border p-4">
             <span class="flex-1">
               <span class="block font-semibold">{{ ipv4.name }}</span>
-              <span class="block text-[13px] text-muted-foreground">{{ formatMoney(ipv4.price.amount.amount, ipv4.price.amount.currency) }} a {{ ipv4.price.unit }} · {{ ipv4.description }} Without one, the machine is reachable only on the private network.</span>
+              <span class="block text-[13px] text-muted-foreground">
+                <template v-if="optionPrice(ipv4.prices)">{{ per(optionPrice(ipv4.prices)!) }} · </template>{{ ipv4.description }} Without one, the machine is reachable only on the private network.
+              </span>
             </span>
             <Switch v-model="form.ipv4" aria-label="Public IPv4 address" />
           </label>
-          <FormField id="ssh-key" label="SSH key" :error="errors.ssh_key_id" hint="You sign in as root with this key. No password is set.">
+          <p v-if="windows" class="rounded-2xl bg-muted p-4 text-sm">You sign in to Windows as Administrator. We show the password <strong>once</strong>, right after you create the machine, so keep it somewhere safe.</p>
+          <FormField v-else id="ssh-key" label="SSH key" :error="errors.ssh_key_id" hint="You sign in as root with this key. No password is set.">
             <div class="flex flex-wrap gap-2">
               <Select v-model="form.key">
                 <SelectTrigger id="ssh-key" class="h-10 min-w-64 flex-1" :aria-invalid="!!errors.ssh_key_id"><SelectValue placeholder="Add a key first" /></SelectTrigger>
@@ -199,24 +216,52 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
 
       <aside class="flex flex-col gap-4 rounded-[22px] border bg-card p-6 lg:sticky lg:top-6" aria-label="Summary">
         <h2 class="text-[17px] font-bold">Summary</h2>
+        <div v-if="cycles.length > 1" role="radiogroup" aria-label="How you pay" class="grid rounded-xl bg-muted p-1" :style="{ gridTemplateColumns: `repeat(${cycles.length}, minmax(0, 1fr))` }">
+          <button
+            v-for="c in cycles"
+            :key="c.code"
+            type="button"
+            role="radio"
+            :aria-checked="form.cycle === c.code"
+            class="rounded-lg px-2 py-2 text-sm font-semibold transition-colors"
+            :class="form.cycle === c.code ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
+            @click="form.cycle = c.code"
+          >{{ c.label }}</button>
+        </div>
+        <p class="-mt-1 text-[13px] text-muted-foreground">
+          {{ form.cycle === 'hourly' ? 'Pay for the hours it exists. Destroy any time.' : form.cycle === 'monthly' ? 'A fixed price, charged at the start of each month.' : 'A fixed price, charged upfront for the year.' }}
+          <template v-if="form.cycle !== 'hourly'"> Destroying early credits the unused time back.</template>
+        </p>
         <dl class="flex flex-col gap-2.5 text-sm">
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto text-right">{{ region?.name ?? '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Image</dt><dd class="ml-auto text-right">{{ image?.name ?? '—' }}</dd></div>
           <div class="flex gap-3">
             <dt class="text-muted-foreground">{{ size?.name ?? 'Size' }}</dt>
-            <dd class="ml-auto font-mono">{{ size ? `${formatMoney(size.price.amount.amount, size.price.amount.currency)}/${size.price.unit === 'hour' ? 'h' : size.price.unit}` : '—' }}</dd>
+            <dd class="ml-auto font-mono">{{ size?.prices[form.cycle] ? per(size.prices[form.cycle]!) : '—' }}</dd>
           </div>
-          <div v-if="ipv4 && form.ipv4" class="flex gap-3"><dt class="text-muted-foreground">Public IPv4</dt><dd class="ml-auto font-mono">{{ formatMoney(ipv4.price.amount.amount, ipv4.price.amount.currency) }}/{{ ipv4.price.unit === 'month' ? 'mo' : ipv4.price.unit }}</dd></div>
+          <div v-if="image?.licence" class="flex gap-3">
+            <dt class="text-muted-foreground">{{ image.licence.name }}</dt>
+            <dd class="ml-auto text-right font-mono">
+              {{ optionPrice(image.licence.prices) ? per(optionPrice(image.licence.prices)!) : '—' }}
+              <span v-if="image.licence.per === 'vcpu' && size" class="block font-sans text-[12px] text-muted-foreground">per vCPU × {{ size.cpu }}</span>
+            </dd>
+          </div>
+          <div v-if="ipv4 && form.ipv4" class="flex gap-3"><dt class="text-muted-foreground">Public IPv4</dt><dd class="ml-auto font-mono">{{ optionPrice(ipv4.prices) ? per(optionPrice(ipv4.prices)!) : '—' }}</dd></div>
         </dl>
         <div class="rounded-2xl bg-muted p-4">
-          <p class="text-[13px] text-muted-foreground">About a month ({{ estimate?.hours ?? 730 }} h)</p>
-          <p class="font-mono text-2xl font-bold" :class="estimating ? 'opacity-60' : ''">{{ estimate?.monthly_total ? formatMoney(estimate.monthly_total.amount, estimate.monthly_total.currency) : '—' }}</p>
+          <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
+          <p class="font-mono text-2xl font-bold" :class="estimating ? 'opacity-60' : ''">{{ estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
+          <p v-if="form.cycle === 'annual' && ipv4 && form.ipv4 && ipv4.prices.annual?.unit === 'month'" class="mt-1 text-[13px] text-muted-foreground">Includes the IPv4's first month: it is billed monthly.</p>
         </div>
         <p class="text-[13px] text-muted-foreground">
-          Plus tax. {{ onboarding?.payment_model === 'postpaid' ? 'Billed on your monthly invoice.' : 'Charged hourly from your wallet.' }}
-          Stopped machines are still charged; destroy a machine to stop its charges.
+          Plus tax.
+          <template v-if="form.cycle === 'hourly'">{{ onboarding?.payment_model === 'postpaid' ? 'Billed on your monthly invoice.' : 'Charged hourly from your wallet.' }} Stopped machines are still charged; destroy a machine to stop its charges.</template>
+          <template v-else>{{ onboarding?.payment_model === 'postpaid' ? 'On your next invoice, in advance.' : 'Charged from your wallet when the machine is ready.' }}</template>
         </p>
-        <Button class="h-11" :disabled="busy || !ready || !form.size || !form.image" @click="create">
+        <Alert v-if="estimate?.wallet_covers === false" variant="destructive">
+          <AlertDescription>Your wallet doesn't cover the first {{ form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription>
+        </Alert>
+        <Button class="h-11" :disabled="busy || !ready || !form.size || !form.image || estimate?.wallet_covers === false" @click="create">
           <Check v-if="!busy" class="size-4" aria-hidden="true" />{{ busy ? 'Creating…' : 'Create machine' }}
         </Button>
         <p class="text-center text-[13px] text-muted-foreground">Ready in about a minute.</p>
