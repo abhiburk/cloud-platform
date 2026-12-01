@@ -45,8 +45,8 @@ export interface Machine {
   busy: boolean
   pending_operation: string | null
   failure_message: string | null
-  region: { id: string; code: string; name: string; location: string | null }
-  image: { id: string; name: string; os_family: string }
+  region: { id: string; code: string; name: string; location: string | null; country_code: string | null }
+  image: { id: string; name: string; os_family: string; icon_url: string | null }
   size: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number }
   network: { id: string; name: string; cidr: string } | null
   billing_cycle: BillingCycle

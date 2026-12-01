@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Pages\Branding;
+use App\Filament\Resources\Catalog\Pages\ManageRegions;
 use App\Filament\Resources\LegalDocuments\Pages\CreateLegalDocument;
 use App\Filament\Resources\LegalDocuments\Pages\ListLegalDocuments;
 use App\Filament\Resources\Organizations\Pages\ListOrganizations;
@@ -12,12 +13,16 @@ use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\CloudBillEvent;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Billing\Notifications\IdentityCheckReviewed;
+use Modules\Catalog\Application\CatalogSync;
+use Modules\Catalog\Domain\Region;
 use Modules\Compute\Domain\ComputeLimit;
+use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Organizations\Application\OrganizationService;
 use Modules\Site\Domain\Brand;
 use Modules\Site\Domain\LegalDocument;
@@ -58,19 +63,19 @@ it('lets staff edit branding and manage legal documents, keeping published versi
     $this->actingAs($staff, 'staff');
 
     $this->get('/admin/branding')->assertOk()->assertSee('Sign-in panel');
-    Livewire\Livewire::test(Branding::class)
+    Livewire::test(Branding::class)
         ->fillForm(['headline' => 'Servers in Frankfurt, billed by the hour.', 'highlights' => ['EU data residency']])
         ->call('save')->assertHasNoFormErrors();
     expect(Brand::current()->headline)->toBe('Servers in Frankfurt, billed by the hour.');
 
     $this->get('/admin/legal-documents')->assertOk();
-    Livewire\Livewire::test(CreateLegalDocument::class)
+    Livewire::test(CreateLegalDocument::class)
         ->fillForm(['kind' => 'terms', 'title' => 'Terms of service', 'version' => '2026-12', 'effective_at' => now()->subMinute(), 'source' => 'written', 'content' => '<p>Our terms</p>'])
         ->call('create')->assertHasNoFormErrors();
     $document = LegalDocument::query()->sole();
     expect($document->external_url)->toBeNull()->and($document->isPublished())->toBeFalse();
 
-    Livewire\Livewire::test(ListLegalDocuments::class)->callTableAction('publish', $document);
+    Livewire::test(ListLegalDocuments::class)->callTableAction('publish', $document);
     expect($document->refresh()->isPublished())->toBeTrue();
     $this->get("/admin/legal-documents/{$document->id}/edit")->assertForbidden();
 });
@@ -86,9 +91,9 @@ it('shows organizations with their CloudBill status, members and the webhook inb
 
     $this->get('/admin/organizations')->assertOk()->assertSee('Globex Technologies')->assertSee('Initech')->assertSee('Ready')->assertSee('Not set up');
     $this->get("/admin/organizations/{$ready->id}")->assertOk()->assertSee('ba_1')->assertSee('Prepaid wallet');
-    Livewire\Livewire::test(MembersRelationManager::class, ['ownerRecord' => $ready, 'pageClass' => ViewOrganization::class])
+    Livewire::test(MembersRelationManager::class, ['ownerRecord' => $ready, 'pageClass' => ViewOrganization::class])
         ->assertSee('Priya Shah');
-    Livewire\Livewire::test(ListOrganizations::class)
+    Livewire::test(ListOrganizations::class)
         ->filterTable('ready_for_service', true)->assertCanSeeTableRecords([$ready])->assertCanNotSeeTableRecords([$fresh])
         ->resetTableFilters()->filterTable('ready_for_service', false)->assertCanSeeTableRecords([$fresh])->assertCanNotSeeTableRecords([$ready]);
     $this->get("/admin/organizations/{$fresh->id}")->assertOk();
@@ -112,17 +117,17 @@ it('lets staff approve or reject an identity check under review from the organiz
     $check = KycCheck::query()->create(['organization_id' => $org->id, 'requested_by' => $owner->id, 'provider' => 'simulated', 'method' => 'pan', 'status' => 'pending', 'provider_reference' => 'sim_1']);
     $this->actingAs($staff, 'staff');
 
-    Livewire\Livewire::test(ListOrganizations::class)
+    Livewire::test(ListOrganizations::class)
         ->filterTable('identity_review')->assertCanSeeTableRecords([$org]);
-    Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])
         ->assertActionVisible('approveIdentity')
         ->callAction('rejectIdentity', data: ['note' => ''])->assertHasActionErrors(['note' => 'required']);
-    Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])
         ->callAction('rejectIdentity', data: ['note' => 'Name on PAN does not match.'])->assertHasNoActionErrors();
 
     expect($check->refresh()->status)->toBe('rejected')->and($check->note)->toBe('Name on PAN does not match.')->and($check->reviewed_by)->toBe($staff->id);
     Notification::assertSentTo($owner, IdentityCheckReviewed::class);
-    Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])->assertActionHidden('approveIdentity');
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])->assertActionHidden('approveIdentity');
 });
 
 it('lets staff change an organization\'s machine limits', function (): void {
@@ -131,8 +136,23 @@ it('lets staff change an organization\'s machine limits', function (): void {
     $this->actingAs($staff, 'staff');
 
     expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 2000, 'max_networks' => 5]);
-    Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])
         ->callAction('limits', data: ['max_machines' => 25, 'max_vcpus' => 64, 'max_volume_gb' => 5000, 'max_networks' => 7])->assertHasNoActionErrors();
     expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 25, 'max_vcpus' => 64, 'max_volume_gb' => 5000, 'max_networks' => 7]);
     $this->get('/admin/catalog/extras')->assertOk()->assertSee('Public IPv4 address');
+});
+
+it('lets staff set a region\'s country (stored upper case) and shows the image list with icons', function (): void {
+    app(SimulatedCatalog::class)->seed();
+    app(CatalogSync::class)->sync();
+    $this->actingAs(Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
+    $region = Region::query()->firstOrFail();
+
+    Livewire::test(ManageRegions::class)
+        ->callTableAction('edit', $region, ['name' => $region->name, 'country_code' => 'in'])->assertHasNoTableActionErrors();
+    expect($region->refresh()->country_code)->toBe('IN');
+    Livewire::test(ManageRegions::class)
+        ->callTableAction('edit', $region, ['name' => $region->name, 'country_code' => 'IND'])->assertHasTableActionErrors(['country_code']);
+
+    $this->get('/admin/catalog/images')->assertOk();
 });

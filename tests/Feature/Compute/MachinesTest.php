@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\User;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
@@ -129,6 +130,12 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->travel(9)->seconds();
     $shown = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertOk()->assertJsonPath('data.status', 'running')->json('data');
     expect($shown['public_ip'])->not->toBeNull()->and($shown['private_ip'])->not->toBeNull();
+    // The page shows the region's flag and the image's icon; without an uploaded icon the portal uses its OS family's.
+    expect($shown['region']['country_code'])->toBeNull()->and($shown['image']['icon_url'])->toBeNull();
+    Region::query()->update(['country_code' => 'IN']);
+    Image::query()->update(['icon_path' => 'image-icons/ubuntu.png']);
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.region.country_code', 'IN')
+        ->assertJsonPath('data.image.icon_url', Storage::disk('public')->url('image-icons/ubuntu.png'));
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings',

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * An operating system image (a provider template) in one region.
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $provider_template_id
  * @property string $name
  * @property string $os_family
+ * @property string|null $icon_path on the public disk; null: the portal's icon for its OS family
  * @property int $min_disk_gb
  * @property bool $is_enabled
  * @property int $sort
@@ -49,6 +51,12 @@ class Image extends Model
     public function licence(): BelongsTo
     {
         return $this->belongsTo(Extra::class, 'licence_extra_id');
+    }
+
+    /** The icon's public URL, or null (the portal falls back to its OS family). */
+    public function iconUrl(): ?string
+    {
+        return $this->icon_path === null ? null : Storage::disk('public')->url($this->icon_path);
     }
 
     /** @param  Builder<self>  $query */

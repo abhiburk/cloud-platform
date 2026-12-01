@@ -44,7 +44,7 @@ const router = createRouter({
         // Resources follow Laravel's resource routes: /<plural>, /<plural>/create, /<plural>/:<singular> (docs/SLICE_0_DESIGN.md §2).
         { path: 'virtual-machines', name: 'virtual-machines.index', component: () => import('@/views/compute/MachinesView.vue'), meta: { section: 'Compute', title: 'Virtual machines' } },
         { path: 'virtual-machines/create', name: 'virtual-machines.create', component: () => import('@/views/compute/CreateMachineView.vue'), meta: { section: 'Compute', title: 'New virtual machine' } },
-        { path: 'virtual-machines/:virtualMachine', name: 'virtual-machines.show', component: () => import('@/views/compute/MachineDetailView.vue'), meta: { section: 'Compute', title: 'Virtual machine' } },
+        { path: 'virtual-machines/:virtualMachine/:tab?', name: 'virtual-machines.show', component: () => import('@/views/compute/MachineDetailView.vue'), meta: { section: 'Compute', title: 'Virtual machine' } },
         { path: 'volumes', name: 'volumes.index', component: () => import('@/views/storage/VolumesView.vue'), meta: { section: 'Compute', title: 'Volumes' } },
         { path: 'volumes/create', name: 'volumes.create', component: () => import('@/views/storage/CreateVolumeView.vue'), meta: { section: 'Compute', title: 'New volume' } },
         { path: 'networks', name: 'networks.index', component: () => import('@/views/network/NetworksView.vue'), meta: { section: 'Networking', title: 'Networks' } },

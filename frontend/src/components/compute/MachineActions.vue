@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
-import { MoreHorizontal, Play, Power, RotateCw, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, MoreHorizontal, Play, Power, RotateCw, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -13,7 +13,8 @@ import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, type Machine } from '@/lib/compute'
 
 /**
- * A machine's power actions, as buttons (detail page) or a "⋯" menu (cards), with the same confirmations everywhere:
+ * A machine's actions, as a toolbar (detail page: power buttons, the page's own buttons, then "More" with the page's
+ * items and Destroy) or a "⋯" menu (cards), with the same confirmations everywhere:
  * start runs at once (nothing is lost or charged differently); stop and reboot ask first (they interrupt what runs);
  * destroy asks for the machine's name (it cannot be undone).
  */
@@ -84,7 +85,20 @@ async function destroy(): Promise<void> {
       <Button v-if="can.start" variant="outline" class="h-10" :disabled="busy || machine.busy" @click="act('start')"><Play class="size-4" aria-hidden="true" />Start</Button>
       <Button v-if="can.reboot" variant="outline" class="h-10" :disabled="busy || machine.busy" @click="ask('reboot')"><RotateCw class="size-4" aria-hidden="true" />Reboot</Button>
       <Button v-if="can.stop" variant="outline" class="h-10" :disabled="busy || machine.busy" @click="ask('stop')"><Power class="size-4" aria-hidden="true" />Stop</Button>
-      <Button v-if="can.destroy" variant="outline" class="h-10 text-destructive hover:text-destructive" :disabled="busy || machine.busy" @click="askDestroy"><Trash2 class="size-4" aria-hidden="true" />Destroy</Button>
+      <slot name="buttons" />
+      <!-- New actions go here, so the toolbar never grows past one row. -->
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button variant="outline" class="h-10" :disabled="busy || machine.busy">More<ChevronDown class="size-4" aria-hidden="true" /></Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" class="w-56">
+          <slot name="more" />
+          <template v-if="can.destroy">
+            <DropdownMenuSeparator />
+            <DropdownMenuItem class="text-destructive focus:text-destructive" @select="askDestroy"><Trash2 class="size-4" aria-hidden="true" />Destroy…</DropdownMenuItem>
+          </template>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </template>
     <DropdownMenu v-else>
       <DropdownMenuTrigger as-child>

@@ -23,6 +23,7 @@
     "axios": "^1.21.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "flag-icons": "^7.6.0",
     "libphonenumber-js": "^1.13.17",
     "lucide-vue-next": "^1.0.0",
     "pinia": "^4.0.3",

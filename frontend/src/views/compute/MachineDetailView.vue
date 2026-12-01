@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { dateTimeShort } from '@/lib/dates'
+import { dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Copy, HardDrive, KeyRound } from 'lucide-vue-next'
+import { ArrowLeft, Copy, HardDrive, KeyRound, Maximize2, Receipt } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import CountryFlag from '@/components/catalog/CountryFlag.vue'
+import ImageIcon from '@/components/catalog/ImageIcon.vue'
+import CopyButton from '@/components/compute/CopyButton.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import VolumeActions from '@/components/compute/VolumeActions.vue'
@@ -13,6 +16,7 @@ import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import SpendSoFar from '@/components/billing/SpendSoFar.vue'
@@ -20,7 +24,11 @@ import { computeApi, cycleLabel, memory, storageApi, unitShort, type BillingCycl
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
-/** One machine: power actions, addresses, what it costs, and everything done to it. Polls while it is changing. */
+/**
+ * One machine (design "B3"): a toolbar of actions above the tabs; a side panel with who it is, how to reach it, where it
+ * runs and what it costs; tabs for disks, networking, billing and activity (/virtual-machines/:id/:tab). Polls while it
+ * is changing.
+ */
 const auth = useAuth()
 const route = useRoute()
 const queries = useQueryClient()
@@ -66,6 +74,11 @@ async function resize(): Promise<void> {
   }
 }
 const resizing = ref(false)
+const resizable = computed(() => canManage.value && !!machine.value?.boot_disk_separate && ['running', 'stopped'].includes(machine.value.status))
+const canChangeBilling = computed(() => canManage.value && ['running', 'stopped'].includes(machine.value?.status ?? '') && (sizePrices.value ? Object.values(sizePrices.value).filter(Boolean).length > 1 : false))
+
+const tabs = [{ key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
+const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
 const newCycle = ref<BillingCycle>('hourly')
 const billingError = ref('')
@@ -108,22 +121,24 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-5">
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!machine" class="h-64 rounded-[22px]" />
 
     <template v-else>
-      <section class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-6">
-        <span class="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-secondary font-mono text-lg font-bold text-primary">{{ machine.image.name.slice(0, 2) }}</span>
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-3">
-            <h1 class="truncate font-mono text-2xl font-bold">{{ machine.name }}</h1>
-            <StatusBadge :status="machine.status" :busy="machine.busy" />
-          </div>
-          <p class="mt-1 text-sm text-muted-foreground">{{ machine.image.name }} · {{ machine.size.name }} {{ machine.size.cpu }} vCPU / {{ memory(machine.size.memory_mb) }} · {{ machine.region.name }}</p>
-        </div>
-        <MachineActions v-if="canManage" :org="org" :machine="machine" variant="buttons" :attachments="volumes?.data.filter((v) => v.status === 'attached').length" @updated="updated" />
-      </section>
+      <!-- Actions in one toolbar above the tabs: power buttons, Resize, then "More" (billing, volumes, Destroy). -->
+      <div class="flex flex-wrap items-center gap-3">
+        <RouterLink :to="{ name: 'virtual-machines.index' }" class="mr-auto inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft class="size-4" aria-hidden="true" />Virtual machines</RouterLink>
+        <MachineActions v-if="canManage" :org="org" :machine="machine" variant="buttons" :attachments="volumes?.data.filter((v) => v.status === 'attached' && v.kind !== 'boot').length" @updated="updated">
+          <template #buttons>
+            <Button v-if="resizable" variant="outline" class="h-10" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>
+          </template>
+          <template #more>
+            <DropdownMenuItem v-if="canChangeBilling" @select="billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
+            <DropdownMenuItem as-child><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }"><HardDrive class="size-4" aria-hidden="true" />Add a volume</RouterLink></DropdownMenuItem>
+          </template>
+        </MachineActions>
+      </div>
 
       <section v-if="initialPassword" class="flex flex-col gap-3 rounded-[22px] border border-warning bg-card p-6">
         <SectionHeader title="Administrator password" hint="Shown this once. We don't keep it, so copy it somewhere safe now." />
@@ -141,79 +156,131 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
       <Alert v-else-if="machine.failure_message"><AlertDescription>The last action didn't work: {{ machine.failure_message }}</AlertDescription></Alert>
       <Alert v-if="machine.status === 'stopped'"><AlertDescription>A stopped machine is still charged, because its disk and address stay reserved. Destroy it to stop the charges.</AlertDescription></Alert>
 
-      <div class="grid gap-4 lg:grid-cols-3">
-        <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="Addresses" hint="How this machine is reached." />
-          <p v-if="['destroyed', 'failed'].includes(machine.status)" class="text-sm text-muted-foreground">{{ machine.status === 'failed' ? 'No addresses: the machine was never created.' : 'Released when the machine was destroyed.' }}</p>
-          <template v-else>
-          <div class="flex items-center gap-2"><span class="w-24 text-[13px] text-muted-foreground">Public IPv4</span>
-            <span class="font-mono" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</span>
-            <button v-if="machine.public_ip" type="button" class="text-muted-foreground hover:text-foreground" aria-label="Copy public IP" @click="copy(machine.public_ip)"><Copy class="size-4" aria-hidden="true" /></button>
+      <div class="flex flex-wrap items-start gap-5">
+        <!-- Who it is, how to reach it, where it runs and what it costs: the same on every tab. -->
+        <aside class="min-w-0 flex-[1_1_300px] overflow-hidden rounded-[22px] border bg-card lg:max-w-[340px]">
+          <div class="flex flex-col items-center gap-2.5 bg-muted px-6 py-6 text-center">
+            <div class="relative">
+              <ImageIcon :image="machine.image" size="lg" />
+              <CountryFlag :code="machine.region.country_code" size="lg" class="absolute -right-2.5 -bottom-1 ring-2 ring-muted" />
+            </div>
+            <h1 class="max-w-full truncate font-mono text-xl font-bold">{{ machine.name }}</h1>
+            <StatusBadge :status="machine.status" :busy="machine.busy" />
           </div>
-          <div class="flex items-center gap-2"><span class="w-24 text-[13px] text-muted-foreground">Private IP</span><span class="font-mono">{{ machine.private_ip ?? '—' }}</span></div>
-          <div v-if="machine.network" class="flex items-center gap-2"><span class="w-24 text-[13px] text-muted-foreground">Network</span>
-            <RouterLink :to="{ name: 'networks.show', params: { network: machine.network.id } }" class="font-mono text-primary hover:underline">{{ machine.network.name }}</RouterLink><span class="font-mono text-[13px] text-muted-foreground">{{ machine.network.cidr }}</span></div>
-          <div v-if="machine.public_ip && machine.ssh_key_name" class="rounded-xl bg-muted p-3">
-            <p class="text-[13px] text-muted-foreground">Sign in with your key "{{ machine.ssh_key_name }}"</p>
-            <div class="mt-1 flex items-center gap-2"><code class="truncate font-mono text-sm">ssh root@{{ machine.public_ip }}</code>
-              <button type="button" class="text-muted-foreground hover:text-foreground" aria-label="Copy SSH command" @click="copy(`ssh root@${machine.public_ip}`)"><Copy class="size-4" aria-hidden="true" /></button></div>
-          </div>
-          </template>
-        </section>
 
-        <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="Size" :hint="machine.boot_disk_separate ? 'CPU and memory; the boot disk is a volume below.' : 'CPU, memory and boot disk.'" />
-          <div class="grid grid-cols-3 gap-2 rounded-2xl bg-muted p-3 text-center">
-            <div><p class="text-[11px] text-muted-foreground uppercase">vCPU</p><p class="font-mono font-semibold">{{ machine.size.cpu }}</p></div>
-            <div><p class="text-[11px] text-muted-foreground uppercase">Memory</p><p class="font-mono font-semibold">{{ memory(machine.size.memory_mb) }}</p></div>
-            <div><p class="text-[11px] text-muted-foreground uppercase">Disk</p><p class="font-mono font-semibold">{{ machine.boot_disk_gb }} GB</p></div>
-          </div>
-          <p class="text-[13px] text-muted-foreground">{{ machine.region.name }}<template v-if="machine.region.location"> · {{ machine.region.location }}</template></p>
-          <Button v-if="canManage && machine.boot_disk_separate && ['running', 'stopped'].includes(machine.status)" variant="outline" class="h-9 self-start" @click="openResize">Resize</Button>
-        </section>
+          <div class="flex flex-col gap-5 p-5 text-sm">
+            <section v-if="!['destroyed', 'failed'].includes(machine.status)" aria-labelledby="connect" class="flex flex-col gap-2">
+              <h2 id="connect" class="text-[12px] font-bold tracking-wider text-muted-foreground uppercase">Connect</h2>
+              <div v-if="machine.public_ip && machine.ssh_key_name" class="flex items-center gap-2" :title="`Signs in with your key ${machine.ssh_key_name}`">
+                <span class="text-muted-foreground">SSH</span>
+                <code class="min-w-0 flex-1 truncate text-right font-mono">ssh root@{{ machine.public_ip }}</code>
+                <CopyButton :text="`ssh root@${machine.public_ip}`" label="Copy SSH command" @copy="copy" />
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-muted-foreground">Public IPv4</span>
+                <span class="ml-auto font-mono" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</span>
+                <CopyButton v-if="machine.public_ip" :text="machine.public_ip" label="Copy public IP" @copy="copy" />
+              </div>
+              <div class="flex items-center gap-2"><span class="text-muted-foreground">Private IP</span><span class="ml-auto font-mono">{{ machine.private_ip ?? '—' }}</span></div>
+            </section>
 
-        <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="Billing" hint="CloudBill's price for your account, before tax.">
-            <span class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">{{ cycleLabel[machine.billing_cycle] }}</span>
-          </SectionHeader>
-          <template v-if="machine.price">
-            <p><span class="font-mono text-2xl font-bold">{{ formatMoney(machine.price.amount.amount, machine.price.amount.currency) }}</span><span class="text-muted-foreground">/{{ machine.price.unit }}</span></p>
-            <p v-if="machine.price.monthly && machine.billing_cycle === 'hourly'" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(machine.price.monthly.amount, machine.price.monthly.currency) }} for a month of use.</p>
-            <p v-if="machine.public_ipv4 || machine.licence_name || machine.boot_disk_separate" class="text-[13px] text-muted-foreground">Plus {{ [machine.public_ipv4 ? 'the public IPv4 address' : null, machine.licence_name, machine.boot_disk_separate ? 'its disks (billed per GB, below)' : null].filter(Boolean).join(' and ') }}.</p>
-          </template>
-          <p v-else class="text-sm text-muted-foreground">{{ ['destroyed', 'failed'].includes(machine.status) ? 'No longer charged.' : 'Not available right now.' }}</p>
-          <p v-if="machine.billing_change_pending" class="text-[13px] text-warning-foreground">A billing change is being finished.</p>
-          <Button v-if="canManage && ['running', 'stopped'].includes(machine.status) && (sizePrices ? Object.values(sizePrices).filter(Boolean).length > 1 : false)" variant="outline" class="h-9 self-start" @click="billingOpen = true">Change billing</Button>
-          <p v-if="machine.running_since" class="text-[13px] text-muted-foreground">Billed since {{ when(machine.running_since) }}<template v-if="machine.destroyed_at"> until {{ when(machine.destroyed_at) }}</template>.</p>
-          <SpendSoFar kind="machine" :id="machine.id" />
-        </section>
+            <div class="flex flex-col gap-3 border-t pt-4">
+              <div class="flex items-center gap-3">
+                <span class="flex w-[30px] justify-center"><CountryFlag :code="machine.region.country_code" size="lg" /></span>
+                <div class="min-w-0"><p class="text-[12px] text-muted-foreground">Region</p><p class="truncate font-semibold">{{ machine.region.name }}<template v-if="machine.region.location"> · {{ machine.region.location }}</template></p></div>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="flex w-[30px] justify-center"><ImageIcon :image="machine.image" size="sm" /></span>
+                <div class="min-w-0"><p class="text-[12px] text-muted-foreground">Image</p><p class="truncate font-semibold">{{ machine.image.name }}</p></div>
+              </div>
+            </div>
+
+            <dl class="flex flex-col gap-3 border-t pt-4">
+              <div><dt class="text-[12px] text-muted-foreground">Size</dt><dd class="font-medium">{{ machine.size.name }} · {{ machine.size.cpu }} vCPU · {{ memory(machine.size.memory_mb) }}</dd></div>
+              <div><dt class="text-[12px] text-muted-foreground">Boot disk</dt><dd class="font-medium">{{ machine.boot_disk_gb }} GB<template v-if="!machine.boot_disk_separate"> (included with the size)</template></dd></div>
+              <div v-if="machine.network"><dt class="text-[12px] text-muted-foreground">Network</dt><dd><RouterLink :to="{ name: 'networks.show', params: { network: machine.network.id } }" class="font-mono text-primary hover:underline">{{ machine.network.name }}</RouterLink></dd></div>
+              <div><dt class="text-[12px] text-muted-foreground">Project</dt><dd class="font-medium">{{ machine.project.name }}</dd></div>
+              <div v-if="machine.ssh_key_name"><dt class="text-[12px] text-muted-foreground">SSH key</dt><dd class="font-medium">{{ machine.ssh_key_name }}</dd></div>
+              <div><dt class="text-[12px] text-muted-foreground">ID</dt><dd class="flex items-center gap-2"><code class="min-w-0 truncate font-mono text-[13px]">{{ machine.id }}</code><CopyButton :text="machine.id" label="Copy ID" @copy="copy" /></dd></div>
+              <div><dt class="text-[12px] text-muted-foreground">Created</dt><dd class="font-medium">{{ dateTimeText(machine.created_at) }}</dd></div>
+            </dl>
+
+            <div class="flex items-start justify-between gap-3 rounded-2xl bg-muted px-4 py-3">
+              <div>
+                <p class="text-[12px] text-muted-foreground">{{ cycleLabel[machine.billing_cycle] }}</p>
+                <p class="font-mono font-semibold">{{ machine.price ? `${formatMoney(machine.price.amount.amount, machine.price.amount.currency)}/${machine.price.unit}` : '—' }}</p>
+              </div>
+              <SpendSoFar kind="machine" :id="machine.id" compact />
+            </div>
+          </div>
+        </aside>
+
+        <main class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
+          <nav aria-label="Machine sections" class="flex gap-1 overflow-x-auto rounded-2xl border bg-card p-1">
+            <RouterLink v-for="t in tabs" :key="t.key" :to="{ name: 'virtual-machines.show', params: { virtualMachine: machine.id, tab: t.key === tabs[0]!.key ? undefined : t.key } }"
+              :aria-current="tab === t.key ? 'page' : undefined" class="rounded-xl px-3.5 py-2 text-sm font-semibold whitespace-nowrap"
+              :class="tab === t.key ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'">{{ t.label }}</RouterLink>
+          </nav>
+
+          <section v-if="tab === 'disks'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+            <SectionHeader title="Disks" :hint="machine.boot_disk_separate ? 'The boot disk goes with the machine. Volumes outlive it: destroying the machine detaches them, and they stay billed until deleted.' : 'Volumes outlive the machine: destroying it detaches them, and they stay billed until deleted.'">
+              <Button v-if="canManage && !['destroyed', 'failed'].includes(machine.status)" as-child variant="outline" size="sm"><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }">Add a volume</RouterLink></Button>
+            </SectionHeader>
+            <p v-if="volumes && !volumes.data.length" class="text-sm text-muted-foreground">{{ machine.boot_disk_separate ? 'None.' : `No volumes yet. The boot disk (${machine.boot_disk_gb} GB) is included with the size.` }}</p>
+            <ul class="divide-y">
+              <li v-for="v in volumes?.data ?? []" :key="v.id" class="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+                <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary"><HardDrive class="size-4" aria-hidden="true" /></span>
+                <span class="min-w-0 flex-1"><span class="block truncate font-mono font-semibold">{{ v.name }}</span><span class="block text-[13px] text-muted-foreground"><template v-if="v.kind === 'boot'">Boot disk · </template>{{ v.size_gb }} GB<template v-if="v.device"> · {{ v.device }}</template></span></span>
+                <StatusBadge :status="v.status" :busy="v.busy" />
+                <VolumeActions v-if="canManage" :org="org" :volume="v" />
+              </li>
+            </ul>
+          </section>
+
+          <section v-else-if="tab === 'networking'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+            <SectionHeader title="Networking" hint="The machine's interface on its network, and its public address." />
+            <p v-if="['destroyed', 'failed'].includes(machine.status)" class="text-sm text-muted-foreground">{{ machine.status === 'failed' ? 'No addresses: the machine was never created.' : 'Released when the machine was destroyed.' }}</p>
+            <div v-else class="overflow-x-auto">
+              <table class="w-full min-w-[480px] text-sm">
+                <thead><tr class="text-left text-[12px] text-muted-foreground"><th class="py-2 font-semibold">Network</th><th class="font-semibold">Range</th><th class="font-semibold">Private IP</th><th class="font-semibold">Public IPv4</th></tr></thead>
+                <tbody><tr class="border-t">
+                  <td class="py-2.5"><RouterLink v-if="machine.network" :to="{ name: 'networks.show', params: { network: machine.network.id } }" class="font-mono text-primary hover:underline">{{ machine.network.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
+                  <td class="font-mono">{{ machine.network?.cidr ?? '—' }}</td>
+                  <td class="font-mono">{{ machine.private_ip ?? '—' }}</td>
+                  <td class="font-mono" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</td>
+                </tr></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section v-else-if="tab === 'billing'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+            <SectionHeader title="Billing" hint="CloudBill's price for your account, before tax.">
+              <span class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">{{ cycleLabel[machine.billing_cycle] }}</span>
+            </SectionHeader>
+            <template v-if="machine.price">
+              <p><span class="font-mono text-2xl font-bold">{{ formatMoney(machine.price.amount.amount, machine.price.amount.currency) }}</span><span class="text-muted-foreground">/{{ machine.price.unit }}</span></p>
+              <p v-if="machine.price.monthly && machine.billing_cycle === 'hourly'" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(machine.price.monthly.amount, machine.price.monthly.currency) }} for a month of use.</p>
+              <p v-if="machine.public_ipv4 || machine.licence_name || machine.boot_disk_separate" class="text-[13px] text-muted-foreground">Plus {{ [machine.public_ipv4 ? 'the public IPv4 address' : null, machine.licence_name, machine.boot_disk_separate ? 'its disks (billed per GB)' : null].filter(Boolean).join(' and ') }}.</p>
+            </template>
+            <p v-else class="text-sm text-muted-foreground">{{ ['destroyed', 'failed'].includes(machine.status) ? 'No longer charged.' : 'Not available right now.' }}</p>
+            <p v-if="machine.billing_change_pending" class="text-[13px] text-warning-foreground">A billing change is being finished.</p>
+            <Button v-if="canChangeBilling" variant="outline" class="h-9 self-start" @click="billingOpen = true">Change billing</Button>
+            <p v-if="machine.running_since" class="text-[13px] text-muted-foreground">Billed since {{ when(machine.running_since) }}<template v-if="machine.destroyed_at"> until {{ when(machine.destroyed_at) }}</template>.</p>
+            <SpendSoFar kind="machine" :id="machine.id" />
+          </section>
+
+          <section v-else class="rounded-[22px] border bg-card p-6">
+            <SectionHeader title="Activity" hint="Everything done to this machine, newest first." />
+            <ol class="mt-4 flex flex-col gap-3">
+              <li v-for="(e, i) in machine.events ?? []" :key="i" class="flex flex-wrap items-baseline gap-x-3 text-sm">
+                <span class="w-32 shrink-0 font-mono text-[13px] text-muted-foreground">{{ when(e.at) }}</span>
+                <span :class="e.outcome === 'failed' ? 'text-destructive' : ''">{{ actionLabel[e.action] ?? e.action }} {{ outcomeLabel[e.outcome] ?? e.outcome }}<template v-if="e.message">: {{ e.message }}</template></span>
+                <span v-if="e.user" class="text-muted-foreground">· {{ e.user }}</span>
+              </li>
+            </ol>
+          </section>
+        </main>
       </div>
-
-      <section v-if="!['destroyed', 'failed'].includes(machine.status)" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-        <SectionHeader title="Volumes" hint="Extra disks. They outlive the machine: destroying it detaches them, and they stay billed until deleted.">
-          <Button v-if="canManage" as-child variant="outline" size="sm"><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }">Add a volume</RouterLink></Button>
-        </SectionHeader>
-        <p v-if="volumes && !volumes.data.length" class="text-sm text-muted-foreground">{{ machine.boot_disk_separate ? 'None yet.' : `None yet. The boot disk (${machine.boot_disk_gb} GB) is included with the size.` }}</p>
-        <ul class="divide-y">
-          <li v-for="v in volumes?.data ?? []" :key="v.id" class="flex flex-wrap items-center gap-3 py-2.5 text-sm">
-            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary"><HardDrive class="size-4" aria-hidden="true" /></span>
-            <span class="min-w-0 flex-1"><span class="block truncate font-mono font-semibold">{{ v.name }}</span><span class="block text-[13px] text-muted-foreground"><template v-if="v.kind === 'boot'">Boot disk · </template>{{ v.size_gb }} GB<template v-if="v.device"> · {{ v.device }}</template></span></span>
-            <StatusBadge :status="v.status" :busy="v.busy" />
-            <VolumeActions v-if="canManage" :org="org" :volume="v" />
-          </li>
-        </ul>
-      </section>
-
-      <section class="rounded-[22px] border bg-card p-6">
-        <SectionHeader title="Activity" hint="Everything done to this machine, newest first." />
-        <ol class="mt-4 flex flex-col gap-3">
-          <li v-for="(e, i) in machine.events ?? []" :key="i" class="flex flex-wrap items-baseline gap-x-3 text-sm">
-            <span class="w-32 shrink-0 font-mono text-[13px] text-muted-foreground">{{ when(e.at) }}</span>
-            <span :class="e.outcome === 'failed' ? 'text-destructive' : ''">{{ actionLabel[e.action] ?? e.action }} {{ outcomeLabel[e.outcome] ?? e.outcome }}<template v-if="e.message">: {{ e.message }}</template></span>
-            <span v-if="e.user" class="text-muted-foreground">· {{ e.user }}</span>
-          </li>
-        </ol>
-      </section>
 
       <Dialog v-model:open="billingOpen">
         <DialogContent class="sm:max-w-lg">

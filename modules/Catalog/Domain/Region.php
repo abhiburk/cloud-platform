@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $code
  * @property string $name
  * @property string|null $location
+ * @property string|null $country_code ISO 3166-1 alpha-2, upper case (the region's flag)
  * @property bool $is_enabled
  * @property int $sort
  * @property CarbonImmutable|null $missing_at

@@ -32,6 +32,9 @@ class RegionResource extends Resource
         return $schema->components([
             TextInput::make('name')->required()->maxLength(100)->helperText('Shown to customers, e.g. "Mumbai 1".'),
             TextInput::make('location')->maxLength(100)->placeholder('Mumbai, India'),
+            TextInput::make('country_code')->label('Country')->length(2)->regex('/^[A-Za-z]{2}$/')->placeholder('IN')
+                ->dehydrateStateUsing(fn (?string $state) => $state === null || $state === '' ? null : strtoupper($state))
+                ->helperText('Two-letter ISO code (IN, SG, DE…); customers see its flag.'),
             TextInput::make('sort')->numeric()->default(0),
             Toggle::make('is_enabled')->label('Offered to customers'),
         ]);
@@ -42,6 +45,7 @@ class RegionResource extends Resource
         return $table->defaultSort('sort')->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (Region $r) => $r->location),
             TextColumn::make('code')->fontFamily('mono'),
+            TextColumn::make('country_code')->label('Country')->placeholder('—'),
             TextColumn::make('images_count')->counts(['images' => fn ($q) => $q->where('is_enabled', true)->whereNull('missing_at')])->label('Images offered'),
             ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Region $r) => $r->missing_at !== null),
             TextColumn::make('missing_at')->label('Provider')->badge()->state(fn (Region $r) => $r->missing_at === null ? 'Available' : 'Gone')
