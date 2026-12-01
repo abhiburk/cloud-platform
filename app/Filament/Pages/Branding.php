@@ -67,6 +67,8 @@ class Branding extends Page
             ]),
             Section::make('Contact and company')->description('Shown in footers, legal pages and help text.')->columns(2)->schema([
                 TextInput::make('support_email')->email()->maxLength(320),
+                TextInput::make('account_number_prefix')->label('Account number prefix')->helperText('Customers\' account numbers start with it, e.g. JC-482913. Existing numbers keep theirs.')
+                    ->required()->maxLength(6)->regex('/^[A-Za-z]{1,6}$/'),
                 TextInput::make('support_phone')->tel()->maxLength(30),
                 TextInput::make('company_legal_name')->maxLength(200),
                 TextInput::make('company_address')->maxLength(400),

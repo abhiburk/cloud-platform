@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Fingerprint } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
@@ -11,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import AuthLayout from '@/layouts/AuthLayout.vue'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
+import { passkeysSupported } from '@/lib/passkeys'
 import { useAuth } from '@/stores/auth'
 
 const auth = useAuth()
@@ -41,6 +43,20 @@ async function submit(): Promise<void> {
   // Signed in. Moving on is the router's job; its failures are not sign-in failures.
   await router.push(needsCode ? { name: 'two-factor', query: route.query } : (route.query.redirect as string | undefined) ?? '/')
 }
+
+const passkeys = passkeysSupported()
+async function withPasskey(): Promise<void> {
+  busy.value = true
+  failure.value = ''
+  try {
+    await auth.signInWithPasskey()
+  } catch (error) {
+    failure.value = error instanceof DOMException ? 'No passkey was used: the request was cancelled or timed out.' : errorMessage(error)
+    busy.value = false
+    return
+  }
+  await router.push((route.query.redirect as string | undefined) ?? '/')
+}
 </script>
 
 <template>
@@ -68,6 +84,7 @@ async function submit(): Promise<void> {
         <Label for="remember" class="text-sm font-normal">Keep me signed in</Label>
       </div>
       <Button type="submit" class="h-11 text-[15px]" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign in' }}</Button>
+      <Button v-if="passkeys" type="button" variant="outline" class="h-11 text-[15px]" :disabled="busy" @click="withPasskey"><Fingerprint class="size-4" aria-hidden="true" />Sign in with a passkey</Button>
     </form>
   </AuthLayout>
 </template>

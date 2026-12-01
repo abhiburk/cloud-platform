@@ -89,6 +89,7 @@ const label = (model: string | null) => (model === 'prepaid' ? 'Prepaid wallet' 
     <div>
       <h1 class="text-2xl font-bold">Billing details</h1>
       <p class="mt-1 text-muted-foreground">Printed on your invoices. Changes apply to new invoices; ones already issued stay as they are.</p>
+      <p v-if="org.account_number" class="mt-2 text-sm">Account number <span class="font-mono font-semibold">{{ org.account_number }}</span> <span class="text-muted-foreground">· quote it when you contact us</span></p>
     </div>
 
     <Alert v-if="loadError" variant="destructive">

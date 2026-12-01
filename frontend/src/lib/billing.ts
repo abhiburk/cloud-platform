@@ -17,6 +17,8 @@ export interface Balance {
 /** An invoice as the portal shows it (CloudBill's figures, never recalculated). Drafts are never listed. */
 export interface Invoice {
   id: string
+  /** The billing account's time zone: periods and dates are shown in it, as on the PDF. */
+  timezone: string
   number: string | null
   status: 'open' | 'paid' | 'void' | 'uncollectible'
   kind: string | null
@@ -138,15 +140,7 @@ export const billingApi = {
   },
 }
 
-/** 1 Nov – 30 Nov 2026 (period end is exclusive in CloudBill, so the last day shown is the day before). */
-export function periodText(p: { start: string; end: string } | null): string {
-  if (!p) return '—'
-  const day = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-  const end = new Date(new Date(p.end).getTime() - 1)
-  return `${day(new Date(p.start))} – ${day(end)} ${end.getFullYear()}`
-}
-
-export const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+export { billingDate, dateText, periodText } from '@/lib/dates'
 
 /** The balance, shared by the dashboard, the top bar and Add funds (one request, one cache entry per organization). */
 export function useBalance(org: Ref<string | undefined>, enabled: Ref<boolean>) {

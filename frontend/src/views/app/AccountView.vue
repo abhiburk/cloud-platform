@@ -3,13 +3,17 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import PhotoField from '@/components/account/PhotoField.vue'
+import CountryCombobox from '@/components/forms/CountryCombobox.vue'
 import FormField from '@/components/forms/FormField.vue'
 import PasswordInput from '@/components/forms/PasswordInput.vue'
 import PasswordStrength from '@/components/forms/PasswordStrength.vue'
+import PhoneInput from '@/components/forms/PhoneInput.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
+import { browserTimeZone, dateTimeText, timeZones } from '@/lib/dates'
 import { colorMode } from '@/lib/theme'
 import { useAuth } from '@/stores/auth'
 
@@ -43,6 +47,28 @@ async function saveProfile(): Promise<void> {
   }
 }
 
+// Time zone, country and mobile (our own API); empty time zone = the browser's.
+const details = ref({ timezone: '', country_code: 'IN', mobile: null as string | null })
+watch(() => auth.user, (u) => { details.value = { timezone: u?.timezone ?? '', country_code: u?.country_code ?? 'IN', mobile: u?.mobile ?? null } }, { immediate: true })
+const mobileValid = ref(true)
+const zones = timeZones()
+const detailsErrors = ref<FieldErrors>({})
+const savingDetails = ref(false)
+async function saveDetails(): Promise<void> {
+  savingDetails.value = true
+  detailsErrors.value = {}
+  try {
+    await api.patch('/api/v1/me', { timezone: details.value.timezone || null, country_code: details.value.country_code, mobile: details.value.mobile || null })
+    await auth.fetchUser()
+    toast.success('Saved')
+  } catch (e) {
+    detailsErrors.value = fieldErrors(e) ?? {}
+    if (!Object.keys(detailsErrors.value).length) toast.error(errorMessage(e))
+  } finally {
+    savingDetails.value = false
+  }
+}
+
 const passwords = ref({ current_password: '', password: '', password_confirmation: '' })
 const passwordErrors = ref<FieldErrors>({})
 const savingPassword = ref(false)
@@ -72,6 +98,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
 
     <form class="flex flex-col gap-4 rounded-[22px] border bg-card p-6" @submit.prevent="saveProfile">
       <SectionHeader title="Profile" hint="Your name as your team sees it, and the email you sign in with." />
+      <PhotoField />
       <FormField id="account-name" label="Full name" :error="profileErrors.name">
         <Input id="account-name" v-model="profile.name" class="h-10 max-w-md" autocomplete="name" :aria-invalid="!!profileErrors.name" />
       </FormField>
@@ -79,6 +106,25 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
         <Input id="account-email" v-model="profile.email" type="email" class="h-10 max-w-md" autocomplete="email" :aria-invalid="!!profileErrors.email" />
       </FormField>
       <Button type="submit" class="h-10 self-start" :disabled="savingProfile || !profileChanged || !profile.name.trim() || !profile.email.trim()">{{ savingProfile ? 'Saving…' : 'Save' }}</Button>
+    </form>
+
+    <form class="flex flex-col gap-4 rounded-[22px] border bg-card p-6" @submit.prevent="saveDetails">
+      <SectionHeader title="Time zone and contact" hint="Dates in the portal use your time zone. Invoices keep the dates printed on them." />
+      <FormField id="timezone" label="Time zone" :error="detailsErrors.timezone" :hint="`Now: ${dateTimeText(new Date().toISOString())}`">
+        <select id="timezone" v-model="details.timezone" class="h-10 max-w-md rounded-md border bg-background px-3 text-sm">
+          <option value="">Automatic — this browser's ({{ browserTimeZone() }})</option>
+          <option v-for="z in zones" :key="z" :value="z">{{ z.replace(/_/g, ' ') }}</option>
+        </select>
+      </FormField>
+      <div class="grid max-w-xl gap-4 sm:grid-cols-[200px_minmax(0,1fr)]">
+        <FormField id="account-country" label="Country" :error="detailsErrors.country_code">
+          <CountryCombobox id="account-country" v-model="details.country_code" :invalid="!!detailsErrors.country_code" />
+        </FormField>
+        <FormField id="account-mobile" label="Mobile" :optional="details.country_code !== 'IN'" :error="detailsErrors.mobile" hint="For security checks and urgent alerts about your services.">
+          <PhoneInput id="account-mobile" v-model="details.mobile" v-model:valid="mobileValid" :default-country="details.country_code" :invalid="!!detailsErrors.mobile" />
+        </FormField>
+      </div>
+      <Button type="submit" class="h-10 self-start" :disabled="savingDetails || !mobileValid">{{ savingDetails ? 'Saving…' : 'Save' }}</Button>
     </form>
 
     <form class="flex flex-col gap-4 rounded-[22px] border bg-card p-6" @submit.prevent="savePassword">
@@ -105,7 +151,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
     </section>
 
     <section class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-6">
-      <div class="min-w-64 flex-1"><SectionHeader title="Two-step sign-in" hint="A code from an authenticator app each time you sign in." /></div>
+      <div class="min-w-64 flex-1"><SectionHeader title="Sign-in and security" hint="Two-step sign-in, passkeys, and where you're signed in." /></div>
       <Button as-child variant="outline" class="h-10"><RouterLink :to="{ name: 'security' }">Manage</RouterLink></Button>
     </section>
   </div>

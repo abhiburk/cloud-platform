@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Crown, LogOut, MoreHorizontal, RotateCw, UserMinus, X } from 'lucide-vue-next'
 import { computed, reactive, ref } from 'vue'
@@ -41,7 +42,7 @@ const refresh = () => Promise.all([queries.invalidateQueries({ queryKey: ['membe
 const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 const isMe = (m: Member) => m.user.id === auth.user?.id
 const plural = (n: number | undefined, word: string) => (n === undefined ? '–' : `${n} ${word}${n === 1 ? '' : 's'}`)
-const date = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const date = dateText
 
 async function run(action: () => Promise<unknown>, success: string): Promise<boolean> {
   try {

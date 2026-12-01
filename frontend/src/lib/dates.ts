@@ -1,0 +1,50 @@
+import { useAuth } from '@/stores/auth'
+
+/**
+ * Every date in the portal, in the signed-in user's time zone (profile), or the browser's when they haven't chosen
+ * one. The API is always UTC. Billing dates use the billing account's time zone instead (see `billingDate`).
+ */
+export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+export function userTimeZone(): string {
+  try {
+    return useAuth().user?.timezone || browserTimeZone()
+  } catch {
+    return browserTimeZone()   // outside the app (tests)
+  }
+}
+
+const format = (iso: string | Date, options: Intl.DateTimeFormatOptions, timeZone = userTimeZone()) =>
+  new Intl.DateTimeFormat(undefined, { timeZone, ...options }).format(typeof iso === 'string' ? new Date(iso) : iso)
+
+/** 1 Dec 2026 */
+export const dateText = (iso: string | null | undefined) => (iso ? format(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+/** 1 Dec, 17:42 */
+export const dateTimeShort = (iso: string | null | undefined) => (iso ? format(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
+/** 1 Dec 2026, 17:42 */
+export const dateTimeText = (iso: string | null | undefined) => (iso ? format(iso, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')
+/** Tuesday, 1 December (today, for greetings) */
+export const todayText = () => format(new Date(), { weekday: 'long', day: 'numeric', month: 'long' })
+/** The hour now in the user's time zone (0–23). */
+export const hourNow = () => Number(format(new Date(), { hour: 'numeric', hourCycle: 'h23' }))
+
+/**
+ * A billing date: a calendar date (`2026-12-01`, never shifted) or an instant shown in the billing account's time
+ * zone — as on the invoice PDF.
+ */
+export function billingDate(value: string | null | undefined, timeZone: string): string {
+  if (!value) return '—'
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? format(`${value}T12:00:00Z`, { day: 'numeric', month: 'short', year: 'numeric' }, 'UTC')
+    : format(value, { day: 'numeric', month: 'short', year: 'numeric' }, timeZone)
+}
+
+/** "1 Nov – 30 Nov 2026": a billing period (its end is exclusive) in the billing account's time zone. */
+export function periodText(p: { start: string; end: string } | null, timeZone: string): string {
+  if (!p) return '—'
+  const end = new Date(new Date(p.end).getTime() - 1)
+  return `${format(p.start, { day: 'numeric', month: 'short' }, timeZone)} – ${format(end, { day: 'numeric', month: 'short', year: 'numeric' }, timeZone)}`
+}
+
+/** Every IANA time zone the browser knows, for the profile picker. */
+export const timeZones = (): string[] => (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [browserTimeZone()]

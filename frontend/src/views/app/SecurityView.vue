@@ -2,7 +2,10 @@
 import { AxiosError } from 'axios'
 import { ShieldCheck } from 'lucide-vue-next'
 import { ref } from 'vue'
+import { RouterLink } from 'vue-router'
 
+import PasskeysCard from '@/components/account/PasskeysCard.vue'
+import SessionsCard from '@/components/account/SessionsCard.vue'
 import FormField from '@/components/forms/FormField.vue'
 import PasswordInput from '@/components/forms/PasswordInput.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
@@ -79,7 +82,10 @@ const disable = () =>
 
 <template>
   <div class="flex max-w-3xl flex-col gap-6">
-    <h1 class="text-[26px] font-bold tracking-tight">Security</h1>
+    <div>
+      <h1 class="text-[26px] font-bold tracking-tight">Sign-in and security</h1>
+      <p class="mt-1 text-muted-foreground">How you sign in, and where you're signed in. Your password is on the <RouterLink :to="{ name: 'account' }" class="font-semibold text-primary hover:underline">Account</RouterLink> page.</p>
+    </div>
     <section class="flex flex-col gap-5 rounded-[22px] border bg-card p-6">
       <SectionHeader title="Two-step sign-in" hint="A code from an authenticator app every time you sign in.">
         <span
@@ -126,5 +132,7 @@ const disable = () =>
         <Button v-else variant="outline" class="h-10" :disabled="busy" @click="disable">Turn off</Button>
       </div>
     </section>
+    <PasskeysCard />
+    <SessionsCard />
   </div>
 </template>

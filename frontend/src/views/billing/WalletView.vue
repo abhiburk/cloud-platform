@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateTimeText } from '@/lib/dates'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 
@@ -22,7 +23,7 @@ const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfin
   enabled: computed(() => auth.can('billing.view')),
 })
 const rows = computed(() => data.value?.pages.flatMap((p) => p.data) ?? [])
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const when = dateTimeText
 </script>
 
 <template>

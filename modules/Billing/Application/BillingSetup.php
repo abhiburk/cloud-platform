@@ -66,8 +66,25 @@ final readonly class BillingSetup
             'cloudbill_customer_id' => $data['customer']['id'] ?? null,
             'cloudbill_billing_account_id' => $data['billing_account']['id'] ?? null,
         ])->save();
+        $this->recordAccountNumber($profile, $organization);
 
         return $this->readiness->refresh($profile);
+    }
+
+    /**
+     * Puts the organization's account number on its CloudBill customer (metadata), so staff find it there and
+     * documents can show it. Best effort: billing works without it, and setUp must not fail over it.
+     */
+    public function recordAccountNumber(BillingProfile $profile, Organization $organization): void
+    {
+        if ($profile->cloudbill_customer_id === null || $organization->account_number === null) {
+            return;
+        }
+        try {
+            $this->cloudBill->patch("customers/{$profile->cloudbill_customer_id}", ['metadata' => ['account_number' => $organization->account_number]]);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
     }
 
     /**

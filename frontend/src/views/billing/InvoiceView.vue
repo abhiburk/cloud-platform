@@ -11,7 +11,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { billingApi, dateText, periodText } from '@/lib/billing'
+import { billingApi, billingDate, periodText } from '@/lib/billing'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -54,7 +54,7 @@ async function pay(): Promise<void> {
       <section class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-6">
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-3"><h1 class="font-mono text-2xl font-bold">{{ invoice.number }}</h1><StatusBadge :status="invoice.status" /></div>
-          <p class="mt-1 text-sm text-muted-foreground">{{ periodText(invoice.period) }} · issued {{ dateText(invoice.issue_date) }}<template v-if="invoice.status === 'open'"> · due {{ dateText(invoice.due_date) }}</template><template v-if="invoice.paid_at"> · paid {{ dateText(invoice.paid_at) }}</template></p>
+          <p class="mt-1 text-sm text-muted-foreground">{{ periodText(invoice.period, invoice.timezone) }} · issued {{ billingDate(invoice.issue_date, invoice.timezone) }}<template v-if="invoice.status === 'open'"> · due {{ billingDate(invoice.due_date, invoice.timezone) }}</template><template v-if="invoice.paid_at"> · paid {{ billingDate(invoice.paid_at, invoice.timezone) }}</template></p>
         </div>
         <div class="text-right"><p class="text-[13px] text-muted-foreground">{{ invoice.status === 'open' ? 'Amount due' : 'Total' }}</p><p class="font-mono text-2xl font-bold">{{ m(invoice.status === 'open' ? invoice.amount_due.amount : invoice.total.amount) }}</p></div>
         <div class="flex gap-2">
@@ -87,7 +87,7 @@ async function pay(): Promise<void> {
             </thead>
             <tbody class="divide-y">
               <tr v-for="(l, n) in invoice.lines" :key="n">
-                <td class="px-6 py-3">{{ l.description }}<p v-if="l.period" class="text-[12px] text-muted-foreground">{{ periodText(l.period) }}</p></td>
+                <td class="px-6 py-3">{{ l.description }}<p v-if="l.period" class="text-[12px] text-muted-foreground">{{ periodText(l.period, invoice.timezone) }}</p></td>
                 <td class="px-3 py-3 text-right font-mono">{{ l.quantity ?? '' }}</td>
                 <td class="px-3 py-3 text-right font-mono">{{ l.unit_amount ?? '' }}</td>
                 <td class="px-3 py-3 text-right font-mono">{{ m(l.amount) }}<p v-if="nonZero(l.discount)" class="text-[12px] text-muted-foreground">−{{ m(l.discount) }}</p></td>

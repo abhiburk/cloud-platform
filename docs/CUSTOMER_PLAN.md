@@ -1,0 +1,133 @@
+# Customer and account — plan (approved 2026-12-01; C1 built)
+
+Goal: finish everything a customer and their people need around their account before more infrastructure. Billing
+completion (subscriptions, richer invoice pages, …) follows as its own plan.
+
+Words used here: a **user** is a person who signs in; an **organization** is the customer (CloudBill's customer, with one
+billing account); a **project** groups an organization's resources (new, §7).
+
+## 1. Time zones (how it works today, and the change)
+
+- Today: everything is stored as `timestamptz`, the app runs in UTC, the API returns UTC (`…Z`). The portal formats
+  dates in the **browser's** time zone. Correct, but not a choice the user makes, and different on every device.
+- Change: a **time zone per user** (profile setting), proposed from the browser at sign-up, editable. All portal dates
+  go through one helper using it. The API stays UTC (scripts and Terraform expect that).
+- **Billing dates are not the user's**: invoice dates, billing periods and "billed since" follow the **billing
+  account's** time zone (CloudBill: the seller's, e.g. Asia/Kolkata), as on the invoice PDF, and are labelled so.
+- Also per user: date format (e.g. 01 Dec 2026 / Dec 1, 2026) taken from the language setting later; not now.
+
+## 2. A customer number
+
+- CloudBill numbers customers (`CUS-000001`) and billing accounts (`BA-000001`) — but only once billing is set up, and
+  per CloudBill tenant.
+- Proposal: the organization gets its own **account number** at creation (e.g. `JC-482913`: an operator prefix from
+  Branding + 6 random digits, unique, never reused), shown in the organization menu, Billing details, emails and support
+  forms. It is also sent to CloudBill as the customer's reference, so CloudBill's records and invoices carry it.
+- Users get no public number (their email identifies them); staff see internal ids.
+
+## 3. Profile (user)
+
+Already: name, sign-in email (re-verified), password, theme, two-step sign-in.
+
+Add:
+- **Profile photo** (optional): upload (JPEG/PNG/WebP, ≤ 2 MB, cropped square, stored resized to 256 px), remove;
+  initials otherwise. Shown in the user menu, Team and activity logs.
+- **Time zone** (§1).
+- **Mobile number** (exists from sign-up; editable, with country code).
+- **Passkeys**: list, add (WebAuthn), rename, remove — the server side exists.
+- **Sessions and devices**: where you are signed in (browser, approximate location from IP, last active), sign out of
+  one or all others.
+- **Delete my account** (§6).
+
+## 4. Notification preferences
+
+Two kinds of messages:
+- **Sent by CloudBill** (billing): invoices, receipts, payment failures, low or empty wallet. They go to the billing
+  contacts of the organization (exists in Billing details). Preferences there: which contacts get invoices / payment
+  notices.
+- **Sent by the platform**:
+
+| Category | Examples | Email | In portal | Can be turned off |
+|---|---|---|---|---|
+| Security | new sign-in, password or email changed, two-step changed | ✓ | ✓ | no |
+| Resources | machine failed to create, disk grown, network deleted | ✓ | ✓ | yes |
+| Billing alerts | wallet low, about to stop (from CloudBill webhooks) | ✓ | ✓ | email only to billing roles |
+| Team | invited, role changed, someone joined | ✓ | ✓ | yes |
+| Product news | new regions, features | opt-in | – | yes |
+
+- Per user × organization, set on the profile ("Notifications"). An **in-portal inbox** (bell in the top bar) with
+  unread count; emails link back to it.
+
+## 5. API tokens and API docs (for customers)
+
+- **Tokens** (Sanctum personal access tokens): per user **and** organization, name, abilities (read only /
+  resources / billing), optional expiry, last used, shown once at creation; revoke. Owners/admins can see and revoke
+  all tokens of their organization. A token never exceeds its user's role.
+- **The same API the portal uses** (`/api/v1/organizations/{org}/…`), with Bearer auth instead of the cookie; rate
+  limited per token.
+- **Customer API docs** at `/docs/api` (OpenAPI generated from the code, as in CloudBill): only customer endpoints, with
+  examples, authentication and error formats; a "Developers" page in the portal links to it and to the tokens.
+
+## 6. Leaving: delete a user, close an organization
+
+- **Delete my account** (user): leaves every organization, removes sessions and tokens, anonymises activity entries.
+  Refused while the user is the only owner of an organization (transfer ownership or close it first).
+- **Close an organization** (owner only, typed confirmation): requires no resources left (machines, volumes,
+  networks, public IPs) and nothing due. Then: CloudBill billing account closed (`POST /billing-accounts/{id}/close`), a
+  prepaid balance refunded to where it came from (`/wallet/final-refund`, needs staff approval if the tenant asks for
+  it), members removed. Records stay for the legal retention period (invoices); the organization is marked closed and
+  can't be used again. A 7-day grace period to cancel, by email link.
+
+## 7. Projects (CloudStack-style)
+
+CloudStack projects group resources inside an account, with their own members and limits. Here:
+- An organization has **projects**; one, **"Default"**, is made with the organization and can be renamed, never
+  deleted while it is the last one.
+- **Every resource belongs to one project**: machines, volumes, networks, public IPs, SSH keys (keys can be shared by
+  all projects of the organization — a choice when adding). Lists and create pages work in the **current project**,
+  chosen in a project switcher next to the organization switcher (remembered per user); "All projects" view for
+  owners/admins.
+- **Project details**: name, description, **icon** (choice of icons and colours, or an uploaded image), created by.
+- **Members**: version 1 — all members of the organization see all projects, with their organization role. Version 2 —
+  project members and roles (CloudStack's project admin/member), for agencies and larger teams.
+- **Limits**: the organization's limits stay; optional per-project caps later.
+- **Billing**: one billing account per organization (one invoice). Each resource is registered in CloudBill with its
+  project in the resource metadata, so spend can be shown **per project** (dashboard, billing overview, a project page)
+  from the existing per-resource spend. Separate invoices per project (a billing account per project) — later, if asked.
+- **Move a resource** to another project (same organization): a later step; networks and their machines move together.
+- Existing resources go to each organization's Default project.
+
+## 8. Slices (proposed order)
+
+| Slice | Scope |
+|---|---|
+| C1 Profile ✓ | account number, time zone (+ one date helper), profile photo, mobile, sessions and devices, passkeys |
+| C2 Projects | projects (default one, icons), switcher, every resource in a project, project page with its resources and spend |
+| C3 Notifications | preferences, in-portal inbox, the platform's emails by category, billing contacts preferences |
+| C4 API | tokens (abilities, expiry, revoke), Bearer auth on the API, customer API docs, Developers page |
+| C5 Leaving | delete my account, close organization (resources, dues, CloudBill close, final refund, grace period) |
+
+Then the billing completion plan (subscriptions / fixed terms, invoice page, statements, …).
+
+## 9. Decisions (2026-12-01)
+
+1. Our own account number, `<prefix>-<6 random digits>` (prefix in Branding).
+2. Projects next (C2).
+3. Closing an organization: the wallet refund always goes through staff.
+4. Profile photo: upload only (no Gravatar: it would send a hash of the email to a third party).
+
+## 10. C1 as built
+
+- **Account number**: `organizations.account_number`, `AccountNumbers` (Branding prefix `account_number_prefix`, default
+  `AC`; Jeev's set to `JC` locally — the four earlier test organizations kept their `AC-…` numbers, as numbers never
+  change). Shown in the organization menu and Billing details; put on the CloudBill customer as
+  `metadata.account_number` after billing setup (`BillingSetup::recordAccountNumber`, best effort).
+- **Time zone**: `users.timezone` (null = the browser's), proposed from the browser at sign-up. The portal formats every
+  date through `frontend/src/lib/dates.ts`; invoices carry the billing account's time zone (`timezone`, from CloudBill,
+  cached a day): periods and dates show in it, calendar dates never shift.
+- **Profile**: `PATCH /api/v1/me` (time zone, country, mobile); photo `POST|DELETE /api/v1/me/avatar` (re-encoded to a
+  256 px WebP square, public disk); `GET /api/v1/me/sessions`, `DELETE /api/v1/me/sessions/{id|others}` (hashed ids;
+  "others" also rotates the remember token); `GET /api/v1/me/passkeys`.
+- **Passkeys**: add (after a password confirmation), remove, list; "Sign in with a passkey" on the sign-in page — the
+  browser's native WebAuthn JSON helpers, no library. Checked in Chrome with a virtual authenticator.
+

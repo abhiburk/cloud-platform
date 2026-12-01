@@ -27,11 +27,13 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string $email
  * @property string|null $country_code
  * @property string|null $mobile
+ * @property string|null $timezone
+ * @property string|null $avatar_path
  * @property string|null $current_organization_id
  * @property CarbonImmutable|null $email_verified_at
  * @property CarbonImmutable|null $two_factor_confirmed_at
  */
-#[Fillable(['name', 'email', 'password', 'country_code', 'mobile', 'terms_accepted_at', 'terms_version'])]
+#[Fillable(['name', 'email', 'password', 'country_code', 'mobile', 'timezone', 'terms_accepted_at', 'terms_version'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {

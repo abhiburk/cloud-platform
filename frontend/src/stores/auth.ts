@@ -1,3 +1,4 @@
+import { signInWithPasskey as passkeySignIn } from '@/lib/passkeys'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
@@ -8,6 +9,8 @@ export type Role = 'owner' | 'admin' | 'billing' | 'member'
 export interface Organization {
   id: string
   name: string
+  /** The organization's account number, e.g. JC-482913. */
+  account_number: string | null
   role: Role
   permissions: string[]
   created_at: string
@@ -20,6 +23,9 @@ export interface User {
   email_verified: boolean
   country_code: string | null
   mobile: string | null
+  /** Null: dates show in the browser's time zone. */
+  timezone: string | null
+  avatar_url: string | null
   two_factor_enabled: boolean
   current_organization: Organization | null
   organization_count: number
@@ -65,6 +71,13 @@ export const useAuth = defineStore('auth', () => {
     return false
   }
 
+  /** Signs in with a passkey (no password and no code: the device itself is the second factor). */
+  async function signInWithPasskey(): Promise<void> {
+    await ensureCsrf()
+    await passkeySignIn()
+    await fetchUser()
+  }
+
   async function confirmTwoFactor(input: { code: string } | { recovery_code: string }): Promise<void> {
     await api.post('/auth/two-factor-challenge', input)
     await fetchUser()
@@ -72,7 +85,8 @@ export const useAuth = defineStore('auth', () => {
 
   async function signUp(input: SignUpInput): Promise<void> {
     await ensureCsrf()
-    await api.post('/auth/register', input)
+    // The browser's time zone becomes the profile's; it can be changed later.
+    await api.post('/auth/register', { ...input, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
     await fetchUser()
   }
 
@@ -102,5 +116,5 @@ export const useAuth = defineStore('auth', () => {
     await fetchUser()
   }
 
-  return { user, loaded, signedIn, organization, can, createOrganization, switchOrganization, fetchUser, signIn, confirmTwoFactor, signUp, signOut, resendVerification, requestPasswordReset, resetPassword }
+  return { user, loaded, signedIn, organization, can, createOrganization, switchOrganization, fetchUser, signIn, signInWithPasskey, confirmTwoFactor, signUp, signOut, resendVerification, requestPasswordReset, resetPassword }
 })

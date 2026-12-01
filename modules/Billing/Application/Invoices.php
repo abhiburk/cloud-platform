@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Billing\Application;
 
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
@@ -17,7 +18,23 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final readonly class Invoices
 {
-    public function __construct(private CloudBillClient $cloudBill) {}
+    public function __construct(private CloudBillClient $cloudBill, private Cache $cache) {}
+
+    /** The billing account's time zone (the seller's): invoice periods and dates are in it, as on the PDF. */
+    public function timezone(BillingProfile $profile): string
+    {
+        $account = $this->account($profile);
+
+        return (string) $this->cache->remember("billing.timezone.{$account}", 86400, function () use ($account): string {
+            try {
+                $tz = $this->cloudBill->get("billing-accounts/{$account}")['data']['timezone'] ?? null;
+            } catch (CloudBillException) {
+                $tz = null;
+            }
+
+            return is_string($tz) && $tz !== '' ? $tz : 'UTC';
+        });
+    }
 
     /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first */
     public function list(BillingProfile $profile, ?string $status = null, ?string $cursor = null, int $limit = 25): array
@@ -26,7 +43,9 @@ final readonly class Invoices
             'limit' => $limit, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
         $mine = array_filter(is_array($page['data'] ?? null) ? $page['data'] : [], fn (mixed $i): bool => is_array($i) && $this->visible($profile, $i));
 
-        return ['data' => array_values(array_map(self::summary(...), $mine)),
+        $tz = $this->timezone($profile);
+
+        return ['data' => array_values(array_map(static fn (array $i): array => [...self::summary($i), 'timezone' => $tz], $mine)),
             'next_cursor' => ($page['meta']['has_more'] ?? false) === true && is_string($page['meta']['next_cursor'] ?? null) ? $page['meta']['next_cursor'] : null];
     }
 
@@ -37,7 +56,7 @@ final readonly class Invoices
         $notes = $this->cloudBill->get('credit-notes', ['billing_account_id' => $this->account($profile), 'invoice_id' => $invoice['id'], 'limit' => 50])['data'] ?? [];
         $notes = array_filter(is_array($notes) ? $notes : [], fn (mixed $n): bool => is_array($n) && ($n['billing_account_id'] ?? null) === $this->account($profile));
 
-        return [...self::summary($invoice), ...self::detail($invoice), 'credit_notes' => array_values(array_map(static fn (array $n): array => [
+        return [...self::summary($invoice), 'timezone' => $this->timezone($profile), ...self::detail($invoice), 'credit_notes' => array_values(array_map(static fn (array $n): array => [
             'id' => $n['id'], 'number' => $n['number'] ?? null, 'reason' => $n['reason'] ?? null, 'total' => $n['total'] ?? null, 'issued_at' => $n['issued_at'] ?? $n['issue_date'] ?? null,
         ], $notes))];
     }

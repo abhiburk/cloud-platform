@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * @property string $id
  * @property string $name
+ * @property string|null $account_number
  * @property string|null $created_by
  * @property CarbonImmutable $created_at
  */

@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+/** Your profile beyond name and email (Fortify's): time zone (empty: the browser's), country and mobile. */
+final class ProfileRequest extends FormRequest
+{
+    /** @return array<string, mixed> */
+    public function rules(): array
+    {
+        return [
+            'timezone' => ['sometimes', 'nullable', 'string', 'timezone:all'],
+            'country_code' => ['sometimes', 'string', 'size:2', 'alpha:ascii'],
+            'mobile' => ['sometimes', 'nullable', 'string', 'regex:/^\+[1-9]\d{7,14}$/D', 'required_if:country_code,IN'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return ['mobile.regex' => 'Enter the mobile number with its country code, e.g. +919820012345.', 'timezone.timezone' => 'Choose a time zone from the list.'];
+    }
+}

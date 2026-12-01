@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { KeyRound, Plus, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
@@ -69,7 +70,7 @@ async function remove(): Promise<void> {
             <p class="font-semibold">{{ key.name }} <span class="ml-1 text-[13px] font-normal text-muted-foreground">{{ key.type.replace('ssh-', '') }}</span></p>
             <p class="truncate font-mono text-xs text-muted-foreground">{{ key.fingerprint }}</p>
           </div>
-          <span class="text-[13px] text-muted-foreground">Added {{ new Date(key.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }}</span>
+          <span class="text-[13px] text-muted-foreground">Added {{ dateText(key.created_at) }}</span>
           <Button v-if="canManage" variant="ghost" size="icon" :aria-label="`Remove ${key.name}`" @click="removing = key; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" /></Button>
         </li>
       </ul>

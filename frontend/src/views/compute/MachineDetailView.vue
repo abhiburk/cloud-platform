@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateTimeShort } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Copy, HardDrive, KeyRound } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -101,7 +102,7 @@ async function copy(text: string): Promise<void> {
   await navigator.clipboard.writeText(text)
   toast.success('Copied')
 }
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const when = dateTimeShort
 const actionLabel: Record<string, string> = { create: 'Create', start: 'Start', stop: 'Stop', reboot: 'Reboot', destroy: 'Destroy', billing: 'Billing change', resize: 'Resize' }
 const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded: 'finished', failed: 'failed' }
 </script>

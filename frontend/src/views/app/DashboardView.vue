@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hourNow, todayText } from '@/lib/dates'
 import { useQuery } from '@tanstack/vue-query'
 import { CheckCircle2, CreditCard, Server, Users } from 'lucide-vue-next'
 import { computed } from 'vue'
@@ -16,7 +17,7 @@ const auth = useAuth()
 const org = computed(() => auth.organization!)
 const firstName = computed(() => auth.user?.name.split(' ')[0] ?? '')
 const greeting = computed(() => {
-  const hour = new Date().getHours()
+  const hour = hourNow()
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 })
 
@@ -41,7 +42,7 @@ const doneCount = computed(() => next.value.filter((s) => s.done).length)
 <template>
   <div class="flex flex-col gap-6">
     <div>
-      <p class="text-[13px] text-muted-foreground">{{ new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }) }}</p>
+      <p class="text-[13px] text-muted-foreground">{{ todayText() }}</p>
       <h1 class="mt-1 text-[26px] font-bold tracking-tight">{{ greeting }}, {{ firstName }}</h1>
     </div>
 

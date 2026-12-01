@@ -7,7 +7,7 @@ import { toast } from 'vue-sonner'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/api'
-import { billingApi, dateText, periodText, type Invoice } from '@/lib/billing'
+import { billingApi, billingDate, periodText, type Invoice } from '@/lib/billing'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -51,10 +51,10 @@ const money = (m: { amount: string; currency: string }) => formatMoney(m.amount,
         <tr v-for="i in invoices" :key="i.id">
           <td class="px-5 py-3"><RouterLink :to="{ name: 'invoices.show', params: { invoice: i.id } }" class="font-mono font-semibold hover:underline">{{ i.number ?? '—' }}</RouterLink>
             <p v-if="i.kind === 'prepayment'" class="text-[12px] text-muted-foreground">Top-up (tax invoice)</p></td>
-          <td class="px-3 py-3 whitespace-nowrap">{{ periodText(i.period) }}</td>
-          <td class="px-3 py-3 whitespace-nowrap">{{ dateText(i.issue_date) }}</td>
+          <td class="px-3 py-3 whitespace-nowrap">{{ periodText(i.period, i.timezone) }}</td>
+          <td class="px-3 py-3 whitespace-nowrap">{{ billingDate(i.issue_date, i.timezone) }}</td>
           <td class="px-3 py-3"><StatusBadge :status="i.status" />
-            <p v-if="i.status === 'open' && i.due_date" class="mt-1 text-[12px] text-muted-foreground">due {{ dateText(i.due_date) }}</p></td>
+            <p v-if="i.status === 'open' && i.due_date" class="mt-1 text-[12px] text-muted-foreground">due {{ billingDate(i.due_date, i.timezone) }}</p></td>
           <td class="px-3 py-3 text-right font-mono">{{ money(i.subtotal) }}</td>
           <td class="px-3 py-3 text-right font-mono">{{ money(i.tax_total) }}</td>
           <td class="px-3 py-3 text-right font-mono font-semibold">{{ money(i.total) }}</td>

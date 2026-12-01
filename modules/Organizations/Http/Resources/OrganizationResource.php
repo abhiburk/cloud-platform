@@ -28,6 +28,7 @@ final class OrganizationResource extends JsonResource
             'id' => $organization->id,
             'object' => 'organization',
             'name' => $organization->name,
+            'account_number' => $organization->account_number,
             'role' => $this->member->role->value,
             'permissions' => array_map(static fn (Permission $p): string => $p->value, $this->member->role->permissions()),
             'created_at' => $organization->created_at->toIso8601ZuluString(),

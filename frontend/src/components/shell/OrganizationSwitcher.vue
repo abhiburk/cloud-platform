@@ -45,7 +45,7 @@ async function choose(organization: Organization): Promise<void> {
             </div>
             <div class="grid flex-1 text-left text-sm leading-tight">
               <span class="truncate font-medium">{{ current?.name ?? 'No organization' }}</span>
-              <span class="truncate text-xs">{{ current ? roles[current.role].label : 'Create one to start' }}</span>
+              <span class="truncate text-xs">{{ current ? `${roles[current.role].label}${current.account_number ? ` · ${current.account_number}` : ''}` : 'Create one to start' }}</span>
             </div>
             <ChevronsUpDown class="ml-auto" />
           </SidebarMenuButton>

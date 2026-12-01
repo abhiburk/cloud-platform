@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\MeController;
+use App\Http\Controllers\Api\ProfileController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -15,4 +16,10 @@ Route::get('/health', HealthController::class)->name('api.v1.health');
 
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/me', MeController::class)->name('api.v1.me');
+    Route::patch('/me', [ProfileController::class, 'update'])->middleware('throttle:30,1')->name('api.v1.me.update');
+    Route::post('/me/avatar', [ProfileController::class, 'storeAvatar'])->middleware('throttle:10,1')->name('api.v1.me.avatar.store');
+    Route::delete('/me/avatar', [ProfileController::class, 'destroyAvatar'])->name('api.v1.me.avatar.destroy');
+    Route::get('/me/sessions', [ProfileController::class, 'sessions'])->name('api.v1.me.sessions.index');
+    Route::delete('/me/sessions/{session}', [ProfileController::class, 'destroySession'])->where('session', 'others|[0-9a-f]{64}')->middleware('throttle:20,1')->name('api.v1.me.sessions.destroy');
+    Route::get('/me/passkeys', [ProfileController::class, 'passkeys'])->name('api.v1.me.passkeys.index');
 });

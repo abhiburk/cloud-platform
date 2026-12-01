@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateTimeShort } from '@/lib/dates'
 import { useQuery } from '@tanstack/vue-query'
 import { Copy, Network as NetworkIcon } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
@@ -28,7 +29,7 @@ const { data: network, error } = useQuery({
   refetchInterval: (q) => (q.state.data?.busy || q.state.data?.machines?.some((m) => m.busy) ? 3000 : false),
 })
 const tab = ref<'overview' | 'machines'>('overview')
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const when = dateTimeShort
 async function copy(text: string): Promise<void> {
   await navigator.clipboard.writeText(text)
   toast.success('Copied')

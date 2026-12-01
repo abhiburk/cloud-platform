@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateText } from '@/lib/dates'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
@@ -24,7 +25,7 @@ watchEffect(() => {
 watchEffect(() => {
   if (data.value) document.title = `${data.value.title} · ${site.brand.name}`
 })
-const effective = computed(() => (data.value ? new Date(data.value.effective_at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''))
+const effective = computed(() => (data.value ? dateText(data.value.effective_at) : ''))
 </script>
 
 <template>

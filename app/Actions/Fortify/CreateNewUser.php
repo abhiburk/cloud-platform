@@ -36,6 +36,7 @@ class CreateNewUser implements CreatesNewUsers
             'password' => $this->passwordRules(),
             'country_code' => ['required', 'string', 'size:2', 'alpha:ascii'],
             'mobile' => ['required_if:country_code,IN', 'nullable', 'string', 'regex:/^\+[1-9]\d{7,14}$/D'],
+            'timezone' => ['nullable', 'string', 'timezone:all'],   // proposed by the browser; changeable in the profile
             'terms' => LegalDocument::current(LegalKind::Terms) !== null || LegalDocument::current(LegalKind::Privacy) !== null ? ['accepted'] : ['nullable'],
         ], ['mobile.regex' => 'Enter the mobile number with its country code, e.g. +919820012345.'])->validate();
 
@@ -45,6 +46,7 @@ class CreateNewUser implements CreatesNewUsers
             'password' => $data['password'],
             'country_code' => strtoupper($data['country_code']),
             'mobile' => $data['mobile'] ?? null,
+            'timezone' => $data['timezone'] ?? null,
             'terms_accepted_at' => ($input['terms'] ?? false) ? now() : null,
             'terms_version' => LegalDocument::current(LegalKind::Terms)?->version,
         ]);

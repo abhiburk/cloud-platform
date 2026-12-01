@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $name
  * @property string $theme
  * @property string $default_country
+ * @property string $account_number_prefix
  * @property string|null $logo_path
  * @property string|null $favicon_path
  * @property string $headline
