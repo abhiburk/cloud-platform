@@ -77,15 +77,15 @@ export const memory = (mb: number) => `${Number.isInteger(mb / 1024) ? mb / 1024
 const statusWords: Record<string, string> = {
   provisioning: 'Creating', creating: 'Creating', running: 'Running', starting: 'Starting', stopping: 'Stopping', stopped: 'Stopped',
   rebooting: 'Rebooting', destroying: 'Destroying', destroyed: 'Destroyed', failed: 'Failed', available: 'Available', attaching: 'Attaching',
-  attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted', implemented: 'Active', allocated: 'Not in use',
+  attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted', implemented: 'Active', allocated: 'Not in use', open: 'Due', paid: 'Paid', succeeded: 'Succeeded', pending: 'Processing', requires_action: 'Not completed', canceled: 'Cancelled', refunded: 'Refunded', partially_refunded: 'Partly refunded', void: 'Void', uncollectible: 'Written off',
 }
 export const statusText = (status: string) => statusWords[status] ?? status
 
 /** Badge colours (theme tokens only): working, idle, gone, broken; anything in progress is amber. */
 export const statusTone = (status: string) => ({
-  running: 'bg-success text-success-foreground', attached: 'bg-success text-success-foreground', implemented: 'bg-success text-success-foreground',
+  paid: 'bg-success text-success-foreground', succeeded: 'bg-success text-success-foreground', running: 'bg-success text-success-foreground', attached: 'bg-success text-success-foreground', implemented: 'bg-success text-success-foreground',
   stopped: 'bg-secondary text-secondary-foreground', available: 'bg-secondary text-secondary-foreground', allocated: 'bg-secondary text-secondary-foreground',
-  destroyed: 'bg-muted text-muted-foreground', deleted: 'bg-muted text-muted-foreground',
+  destroyed: 'bg-muted text-muted-foreground', deleted: 'bg-muted text-muted-foreground', void: 'bg-muted text-muted-foreground', canceled: 'bg-muted text-muted-foreground', refunded: 'bg-muted text-muted-foreground', uncollectible: 'bg-muted text-muted-foreground',
   failed: 'bg-destructive/10 text-destructive',
 }[status] ?? 'bg-warning text-warning-foreground')
 

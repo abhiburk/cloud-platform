@@ -1,0 +1,125 @@
+<script setup lang="ts">
+import { useQuery } from '@tanstack/vue-query'
+import { Download } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { toast } from 'vue-sonner'
+
+import StatusBadge from '@/components/compute/StatusBadge.vue'
+import SectionHeader from '@/components/layout/SectionHeader.vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { errorMessage } from '@/lib/api'
+import { billingApi, dateText, periodText } from '@/lib/billing'
+import { formatMoney } from '@/lib/onboarding'
+import { useAuth } from '@/stores/auth'
+
+/** One invoice: who, when, each line, tax per rate, how it was settled, credit notes; PDF and Pay now. */
+const auth = useAuth()
+const route = useRoute()
+const org = computed(() => auth.organization!.id)
+const id = computed(() => String(route.params.invoice))
+const { data: invoice, error } = useQuery({ queryKey: computed(() => ['invoice', org.value, id.value]), queryFn: () => billingApi.invoice(org.value, id.value) })
+const busy = ref('')
+const m = (amount: string) => formatMoney(amount, invoice.value!.currency)
+const nonZero = (amount: string) => Number(amount) !== 0
+
+async function pdf(creditNote?: { id: string; number: string | null }): Promise<void> {
+  busy.value = creditNote?.id ?? 'pdf'
+  try {
+    await billingApi.downloadPdf(org.value, id.value, creditNote?.number ?? invoice.value?.number ?? 'invoice', creditNote?.id)
+  } catch (e) {
+    toast.error(errorMessage(e))
+  } finally {
+    busy.value = ''
+  }
+}
+async function pay(): Promise<void> {
+  busy.value = 'pay'
+  try {
+    window.location.assign((await billingApi.payLink(org.value, id.value)).url)
+  } catch (e) {
+    toast.error(errorMessage(e))
+    busy.value = ''
+  }
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-6">
+    <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }} <RouterLink :to="{ name: 'invoices.index' }" class="font-semibold underline">All invoices</RouterLink></AlertDescription></Alert>
+    <Skeleton v-else-if="!invoice" class="h-96 rounded-[22px]" />
+    <template v-else>
+      <section class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-6">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-3"><h1 class="font-mono text-2xl font-bold">{{ invoice.number }}</h1><StatusBadge :status="invoice.status" /></div>
+          <p class="mt-1 text-sm text-muted-foreground">{{ periodText(invoice.period) }} · issued {{ dateText(invoice.issue_date) }}<template v-if="invoice.status === 'open'"> · due {{ dateText(invoice.due_date) }}</template><template v-if="invoice.paid_at"> · paid {{ dateText(invoice.paid_at) }}</template></p>
+        </div>
+        <div class="text-right"><p class="text-[13px] text-muted-foreground">{{ invoice.status === 'open' ? 'Amount due' : 'Total' }}</p><p class="font-mono text-2xl font-bold">{{ m(invoice.status === 'open' ? invoice.amount_due.amount : invoice.total.amount) }}</p></div>
+        <div class="flex gap-2">
+          <Button v-if="invoice.status === 'open' && nonZero(invoice.amount_due.amount) && auth.can('billing.manage')" class="h-10" :disabled="busy === 'pay'" @click="pay">Pay now</Button>
+          <Button variant="outline" class="h-10" :disabled="busy === 'pdf'" @click="pdf()"><Download class="size-4" aria-hidden="true" />PDF</Button>
+        </div>
+      </section>
+
+      <div class="grid gap-4 md:grid-cols-2">
+        <section class="flex flex-col gap-1 rounded-[22px] border bg-card p-6 text-sm">
+          <p class="text-[13px] text-muted-foreground">From</p>
+          <p class="font-semibold">{{ invoice.seller?.legal_name ?? '—' }}</p>
+          <p v-if="invoice.seller?.address_line1" class="text-muted-foreground">{{ invoice.seller.address_line1 }}, {{ invoice.seller.city }}</p>
+          <p v-if="invoice.seller?.tax_id" class="font-mono text-[13px]">{{ invoice.seller.tax_id }}</p>
+        </section>
+        <section class="flex flex-col gap-1 rounded-[22px] border bg-card p-6 text-sm">
+          <p class="text-[13px] text-muted-foreground">Bill to</p>
+          <p class="font-semibold">{{ invoice.buyer?.legal_name ?? '—' }}</p>
+          <p v-if="invoice.buyer?.address?.line1" class="text-muted-foreground">{{ invoice.buyer.address.line1 }}, {{ invoice.buyer.address.city }}</p>
+          <p v-if="invoice.buyer?.tax_id" class="font-mono text-[13px]">{{ invoice.buyer.tax_id }}</p>
+        </section>
+      </div>
+
+      <section class="rounded-[22px] border bg-card">
+        <div class="px-6 pt-6 pb-2"><SectionHeader title="Charges" :hint="`${invoice.lines.length} ${invoice.lines.length === 1 ? 'line' : 'lines'}`" /></div>
+        <div class="overflow-x-auto">
+          <table class="w-full min-w-[720px] text-sm">
+            <thead class="border-y bg-muted/50 text-left text-[13px] text-muted-foreground">
+              <tr><th class="px-6 py-3 font-medium">Description</th><th class="px-3 py-3 text-right font-medium">Quantity</th><th class="px-3 py-3 text-right font-medium">Rate</th><th class="px-3 py-3 text-right font-medium">Amount</th><th class="px-3 py-3 text-right font-medium">Tax</th><th class="px-6 py-3 text-right font-medium">Total</th></tr>
+            </thead>
+            <tbody class="divide-y">
+              <tr v-for="(l, n) in invoice.lines" :key="n">
+                <td class="px-6 py-3">{{ l.description }}<p v-if="l.period" class="text-[12px] text-muted-foreground">{{ periodText(l.period) }}</p></td>
+                <td class="px-3 py-3 text-right font-mono">{{ l.quantity ?? '' }}</td>
+                <td class="px-3 py-3 text-right font-mono">{{ l.unit_amount ?? '' }}</td>
+                <td class="px-3 py-3 text-right font-mono">{{ m(l.amount) }}<p v-if="nonZero(l.discount)" class="text-[12px] text-muted-foreground">−{{ m(l.discount) }}</p></td>
+                <td class="px-3 py-3 text-right font-mono">{{ m(l.tax) }}</td>
+                <td class="px-6 py-3 text-right font-mono font-semibold">{{ m(l.total) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <dl class="ml-auto flex max-w-sm flex-col gap-2 p-6 text-sm">
+          <div class="flex"><dt class="text-muted-foreground">Before tax</dt><dd class="ml-auto font-mono">{{ m(invoice.subtotal.amount) }}</dd></div>
+          <div v-if="nonZero(invoice.discount_total.amount)" class="flex"><dt class="text-muted-foreground">Discounts</dt><dd class="ml-auto font-mono">−{{ m(invoice.discount_total.amount) }}</dd></div>
+          <div v-for="t in invoice.taxes" :key="t.name" class="flex"><dt class="text-muted-foreground">{{ t.name }} <span class="text-[12px]">on {{ m(t.taxable) }}</span></dt><dd class="ml-auto font-mono">{{ m(t.amount) }}</dd></div>
+          <div v-if="!invoice.taxes.length" class="flex"><dt class="text-muted-foreground">Tax</dt><dd class="ml-auto font-mono">{{ m(invoice.tax_total.amount) }}</dd></div>
+          <div class="flex border-t pt-2 font-semibold"><dt>Total</dt><dd class="ml-auto font-mono">{{ m(invoice.total.amount) }}</dd></div>
+          <div v-if="nonZero(invoice.prepaid_settled.amount)" class="flex"><dt class="text-muted-foreground">Paid from wallet</dt><dd class="ml-auto font-mono">−{{ m(invoice.prepaid_settled.amount) }}</dd></div>
+          <div v-if="nonZero(invoice.amount_paid.amount)" class="flex"><dt class="text-muted-foreground">Paid</dt><dd class="ml-auto font-mono">−{{ m(invoice.amount_paid.amount) }}</dd></div>
+          <div v-if="nonZero(invoice.amount_credited.amount)" class="flex"><dt class="text-muted-foreground">Credited</dt><dd class="ml-auto font-mono">−{{ m(invoice.amount_credited.amount) }}</dd></div>
+          <div class="flex border-t pt-2 font-semibold"><dt>Amount due</dt><dd class="ml-auto font-mono">{{ m(invoice.amount_due.amount) }}</dd></div>
+        </dl>
+      </section>
+
+      <section v-if="invoice.credit_notes.length" class="flex flex-col gap-2 rounded-[22px] border bg-card p-6">
+        <SectionHeader title="Credit notes" hint="Corrections to this invoice." />
+        <ul class="divide-y text-sm">
+          <li v-for="c in invoice.credit_notes" :key="c.id" class="flex flex-wrap items-center gap-3 py-3">
+            <span class="font-mono font-semibold">{{ c.number }}</span><span class="text-muted-foreground">{{ c.reason?.replace(/_/g, ' ') }}</span>
+            <span class="ml-auto font-mono">{{ c.total ? m(c.total) : '' }}</span>
+            <Button variant="outline" size="sm" :disabled="busy === c.id" @click="pdf(c)"><Download class="size-4" aria-hidden="true" />PDF</Button>
+          </li>
+        </ul>
+      </section>
+    </template>
+  </div>
+</template>

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
 use Modules\Billing\Http\Controllers\CloudBillWebhookController;
+use Modules\Billing\Http\Controllers\InvoiceController;
 use Modules\Billing\Http\Controllers\OnboardingController;
+use Modules\Billing\Http\Controllers\PaymentController;
 
 // Mounted under /api/v1 with the API middleware (BillingServiceProvider).
 
@@ -15,6 +17,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/onboarding', [OnboardingController::class, 'show'])->name('api.v1.billing.onboarding');
     Route::post('/setup', [OnboardingController::class, 'setUp'])->middleware('throttle:10,1')->name('api.v1.billing.setup');
     Route::get('/balance', [OnboardingController::class, 'balance'])->name('api.v1.billing.balance');
+    Route::get('/overview', [InvoiceController::class, 'overview'])->name('api.v1.billing.overview');
     Route::get('/details', [OnboardingController::class, 'details'])->name('api.v1.billing.details');
     Route::patch('/details', [OnboardingController::class, 'updateDetails'])->middleware('throttle:10,1')->name('api.v1.billing.details.update');
     Route::post('/verification', [OnboardingController::class, 'verify'])->middleware('throttle:5,1')->name('api.v1.billing.verification');
@@ -22,4 +25,13 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::post('/payment-method-link', [OnboardingController::class, 'paymentMethodLink'])->middleware('throttle:10,1')->name('api.v1.billing.payment-method-link');
     Route::post('/simulate-payment', [OnboardingController::class, 'simulate'])->middleware('throttle:20,1')->name('api.v1.billing.simulate-payment');
     Route::post('/payment-model', [OnboardingController::class, 'paymentModel'])->middleware('throttle:10,1')->name('api.v1.billing.payment-model');
+});
+
+// Invoices (Laravel resource routes): list, show, and actions on one invoice.
+Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {
+    Route::apiResource('invoices', InvoiceController::class)->only(['index', 'show'])->names('api.v1.invoices')->where(['invoice' => '[0-9a-f-]{36}']);
+    Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->whereUuid('invoice')->middleware('throttle:30,1')->name('api.v1.invoices.pdf');
+    Route::get('/payments', [PaymentController::class, 'index'])->name('api.v1.payments.index');
+    Route::get('/wallet-transactions', [PaymentController::class, 'walletTransactions'])->name('api.v1.wallet-transactions.index');
+    Route::post('/invoices/{invoice}/payment-link', [InvoiceController::class, 'paymentLink'])->whereUuid('invoice')->middleware('throttle:10,1')->name('api.v1.invoices.payment-link');
 });

@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\User;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Modules\Billing\CloudBill\CloudBillClient;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Organizations\Domain\Member;
+use Modules\Organizations\Domain\Organization;
+
+/* Payments and wallet history (B2), read from a fake CloudBill. */
+
+beforeEach(function (): void {
+    config(['cloudbill.key' => 'cbk_test_key']);
+    app()->forgetInstance(CloudBillClient::class);
+    $this->sent = [];
+    $inr = fn (string $a) => ['amount' => $a, 'currency' => 'INR'];
+    $payment = fn (string $id, string $account, array $allocations, string $status = 'succeeded') => ['id' => $id, 'billing_account_id' => $account, 'currency' => 'INR',
+        'amount' => '1180.00', 'amount_unallocated' => '0.00', 'amount_refunded' => '0.00', 'method' => 'card', 'status' => $status, 'purpose' => 'invoice',
+        'provider_reference' => 'pay_X', 'failure' => null, 'succeeded_at' => '2026-12-01T10:00:00Z', 'allocations' => $allocations];
+    Http::fake(function (Request $request) use ($inr, $payment) {
+        $this->sent[] = $request;
+        $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+        return match (true) {
+            str_ends_with($path, '/api/v1/payments') => Http::response(['data' => [
+                $payment('p_2', 'ba_1', [['invoice_id' => 'inv_1', 'debit_note_id' => null, 'wallet_id' => null, 'amount' => '1180.00']]),
+                $payment('p_1', 'ba_1', [['invoice_id' => null, 'debit_note_id' => null, 'wallet_id' => 'w_1', 'amount' => '1180.00']]),
+                $payment('p_x', 'ba_other', []),   // a filter CloudBill ignored must never leak it
+            ], 'meta' => ['has_more' => true, 'next_cursor' => 'c2']]),
+            str_ends_with($path, '/api/v1/invoices') => Http::response(['data' => [['id' => 'inv_1', 'number' => 'INV/26-27/00007', 'billing_account_id' => 'ba_1']], 'meta' => ['has_more' => false]]),
+            str_ends_with($path, '/billing-accounts/ba_1/wallet/transactions') => Http::response(['data' => [
+                ['id' => 't_2', 'type' => 'charge', 'amount' => $inr('-12.30'), 'balance_after' => $inr('1987.70'), 'reason' => 'Prepaid charges up to 2026-12-01T11:00Z', 'occurred_at' => '2026-12-01T11:00:30Z'],
+                ['id' => 't_1', 'type' => 'top_up', 'amount' => $inr('2000.00'), 'balance_after' => $inr('2000.00'), 'reason' => 'Top-up', 'occurred_at' => '2026-11-30T14:52:40Z'],
+            ], 'meta' => ['has_more' => false, 'next_cursor' => null]]),
+            default => Http::response(['code' => 'not_found'], 404),
+        };
+    });
+    $this->owner = User::factory()->create()->fresh();
+    $this->org = $this->actingAs($this->owner)->postJson('/api/v1/organizations', ['name' => 'Globex Technologies'])->json('data.id');
+    BillingProfile::for(Organization::query()->findOrFail($this->org))->forceFill(['cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1',
+        'currency' => 'INR', 'payment_model' => 'prepaid'])->save();
+    $this->base = "/api/v1/organizations/{$this->org}";
+});
+
+it('lists the account\'s payments newest first with what each paid, never another account\'s', function (): void {
+    $page = $this->getJson("{$this->base}/payments")->assertOk()->json();
+    expect(array_column($page['data'], 'id'))->toBe(['p_2', 'p_1'])->and($page['next_cursor'])->toBe('c2')
+        ->and($page['data'][0]['applied_to'][0])->toMatchArray(['kind' => 'invoice', 'invoice_id' => 'inv_1', 'invoice_number' => 'INV/26-27/00007'])
+        ->and($page['data'][1]['applied_to'][0]['kind'])->toBe('wallet')
+        ->and($page['data'][0]['amount'])->toBe(['amount' => '1180.00', 'currency' => 'INR']);
+    $call = collect($this->sent)->first(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/payments'));
+    expect($call['billing_account_id'])->toBe('ba_1')->and($call['sort'])->toBe('-id');
+    $this->getJson("{$this->base}/payments?cursor=c2")->assertOk();
+    expect(collect($this->sent)->last(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/payments'))['cursor'])->toBe('c2');
+});
+
+it('shows the wallet history with the balance after each movement', function (): void {
+    $rows = $this->getJson("{$this->base}/wallet-transactions")->assertOk()->json('data');
+    expect($rows[0])->toMatchArray(['type' => 'charge', 'amount' => ['amount' => '-12.30', 'currency' => 'INR'], 'balance_after' => ['amount' => '1987.70', 'currency' => 'INR']])
+        ->and($rows[1]['type'])->toBe('top_up');
+});
+
+it('keeps payments and wallet history to members with billing access', function (): void {
+    $member = User::factory()->create()->fresh();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $this->actingAs($member)->getJson("{$this->base}/payments")->assertForbidden();
+    $this->actingAs($member)->getJson("{$this->base}/wallet-transactions")->assertForbidden();
+    $this->actingAs(User::factory()->create()->fresh())->getJson("{$this->base}/payments")->assertNotFound();
+});

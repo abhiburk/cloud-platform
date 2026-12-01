@@ -14,9 +14,109 @@ export interface Balance {
   credit: { limit: Money | null; used: Money | null; available: Money | null; over_limit: boolean } | null
 }
 
-export const billingApi = {
-  balance: async (org: string) => (await api.get<{ data: Balance }>(`/api/v1/organizations/${org}/billing/balance`)).data.data,
+/** An invoice as the portal shows it (CloudBill's figures, never recalculated). Drafts are never listed. */
+export interface Invoice {
+  id: string
+  number: string | null
+  status: 'open' | 'paid' | 'void' | 'uncollectible'
+  kind: string | null
+  currency: string
+  period: { start: string; end: string } | null
+  issue_date: string | null
+  due_date: string | null
+  paid_at: string | null
+  subtotal: Money
+  discount_total: Money
+  tax_total: Money
+  total: Money
+  prepaid_settled: Money
+  amount_paid: Money
+  amount_credited: Money
+  amount_due: Money
 }
+
+export interface InvoiceDetail extends Invoice {
+  lines: { description: string; type: string | null; period: { start: string; end: string } | null; quantity: string | null; unit_amount: string | null; amount: string; discount: string; tax: string; total: string; taxes: { name: string; amount: string }[] }[]
+  taxes: { name: string; taxable: string; amount: string }[]
+  tax_status: string | null
+  seller: { legal_name?: string; trade_name?: string | null; address_line1?: string; city?: string; country_code?: string; tax_id?: string | null } | null
+  buyer: { legal_name?: string; email?: string; tax_id?: string | null; address?: { line1?: string; city?: string; postal_code?: string | null; country_code?: string } } | null
+  credit_notes: { id: string; number: string | null; reason: string | null; total: string | null; issued_at: string | null }[]
+}
+
+export interface BillingOverview {
+  balance: Balance
+  /** Prepaid only: charges since the last invoice (estimated) and how much the wallet has paid of them. */
+  accruing: { estimated: Money; charged: Money } | null
+  due: { count: number; amount: Money }
+  recent_invoices: Invoice[]
+}
+
+export interface Payment {
+  id: string
+  status: string
+  purpose: string | null
+  method: string | null
+  amount: Money
+  refunded: Money
+  unallocated: Money
+  reference: string | null
+  failure: string | null
+  paid_at: string | null
+  applied_to: { kind: 'invoice' | 'wallet' | 'debit_note'; invoice_id: string | null; invoice_number: string | null; amount: Money }[]
+}
+
+export interface WalletTransaction {
+  id: string
+  type: string
+  amount: Money
+  balance_after: Money
+  description: string | null
+  occurred_at: string
+  reverses: string | null
+}
+
+/** Plain words for CloudBill's wallet movements. */
+export const walletTypeText: Record<string, string> = {
+  top_up: 'Funds added', charge: 'Usage charged', charge_release: 'Charge given back', debit: 'Paid an invoice', capture: 'Held amount charged',
+  refund: 'Refunded to you', adjustment_credit: 'Credit added', adjustment_debit: 'Adjustment', reversal: 'Reversed',
+}
+
+/** Plain words for payment methods and statuses. */
+export const methodText: Record<string, string> = { gateway: 'Online', card: 'Card', upi: 'UPI', netbanking: 'Netbanking', bank_transfer: 'Bank transfer', wallet: 'Wallet', cash: 'Cash', cheque: 'Cheque' }
+
+const org$ = (org: string) => `/api/v1/organizations/${org}`
+
+export const billingApi = {
+  balance: async (org: string) => (await api.get<{ data: Balance }>(`${org$(org)}/billing/balance`)).data.data,
+  overview: async (org: string) => (await api.get<{ data: BillingOverview }>(`${org$(org)}/billing/overview`)).data.data,
+  invoices: async (org: string, status: string | null, cursor: string | null) =>
+    (await api.get<{ data: Invoice[]; next_cursor: string | null }>(`${org$(org)}/invoices`, { params: { status: status || undefined, cursor: cursor || undefined } })).data,
+  payments: async (org: string, cursor: string | null) =>
+    (await api.get<{ data: Payment[]; next_cursor: string | null }>(`${org$(org)}/payments`, { params: { cursor: cursor || undefined } })).data,
+  walletTransactions: async (org: string, cursor: string | null) =>
+    (await api.get<{ data: WalletTransaction[]; next_cursor: string | null }>(`${org$(org)}/wallet-transactions`, { params: { cursor: cursor || undefined } })).data,
+  invoice: async (org: string, id: string) => (await api.get<{ data: InvoiceDetail }>(`${org$(org)}/invoices/${id}`)).data.data,
+  payLink: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${org$(org)}/invoices/${id}/payment-link`)).data.data,
+  /** Saves the PDF (fetched with the session, so it never needs a token in a URL). */
+  downloadPdf: async (org: string, id: string, filename: string, creditNote?: string) => {
+    const blob = (await api.get<Blob>(`${org$(org)}/invoices/${id}/pdf`, { params: { credit_note: creditNote }, responseType: 'blob' })).data
+    const url = URL.createObjectURL(blob)
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${filename.replace(/[^\w.-]+/g, '-')}.pdf` })
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  },
+}
+
+/** 1 Nov – 30 Nov 2026 (period end is exclusive in CloudBill, so the last day shown is the day before). */
+export function periodText(p: { start: string; end: string } | null): string {
+  if (!p) return '—'
+  const day = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  const end = new Date(new Date(p.end).getTime() - 1)
+  return `${day(new Date(p.start))} – ${day(end)} ${end.getFullYear()}`
+}
+
+export const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
 /** The balance, shared by the dashboard, the top bar and Add funds (one request, one cache entry per organization). */
 export function useBalance(org: Ref<string | undefined>, enabled: Ref<boolean>) {

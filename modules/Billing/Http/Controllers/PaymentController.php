@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Billing\Http\Controllers;
+
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Modules\Billing\Application\Payments;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Organizations\Domain\Organization;
+use Modules\Organizations\Domain\Permission;
+use Modules\Organizations\Http\Membership;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+
+/** Payments and wallet history (`billing.view`). */
+final readonly class PaymentController
+{
+    public function __construct(private Payments $payments) {}
+
+    /** Newest first, 25 a page; `cursor` from `next_cursor`. */
+    public function index(Request $request, Organization $organization): JsonResponse
+    {
+        $page = $this->payments->list($this->profile($request, $organization), $this->cursor($request));
+
+        return new JsonResponse(['data' => $page['data'], 'next_cursor' => $page['next_cursor']]);
+    }
+
+    /** Every wallet movement (top-ups, hourly charges, give-backs, refunds, adjustments), newest first, with the balance after it. */
+    public function walletTransactions(Request $request, Organization $organization): JsonResponse
+    {
+        $page = $this->payments->walletHistory($this->profile($request, $organization), $this->cursor($request));
+
+        return new JsonResponse(['data' => $page['data'], 'next_cursor' => $page['next_cursor']]);
+    }
+
+    private function cursor(Request $request): ?string
+    {
+        $request->validate(['cursor' => ['nullable', 'string', 'max:512']]);
+
+        return $request->string('cursor')->toString() ?: null;
+    }
+
+    private function profile(Request $request, Organization $organization): BillingProfile
+    {
+        if (! Membership::of($request, $organization)->can(Permission::ViewBilling)) {
+            throw new AccessDeniedHttpException('Your role in this organization cannot do that.');
+        }
+        $profile = BillingProfile::for($organization);
+
+        return $profile->isSetUp() ? $profile : throw new ConflictHttpException('Set up billing details first.');
+    }
+}

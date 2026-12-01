@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\User;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Modules\Billing\CloudBill\CloudBillClient;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Organizations\Domain\Member;
+use Modules\Organizations\Domain\Organization;
+
+/* Billing overview and invoices (B1), read from a fake CloudBill. */
+
+function cbInvoice(string $id, string $status, string $account = 'ba_1', array $extra = []): array
+{
+    return ['id' => $id, 'number' => 'INV/26-27/'.substr($id, -4), 'status' => $status, 'kind' => 'periodic', 'billing_account_id' => $account, 'currency' => 'INR',
+        'period' => ['start' => '2026-11-01T00:00:00Z', 'end' => '2026-12-01T00:00:00Z'], 'issue_date' => '2026-12-01', 'due_date' => '2026-12-15', 'paid_at' => null,
+        'subtotal' => '1000.00', 'discount_total' => '0.00', 'tax_total' => '180.00', 'total' => '1180.00', 'prepaid_settled_total' => '0.00', 'amount_paid' => '0.00',
+        'amount_credited' => '0.00', 'amount_due' => $status === 'open' ? '1180.00' : '0.00', 'tax_status' => 'calculated', 'tax_notes' => [],
+        'items' => [['description' => 'web-01: compute.vm.starter (hourly)', 'line_type' => 'usage', 'quantity' => '730', 'unit_amount' => '1.37', 'amount' => '1000.00',
+            'discount_amount' => '0.00', 'tax_amount' => '180.00', 'total' => '1180.00', 'period' => null, 'taxes' => [
+                ['tax_type' => 'gst', 'rate_name' => 'CGST 9%', 'rate' => '0.09', 'taxable_amount' => '1000.00', 'tax_amount' => '90.00'],
+                ['tax_type' => 'gst', 'rate_name' => 'SGST 9%', 'rate' => '0.09', 'taxable_amount' => '1000.00', 'tax_amount' => '90.00']]]],
+        'seller' => ['legal_name' => 'Jeev Cloud Pvt Ltd'], 'buyer' => ['legal_name' => 'Globex Technologies Pvt Ltd'], ...$extra];
+}
+
+beforeEach(function (): void {
+    config(['cloudbill.key' => 'cbk_test_key']);
+    app()->forgetInstance(CloudBillClient::class);
+    $this->sent = [];
+    $this->invoices = [
+        'inv_0003' => cbInvoice('00000000-0000-7000-8000-000000000003', 'open'),
+        'inv_0002' => cbInvoice('00000000-0000-7000-8000-000000000002', 'draft'),
+        'inv_0001' => cbInvoice('00000000-0000-7000-8000-000000000001', 'paid', extra: ['paid_at' => '2026-11-02T10:00:00Z']),
+        // Another customer's: a filter CloudBill ignored must never leak it.
+        'inv_9999' => cbInvoice('00000000-0000-7000-8000-000000009999', 'open', 'ba_other'),
+    ];
+    $money = fn (string $a) => ['amount' => $a, 'currency' => 'INR'];
+    Http::fake(function (Request $request) use ($money) {
+        $this->sent[] = $request;
+        $path = (string) parse_url($request->url(), PHP_URL_PATH);
+        $byId = collect($this->invoices)->keyBy('id');
+
+        return match (true) {
+            str_ends_with($path, '/api/v1/invoices') => Http::response(['data' => array_values(array_filter($this->invoices,
+                fn (array $i) => ! isset($request['status']) || $i['status'] === $request['status'])), 'meta' => ['has_more' => false, 'next_cursor' => null]]),
+            preg_match('#/invoices/([0-9a-f-]{36})/pdf$#', $path, $m) === 1 => Http::response('%PDF-1.7 invoice '.$m[1], 200, ['Content-Type' => 'application/pdf']),
+            preg_match('#/credit-notes/([^/]+)/pdf$#', $path) === 1 => Http::response('%PDF-1.7 credit note', 200, ['Content-Type' => 'application/pdf']),
+            preg_match('#/invoices/([0-9a-f-]{36})/payment-link$#', $path, $m) === 1 => Http::response(['data' => ['url' => "https://cloud-bill.test/pay/{$m[1]}", 'expires_at' => '2026-12-15T00:00:00Z']], 201),
+            preg_match('#/invoices/([0-9a-f-]{36})$#', $path, $m) === 1 => $byId->has($m[1]) ? Http::response(['data' => $byId[$m[1]]]) : Http::response(['code' => 'not_found'], 404),
+            str_ends_with($path, '/credit-notes/cn_1') => Http::response(['data' => ['id' => 'cn_1', 'invoice_id' => '00000000-0000-7000-8000-000000000003', 'billing_account_id' => 'ba_1']]),
+            str_ends_with($path, '/credit-notes') => Http::response(['data' => [['id' => 'cn_1', 'number' => 'CN/26-27/0001', 'reason' => 'usage_correction', 'total' => '118.00', 'billing_account_id' => 'ba_1'],
+                ['id' => 'cn_x', 'number' => 'CN-OTHER', 'billing_account_id' => 'ba_other']]]),
+            str_ends_with($path, '/prepaid-accruals') => Http::response(['data' => [['billing_account_id' => 'ba_1', 'estimated' => $money('412.30'), 'charged' => $money('400.00')],
+                ['billing_account_id' => 'ba_1', 'estimated' => $money('87.70'), 'charged' => $money('87.70')]]]),
+            str_ends_with($path, '/billing-accounts/ba_1/credit') => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'over_limit' => false,
+                'wallet' => ['cash' => $money('2000.00'), 'reserved' => $money('0.00'), 'available' => $money('2000.00')]]]),
+            str_ends_with($path, '/billing-accounts/ba_1/wallet') => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
+            str_ends_with($path, '/settings') => Http::response(['data' => ['settings' => []]]),
+            str_ends_with($path, '/billing-setup/options') => Http::response(['data' => ['countries' => [], 'payment_models' => ['prepaid']]]),
+            str_ends_with($path, '/pricing/currencies') => Http::response(['data' => [['currency' => 'INR', 'status' => 'active']]]),
+            default => Http::response(['code' => 'not_found'], 404),
+        };
+    });
+    $this->owner = User::factory()->create()->fresh();
+    $this->org = $this->actingAs($this->owner)->postJson('/api/v1/organizations', ['name' => 'Globex Technologies'])->json('data.id');
+    BillingProfile::for(Organization::query()->findOrFail($this->org))->forceFill(['cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1',
+        'currency' => 'INR', 'payment_model' => 'prepaid'])->save();
+    $this->base = "/api/v1/organizations/{$this->org}";
+});
+
+it('lists the account\'s invoices newest first, never drafts or another account\'s', function (): void {
+    $list = $this->getJson("{$this->base}/invoices")->assertOk()->json('data');
+    expect(array_column($list, 'id'))->toBe(['00000000-0000-7000-8000-000000000003', '00000000-0000-7000-8000-000000000001'])
+        ->and($list[0]['amount_due'])->toBe(['amount' => '1180.00', 'currency' => 'INR']);
+    $call = collect($this->sent)->first(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/invoices'));
+    expect($call['billing_account_id'])->toBe('ba_1')->and($call['sort'])->toBe('-id');
+    $this->getJson("{$this->base}/invoices?status=open")->assertJsonCount(1, 'data');
+    $this->getJson("{$this->base}/invoices?status=draft")->assertUnprocessable();
+});
+
+it('shows one invoice with its lines, a tax summary and credit notes; others\' and drafts are not found', function (): void {
+    $invoice = $this->getJson("{$this->base}/invoices/00000000-0000-7000-8000-000000000003")->assertOk()->json('data');
+    expect($invoice['lines'][0])->toMatchArray(['description' => 'web-01: compute.vm.starter (hourly)', 'amount' => '1000.00', 'total' => '1180.00'])
+        ->and($invoice['taxes'])->toBe([['name' => 'CGST 9%', 'taxable' => '1000.00', 'amount' => '90.00'], ['name' => 'SGST 9%', 'taxable' => '1000.00', 'amount' => '90.00']])
+        ->and($invoice['credit_notes'])->toHaveCount(1)->and($invoice['credit_notes'][0]['number'])->toBe('CN/26-27/0001');
+    $this->getJson("{$this->base}/invoices/00000000-0000-7000-8000-000000009999")->assertNotFound();   // another account's
+    $this->getJson("{$this->base}/invoices/00000000-0000-7000-8000-000000000002")->assertNotFound();   // draft
+    $this->getJson("{$this->base}/invoices/00000000-0000-7000-8000-000000000404")->assertNotFound();
+    $this->get("{$this->base}/invoices/00000000-0000-7000-8000-000000009999/pdf")->assertNotFound();
+});
+
+it('downloads the PDF and opens a pay link only for what is due', function (): void {
+    $pdf = $this->get("{$this->base}/invoices/00000000-0000-7000-8000-000000000003/pdf")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    expect($pdf->getContent())->toStartWith('%PDF');
+    $this->get("{$this->base}/invoices/00000000-0000-7000-8000-000000000003/pdf?credit_note=00000000-0000-7000-8000-00000000cccc")->assertNotFound();
+
+    $this->postJson("{$this->base}/invoices/00000000-0000-7000-8000-000000000003/payment-link")->assertCreated()
+        ->assertJsonPath('data.url', 'https://cloud-bill.test/pay/00000000-0000-7000-8000-000000000003');
+    expect(collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/payment-link'))->header('Idempotency-Key')[0])->toStartWith('pay-link:');
+    $this->postJson("{$this->base}/invoices/00000000-0000-7000-8000-000000000001/payment-link")->assertConflict();   // paid
+});
+
+it('sums the overview from CloudBill: balance, prepaid charges so far and what is due', function (): void {
+    $data = $this->getJson("{$this->base}/billing/overview")->assertOk()->json('data');
+    expect($data['accruing'])->toBe(['estimated' => ['amount' => '500.00', 'currency' => 'INR'], 'charged' => ['amount' => '487.70', 'currency' => 'INR']])
+        ->and($data['due'])->toBe(['count' => 1, 'amount' => ['amount' => '1180.00', 'currency' => 'INR']])
+        ->and($data['recent_invoices'])->toHaveCount(2)->and($data['balance']['wallet']['available']['amount'])->toBe('2000.00');
+});
+
+it('keeps billing to members with billing access; paying needs billing.manage', function (): void {
+    $member = User::factory()->create()->fresh();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $this->actingAs($member)->getJson("{$this->base}/invoices")->assertForbidden();
+    $this->actingAs($member)->getJson("{$this->base}/billing/overview")->assertForbidden();
+    $this->actingAs($member)->get("{$this->base}/invoices/00000000-0000-7000-8000-000000000003/pdf")->assertForbidden();
+
+    $stranger = User::factory()->create()->fresh();
+    $this->actingAs($stranger)->getJson("{$this->base}/invoices")->assertStatus(404);
+});

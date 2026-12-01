@@ -70,6 +70,22 @@ final readonly class CloudBillClient
         return $this->send('PUT', $path, $body, null);
     }
 
+    /** A document's raw bytes (invoice and credit note PDFs). Safe to repeat, so retried like a GET. */
+    public function download(string $path): string
+    {
+        if (! $this->isConfigured()) {
+            throw new CloudBillException(0, 'not_configured', 'No CloudBill API key is configured (CLOUDBILL_API_KEY).');
+        }
+        try {
+            $response = $this->http->withToken((string) $this->apiKey)->accept('application/pdf')->timeout($this->timeoutSeconds * 2)
+                ->retry(max(1, $this->attempts), 200, throw: false)->get($this->baseUrl.'/api/v1/'.ltrim($path, '/'));
+        } catch (ConnectionException $exception) {
+            throw new CloudBillException(0, 'unreachable', 'CloudBill could not be reached: '.$exception->getMessage());
+        }
+
+        return $response->successful() ? $response->body() : throw $this->error($response, $this->retryAfter($response));
+    }
+
     /** @return array<string, mixed> */
     public function delete(string $path): array
     {

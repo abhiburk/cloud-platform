@@ -1,0 +1,86 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Billing\Http\Controllers;
+
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Modules\Billing\Application\Accruals;
+use Modules\Billing\Application\Balance;
+use Modules\Billing\Application\Invoices;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Organizations\Domain\Organization;
+use Modules\Organizations\Domain\Permission;
+use Modules\Organizations\Http\Membership;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+
+/** Billing overview and invoices. Seeing needs `billing.view`; paying needs `billing.manage`. */
+final readonly class InvoiceController
+{
+    public function __construct(private Invoices $invoices, private Balance $balance, private Accruals $accruals) {}
+
+    /** Balance or credit, prepaid charges since the last invoice, what is due, and the latest invoices. */
+    public function overview(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+        $profile = $this->profile($organization);
+
+        return new JsonResponse(['data' => ['object' => 'billing_overview', 'balance' => $this->balance->of($profile),
+            'accruing' => $profile->payment_model === 'prepaid' ? $this->accruals->of($profile) : null,
+            'due' => $this->invoices->due($profile), 'recent_invoices' => $this->invoices->list($profile, null, null, 5)['data']]]);
+    }
+
+    /** Newest first, 25 a page; `status` = open, paid, void or uncollectible; `cursor` from `next_cursor`. */
+    public function index(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+        $request->validate(['status' => ['nullable', 'in:open,paid,void,uncollectible'], 'cursor' => ['nullable', 'string', 'max:512']]);
+        $page = $this->invoices->list($this->profile($organization), $request->string('status')->toString() ?: null, $request->string('cursor')->toString() ?: null);
+
+        return new JsonResponse(['data' => $page['data'], 'next_cursor' => $page['next_cursor']]);
+    }
+
+    public function show(Request $request, Organization $organization, string $invoice): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+
+        return new JsonResponse(['data' => $this->invoices->show($this->profile($organization), $invoice)]);
+    }
+
+    /** The invoice as a PDF (or one of its credit notes, `?credit_note=`). */
+    public function pdf(Request $request, Organization $organization, string $invoice): Response
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+        $request->validate(['credit_note' => ['nullable', 'uuid']]);
+        $note = $request->string('credit_note')->toString() ?: null;
+        $pdf = $this->invoices->pdf($this->profile($organization), $invoice, $note);
+
+        return new Response($pdf, 200, ['Content-Type' => 'application/pdf', 'Cache-Control' => 'private, no-store',
+            'Content-Disposition' => 'attachment; filename="'.($note === null ? 'invoice' : 'credit-note').'-'.substr($note ?? $invoice, 0, 8).'.pdf"']);
+    }
+
+    /** A CloudBill hosted page to pay what is due on an open invoice. */
+    public function paymentLink(Request $request, Organization $organization, string $invoice): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBilling);
+
+        return new JsonResponse(['data' => ['object' => 'invoice_payment_link', ...$this->invoices->paymentLink($this->profile($organization), $invoice)]], 201);
+    }
+
+    private function profile(Organization $organization): BillingProfile
+    {
+        $profile = BillingProfile::for($organization);
+
+        return $profile->isSetUp() ? $profile : throw new ConflictHttpException('Set up billing details first.');
+    }
+
+    private function authorize(Request $request, Organization $organization, Permission $permission): void
+    {
+        if (! Membership::of($request, $organization)->can($permission)) {
+            throw new AccessDeniedHttpException('Your role in this organization cannot do that.');
+        }
+    }
+}
