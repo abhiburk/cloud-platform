@@ -36,11 +36,12 @@
   --meter-3: #ca8a04;
   --meter-4: #16a34a;
 
+  /* Lines on white: dark enough to read (CPU, memory, network, disk, …). */
   --chart-1: #0f766e;
-  --chart-2: #5eead4;
-  --chart-3: #c4b5fd;
-  --chart-4: #fdba74;
-  --chart-5: #93c5fd;
+  --chart-2: #2563eb;
+  --chart-3: #7c3aed;
+  --chart-4: #c2410c;
+  --chart-5: #0369a1;
 
   /* The menu rail and the dark feature cards (balance, sign-in panel). */
   --sidebar: #0c3330;
@@ -88,10 +89,10 @@
   --meter-4: #4ade80;
 
   --chart-1: #2dd4bf;
-  --chart-2: #5eead4;
+  --chart-2: #60a5fa;
   --chart-3: #c4b5fd;
   --chart-4: #fdba74;
-  --chart-5: #93c5fd;
+  --chart-5: #7dd3fc;
 
   --sidebar: #071a17;
   --sidebar-foreground: #b9ddd6;

@@ -12,7 +12,11 @@ in the portal's own style.
 - **Side panel** (the same on every tab): the image's icon, name, status (and, when stopped, that it is still charged);
   SSH command, public and private IP (label over value, each copyable); Region (flag) and Image (icon); size, boot disk, network, project, SSH key, ID,
   created; price and spend since the last invoice.
-- **Tabs**, each with its own address (`/virtual-machines/:id/:tab`): Disks (default), Networking, Billing, Activity.
+- **Tabs**, each with its own address (`/virtual-machines/:id/:tab`): Metrics (default), Disks, Networking, Billing,
+  Activity. **Billing** lists every part with its price and spend since the last invoice: the machine, its public IPv4,
+  its licence, the boot disk and each volume, and a total (added as exact decimals, `lib/money.ts`).
+- Side panel parts are titled alike (Connect, Usage now, Details, Cost); toolbar buttons look like the cards (white face, the usual border) so
+  they stand out on the page background. Chart colours come from the theme (`--chart-1…5`, dark enough on white).
 
 ## Part 1 as built
 

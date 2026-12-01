@@ -17,9 +17,9 @@ const bars = computed(() => {
   const l = data.value?.latest
   if (!l || props.machine.status !== 'running') return []
   return [
-    { label: 'CPU', value: `${l.cpu_percent.toFixed(0)}%`, pct: l.cpu_percent, color: 'var(--chart-2)' },
-    { label: 'Memory', value: `${gb(l.memory_used_mb)} / ${gb(l.memory_total_mb)} GB`, pct: (l.memory_used_mb / l.memory_total_mb) * 100, color: 'var(--chart-3)' },
-    ...(l.boot_disk_used_gb === null ? [] : [{ label: 'Boot disk', value: `${l.boot_disk_used_gb.toFixed(1)} / ${l.boot_disk_gb} GB`, pct: (l.boot_disk_used_gb / l.boot_disk_gb) * 100, color: 'var(--chart-1)' }]),
+    { label: 'CPU', value: `${l.cpu_percent.toFixed(0)}%`, pct: l.cpu_percent, color: 'var(--chart-1)' },
+    { label: 'Memory', value: `${gb(l.memory_used_mb)} / ${gb(l.memory_total_mb)} GB`, pct: (l.memory_used_mb / l.memory_total_mb) * 100, color: 'var(--chart-2)' },
+    ...(l.boot_disk_used_gb === null ? [] : [{ label: 'Boot disk', value: `${l.boot_disk_used_gb.toFixed(1)} / ${l.boot_disk_gb} GB`, pct: (l.boot_disk_used_gb / l.boot_disk_gb) * 100, color: 'var(--chart-4)' }]),
   ]
 })
 </script>
