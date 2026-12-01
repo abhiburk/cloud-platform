@@ -16,6 +16,7 @@ export interface Catalog {
   images: { name: string; os_family: string; min_disk_gb: number; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
   sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; prices: CyclePrices; price: Price }[]
   extras: { code: string; name: string; description: string | null; per: 'machine' | 'vcpu'; prices: CyclePrices }[]
+  network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices }[]
 }
 
 export interface Estimate { billing_cycle: BillingCycle; period: string; hours: number | null; total: Money | null; wallet_covers: boolean | null }
@@ -35,6 +36,7 @@ export interface Machine {
   region: { id: string; code: string; name: string; location: string | null }
   image: { id: string; name: string; os_family: string }
   size: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number }
+  network: { id: string; name: string; cidr: string } | null
   billing_cycle: BillingCycle
   billing_change_pending: boolean
   licence_name: string | null
@@ -62,7 +64,7 @@ export const computeApi = {
   changeBilling: async (org: string, id: string, cycle: BillingCycle) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle })).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
-  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle }) =>
+  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; network_id?: string | null; region_id?: string }) =>
     (await api.post<{ data: Estimate }>(`${base(org)}/virtual-machines/estimate`, body)).data.data,
   sshKeys: async (org: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`)).data.data,
   addSshKey: async (org: string, name: string, publicKey: string) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey })).data.data,
@@ -75,14 +77,14 @@ export const memory = (mb: number) => `${Number.isInteger(mb / 1024) ? mb / 1024
 const statusWords: Record<string, string> = {
   provisioning: 'Creating', creating: 'Creating', running: 'Running', starting: 'Starting', stopping: 'Stopping', stopped: 'Stopped',
   rebooting: 'Rebooting', destroying: 'Destroying', destroyed: 'Destroyed', failed: 'Failed', available: 'Available', attaching: 'Attaching',
-  attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted',
+  attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted', implemented: 'Active', allocated: 'Not in use',
 }
 export const statusText = (status: string) => statusWords[status] ?? status
 
 /** Badge colours (theme tokens only): working, idle, gone, broken; anything in progress is amber. */
 export const statusTone = (status: string) => ({
-  running: 'bg-success text-success-foreground', attached: 'bg-success text-success-foreground',
-  stopped: 'bg-secondary text-secondary-foreground', available: 'bg-secondary text-secondary-foreground',
+  running: 'bg-success text-success-foreground', attached: 'bg-success text-success-foreground', implemented: 'bg-success text-success-foreground',
+  stopped: 'bg-secondary text-secondary-foreground', available: 'bg-secondary text-secondary-foreground', allocated: 'bg-secondary text-secondary-foreground',
   destroyed: 'bg-muted text-muted-foreground', deleted: 'bg-muted text-muted-foreground',
   failed: 'bg-destructive/10 text-destructive',
 }[status] ?? 'bg-warning text-warning-foreground')
@@ -116,4 +118,40 @@ export const storageApi = {
   destroy: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}`)).data.data,
   estimate: async (org: string, sizeGb: number, cycle: BillingCycle) =>
     (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle })).data.data,
+}
+
+/** An isolated guest network (Network). */
+export interface Network {
+  id: string
+  name: string
+  status: 'allocated' | 'implemented' | 'deleting' | 'deleted'
+  busy: boolean
+  failure_message: string | null
+  region: { id: string; code: string; name: string }
+  offering: { id: string; name: string; services: string[]; egress_default_allow: boolean }
+  cidr: string
+  gateway: string
+  dns: string
+  source_nat_ip: string | null
+  billing_cycle: BillingCycle
+  price: Price | null
+  machine_count: number | null
+  created_at: string
+  implemented_at: string | null
+  machines?: { id: string; name: string; status: string; busy: boolean; private_ip: string | null; public_ip: string | null; image: string; size: string }[]
+}
+
+export const networkApi = {
+  networks: async (org: string, region?: string) =>
+    (await api.get<{ data: Network[]; limits: { max_networks: number; networks: number } }>(`${base(org)}/networks${region ? `?region_id=${region}` : ''}`)).data,
+  network: async (org: string, id: string) => (await api.get<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
+  create: async (org: string, body: unknown) => (await api.post<{ data: Network }>(`${base(org)}/networks`, body)).data.data,
+  destroy: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
+  estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle) =>
+    (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle })).data.data,
+}
+
+/** Friendly names for CloudStack's network services. */
+export const serviceLabel: Record<string, string> = {
+  Dhcp: 'DHCP', Dns: 'DNS', SourceNat: 'Outbound NAT', StaticNat: 'Static NAT', PortForwarding: 'Port forwarding', Firewall: 'Firewall', Lb: 'Load balancer', Vpn: 'VPN',
 }

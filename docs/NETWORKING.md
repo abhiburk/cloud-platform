@@ -1,0 +1,143 @@
+# Networking (plan approved 2026-12-01; N1 built)
+
+Networking modelled on Apache CloudStack's **advanced zone** with **isolated guest networks**, the model most public
+clouds built on CloudStack use. The simulated CloudStack implements the same objects and rules, so the real adapter
+later only swaps the provider. Screens: canvas page "Networking" (https://claude.ai/artifact/3dC99RNbeZoV3Lt8rjHzHb).
+
+## 1. CloudStack's model, and what we show
+
+| CloudStack | What it is | In the portal |
+|---|---|---|
+| Zone | A data centre | Region (exists) |
+| Network offering | A template for networks: which services (DHCP, DNS, Source NAT, Static NAT, Port forwarding, Firewall, Load balancer, VPN, User data), the provider (Virtual Router), default egress policy, bandwidth limit | Staff curate them like sizes (admin → Catalog → Network offerings), each with a CloudBill price; customers see 1–3 choices ("Standard network") |
+| Isolated guest network | An account's private L3 network (CIDR, e.g. 10.1.1.0/24), served by a **virtual router (VR)** that gives DHCP/DNS and NATs to the internet | **Networks** page: create, view, delete |
+| Network states | Allocated (no machines yet, nothing running) → Implemented (VR running, source NAT IP held) → Shutdown | Status badge; billing follows Implemented |
+| Source NAT IP | The network's first public IP, acquired when it is implemented; all machines go out through it | Shown on the network ("Outbound address"), part of the network's price |
+| Public IP address | Acquired **on a network** (`associateIpAddress networkid`), released when not used | Network → Public IPs: Acquire IP, Release |
+| Static NAT | One public IP ↔ one machine, all ports (subject to firewall) | Public IP → "Point at a machine" |
+| Port forwarding rule | Public IP:port(range) → machine:port(range), TCP/UDP; several machines can share one IP | Public IP → Port forwarding table |
+| Firewall rule (ingress) | Allows traffic to a public IP: protocol, port range, source CIDRs. **Everything is blocked until allowed** | Public IP → Firewall table |
+| Egress rule | Outbound from the network, against the offering's default (allow or deny) | Network → Outbound rules |
+| Load balancer rule | Public IP:port → several machines, algorithm (round robin / least connections / source) | Later slice (N3) |
+| VPC (tiers, ACLs), Site-to-site VPN, Remote access VPN, Shared networks | | Later; not in this plan |
+| NIC | A machine's interface on a network (private IP from the CIDR); a machine has one per network | Machine → Networking: NICs |
+
+A machine is always created **in a network** (CloudStack requires it in an advanced zone). It gets a private IP from
+the network's CIDR; it reaches the internet through the network's source NAT; it is reached from the internet only
+through a public IP (static NAT or port forwarding) **and** a firewall rule allowing it.
+
+## 2. Customer flows
+
+**First machine in a region:** the create-machine page has a **Network** section. Without a network in that region,
+it offers "A new network, *default-mum-1*" (preselected, standard offering, 10.1.1.0/24) — created with the
+machine, so beginners never see a separate step. With networks, they pick one (or "New network…").
+
+**Reachable from the internet (replaces today's "Public IPv4 address" switch):** in the same section,
+"Give it a public IP" (on by default). On creation the portal acquires an IP on the network, enables static NAT to
+the machine and opens the sign-in port in the firewall (**SSH 22** for Linux, **RDP 3389** for Windows) from
+"anywhere", with a choice of "only my current IP". Everything else stays closed until the customer adds rules.
+
+**Networks page:** list (cards like machines: name, region, CIDR, offering, state, machines, public IPs, outbound
+address). **Create network:** region, offering (cards with what it includes), name, CIDR (advanced, defaults
+10.1.1.0/24; any RFC 1918 /16–/28), billing switch in the summary. **Delete:** only with no machines on it; its
+public IPs are released.
+
+**Network detail** (tabs, like CloudStack's network page):
+- **Overview:** state, offering, CIDR, gateway, DNS, outbound (source NAT) address, egress default, price.
+- **Machines:** NICs on this network (machine, private IP, status).
+- **Public IPs:** Acquire IP; per IP: what it does (Outbound / Static NAT → machine / Port forwarding / Free), firewall rules count, price; Release.
+- **Outbound rules:** egress rules (when the offering's default is "deny all", or to block specific traffic).
+
+**Public IP detail** (drawer or page `/networks/{network}/public-ips/{ip}`):
+- **Static NAT:** enable to one machine on the network / disable. (Not with port forwarding on the same IP — CloudStack's rule.)
+- **Firewall:** rules (protocol TCP/UDP/ICMP, start–end port, source CIDRs); add / delete.
+- **Port forwarding:** rules (protocol, public ports → machine, private ports); add / delete. (Not on a static NAT IP or the source NAT IP's reserved ports.)
+
+**Machine detail → Networking card:** NICs (network, private IP), public IPs pointing at it (static NAT / forwarded
+ports) with quick "Open a port", and its network's outbound address.
+
+All destructive or traffic-changing actions confirm first (release IP, delete network, delete rule, disable static NAT).
+
+## 3. Billing (CloudBill)
+
+Following CloudStack's usage types (network offering, IP address), priced by CloudBill like everything else:
+
+| What | CloudBill resource | Price (sample) | Billed |
+|---|---|---|---|
+| Network (VR + source NAT IP) | `network.network`, offering per network offering | hourly / monthly / yearly | while **Implemented** (from first machine until deleted or shut down), the CloudStack meaning of a running network |
+| Extra public IP | `network.ip_address` (per IP record) | ₹0.41/h or ₹300/month (today's IPv4 prices) | from acquire until release, used or not |
+| Firewall, port forwarding, static NAT, egress rules | — | free | — |
+| Bandwidth (bytes out) | usage, later (metering slice) | per GB | later |
+
+The machine's own IPv4 option goes away: a machine's address is a network public IP (billed as above). Existing local
+test machines keep their registered IPv4 until destroyed.
+
+## 4. Rules the simulator enforces (as CloudStack does)
+
+- Network CIDR: private (RFC 1918), /16–/28, no overlap with the account's other networks in the zone; gateway = first
+  host; the VR takes the gateway; machines get the next free addresses.
+- Implemented on the first machine deploy (VR started, source NAT IP acquired); stays implemented while machines exist;
+  delete only with no machines (expunges VR, releases all IPs).
+- Public IPs only on an implemented network; the source NAT IP cannot be released or static-NATed.
+- Static NAT: one machine per IP, the machine must be on that network; no port forwarding on a static NAT IP.
+- Port forwarding: public port ranges may not overlap on one IP; private ports any; target machine on that network.
+- Firewall: rules per public IP; ingress denied unless a rule allows it; CIDR list valid.
+- Every change is an async job (VR reprogramming), with failure injection for error screens.
+
+## 5. API (Laravel resource routes)
+
+```
+GET|POST   /organizations/{org}/networks                       index | store
+GET|DELETE /organizations/{org}/networks/{network}             show | destroy
+GET|POST   /organizations/{org}/networks/{network}/public-ips  index | store (acquire)
+GET|DELETE /organizations/{org}/public-ips/{public_ip}         show | destroy (release)          (shallow)
+POST|DELETE /organizations/{org}/public-ips/{public_ip}/static-nat   enable {virtual_machine_id} | disable
+GET|POST   /organizations/{org}/public-ips/{public_ip}/firewall-rules
+DELETE     /organizations/{org}/firewall-rules/{firewall_rule}
+GET|POST   /organizations/{org}/public-ips/{public_ip}/port-forwarding-rules
+DELETE     /organizations/{org}/port-forwarding-rules/{port_forwarding_rule}
+GET|POST   /organizations/{org}/networks/{network}/egress-rules
+DELETE     /organizations/{org}/egress-rules/{egress_rule}
+POST       /organizations/{org}/networks/estimate
+```
+Portal pages: `/networks`, `/networks/create`, `/networks/:network`, `/networks/:network/public-ips/:publicIp`.
+Create machine sends `network_id` (or `new_network`) and `public_ip: {enabled, allow: 'anywhere'|'my_ip'}`.
+
+## 6. Slices
+
+| Slice | Scope |
+|---|---|
+| **N1 Networks** ✓ | network offerings (catalog + admin), simulator networks/VR, create/list/detail/delete, machines created in a network (default network auto-created), network billing, cards/list view on every resource list. The machine's IPv4 switch stays until N2 |
+| **N2 Public IPs and firewall** | acquire/release, static NAT, firewall rules, the create-machine "public IP + open SSH/RDP" shortcut, IP billing, machine Networking card |
+| **N3 Port forwarding and egress** | port forwarding rules, egress rules, network detail tabs complete |
+| Later | load balancers, VPC with tiers and ACLs, VPN, shared networks, bandwidth metering, IPv6 |
+
+## 7. Decisions (my recommendation; confirm or change)
+
+1. **Isolated networks first** (not shared "direct" networks): matches the IP-on-network flow you described.
+2. **Default network** auto-created with the first machine in a region, so a first machine stays one page.
+3. **Network billed while implemented**, its outbound address included; extra IPs billed per IP; rules free.
+4. **Public IP + sign-in port opened by default** on new machines, closable; everything else closed (CloudStack's default-deny ingress).
+5. One network offering to start ("Standard": DHCP, DNS, Source NAT, Static NAT, Port forwarding, Firewall; egress allow-all), more added by staff.
+
+## 8. N1 as built
+
+- **Provider:** `CloudProvider::networkOfferings()`, `createNetwork()` (synchronous, Allocated), `network()`,
+  `deleteNetwork()` (async job; refused while machines are live). `deployVirtualMachine` takes the network: an
+  Allocated network is implemented then (source NAT IP), and the machine takes the next free address after the gateway.
+  CIDR rules live in `Modules\Infrastructure\Cidr` (private, /16–/28, overlap check).
+- **Catalog:** `catalog_network_offerings` synced from the provider; staff link each to CloudBill prices (an hourly usage
+  price on meter `network.network.hours` plus a fixed-term offering, like sizes) and enable it.
+- **Network module:** `networks` table (allocated → implemented → deleting → deleted, unique live name per organization),
+  `machines.network_id`, `compute_limits.max_networks` (default 5, `PLATFORM_MAX_NETWORKS`).
+  `Networks` service: create (limit, name, CIDR and wallet checks), `defaultFor()` (`default-<region>`, created with a
+  first machine), delete, refresh. `platform:networks:sync` every minute finishes CloudBill calls.
+- **Billing:** `network.network` registered when the network is implemented (first machine), at the cycle chosen when it
+  was created; terminated when deleted. A machine order that would implement a network includes the network's price in
+  its estimate and wallet check.
+- **API:** `GET|POST /networks`, `GET|DELETE /networks/{network}`, `POST /networks/estimate` (also suggests a free range).
+  Machine create and estimate take `network_id` (empty: the region's default network).
+- **Portal:** `/networks` (cards or list), `/networks/create`, `/networks/:network` (Overview, Machines); a Network section
+  on the create-machine page; the network on the machine page. Machines, volumes and networks remember the cards/list
+  choice per page in the browser.
+- **Existing machines** created before N1 have no network; they keep working and show none.

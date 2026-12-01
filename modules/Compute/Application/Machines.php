@@ -29,6 +29,9 @@ use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Network\Application\Networks;
+use Modules\Network\Domain\Network;
+use Modules\Network\Domain\NetworkStatus;
 use Modules\Organizations\Domain\Organization;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
@@ -45,10 +48,10 @@ use Throwable;
  */
 final readonly class Machines
 {
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks) {}
 
     /**
-     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string}  $input
+     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, network_id: string|null}  $input
      * @return array{0: Machine, 1: string|null} the machine, and the Windows Administrator password (shown once, never stored)
      */
     public function create(Organization $organization, User $user, array $input): array
@@ -63,15 +66,22 @@ final readonly class Machines
         }
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         [$price, $ipPrice, $licencePrice] = $this->references($size, $image, $input['public_ipv4'], $cycle, $profile);
+        // Every machine joins a network (CloudStack advanced zone): the one chosen, or the region's default one.
+        $network = $input['network_id'] === null ? null : (Network::query()->where('organization_id', $organization->id)->where('region_id', $region->id)
+            ->whereIn('status', ['allocated', 'implemented'])->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => 'Choose one of your networks in this region.']));
         $key = $input['ssh_key_id'] === null ? null : (SshKey::query()->where('organization_id', $organization->id)->find($input['ssh_key_id'])
             ?? throw ValidationException::withMessages(['ssh_key_id' => 'Choose one of your SSH keys.']));
         $windows = $image->os_family === 'windows';
         if ($key === null && ! $windows) {
             throw ValidationException::withMessages(['ssh_key_id' => 'Choose an SSH key: it is how you sign in to a Linux machine.']);
         }
-        $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        // A network this machine will implement (new, or never used) starts billing with it: part of the order.
+        $networkPrice = $network === null ? $this->networks->defaultPrice($organization, $region, $cycle)
+            : ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null);
+        $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice])), $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle);
 
-        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle): Machine {
+        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $network): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();
             $live = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', ['destroyed', 'failed'])->with('size')->get();
@@ -88,7 +98,7 @@ final readonly class Machines
             }
             $machine = Machine::query()->create([
                 'organization_id' => $organization->id, 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
-                'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'public_ipv4' => $input['public_ipv4'], 'billing_cycle' => $cycle->value,
+                'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'public_ipv4' => $input['public_ipv4'], 'billing_cycle' => $cycle->value, 'network_id' => $network->id,
                 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
                 'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice), 'licence_name' => $image->licence?->name,
                 'status' => MachineStatus::Provisioning, 'pending_operation' => 'deploy', 'created_by' => $user->id,
@@ -101,7 +111,7 @@ final readonly class Machines
         $password = $windows ? Str::password(20, symbols: false) : null;
         try {
             $job = $this->provider->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $image->provider_template_id,
-                $size->provider_offering_id, $key?->public_key, $machine->public_ipv4, $password));
+                $size->provider_offering_id, $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id));
             $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
             $machine->forceFill(['status' => MachineStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
@@ -118,13 +128,19 @@ final readonly class Machines
      *
      * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null}
      */
-    public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle): array
+    public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, ?Network $network = null, ?Region $region = null): array
     {
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         if ($profile === null || ! $profile->isSetUp()) {
             return ['total' => null, 'wallet_covers' => null];
         }
         $references = array_values(array_filter($this->references($size, $image, $publicIpv4, $cycle, $profile)));
+        // The network's price joins when this machine would implement it (a new default network, or one never used).
+        $networkPrice = $network !== null ? ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null)
+            : ($region === null ? null : $this->networks->defaultPrice($organization, $region, $cycle));
+        if ($networkPrice !== null) {
+            $references[] = $networkPrice;
+        }
         $total = $this->ordering->total($profile, $references);
 
         return ['total' => $total, 'wallet_covers' => $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total)];
@@ -266,6 +282,11 @@ final readonly class Machines
         $machine->forceFill($changes)->save();
         if ($operation === 'destroy' && $ok) {
             MachineDestroyed::dispatch($machine->id);
+        }
+        // The first machine implements its network (router, outbound address): bill the network from now.
+        $network = $operation === 'deploy' && $ok && $machine->network_id !== null ? Network::query()->whereKey($machine->network_id)->first() : null;
+        if ($network !== null) {
+            $this->networks->refresh($network);
         }
         $this->log($machine, $operation === 'deploy' ? 'create' : $operation, $ok ? 'succeeded' : 'failed', $ok ? null : $job->error);
 

@@ -8,10 +8,13 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Str;
+use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
+use Modules\Infrastructure\Contracts\Network;
+use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
@@ -61,11 +64,23 @@ final readonly class SimulatedCloudStack implements CloudProvider
             if ($template === null || ! $this->db->table('sim_compute_offerings')->where('id', $request->computeOfferingId)->exists()) {
                 throw new ProviderError('Unknown zone, template or compute offering.');
             }
+            $privateIp = $this->nextPrivateIp();
+            if ($request->networkId !== null) {
+                $network = $this->db->table('sim_networks')->where('id', $request->networkId)->lockForUpdate()->first();
+                if ($network === null || $network->zone_id !== $request->zoneId || $network->state === 'Destroyed') {
+                    throw new ProviderError('The network is not in this zone or no longer exists.');
+                }
+                // The first machine implements the network: its virtual router starts and takes the source NAT address.
+                if ($network->state === 'Allocated') {
+                    $this->db->table('sim_networks')->where('id', $network->id)->update(['state' => 'Implemented', 'source_nat_ip' => $this->freePublicIp($request->zoneId), 'updated_at' => $this->now()]);
+                }
+                $privateIp = $this->freeAddressIn($network->id, $network->cidr, $network->gateway);
+            }
             $id = (string) Str::uuid7();
             $this->db->table('sim_virtual_machines')->insert([
                 'id' => $id, 'name' => $request->name, 'state' => 'Starting', 'zone_id' => $request->zoneId, 'template_id' => $request->templateId,
-                'compute_offering_id' => $request->computeOfferingId, 'ssh_public_key' => $request->sshPublicKey,
-                'public_ip' => $request->publicIp ? $this->freePublicIp($request->zoneId) : null, 'private_ip' => $this->nextPrivateIp(),
+                'compute_offering_id' => $request->computeOfferingId, 'ssh_public_key' => $request->sshPublicKey, 'network_id' => $request->networkId,
+                'public_ip' => $request->publicIp ? $this->freePublicIp($request->zoneId) : null, 'private_ip' => $privateIp,
                 'created_at' => $this->now(), 'updated_at' => $this->now(),
             ]);
 
@@ -98,7 +113,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $this->settle($this->pendingJobIds($virtualMachineId));
         $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first();
 
-        return $vm === null ? null : new VirtualMachine($vm->id, $vm->name, $vm->state, $vm->zone_id, $vm->template_id, $vm->compute_offering_id, $vm->public_ip, $vm->private_ip);
+        return $vm === null ? null : new VirtualMachine($vm->id, $vm->name, $vm->state, $vm->zone_id, $vm->template_id, $vm->compute_offering_id, $vm->public_ip, $vm->private_ip, $vm->network_id);
     }
 
     public function job(string $jobId): AsyncJob
@@ -107,6 +122,51 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $job = $this->db->table('sim_async_jobs')->where('id', $jobId)->first() ?? throw new ProviderError("Unknown job {$jobId}.");
 
         return new AsyncJob($job->id, $job->operation, $job->status, $job->virtual_machine_id, $job->error, $job->resource_id);
+    }
+
+    public function networkOfferings(): array
+    {
+        return array_values($this->db->table('sim_network_offerings')->orderBy('name')->get()
+            ->map(static fn (stdClass $o): NetworkOffering => new NetworkOffering($o->id, $o->code, $o->name, $o->description, array_values((array) json_decode($o->services, true)), (bool) $o->egress_default_allow))->all());
+    }
+
+    public function createNetwork(string $name, string $zoneId, string $offeringId, string $cidr): Network
+    {
+        if (! $this->db->table('sim_zones')->where('id', $zoneId)->exists() || ! $this->db->table('sim_network_offerings')->where('id', $offeringId)->exists()) {
+            throw new ProviderError('Unknown zone or network offering.');
+        }
+        [$base, $bits] = Cidr::parse($cidr) ?? throw new ProviderError('The range must be a private network (10/8, 172.16/12 or 192.168/16) from /16 to /28.');
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_networks')->insert(['id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'name' => $name, 'cidr' => long2ip($base).'/'.$bits,
+            'gateway' => long2ip($base + 1), 'state' => 'Allocated', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->network($id) ?? throw new ProviderError('The network could not be created.');
+    }
+
+    public function network(string $networkId): ?Network
+    {
+        $this->settle($this->pendingJobIds($networkId, 'resource_id'));
+        $n = $this->db->table('sim_networks')->where('id', $networkId)->first();
+
+        return $n === null ? null : new Network($n->id, $n->name, $n->zone_id, $n->offering_id, $n->cidr, $n->gateway, $n->state, $n->source_nat_ip);
+    }
+
+    public function deleteNetwork(string $networkId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($networkId): AsyncJob {
+            $this->settle($this->pendingJobIds($networkId, 'resource_id'));
+            $network = $this->db->table('sim_networks')->where('id', $networkId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown network.');
+            if ($network->state === 'Destroyed') {
+                throw new ProviderError('The network is already deleted.');
+            }
+            $this->settle(array_values(array_map(strval(...), $this->db->table('sim_async_jobs')->where('status', 'pending')->whereIn('virtual_machine_id',
+                $this->db->table('sim_virtual_machines')->where('network_id', $networkId)->select('id'))->pluck('id')->all())));
+            if ($this->db->table('sim_virtual_machines')->where('network_id', $networkId)->where('state', '!=', 'Destroyed')->exists()) {
+                throw new ProviderError('The network still has machines. Destroy or move them first.');
+            }
+
+            return $this->startJob('delete_network', null, $networkId);
+        });
     }
 
     public function createVolume(string $name, string $zoneId, int $sizeGb): AsyncJob
@@ -252,10 +312,17 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
-    /** Applies a finished volume job. */
+    /** Applies a finished volume or network job. */
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if ($job->operation === 'delete_network') {
+            if (! $failed) {
+                $this->db->table('sim_networks')->where('id', $job->resource_id)->update(['state' => 'Destroyed', 'source_nat_ip' => null, 'updated_at' => $now]);
+            }
+
+            return;
+        }
         $volumes = $this->db->table('sim_volumes')->where('id', $job->resource_id);
         match ($job->operation) {
             'create_volume' => $volumes->update(['state' => $failed ? 'Error' : 'Ready', 'updated_at' => $now]),
@@ -276,13 +343,28 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function freePublicIp(string $zoneId): string
     {
         $prefix = (string) $this->db->table('sim_zones')->where('id', $zoneId)->value('public_ip_prefix');
-        $used = $this->db->table('sim_virtual_machines')->whereNotNull('public_ip')->where('public_ip', 'like', $prefix.'%')->pluck('public_ip')->all();
+        $used = [...$this->db->table('sim_virtual_machines')->whereNotNull('public_ip')->where('public_ip', 'like', $prefix.'%')->pluck('public_ip')->all(),
+            ...$this->db->table('sim_networks')->whereNotNull('source_nat_ip')->where('source_nat_ip', 'like', $prefix.'%')->pluck('source_nat_ip')->all()];
         for ($octet = 10; $octet <= 254; $octet++) {
             if (! in_array($prefix.$octet, $used, true)) {
                 return $prefix.$octet;
             }
         }
         throw new ProviderError('No public IPv4 addresses left in this zone.');
+    }
+
+    /** The next free host address in a network's range (the gateway, network and broadcast addresses excluded). */
+    private function freeAddressIn(string $networkId, string $cidr, string $gateway): string
+    {
+        [$base, $bits] = Cidr::parse($cidr) ?? throw new ProviderError('The network has an invalid range.');
+        $used = $this->db->table('sim_virtual_machines')->where('network_id', $networkId)->where('state', '!=', 'Destroyed')->pluck('private_ip')->all();
+        $used[] = $gateway;
+        for ($host = $base + 2, $last = $base + (1 << (32 - $bits)) - 2; $host <= $last; $host++) {
+            if (! in_array(long2ip($host), $used, true)) {
+                return long2ip($host);
+            }
+        }
+        throw new ProviderError('The network has no free addresses left.');
     }
 
     private function nextPrivateIp(): string

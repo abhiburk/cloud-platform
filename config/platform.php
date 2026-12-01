@@ -14,5 +14,6 @@ return [
         'max_machines' => (int) env('PLATFORM_MAX_MACHINES', 10),
         'max_vcpus' => (int) env('PLATFORM_MAX_VCPUS', 20),
         'max_volume_gb' => (int) env('PLATFORM_MAX_VOLUME_GB', 2000),
+        'max_networks' => (int) env('PLATFORM_MAX_NETWORKS', 5),
     ],
 ];

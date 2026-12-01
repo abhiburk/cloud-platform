@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $max_machines
  * @property int $max_vcpus
  * @property int|null $max_volume_gb
+ * @property int|null $max_networks
  */
 class ComputeLimit extends Model
 {
@@ -24,7 +25,7 @@ class ComputeLimit extends Model
 
     protected $guarded = [];
 
-    /** @return array{max_machines: int, max_vcpus: int, max_volume_gb: int} */
+    /** @return array{max_machines: int, max_vcpus: int, max_volume_gb: int, max_networks: int} */
     public static function for(string $organizationId): array
     {
         $own = self::query()->find($organizationId);
@@ -33,6 +34,7 @@ class ComputeLimit extends Model
             'max_machines' => $own->max_machines ?? config()->integer('platform.compute.max_machines'),
             'max_vcpus' => $own->max_vcpus ?? config()->integer('platform.compute.max_vcpus'),
             'max_volume_gb' => $own->max_volume_gb ?? config()->integer('platform.compute.max_volume_gb'),
+            'max_networks' => $own->max_networks ?? config()->integer('platform.compute.max_networks'),
         ];
     }
 }

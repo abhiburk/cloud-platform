@@ -11,6 +11,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Domain\ComputeLimit;
@@ -41,6 +42,8 @@ beforeEach(function (): void {
     $licence->update(['cloudbill_offering' => 'license.windows-server.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'license.os.hours', 'price_unit' => 'hour',
         'term_offering' => 'license.windows-server.term', 'quantity_basis' => 'vcpu', 'is_enabled' => true]);
     Image::query()->where('os_family', 'windows')->update(['licence_extra_id' => $licence->id, 'is_enabled' => true]);
+    NetworkOffering::query()->where('code', 'isolated-standard')->update(['cloudbill_offering' => 'network.isolated.hourly', 'cloudbill_charge_type' => 'usage',
+        'cloudbill_meter' => 'network.network.hours', 'price_unit' => 'hour', 'term_offering' => 'network.isolated.term', 'is_enabled' => true]);
     Extra::query()->where('code', 'block_storage_ssd')->update(['cloudbill_offering' => 'storage.volume.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.volume.hours',
         'price_unit' => 'hour', 'term_offering' => 'storage.block.ssd.term', 'is_enabled' => true]);
 
@@ -48,6 +51,7 @@ beforeEach(function (): void {
     $this->rates = ['compute.vm.starter|' => '1.50', 'compute.vm.standard|' => '6.00', 'compute.vm.performance|' => '12.00',
         'compute.vm.starter.term|monthly' => '999.00', 'compute.vm.starter.term|annual' => '10990.00',
         'network.ipv4.hourly|' => '0.41', 'network.public_ip.v4|monthly' => '300.00',
+        'network.isolated.hourly|' => '0.80', 'network.isolated.term|monthly' => '499.00', 'network.isolated.term|annual' => '4990.00',
         'storage.volume.hourly|' => '0.011', 'storage.block.ssd.term|monthly' => '8.00', 'storage.block.ssd.term|annual' => '80.00',
         'license.windows-server.hourly|' => '0.40', 'license.windows-server.term|monthly' => '250.00', 'license.windows-server.term|annual' => '2500.00'];
     $this->wallet = '20000.00';
@@ -127,13 +131,15 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     expect($shown['public_ip'])->not->toBeNull()->and($shown['private_ip'])->not->toBeNull();
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings',
+        'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
-    $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->values();
-    expect($registered[0]['external_resource_type'])->toBe('compute.instance')->and($registered[0]['offering_reference'])->toBe('compute.vm.starter')
-        ->and($registered[0]['customer_reference'])->toBe($this->org)->and($registered[0]['event_id'])->toBe("registered:compute.instance:{$machine['id']}")
-        ->and($registered[1]['external_resource_type'])->toBe('network.ip_address')->and($registered[1]['offering_reference'])->toBe('network.ipv4.hourly')
-        ->and($registered[1]->data())->not->toHaveKey('billing_cycle');   // an hourly machine's address is hourly too
+    $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
+    expect($registered['compute.instance']['offering_reference'])->toBe('compute.vm.starter')
+        ->and($registered['compute.instance']['customer_reference'])->toBe($this->org)->and($registered['compute.instance']['event_id'])->toBe("registered:compute.instance:{$machine['id']}")
+        ->and($registered['network.ip_address']['offering_reference'])->toBe('network.ipv4.hourly')
+        ->and($registered['network.ip_address']->data())->not->toHaveKey('billing_cycle')   // an hourly machine's address is hourly too
+        ->and($registered['network.network']['offering_reference'])->toBe('network.isolated.hourly');   // its default network, implemented by it
     $subscription = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/subscriptions'));
     expect($subscription['auto_attach_resources'])->toBeTrue()->and($subscription['billing_account_id'])->toBe('ba_1');
 
@@ -145,13 +151,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(11);
+    expect(billingCalls())->toHaveCount(14);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 11))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 14))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -233,7 +239,7 @@ it('keeps SSH keys checked, fingerprinted like ssh-keygen, and unique per organi
 it('sells a fixed term upfront from the wallet, with the options following the term where CloudBill prices it', function (): void {
     $this->wallet = '10000.00';
     $this->postJson("{$this->base}/virtual-machines", order(['billing_cycle' => 'annual']))->assertUnprocessable()
-        ->assertJsonValidationErrors(['billing_cycle' => 'charged upfront: INR 11290.00 plus tax']);
+        ->assertJsonValidationErrors(['billing_cycle' => 'charged upfront: INR 16280.00 plus tax']);   // machine + IPv4 month + its new network's year
     $this->postJson("{$this->base}/virtual-machines", order(['billing_cycle' => 'annual', 'size_id' => Size::query()->where('code', 'standard')->value('id')]))
         ->assertUnprocessable()->assertJsonValidationErrors(['billing_cycle' => 'not offered Yearly']);
 
@@ -368,4 +374,71 @@ it('keeps a destroyed machine\'s volumes, detached and still billed', function (
     $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'destroyed');
     $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available')->assertJsonPath('data.virtual_machine', null);
     expect(collect($this->sent)->contains(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $volume))->toBeFalse();
+});
+
+/** The Standard network offering's id (configured in beforeEach). */
+function standardOffering(): string
+{
+    return NetworkOffering::query()->where('code', 'isolated-standard')->value('id');
+}
+
+it('creates networks with a private range of their own, and bills one only once a machine implements it', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $this->postJson("{$this->base}/networks/estimate", ['offering_id' => standardOffering(), 'region_id' => $mumbai])->assertOk()
+        ->assertJsonPath('data.total.amount', '584.00')->assertJsonPath('data.suggested_cidr', '10.1.1.0/24');
+
+    $network = $this->postJson("{$this->base}/networks", ['name' => 'backend-prod', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.20.0.0/22'])
+        ->assertCreated()->assertJsonPath('data.status', 'allocated')->assertJsonPath('data.gateway', '10.20.0.1')->assertJsonPath('data.source_nat_ip', null)->json('data');
+    $this->postJson("{$this->base}/networks", ['name' => 'other', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.20.2.0/24'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['cidr' => 'overlaps backend-prod']);
+    foreach (['8.8.8.0/24', '10.0.0.0/8', '10.1.1.0/29', 'banana'] as $bad) {
+        $this->postJson("{$this->base}/networks", ['name' => 'bad', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => $bad])->assertUnprocessable()->assertJsonValidationErrors('cidr');
+    }
+    $this->postJson("{$this->base}/networks", ['name' => 'backend-prod', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already have']);
+    expect(collect($this->sent)->contains(fn (Request $r) => str_ends_with($r->url(), '/resources')))->toBeFalse();   // nothing running: not billed
+
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['network_id' => $network['id'], 'public_ipv4' => false]))->assertCreated()->json('data');
+    $this->travel(9)->seconds();
+    $shown = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.network.name', 'backend-prod')->json('data');
+    expect($shown['private_ip'])->toBe('10.20.0.2');   // first free address after the router's gateway
+    $implemented = $this->getJson("{$this->base}/networks/{$network['id']}")->assertJsonPath('data.status', 'implemented')->assertJsonPath('data.machine_count', 1)->json('data');
+    expect($implemented['source_nat_ip'])->toStartWith('103.21.58.')->and($implemented['machines'])->toHaveCount(1);
+    $billed = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.network');
+    expect($billed)->toHaveCount(1)->and($billed->first()['offering_reference'])->toBe('network.isolated.hourly')->and($billed->first()['external_resource_id'])->toBe($network['id']);
+
+    // A second machine on it: same network, the next address, no second network charge.
+    $second = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02', 'network_id' => $network['id'], 'public_ipv4' => false]))->json('data.id');
+    $this->travel(9)->seconds();
+    expect($this->getJson("{$this->base}/virtual-machines/{$second}")->json('data.private_ip'))->toBe('10.20.0.3')
+        ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.network'))->toHaveCount(1);
+});
+
+it('puts a first machine on the region\'s default network, made for it and reused after', function (): void {
+    $first = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data');
+    expect($first['network']['name'])->toBe('default-in-mum-1')->and($first['network']['cidr'])->toBe('10.1.1.0/24');
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02', 'public_ipv4' => false]))->assertCreated()->assertJsonPath('data.network.id', $first['network']['id']);
+    $this->getJson("{$this->base}/networks")->assertJsonCount(1, 'data')->assertJsonPath('limits.networks', 1)->assertJsonPath('limits.max_networks', 5);
+});
+
+it('deletes a network only once it has no machines, ending its billing', function (): void {
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->json('data');
+    $network = $machine['network']['id'];
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
+
+    $this->deleteJson("{$this->base}/networks/{$network}")->assertStatus(409)->assertJsonPath('message', 'The network still has 1 machine. Destroy them first.');
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed');
+
+    $this->deleteJson("{$this->base}/networks/{$network}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$network}")->assertJsonPath('data.status', 'deleted')->assertJsonPath('data.source_nat_ip', null);
+    $terminated = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $network);
+    expect($terminated['type'])->toBe('terminated')->and($terminated['external_resource_type'])->toBe('network.network');
+
+    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 20, 'max_networks' => 1]);
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $this->postJson("{$this->base}/networks", ['name' => 'a', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertCreated();
+    $this->postJson("{$this->base}/networks", ['name' => 'b', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'up to 1 networks']);
 });

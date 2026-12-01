@@ -1,0 +1,193 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Network\Application;
+
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\BillableResources;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\BillingCycle;
+use Modules\Catalog\Domain\NetworkOffering;
+use Modules\Catalog\Domain\Region;
+use Modules\Compute\Domain\ComputeLimit;
+use Modules\Compute\Domain\Machine;
+use Modules\Infrastructure\Cidr;
+use Modules\Infrastructure\Contracts\CloudProvider;
+use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Network\Domain\Network;
+use Modules\Network\Domain\NetworkStatus;
+use Modules\Organizations\Domain\Organization;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Throwable;
+
+/**
+ * Isolated guest networks (docs/NETWORKING.md). Created Allocated; the first machine deployed into one implements it
+ * (virtual router, outbound address) and from then it is billed (network.network, at its offering's price for the
+ * chosen cycle) until deleted. Deleting needs it empty. Provider state is read when a network is read and every minute
+ * (platform:networks:sync); CloudBill calls are retried until they succeed.
+ */
+final readonly class Networks
+{
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering) {}
+
+    /** @param  array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string}  $input */
+    public function create(Organization $organization, User $user, array $input): Network
+    {
+        $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
+        $offering = NetworkOffering::query()->offered()->find($input['offering_id']) ?? throw ValidationException::withMessages(['offering_id' => 'Choose one of the offered network types.']);
+        $price = $offering->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "{$offering->name} is not offered {$cycle->label()}."]);
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
+        $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+
+        return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $price, $cycle): Network {
+            Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
+            $live = Network::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')->get();
+            $limit = ComputeLimit::for($organization->id)['max_networks'];
+            if ($live->count() + 1 > $limit) {
+                throw ValidationException::withMessages(['name' => "Your organization can have up to {$limit} networks. Delete one, or ask us to raise the limit."]);
+            }
+            if ($live->contains(fn (Network $n): bool => $n->name === $input['name'])) {
+                throw ValidationException::withMessages(['name' => 'You already have a network with this name.']);
+            }
+            $cidr = $input['cidr'] ?? self::suggestCidr(array_values(array_map(strval(...), $live->where('region_id', $region->id)->pluck('cidr')->all())));
+            $range = Cidr::parse($cidr) ?? throw ValidationException::withMessages(['cidr' => 'Use a private range (10.x, 172.16–31.x or 192.168.x) from /16 to /28, like 10.1.2.0/24.']);
+            foreach ($live->where('region_id', $region->id) as $other) {
+                if (Cidr::overlaps($range, Cidr::parse($other->cidr))) {
+                    throw ValidationException::withMessages(['cidr' => "It overlaps {$other->name} ({$other->cidr}). Choose another range."]);
+                }
+            }
+            try {
+                $created = $this->provider->createNetwork($input['name'], $region->provider_zone_id, $offering->provider_offering_id, long2ip($range[0]).'/'.$range[1]);
+            } catch (ProviderError $error) {
+                throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
+            }
+
+            return Network::query()->create([
+                'organization_id' => $organization->id, 'name' => $input['name'], 'region_id' => $region->id, 'offering_id' => $offering->id,
+                'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => $cycle->value, 'price_reference' => $price->toArray(),
+                'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
+            ]);
+        });
+    }
+
+    /**
+     * The organization's default network in a region, created when a first machine needs one ("default-<region>",
+     * the first offered network type, billed like the machine).
+     */
+    public function defaultFor(Organization $organization, User $user, Region $region, BillingCycle $cycle): Network
+    {
+        $name = 'default-'.$region->code;
+        $existing = Network::query()->where('organization_id', $organization->id)->where('region_id', $region->id)->where('name', $name)->where('status', '!=', 'deleted')->first();
+        if ($existing !== null) {
+            return $existing;
+        }
+        $offering = NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get()->first(fn (NetworkOffering $o): bool => $o->reference($cycle) !== null)
+            ?? throw ValidationException::withMessages(['network_id' => 'Networks are not offered right now.']);
+
+        return $this->create($organization, $user, ['name' => $name, 'region_id' => $region->id, 'offering_id' => $offering->id, 'cidr' => null, 'billing_cycle' => $cycle->value]);
+    }
+
+    /**
+     * The price a new default network would have in a region (null when the region already has a used default network,
+     * since it then costs nothing more).
+     */
+    public function defaultPrice(Organization $organization, Region $region, BillingCycle $cycle): ?PriceReference
+    {
+        $existing = Network::query()->where('organization_id', $organization->id)->where('region_id', $region->id)->where('name', 'default-'.$region->code)->where('status', '!=', 'deleted')->first();
+        if ($existing !== null) {
+            return $existing->status === NetworkStatus::Allocated ? PriceReference::fromArray($existing->price_reference) : null;
+        }
+
+        return NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get()->map(fn (NetworkOffering $o): ?PriceReference => $o->reference($cycle))->filter()->first();
+    }
+
+    public function delete(Network $network): Network
+    {
+        $network = $this->refresh($network);
+        if ($network->status->isBusy() || $network->status === NetworkStatus::Deleted) {
+            throw new ConflictHttpException('This network is already being deleted.');
+        }
+        $machines = Machine::query()->where('network_id', $network->id)->whereNotIn('status', ['destroyed', 'failed'])->count();
+        if ($machines > 0) {
+            throw new ConflictHttpException("The network still has {$machines} ".($machines === 1 ? 'machine' : 'machines').'. Destroy them first.');
+        }
+        try {
+            $job = $this->provider->deleteNetwork($network->provider_network_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $network->forceFill(['status' => NetworkStatus::Deleting, 'pending_operation' => 'delete', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+
+        return $network;
+    }
+
+    /** Reads the provider's state (implemented by a machine, deleted), then finishes any CloudBill call still open. */
+    public function refresh(Network $network): Network
+    {
+        if ($network->status === NetworkStatus::Deleting && $network->provider_job_id !== null) {
+            $job = $this->provider->job($network->provider_job_id);
+            if ($job->isFinished()) {
+                $ok = $job->status === 'succeeded';
+                $network->forceFill(['pending_operation' => null, 'status' => $ok ? NetworkStatus::Deleted : ($network->implemented_at !== null ? NetworkStatus::Implemented : NetworkStatus::Allocated),
+                    'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500), ...($ok ? ['removed_at' => now(), 'source_nat_ip' => null] : [])])->save();
+            }
+        }
+        if ($network->status === NetworkStatus::Allocated) {
+            $remote = $this->provider->network($network->provider_network_id);
+            if ($remote?->state === 'Implemented') {
+                $network->forceFill(['status' => NetworkStatus::Implemented, 'implemented_at' => now(), 'source_nat_ip' => $remote->sourceNatIp])->save();
+            }
+        }
+        $this->syncBilling($network);
+
+        return $network;
+    }
+
+    /**
+     * The first 10.1.N.0/24 that overlaps none of the given ranges.
+     *
+     * @param  list<string>  $taken
+     */
+    public static function suggestCidr(array $taken): string
+    {
+        for ($n = 1; $n < 255; $n++) {
+            $candidate = Cidr::parse("10.1.{$n}.0/24");
+            if (! array_filter($taken, static fn (string $c): bool => Cidr::overlaps($candidate, Cidr::parse($c)))) {
+                return "10.1.{$n}.0/24";
+            }
+        }
+
+        return '10.2.0.0/24';
+    }
+
+    private function syncBilling(Network $network): void
+    {
+        $implementedAt = $network->implemented_at;
+        $needsRegistration = $network->billed_at === null;
+        $needsTermination = $network->status === NetworkStatus::Deleted && $network->billed_at !== null && $network->billing_ended_at === null;
+        if (($implementedAt === null || ! $needsRegistration) && ! $needsTermination) {
+            return;
+        }
+        try {
+            if ($needsRegistration && $implementedAt !== null) {
+                $profile = BillingProfile::query()->where('organization_id', $network->organization_id)->firstOrFail();
+                $reference = $network->price_reference;
+                $this->billing->register($profile, 'network.network', $network->id, $reference['offering'], "Network {$network->name}", $implementedAt,
+                    ['cidr' => $network->cidr], $reference['billing_cycle'], $reference['quantity'] ?? '1');
+                $network->forceFill(['billed_at' => now()])->save();
+            }
+            if ($network->status === NetworkStatus::Deleted && $network->billed_at !== null && $network->billing_ended_at === null) {
+                $this->billing->terminate('network.network', $network->id, $network->removed_at ?? now());
+                $network->forceFill(['billing_ended_at' => now()])->save();
+            }
+        } catch (Throwable $exception) {
+            report($exception);   // platform:networks:sync tries again
+        }
+    }
+}

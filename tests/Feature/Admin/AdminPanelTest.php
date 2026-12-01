@@ -130,9 +130,9 @@ it('lets staff change an organization\'s machine limits', function (): void {
     $org = app(OrganizationService::class)->create(User::factory()->create()->fresh(), 'Globex');
     $this->actingAs($staff, 'staff');
 
-    expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 2000]);
+    expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 2000, 'max_networks' => 5]);
     Livewire\Livewire::test(ViewOrganization::class, ['record' => $org->id])
-        ->callAction('limits', data: ['max_machines' => 25, 'max_vcpus' => 64, 'max_volume_gb' => 5000])->assertHasNoActionErrors();
-    expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 25, 'max_vcpus' => 64, 'max_volume_gb' => 5000]);
+        ->callAction('limits', data: ['max_machines' => 25, 'max_vcpus' => 64, 'max_volume_gb' => 5000, 'max_networks' => 7])->assertHasNoActionErrors();
+    expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 25, 'max_vcpus' => 64, 'max_volume_gb' => 5000, 'max_networks' => 7]);
     $this->get('/admin/catalog/extras')->assertOk()->assertSee('Public IPv4 address');
 });

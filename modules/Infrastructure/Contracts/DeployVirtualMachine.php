@@ -14,5 +14,7 @@ final readonly class DeployVirtualMachine
         public ?string $sshPublicKey = null,
         public bool $publicIp = true,
         #[\SensitiveParameter] public ?string $password = null,
+        /** The guest network it joins (CloudStack requires one in an advanced zone); null only for machines from before networks. */
+        public ?string $networkId = null,
     ) {}
 }

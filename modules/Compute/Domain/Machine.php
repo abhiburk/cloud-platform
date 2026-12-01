@@ -25,6 +25,7 @@ use Modules\Catalog\Domain\Size;
  * @property string $size_id
  * @property string|null $ssh_key_id
  * @property string|null $ssh_key_name
+ * @property string|null $network_id
  * @property bool $public_ipv4
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $ip_price_reference

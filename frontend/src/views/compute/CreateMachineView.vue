@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Check, Plus } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import AddSshKeyDialog from '@/components/compute/AddSshKeyDialog.vue'
@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { computeApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type Price, type SshKey } from '@/lib/compute'
+import { computeApi, networkApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -34,7 +34,16 @@ const { data: keys } = useQuery({ queryKey: computed(() => ['ssh-keys', org.valu
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
 
-const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle })
+const route = useRoute()
+const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle, network: String(route.query.network ?? '') })
+// The machine joins one of the region's networks, or (empty choice) the region's default network, made for it.
+const { data: networks } = useQuery({ queryKey: computed(() => ['networks', org.value]), queryFn: () => networkApi.networks(org.value) })
+const networksHere = computed(() => (networks.value?.data ?? []).filter((n) => n.region.id === form.value.region && ['allocated', 'implemented'].includes(n.status)))
+const network = computed(() => networksHere.value.find((n) => n.id === form.value.network))
+watch(networksHere, (list) => {
+  if (!list.some((n) => n.id === form.value.network)) form.value.network = list.find((n) => n.status === 'implemented')?.id ?? list[0]?.id ?? ''
+}, { immediate: true })
+const defaultOffering = computed(() => catalog.value?.network_offerings.find((o) => o.prices[form.value.cycle]))
 const imagesHere = computed(() => (catalog.value?.images ?? []).filter((i) => i.regions.some((r) => r.region_id === form.value.region)))
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
 const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image))
@@ -67,8 +76,9 @@ watch([image, size], ([i, s]) => {
 }, { immediate: true })
 
 const { data: estimate, isFetching: estimating } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, form.value.size, form.value.ipv4, form.value.cycle, regionImageId.value]),
-  queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle }),
+  queryKey: computed(() => ['machine-estimate', org.value, form.value.size, form.value.ipv4, form.value.cycle, regionImageId.value, form.value.network, form.value.region]),
+  queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle,
+    network_id: form.value.network || null, region_id: form.value.region }),
   enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
 })
@@ -90,8 +100,10 @@ async function create(): Promise<void> {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
       ssh_key_id: windows.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle,
+      network_id: form.value.network || null,
     })
     queries.invalidateQueries({ queryKey: ['machines', org.value] })
+    queries.invalidateQueries({ queryKey: ['networks', org.value] })
     queries.invalidateQueries({ queryKey: ['billing-balance', org.value] })
     toast.success(`Creating ${machine.name}`, { description: 'It will be ready in about a minute.' })
     // A Windows password is in this answer only: hand it to the next page in memory, never in the URL or storage.
@@ -185,7 +197,26 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="Network and access" hint="A public address and how you sign in." />
+          <SectionHeader title="Network" hint="The private network it joins. It reaches the internet through the network's router.">
+            <RouterLink :to="{ name: 'networks.create' }" class="text-[13px] font-semibold text-primary hover:underline">New network…</RouterLink>
+          </SectionHeader>
+          <div role="radiogroup" aria-label="Network" class="grid gap-3 sm:grid-cols-2">
+            <button v-for="n in networksHere" :key="n.id" type="button" role="radio" :aria-checked="form.network === n.id" class="flex flex-col gap-1 rounded-2xl border p-4 text-left" :class="form.network === n.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.network = n.id">
+              <span class="font-mono font-semibold">{{ n.name }}</span>
+              <span class="text-[13px] text-muted-foreground">{{ n.cidr }} · {{ n.offering.name }} · {{ n.machine_count ?? 0 }} {{ n.machine_count === 1 ? 'machine' : 'machines' }}</span>
+              <span v-if="n.status === 'allocated'" class="text-[12px] text-muted-foreground">Not in use yet: its billing starts with this machine.</span>
+            </button>
+            <button v-if="!networksHere.length" type="button" role="radio" :aria-checked="true" class="flex flex-col gap-1 rounded-2xl border border-primary bg-accent p-4 text-left ring-1 ring-primary">
+              <span class="font-mono font-semibold">default-{{ region?.code }}</span>
+              <span class="text-[13px] text-muted-foreground">A new network, created with this machine{{ defaultOffering ? ` · ${defaultOffering.name}` : '' }}</span>
+              <span v-if="defaultOffering?.prices[form.cycle]" class="text-[12px] text-muted-foreground">{{ per(defaultOffering.prices[form.cycle]!) }}, router and outbound address included</span>
+            </button>
+          </div>
+          <p v-if="errors.network_id" class="text-sm text-destructive">{{ errors.network_id }}</p>
+        </section>
+
+        <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Access" hint="A public address and how you sign in." />
           <label v-if="ipv4" class="flex items-center gap-4 rounded-2xl border p-4">
             <span class="flex-1">
               <span class="block font-semibold">{{ ipv4.name }}</span>
@@ -232,6 +263,8 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
               <span v-if="image.licence.per === 'vcpu' && size" class="block font-sans text-[12px] text-muted-foreground">per vCPU × {{ size.cpu }}</span>
             </dd>
           </div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">Network</dt><dd class="ml-auto text-right font-mono">{{ network?.name ?? `default-${region?.code ?? ''} (new)` }}
+            <span v-if="(!network || network.status === 'allocated') && (network ? network.price : defaultOffering?.prices[form.cycle])" class="block font-sans text-[12px] text-muted-foreground">starts billing with this machine</span></dd></div>
           <div v-if="ipv4 && form.ipv4" class="flex gap-3"><dt class="text-muted-foreground">Public IPv4</dt><dd class="ml-auto font-mono">{{ optionPrice(ipv4.prices) ? per(optionPrice(ipv4.prices)!) : '—' }}</dd></div>
         </dl>
         <div class="rounded-2xl bg-muted p-4">

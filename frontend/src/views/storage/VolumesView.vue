@@ -6,6 +6,7 @@ import { RouterLink } from 'vue-router'
 
 import FilterTabs from '@/components/compute/FilterTabs.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
+import ViewToggle from '@/components/compute/ViewToggle.vue'
 import VolumeActions from '@/components/compute/VolumeActions.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -13,11 +14,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { cycleLabel, storageApi, type Volume } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
+import { useViewMode } from '@/lib/viewMode'
 import { useAuth } from '@/stores/auth'
 
 /** Data volumes, in the same card layout as machines; refreshes while one is changing. */
 const auth = useAuth()
 const org = computed(() => auth.organization!.id)
+const view = useViewMode('volumes')
 const { data, error } = useQuery({
   queryKey: computed(() => ['volumes', org.value]),
   queryFn: () => storageApi.volumes(org.value),
@@ -57,9 +60,12 @@ const tabs = computed(() => [
     </section>
 
     <template v-else>
-      <FilterTabs v-model="filter" :options="tabs" label="Filter volumes" />
+      <div class="flex flex-wrap items-center gap-3">
+        <FilterTabs v-model="filter" :options="tabs" label="Filter volumes" class="mr-auto" />
+        <ViewToggle v-model="view" />
+      </div>
       <p v-if="!shown.length" class="text-muted-foreground">No volumes with this status.</p>
-      <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div v-else-if="view === 'cards'" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <article v-for="v in shown" :key="v.id" class="relative flex flex-col gap-4 rounded-[22px] border bg-card p-5" :class="gone(v) ? 'opacity-70' : ''">
           <div class="flex items-start gap-3">
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><HardDrive class="size-5" aria-hidden="true" /></span>
@@ -85,6 +91,24 @@ const tabs = computed(() => [
           <p v-if="v.failure_message" class="text-sm text-destructive">{{ v.failure_message }}</p>
         </article>
       </div>
+      <section v-else class="overflow-x-auto rounded-[22px] border bg-card">
+        <table class="w-full min-w-[760px] text-sm">
+          <thead class="border-b bg-muted/50 text-left text-[13px] text-muted-foreground">
+            <tr><th class="px-5 py-3 font-medium">Volume</th><th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium">Size</th><th class="px-3 py-3 font-medium">Attached to</th><th class="px-3 py-3 font-medium">Billing</th><th class="px-5 py-3" /></tr>
+          </thead>
+          <tbody class="divide-y">
+            <tr v-for="v in shown" :key="v.id" :class="gone(v) ? 'opacity-60' : ''">
+              <td class="px-5 py-3"><span class="font-mono font-semibold">{{ v.name }}</span><p class="text-[13px] text-muted-foreground">SSD block storage · {{ v.region.name }}</p></td>
+              <td class="px-3 py-3"><StatusBadge :status="v.status" :busy="v.busy" /></td>
+              <td class="px-3 py-3 font-mono">{{ v.size_gb }} GB</td>
+              <td class="px-3 py-3"><RouterLink v-if="v.virtual_machine" :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="font-mono hover:underline">{{ v.virtual_machine.name }}</RouterLink><span v-else class="text-muted-foreground">—</span>
+                <span v-if="v.device" class="ml-1 font-mono text-[12px] text-muted-foreground">{{ v.device }}</span></td>
+              <td class="px-3 py-3"><template v-if="v.price"><span class="font-mono">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}/{{ v.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ cycleLabel[v.billing_cycle] }}</span></template></td>
+              <td class="px-5 py-3 text-right"><VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
     </template>
   </div>
 </template>

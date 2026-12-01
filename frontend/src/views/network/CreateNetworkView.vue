@@ -1,0 +1,145 @@
+<script setup lang="ts">
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, nextTick, ref, watch } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
+
+import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
+import FormField from '@/components/forms/FormField.vue'
+import SectionHeader from '@/components/layout/SectionHeader.vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
+import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
+import { computeApi, networkApi, serviceLabel, unitShort, type BillingCycle } from '@/lib/compute'
+import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
+import { useAuth } from '@/stores/auth'
+
+/** Create a network: region, type (network offering), name and private range. Prices are CloudBill's quotes. */
+const auth = useAuth()
+const router = useRouter()
+const queries = useQueryClient()
+const org = computed(() => auth.organization!.id)
+
+const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), staleTime: 5 * 60 * 1000 })
+const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
+const ready = computed(() => onboarding.value?.ready_for_service === true)
+
+const form = ref({ region: '', offering: '', name: '', cidr: '', cycle: 'hourly' as BillingCycle })
+watch(catalog, (c) => {
+  form.value.region ||= c?.regions[0]?.id ?? ''
+  form.value.offering ||= c?.network_offerings[0]?.id ?? ''
+}, { immediate: true })
+const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
+const offering = computed(() => catalog.value?.network_offerings.find((o) => o.id === form.value.offering))
+const cycles = computed(() => (catalog.value?.billing_cycles ?? []).filter((c) => offering.value?.prices[c.code]))
+watch(cycles, (list) => { if (list.length && !list.some((c) => c.code === form.value.cycle)) form.value.cycle = list[0]!.code })
+
+const { data: estimate, isFetching } = useQuery({
+  queryKey: computed(() => ['network-estimate', org.value, form.value.offering, form.value.region, form.value.cycle]),
+  queryFn: () => networkApi.estimate(org.value, form.value.offering, form.value.region, form.value.cycle),
+  enabled: computed(() => !!form.value.offering && !!form.value.region),
+})
+// A free range in the region, until the customer types their own.
+const cidrTouched = ref(false)
+watch(estimate, (e) => { if (e && !cidrTouched.value) form.value.cidr = e.suggested_cidr })
+const gateway = computed(() => {
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)\/(\d+)$/.exec(form.value.cidr.trim())
+  return m ? `${m[1]}.${m[2]}.${m[3]}.${Number(m[4]) + 1}` : '—'
+})
+
+const errors = ref<FieldErrors>({})
+const failure = ref('')
+const busy = ref(false)
+async function create(): Promise<void> {
+  busy.value = true
+  errors.value = {}
+  failure.value = ''
+  try {
+    const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: form.value.cidr.trim() || null, billing_cycle: form.value.cycle })
+    queries.invalidateQueries({ queryKey: ['networks', org.value] })
+    toast.success(`Created ${n.name}`, { description: 'Billing starts with its first machine.' })
+    await router.push({ name: 'networks.show', params: { network: n.id } })
+  } catch (e) {
+    errors.value = fieldErrors(e) ?? {}
+    failure.value = Object.keys(errors.value).length ? '' : errorMessage(e)
+    await nextTick()
+    scrollToTop()
+  } finally {
+    busy.value = false
+  }
+}
+const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted')
+</script>
+
+<template>
+  <div class="flex flex-col gap-6">
+    <div>
+      <h1 class="text-[26px] font-bold tracking-tight">Create a network</h1>
+      <p class="mt-1 text-muted-foreground">A private network in one region. Machines on it talk to each other privately and reach the internet through its router.</p>
+    </div>
+    <Alert v-if="onboarding && !ready"><AlertDescription>Finish setting up billing first. <RouterLink :to="{ name: 'onboarding' }" class="font-semibold text-primary hover:underline">Continue setup</RouterLink></AlertDescription></Alert>
+    <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
+    <Alert v-if="Object.keys(errors).length" variant="destructive"><AlertDescription><ul class="list-disc pl-5"><li v-for="(message, field) in errors" :key="field">{{ message }}</li></ul></AlertDescription></Alert>
+
+    <div v-if="!catalog" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><Skeleton class="h-96 rounded-[22px]" /><Skeleton class="h-72 rounded-[22px]" /></div>
+    <Alert v-else-if="!catalog.network_offerings.length"><AlertDescription>Networks are not offered yet.</AlertDescription></Alert>
+    <div v-else class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div class="flex flex-col gap-5">
+        <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Region" hint="Machines join networks in their own region.">
+            <span v-if="region" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ {{ region.name }}</span>
+          </SectionHeader>
+          <div role="radiogroup" aria-label="Region" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <button v-for="r in catalog.regions" :key="r.id" type="button" role="radio" :aria-checked="form.region === r.id" class="rounded-2xl border p-4 text-left" :class="choice(form.region === r.id)" @click="form.region = r.id; cidrTouched = false">
+              <span class="block font-semibold">{{ r.name }}</span><span class="block text-[13px] text-muted-foreground">{{ r.location ?? r.code }}</span>
+            </button>
+          </div>
+        </section>
+        <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Type" hint="What the network's router does for you.">
+            <span v-if="offering" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ {{ offering.name }}</span>
+          </SectionHeader>
+          <div role="radiogroup" aria-label="Network type" class="grid gap-3 sm:grid-cols-2">
+            <button v-for="o in catalog.network_offerings" :key="o.id" type="button" role="radio" :aria-checked="form.offering === o.id" class="flex flex-col gap-2 rounded-2xl border p-4 text-left" :class="choice(form.offering === o.id)" @click="form.offering = o.id">
+              <span class="font-semibold">{{ o.name }}</span>
+              <span class="text-[13px] text-muted-foreground">{{ o.description }}</span>
+              <span class="flex flex-wrap gap-1.5"><span v-for="s in o.services" :key="s" class="rounded-full bg-muted px-2 py-0.5 text-[12px]">{{ serviceLabel[s] ?? s }}</span>
+                <span class="rounded-full bg-muted px-2 py-0.5 text-[12px]">Outbound: {{ o.egress_default_allow ? 'allowed' : 'blocked by default' }}</span></span>
+              <span v-if="o.prices[form.cycle]" class="mt-1"><span class="font-mono font-bold">{{ formatMoney(o.prices[form.cycle]!.amount.amount, o.prices[form.cycle]!.amount.currency) }}</span><span class="text-[13px] text-muted-foreground">/{{ unitShort[o.prices[form.cycle]!.unit] }} · incl. outbound address</span></span>
+            </button>
+          </div>
+        </section>
+        <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Name and addresses" hint="The private range machines get their addresses from. Keep the suggestion unless you connect it to other networks." />
+          <FormField id="network-name" label="Name" :error="errors.name" hint="Lowercase letters, numbers and hyphens.">
+            <Input id="network-name" v-model="form.name" class="h-10 max-w-md font-mono" placeholder="backend-prod" autocomplete="off" spellcheck="false" :aria-invalid="!!errors.name" />
+          </FormField>
+          <div class="grid max-w-xl gap-4 sm:grid-cols-2">
+            <FormField id="network-cidr" label="Private range (CIDR)" :error="errors.cidr" hint="Private ranges only, /16 to /28.">
+              <Input id="network-cidr" v-model="form.cidr" class="h-10 font-mono" spellcheck="false" :aria-invalid="!!errors.cidr" @input="cidrTouched = true" />
+            </FormField>
+            <div class="flex flex-col gap-1.5 text-sm"><span class="font-medium">Gateway</span><span class="flex h-10 items-center font-mono text-muted-foreground">{{ gateway }} (the router)</span></div>
+          </div>
+        </section>
+      </div>
+
+      <aside class="flex flex-col gap-4 rounded-[22px] border bg-card p-6 lg:sticky lg:top-6" aria-label="Summary">
+        <h2 class="text-[17px] font-bold">Summary</h2>
+        <BillingCycleSwitch v-model="form.cycle" :cycles="cycles" />
+        <dl class="flex flex-col gap-2.5 text-sm">
+          <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto">{{ region?.name ?? '—' }}</dd></div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">{{ offering?.name ?? 'Type' }}</dt><dd class="ml-auto font-mono">{{ offering?.prices[form.cycle] ? `${formatMoney(offering.prices[form.cycle]!.amount.amount, offering.prices[form.cycle]!.amount.currency)}/${unitShort[offering.prices[form.cycle]!.unit]}` : '—' }}</dd></div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">Range</dt><dd class="ml-auto font-mono">{{ form.cidr || '—' }}</dd></div>
+        </dl>
+        <div class="rounded-2xl bg-muted p-4">
+          <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'A month' : 'A year' }}</p>
+          <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
+        </div>
+        <p class="text-[13px] text-muted-foreground">Plus tax. Billing starts with its first machine: an empty network costs nothing.</p>
+        <Button class="h-11" :disabled="busy || !ready || !form.name.trim() || !form.region || !form.offering" @click="create">{{ busy ? 'Creating…' : 'Create network' }}</Button>
+      </aside>
+    </div>
+  </div>
+</template>

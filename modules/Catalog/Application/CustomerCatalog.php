@@ -10,6 +10,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Organizations\Domain\Organization;
@@ -31,11 +32,17 @@ final readonly class CustomerCatalog
         $images = Image::query()->offered()->with('licence')->whereIn('region_id', $regions->modelKeys())->orderBy('sort')->orderBy('name')->get();
         $sizes = Size::query()->offered()->orderBy('sort')->orderBy('cpu')->orderBy('memory_mb')->get();
         $extras = Extra::query()->where('is_enabled', true)->orderBy('name')->get();
+        $networkOfferings = NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get();
 
         $references = [];
         foreach ($sizes as $size) {
             foreach (BillingCycle::cases() as $cycle) {
                 $this->add($references, "{$size->id}:{$cycle->value}", $size->reference($cycle));
+            }
+        }
+        foreach ($networkOfferings as $offering) {
+            foreach (BillingCycle::cases() as $cycle) {
+                $this->add($references, "{$offering->id}:{$cycle->value}", $offering->reference($cycle));
             }
         }
         foreach ($extras as $extra) {
@@ -97,6 +104,12 @@ final readonly class CustomerCatalog
             'regions' => array_values($regions->map(static fn (Region $r): array => ['id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'location' => $r->location])->all()),
             'images' => array_values($grouped),
             'sizes' => $sizeList,
+            'network_offerings' => array_values(array_filter(array_map(static function (NetworkOffering $o) use ($at): ?array {
+                $prices = $at($o->id, BillingCycle::cases());
+
+                return array_filter($prices) === [] ? null : ['id' => $o->id, 'code' => $o->code, 'name' => $o->name, 'description' => $o->description,
+                    'services' => $o->services, 'egress_default_allow' => $o->egress_default_allow, 'prices' => $prices];
+            }, $networkOfferings->all()))),
             'extras' => array_values($extras->where('kind', 'public_ipv4')->map(static fn (Extra $e): array => [
                 'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'per' => $e->quantity_basis, 'prices' => $option($e),
             ])->filter(static fn (array $e): bool => array_filter($e['prices']) !== [])->all()),

@@ -32,6 +32,20 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** @return list<NetworkOffering> */
+    public function networkOfferings(): array;
+
+    /**
+     * An isolated guest network in a zone (CloudStack createNetwork: synchronous, the network starts Allocated and is
+     * implemented, with its virtual router and source NAT address, when its first machine is deployed).
+     */
+    public function createNetwork(string $name, string $zoneId, string $offeringId, string $cidr): Network;
+
+    public function network(string $networkId): ?Network;
+
+    /** Deletes a network with no machines (its router and addresses go with it); the job's resourceId is the network. */
+    public function deleteNetwork(string $networkId): AsyncJob;
+
     /** A new empty data disk in a zone; the job's resourceId is the volume. */
     public function createVolume(string $name, string $zoneId, int $sizeGb): AsyncJob;
 

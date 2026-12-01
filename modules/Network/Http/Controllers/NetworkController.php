@@ -1,0 +1,148 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Network\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Application\Prices;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\BillingCycle;
+use Modules\Catalog\Domain\NetworkOffering;
+use Modules\Compute\Domain\ComputeLimit;
+use Modules\Compute\Domain\Machine;
+use Modules\Network\Application\Networks;
+use Modules\Network\Domain\Network;
+use Modules\Network\Http\Requests\NetworkRequest;
+use Modules\Organizations\Domain\Organization;
+use Modules\Organizations\Domain\Permission;
+use Modules\Organizations\Http\Membership;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Throwable;
+
+/** Networks: any member sees them; creating and deleting needs `resources.manage`. */
+final readonly class NetworkController
+{
+    public function __construct(private Networks $networks, private Prices $prices, private Ordering $ordering) {}
+
+    /** The organization's networks (deleted ones for 7 days), with machines on each, and the limit in use. */
+    public function index(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $list = Network::query()->where('organization_id', $organization->id)->with(['region', 'offering'])
+            ->when($request->filled('region_id'), fn ($q) => $q->where('region_id', $request->string('region_id')->toString()))
+            ->where(fn ($q) => $q->where('status', '!=', 'deleted')->orWhere('updated_at', '>', now()->subDays(7)))
+            ->latest()->get()->map(fn (Network $n): Network => $n->status->isLive() ? $this->networks->refresh($n)->load(['region', 'offering']) : $n);
+        $prices = $this->priced($organization, $list->values()->all());
+        $machines = Machine::query()->whereIn('network_id', $list->modelKeys())->whereNotIn('status', ['destroyed', 'failed'])
+            ->selectRaw('network_id, count(*) as n')->groupBy('network_id')->pluck('n', 'network_id');
+
+        return new JsonResponse(['data' => array_values($list->map(fn (Network $n): array => self::json($n, $prices[$n->id] ?? null, (int) ($machines[$n->id] ?? 0)))->all()),
+            'limits' => ['max_networks' => ComputeLimit::for($organization->id)['max_networks'], 'networks' => $list->filter(fn (Network $n): bool => $n->status->isLive())->count()]]);
+    }
+
+    /** Creates a network (allocated: billed from its first machine). `billing.ready`. */
+    public function store(NetworkRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $user = $request->user();
+        $network = $this->networks->create($organization, $user instanceof User ? $user : throw new \LogicException, $request->network())->load(['region', 'offering']);
+
+        return new JsonResponse(['data' => self::json($network, $this->priced($organization, [$network])[$network->id] ?? null, 0)], 201);
+    }
+
+    public function show(Request $request, Organization $organization, string $network): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $found = $this->networks->refresh($this->find($organization, $network))->load(['region', 'offering']);
+        $machines = Machine::query()->where('network_id', $found->id)->with(['image', 'size'])->where(fn ($q) => $q->whereNotIn('status', ['destroyed', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))
+            ->orderBy('name')->get();
+        $live = $machines->filter(fn (Machine $m): bool => $m->status->isLive())->count();
+
+        return new JsonResponse(['data' => [...self::json($found, $this->priced($organization, [$found])[$found->id] ?? null, $live),
+            'machines' => array_values($machines->map(static fn (Machine $m): array => ['id' => $m->id, 'name' => $m->name, 'status' => $m->status->value, 'busy' => $m->status->isBusy(),
+                'private_ip' => $m->private_ip, 'public_ip' => $m->public_ip, 'image' => $m->image->name, 'size' => "{$m->size->name} · {$m->size->cpu} vCPU"])->all())]]);
+    }
+
+    /** Deletes an empty network: its router and outbound address go with it; billing ends. */
+    public function destroy(Request $request, Organization $organization, string $network): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+
+        return new JsonResponse(['data' => self::json($this->networks->delete($this->find($organization, $network))->load(['region', 'offering']))]);
+    }
+
+    /** CloudBill's total for one period of a network type, and a free range suggestion for the region. */
+    public function estimate(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $request->validate(['offering_id' => ['required', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual']]);
+        $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
+        $offering = NetworkOffering::query()->offered()->find($request->string('offering_id')->toString()) ?? throw new NotFoundHttpException;
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        $price = $offering->reference($cycle);
+        $total = $profile?->isSetUp() && $price !== null ? $this->ordering->total($profile, [$price]) : null;
+        $taken = Network::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')
+            ->when($request->filled('region_id'), fn ($q) => $q->where('region_id', $request->string('region_id')->toString()))->pluck('cidr')->all();
+
+        return new JsonResponse(['data' => ['object' => 'network_estimate', 'billing_cycle' => $cycle->value, 'offered' => $price !== null,
+            'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(), 'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null,
+            'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total),
+            'suggested_cidr' => Networks::suggestCidr(array_values(array_map(strval(...), $taken))), 'excludes_tax' => true]]);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $price
+     * @return array<string, mixed>
+     */
+    public static function json(Network $n, ?array $price = null, ?int $machines = null): array
+    {
+        return [
+            'object' => 'network', 'id' => $n->id, 'name' => $n->name, 'status' => $n->status->value, 'busy' => $n->status->isBusy(), 'failure_message' => $n->failure_message,
+            'region' => ['id' => $n->region->id, 'code' => $n->region->code, 'name' => $n->region->name],
+            'offering' => ['id' => $n->offering->id, 'name' => $n->offering->name, 'services' => $n->offering->services, 'egress_default_allow' => $n->offering->egress_default_allow],
+            'cidr' => $n->cidr, 'gateway' => $n->gateway, 'dns' => $n->gateway, 'source_nat_ip' => $n->source_nat_ip,
+            'billing_cycle' => $n->billing_cycle, 'price' => $price, 'machine_count' => $machines,
+            'created_at' => $n->created_at->toIso8601ZuluString(), 'implemented_at' => $n->implemented_at?->toIso8601ZuluString(),
+        ];
+    }
+
+    /**
+     * @param  array<int, Network>  $networks
+     * @return array<string, array<string, mixed>>
+     */
+    private function priced(Organization $organization, array $networks): array
+    {
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        $references = [];
+        foreach ($networks as $n) {
+            if ($n->status->isLive() && ($reference = PriceReference::fromArray($n->price_reference)) !== null) {
+                $references[$n->id] = $reference;
+            }
+        }
+        try {
+            return $profile === null ? [] : $this->prices->quote($profile, $references);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return [];
+        }
+    }
+
+    private function find(Organization $organization, string $id): Network
+    {
+        return Network::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+    }
+
+    private function authorize(Request $request, Organization $organization, Permission $permission): void
+    {
+        if (! Membership::of($request, $organization)->can($permission)) {
+            throw new AccessDeniedHttpException('Your role in this organization cannot do that.');
+        }
+    }
+}

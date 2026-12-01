@@ -17,7 +17,7 @@ final class SyncCatalogCommand extends Command
     public function handle(CatalogSync $sync): int
     {
         $count = $sync->sync();
-        $this->info("New: {$count['regions']} regions, {$count['images']} images, {$count['sizes']} sizes. No longer offered by the provider: {$count['missing']}.");
+        $this->info("New: {$count['regions']} regions, {$count['images']} images, {$count['sizes']} sizes, {$count['network_offerings']} network offerings. No longer offered by the provider: {$count['missing']}.");
 
         return self::SUCCESS;
     }

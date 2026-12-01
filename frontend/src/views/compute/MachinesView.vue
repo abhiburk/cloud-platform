@@ -7,17 +7,20 @@ import { RouterLink } from 'vue-router'
 import FilterTabs from '@/components/compute/FilterTabs.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
+import ViewToggle from '@/components/compute/ViewToggle.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { computeApi, cycleLabel, memory, type Machine } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
+import { useViewMode } from '@/lib/viewMode'
 import { useAuth } from '@/stores/auth'
 
 /** The organization's machines as cards (the list style every resource uses); refreshes while one is changing. */
 const auth = useAuth()
 const org = computed(() => auth.organization!.id)
+const view = useViewMode('virtual-machines')
 const { data, error } = useQuery({
   queryKey: computed(() => ['machines', org.value]),
   queryFn: () => computeApi.machines(org.value),
@@ -57,9 +60,12 @@ const tabs = computed(() => [
     </section>
 
     <template v-else>
-      <FilterTabs v-model="filter" :options="tabs" label="Filter virtual machines" />
+      <div class="flex flex-wrap items-center gap-3">
+        <FilterTabs v-model="filter" :options="tabs" label="Filter virtual machines" class="mr-auto" />
+        <ViewToggle v-model="view" />
+      </div>
       <p v-if="!shown.length" class="text-muted-foreground">No machines with this status.</p>
-      <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div v-else-if="view === 'cards'" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <article v-for="m in shown" :key="m.id" class="relative flex flex-col gap-4 rounded-[22px] border bg-card p-5 transition-colors hover:border-primary/40" :class="gone(m) ? 'opacity-70' : ''">
           <div class="flex items-start gap-3">
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-sm font-bold text-primary">{{ m.image.name.slice(0, 2) }}</span>
@@ -85,6 +91,24 @@ const tabs = computed(() => [
           <p v-else-if="m.failure_message" class="text-sm text-destructive">{{ m.failure_message }}</p>
         </article>
       </div>
+      <section v-else class="overflow-x-auto rounded-[22px] border bg-card">
+        <table class="w-full min-w-[860px] text-sm">
+          <thead class="border-b bg-muted/50 text-left text-[13px] text-muted-foreground">
+            <tr><th class="px-5 py-3 font-medium">Machine</th><th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium">Size</th><th class="px-3 py-3 font-medium">Addresses</th><th class="px-3 py-3 font-medium">Network</th><th class="px-3 py-3 font-medium">Billing</th><th class="px-5 py-3" /></tr>
+          </thead>
+          <tbody class="divide-y">
+            <tr v-for="m in shown" :key="m.id" :class="gone(m) ? 'opacity-60' : ''">
+              <td class="px-5 py-3"><RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="font-mono font-semibold hover:underline">{{ m.name }}</RouterLink><p class="text-[13px] text-muted-foreground">{{ m.image.name }} · {{ m.region.name }}</p></td>
+              <td class="px-3 py-3"><StatusBadge :status="m.status" :busy="m.busy" /></td>
+              <td class="px-3 py-3 font-mono">{{ m.size.cpu }} vCPU · {{ memory(m.size.memory_mb) }}</td>
+              <td class="px-3 py-3 font-mono">{{ m.public_ip ?? '—' }}<p class="text-[13px] text-muted-foreground">{{ m.private_ip ?? '' }}</p></td>
+              <td class="px-3 py-3"><RouterLink v-if="m.network" :to="{ name: 'networks.show', params: { network: m.network.id } }" class="font-mono hover:underline">{{ m.network.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
+              <td class="px-3 py-3"><template v-if="m.price"><span class="font-mono">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}/{{ m.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ cycleLabel[m.billing_cycle] }}</span></template></td>
+              <td class="px-5 py-3 text-right"><MachineActions v-if="auth.can('resources.manage')" :org="org" :machine="m" variant="menu" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
     </template>
   </div>
 </template>

@@ -16,5 +16,6 @@ final readonly class VirtualMachine
         public string $computeOfferingId,
         public ?string $publicIp,
         public ?string $privateIp,
+        public ?string $networkId = null,
     ) {}
 }

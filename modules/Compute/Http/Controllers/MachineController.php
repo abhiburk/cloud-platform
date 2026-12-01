@@ -12,12 +12,14 @@ use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Http\MachineJson;
 use Modules\Compute\Http\Requests\MachineRequest;
+use Modules\Network\Domain\Network;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -92,11 +94,14 @@ final readonly class MachineController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_id' => ['required', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual']]);
+        $request->validate(['size_id' => ['required', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            'network_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid']]);
         $size = Size::query()->offered()->find($request->string('size_id')->toString()) ?? throw new NotFoundHttpException;
         $image = $request->filled('image_id') ? Image::query()->with('licence')->find($request->string('image_id')->toString()) : null;
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
-        $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle);
+        $network = $request->filled('network_id') ? Network::query()->where('organization_id', $organization->id)->find($request->string('network_id')->toString()) : null;
+        $region = $request->filled('region_id') ? Region::query()->find($request->string('region_id')->toString()) : null;
+        $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle, $network, $region);
 
         return new JsonResponse(['data' => ['object' => 'machine_estimate', 'billing_cycle' => $cycle->value, 'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(),
             'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true]]);

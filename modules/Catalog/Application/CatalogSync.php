@@ -6,6 +6,7 @@ namespace Modules\Catalog\Application;
 
 use Illuminate\Support\Facades\DB;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Contracts\CloudProvider;
@@ -19,7 +20,7 @@ final readonly class CatalogSync
 {
     public function __construct(private CloudProvider $provider) {}
 
-    /** @return array{regions: int, images: int, sizes: int, missing: int} new items, and items newly missing */
+    /** @return array{regions: int, images: int, sizes: int, network_offerings: int, missing: int} new items, and items newly missing */
     public function sync(): array
     {
         $zones = $this->provider->zones();
@@ -28,9 +29,10 @@ final readonly class CatalogSync
             $templates[$zone->id] = $this->provider->templates($zone->id);
         }
         $offerings = $this->provider->computeOfferings();
+        $networkOfferings = $this->provider->networkOfferings();
 
-        return DB::transaction(function () use ($zones, $templates, $offerings): array {
-            $count = ['regions' => 0, 'images' => 0, 'sizes' => 0, 'missing' => 0];
+        return DB::transaction(function () use ($zones, $templates, $offerings, $networkOfferings): array {
+            $count = ['regions' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0];
             $now = now();
             $seenRegions = [];
             foreach ($zones as $zone) {
@@ -59,6 +61,16 @@ final readonly class CatalogSync
                 $seenSizes[] = $size->id;
             }
             $count['missing'] += Size::query()->whereNotIn('id', $seenSizes)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
+
+            $seenNetworks = [];
+            foreach ($networkOfferings as $offering) {
+                $model = NetworkOffering::query()->firstOrNew(['provider_offering_id' => $offering->id]);
+                $count['network_offerings'] += $model->exists ? 0 : 1;
+                $model->fill(['code' => $offering->code, 'services' => $offering->services, 'egress_default_allow' => $offering->egressDefaultAllow, 'missing_at' => null]
+                    + ($model->exists ? [] : ['name' => $offering->name, 'description' => $offering->description]))->save();
+                $seenNetworks[] = $model->id;
+            }
+            $count['missing'] += NetworkOffering::query()->whereNotIn('id', $seenNetworks)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
 
             return $count;
         });

@@ -129,6 +129,8 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
             <button v-if="machine.public_ip" type="button" class="text-muted-foreground hover:text-foreground" aria-label="Copy public IP" @click="copy(machine.public_ip)"><Copy class="size-4" aria-hidden="true" /></button>
           </div>
           <div class="flex items-center gap-2"><span class="w-24 text-[13px] text-muted-foreground">Private IP</span><span class="font-mono">{{ machine.private_ip ?? '—' }}</span></div>
+          <div v-if="machine.network" class="flex items-center gap-2"><span class="w-24 text-[13px] text-muted-foreground">Network</span>
+            <RouterLink :to="{ name: 'networks.show', params: { network: machine.network.id } }" class="font-mono text-primary hover:underline">{{ machine.network.name }}</RouterLink><span class="font-mono text-[13px] text-muted-foreground">{{ machine.network.cidr }}</span></div>
           <div v-if="machine.public_ip && machine.ssh_key_name" class="rounded-xl bg-muted p-3">
             <p class="text-[13px] text-muted-foreground">Sign in with your key "{{ machine.ssh_key_name }}"</p>
             <div class="mt-1 flex items-center gap-2"><code class="truncate font-mono text-sm">ssh root@{{ machine.public_ip }}</code>

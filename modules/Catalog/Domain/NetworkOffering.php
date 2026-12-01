@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Catalog\Domain;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Modules\Billing\Application\PriceReference;
+
+/**
+ * A network offering (CloudStack): the services a network's virtual router provides, and the CloudBill price a network
+ * of it is sold at (hourly usage price and/or a fixed-term offering, like sizes).
+ *
+ * @property string $id
+ * @property string $provider_offering_id
+ * @property string $code
+ * @property string $name
+ * @property string|null $description
+ * @property list<string> $services
+ * @property bool $egress_default_allow
+ * @property bool $is_enabled
+ * @property int $sort
+ * @property string|null $cloudbill_offering
+ * @property string|null $cloudbill_charge_type
+ * @property string|null $cloudbill_meter
+ * @property string|null $cloudbill_billing_cycle
+ * @property string|null $price_unit
+ * @property string|null $term_offering
+ * @property CarbonImmutable|null $missing_at
+ */
+class NetworkOffering extends Model
+{
+    use HasUuids;
+
+    protected $table = 'catalog_network_offerings';
+
+    protected $guarded = ['id'];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['services' => 'array', 'egress_default_allow' => 'boolean', 'is_enabled' => 'boolean', 'missing_at' => 'immutable_datetime'];
+    }
+
+    /** @param  Builder<self>  $query */
+    public function scopeOffered(Builder $query): void
+    {
+        $query->where('is_enabled', true)->whereNull('missing_at');
+    }
+
+    public function reference(BillingCycle $cycle): ?PriceReference
+    {
+        if ($cycle === BillingCycle::Hourly) {
+            return $this->priceReference();
+        }
+
+        return $this->term_offering === null ? null : new PriceReference($this->term_offering, 'recurring', null, $cycle->cloudBillCycle(), $cycle->unit());
+    }
+
+    public function priceReference(): ?PriceReference
+    {
+        return $this->cloudbill_offering === null || $this->cloudbill_charge_type === null || $this->price_unit === null ? null
+            : new PriceReference($this->cloudbill_offering, $this->cloudbill_charge_type, $this->cloudbill_meter, $this->cloudbill_billing_cycle, $this->price_unit);
+    }
+}

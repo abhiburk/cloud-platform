@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Network\Domain;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Modules\Catalog\Domain\NetworkOffering;
+use Modules\Catalog\Domain\Region;
+
+/**
+ * An organization's isolated guest network, and where it stands with the provider and with CloudBill.
+ *
+ * @property string $id
+ * @property string $organization_id
+ * @property string $name
+ * @property string $region_id
+ * @property string $offering_id
+ * @property string $cidr
+ * @property string $gateway
+ * @property string $billing_cycle
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
+ * @property NetworkStatus $status
+ * @property string|null $pending_operation
+ * @property string $provider_network_id
+ * @property string|null $provider_job_id
+ * @property string|null $source_nat_ip
+ * @property string|null $failure_message
+ * @property string|null $created_by
+ * @property CarbonImmutable|null $implemented_at
+ * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $removed_at
+ * @property CarbonImmutable|null $billing_ended_at
+ * @property CarbonImmutable $created_at
+ * @property-read Region $region
+ * @property-read NetworkOffering $offering
+ */
+class Network extends Model
+{
+    use HasUuids;
+
+    protected $guarded = ['id'];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['status' => NetworkStatus::class, 'price_reference' => 'array', 'implemented_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime',
+            'removed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+    }
+
+    /** @return BelongsTo<Region, $this> */
+    public function region(): BelongsTo
+    {
+        return $this->belongsTo(Region::class);
+    }
+
+    /** @return BelongsTo<NetworkOffering, $this> */
+    public function offering(): BelongsTo
+    {
+        return $this->belongsTo(NetworkOffering::class, 'offering_id');
+    }
+}

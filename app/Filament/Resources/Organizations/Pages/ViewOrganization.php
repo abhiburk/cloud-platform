@@ -33,11 +33,12 @@ class ViewOrganization extends ViewRecord
                     TextInput::make('max_machines')->label('Machines')->integer()->minValue(0)->maxValue(10000)->required(),
                     TextInput::make('max_vcpus')->label('vCPUs in total')->integer()->minValue(0)->maxValue(100000)->required(),
                     TextInput::make('max_volume_gb')->label('Volume storage in total (GB)')->integer()->minValue(0)->maxValue(10000000)->required(),
+                    TextInput::make('max_networks')->label('Networks')->integer()->minValue(0)->maxValue(1000)->required(),
                 ])
                 ->modalDescription('How much this organization can run at once. Lowering a limit never stops or deletes anything; it only blocks new orders.')
                 ->action(function (array $data): void {
                     ComputeLimit::query()->updateOrCreate(['organization_id' => $this->getRecord()->getKey()], ['max_machines' => (int) $data['max_machines'], 'max_vcpus' => (int) $data['max_vcpus'],
-                        'max_volume_gb' => (int) $data['max_volume_gb']]);
+                        'max_volume_gb' => (int) $data['max_volume_gb'], 'max_networks' => (int) $data['max_networks']]);
                     Notification::make()->success()->title('Limits saved')->send();
                 }),
             $this->reviewAction('approveIdentity', 'verified'),
