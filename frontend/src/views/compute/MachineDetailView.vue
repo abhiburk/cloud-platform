@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Copy, KeyRound, Play, Power, RotateCw, Trash2 } from 'lucide-vue-next'
+import { Copy, HardDrive, KeyRound } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
-import MachineStatusBadge from '@/components/compute/MachineStatusBadge.vue'
+import MachineActions from '@/components/compute/MachineActions.vue'
+import StatusBadge from '@/components/compute/StatusBadge.vue'
+import VolumeActions from '@/components/compute/VolumeActions.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import { computeApi, cycleLabel, memory, unitShort, type BillingCycle, type Machine } from '@/lib/compute'
+import { computeApi, cycleLabel, memory, storageApi, unitShort, type BillingCycle, type Machine } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -22,7 +23,7 @@ const auth = useAuth()
 const route = useRoute()
 const queries = useQueryClient()
 const org = computed(() => auth.organization!.id)
-const id = computed(() => String(route.params.id))
+const id = computed(() => String(route.params.virtualMachine))
 const canManage = computed(() => auth.can('resources.manage'))
 
 const { data: machine, error } = useQuery({
@@ -31,37 +32,9 @@ const { data: machine, error } = useQuery({
   refetchInterval: (q) => (q.state.data?.busy ? 3000 : false),
 })
 
-const acting = ref(false)
 function updated(m: Machine): void {
   queries.setQueryData(['machine', org.value, id.value], m)
   queries.invalidateQueries({ queryKey: ['machines', org.value] })
-}
-async function act(action: 'start' | 'stop' | 'reboot'): Promise<void> {
-  acting.value = true
-  try {
-    updated(await computeApi.act(org.value, id.value, action))
-  } catch (e) {
-    toast.error(errorMessage(e))
-  } finally {
-    acting.value = false
-  }
-}
-
-const destroying = ref(false)
-const confirmName = ref('')
-const destroyError = ref('')
-async function destroy(): Promise<void> {
-  acting.value = true
-  destroyError.value = ''
-  try {
-    updated(await computeApi.destroy(org.value, id.value, confirmName.value.trim()))
-    destroying.value = false
-    toast.success(`Destroying ${machine.value?.name}`, { description: 'Charges stop once it is gone.' })
-  } catch (e) {
-    destroyError.value = fieldErrors(e)?.confirm_name ?? errorMessage(e)
-  } finally {
-    acting.value = false
-  }
 }
 
 // A new Windows machine's Administrator password, handed over in memory by the create page: shown once.
@@ -80,8 +53,9 @@ const { data: billingEstimate } = useQuery({
   queryFn: () => computeApi.estimate(org.value, { size_id: machine.value!.size.id, image_id: machine.value!.image.id, public_ipv4: machine.value!.public_ipv4, billing_cycle: newCycle.value }),
   enabled: computed(() => billingOpen.value && !!machine.value && newCycle.value !== machine.value.billing_cycle),
 })
+const changing = ref(false)
 async function changeBilling(): Promise<void> {
-  acting.value = true
+  changing.value = true
   billingError.value = ''
   try {
     updated(await computeApi.changeBilling(org.value, id.value, newCycle.value))
@@ -91,9 +65,16 @@ async function changeBilling(): Promise<void> {
   } catch (e) {
     billingError.value = fieldErrors(e)?.billing_cycle ?? errorMessage(e)
   } finally {
-    acting.value = false
+    changing.value = false
   }
 }
+
+// Its data volumes (they outlive the machine), including ones on their way to it.
+const { data: volumes } = useQuery({
+  queryKey: computed(() => ['volumes', org.value, id.value]),
+  queryFn: () => storageApi.volumes(org.value, id.value),
+  refetchInterval: (q) => (q.state.data?.data.some((v) => v.busy) ? 3000 : false),
+})
 
 async function copy(text: string): Promise<void> {
   await navigator.clipboard.writeText(text)
@@ -115,16 +96,11 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-3">
             <h1 class="truncate font-mono text-2xl font-bold">{{ machine.name }}</h1>
-            <MachineStatusBadge :status="machine.status" :busy="machine.busy" />
+            <StatusBadge :status="machine.status" :busy="machine.busy" />
           </div>
           <p class="mt-1 text-sm text-muted-foreground">{{ machine.image.name }} · {{ machine.size.name }} {{ machine.size.cpu }} vCPU / {{ memory(machine.size.memory_mb) }} · {{ machine.region.name }}</p>
         </div>
-        <div v-if="canManage && !['destroyed', 'failed', 'destroying'].includes(machine.status)" class="flex flex-wrap gap-2">
-          <Button v-if="machine.status === 'stopped'" variant="outline" class="h-10" :disabled="acting" @click="act('start')"><Play class="size-4" aria-hidden="true" />Start</Button>
-          <Button v-if="machine.status === 'running'" variant="outline" class="h-10" :disabled="acting" @click="act('reboot')"><RotateCw class="size-4" aria-hidden="true" />Reboot</Button>
-          <Button v-if="machine.status === 'running'" variant="outline" class="h-10" :disabled="acting" @click="act('stop')"><Power class="size-4" aria-hidden="true" />Stop</Button>
-          <Button variant="outline" class="h-10 text-destructive hover:text-destructive" :disabled="acting || machine.busy" @click="confirmName = ''; destroyError = ''; destroying = true"><Trash2 class="size-4" aria-hidden="true" />Destroy</Button>
-        </div>
+        <MachineActions v-if="canManage" :org="org" :machine="machine" variant="buttons" :attachments="volumes?.data.filter((v) => v.status === 'attached').length" @updated="updated" />
       </section>
 
       <section v-if="initialPassword" class="flex flex-col gap-3 rounded-[22px] border border-warning bg-card p-6">
@@ -138,7 +114,7 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
       </section>
 
       <Alert v-if="machine.status === 'failed'" variant="destructive">
-        <AlertDescription>We couldn't create this machine: {{ machine.failure_message ?? 'the cloud reported an error.' }} Nothing was charged. <RouterLink :to="{ name: 'machine-create' }" class="font-semibold underline">Try again</RouterLink></AlertDescription>
+        <AlertDescription>We couldn't create this machine: {{ machine.failure_message ?? 'the cloud reported an error.' }} Nothing was charged. <RouterLink :to="{ name: 'virtual-machines.create' }" class="font-semibold underline">Try again</RouterLink></AlertDescription>
       </Alert>
       <Alert v-else-if="machine.failure_message"><AlertDescription>The last action didn't work: {{ machine.failure_message }}</AlertDescription></Alert>
       <Alert v-if="machine.status === 'stopped'"><AlertDescription>A stopped machine is still charged, because its disk and address stay reserved. Destroy it to stop the charges.</AlertDescription></Alert>
@@ -187,6 +163,21 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
         </section>
       </div>
 
+      <section v-if="!['destroyed', 'failed'].includes(machine.status)" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+        <SectionHeader title="Volumes" hint="Extra disks. They outlive the machine: destroying it detaches them, and they stay billed until deleted.">
+          <Button v-if="canManage" as-child variant="outline" size="sm"><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }">Add a volume</RouterLink></Button>
+        </SectionHeader>
+        <p v-if="volumes && !volumes.data.length" class="text-sm text-muted-foreground">None yet. The boot disk ({{ machine.size.disk_gb }} GB) is included with the size.</p>
+        <ul class="divide-y">
+          <li v-for="v in volumes?.data ?? []" :key="v.id" class="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary"><HardDrive class="size-4" aria-hidden="true" /></span>
+            <span class="min-w-0 flex-1"><span class="block truncate font-mono font-semibold">{{ v.name }}</span><span class="block text-[13px] text-muted-foreground">{{ v.size_gb }} GB<template v-if="v.device"> · {{ v.device }}</template></span></span>
+            <StatusBadge :status="v.status" :busy="v.busy" />
+            <VolumeActions v-if="canManage" :org="org" :volume="v" />
+          </li>
+        </ul>
+      </section>
+
       <section class="rounded-[22px] border bg-card p-6">
         <SectionHeader title="Activity" hint="Everything done to this machine, newest first." />
         <ol class="mt-4 flex flex-col gap-3">
@@ -228,26 +219,8 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
           <p v-if="billingError" class="text-sm font-medium text-destructive">{{ billingError }}</p>
           <DialogFooter>
             <Button type="button" variant="outline" @click="billingOpen = false">Cancel</Button>
-            <Button :disabled="acting || newCycle === machine.billing_cycle || billingEstimate?.wallet_covers === false" @click="changeBilling">Change billing</Button>
+            <Button :disabled="changing || newCycle === machine.billing_cycle || billingEstimate?.wallet_covers === false" @click="changeBilling">Change billing</Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog v-model:open="destroying">
-        <DialogContent class="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Destroy {{ machine.name }}?</DialogTitle>
-            <DialogDescription>The machine and everything on its disk are deleted for good<template v-if="machine.public_ip">, and {{ machine.public_ip }} is released</template>. Charges stop once it is gone.</DialogDescription>
-          </DialogHeader>
-          <form class="flex flex-col gap-3" @submit.prevent="destroy">
-            <label for="confirm-name" class="text-sm">Type <span class="font-mono font-semibold">{{ machine.name }}</span> to confirm</label>
-            <Input id="confirm-name" v-model="confirmName" class="h-10 font-mono" autocomplete="off" spellcheck="false" :aria-invalid="!!destroyError" />
-            <p v-if="destroyError" class="text-sm font-medium text-destructive">{{ destroyError }}</p>
-            <DialogFooter>
-              <Button type="button" variant="outline" @click="destroying = false">Cancel</Button>
-              <Button type="submit" class="bg-destructive text-white hover:bg-destructive/90" :disabled="acting || confirmName.trim() !== machine.name">Destroy machine</Button>
-            </DialogFooter>
-          </form>
         </DialogContent>
       </Dialog>
     </template>

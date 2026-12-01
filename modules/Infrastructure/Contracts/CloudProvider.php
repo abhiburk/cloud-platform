@@ -32,6 +32,19 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** A new empty data disk in a zone; the job's resourceId is the volume. */
+    public function createVolume(string $name, string $zoneId, int $sizeGb): AsyncJob;
+
+    /** Attaches a detached volume to a machine in the same zone. */
+    public function attachVolume(string $volumeId, string $virtualMachineId): AsyncJob;
+
+    public function detachVolume(string $volumeId): AsyncJob;
+
+    /** Deletes a detached volume and its data. */
+    public function deleteVolume(string $volumeId): AsyncJob;
+
+    public function volume(string $volumeId): ?Volume;
+
     /** The job's current state; a finished job has its result applied. */
     public function job(string $jobId): AsyncJob;
 }

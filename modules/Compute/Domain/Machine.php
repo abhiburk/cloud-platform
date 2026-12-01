@@ -91,12 +91,12 @@ class Machine extends Model
     /** @param  array{offering: string, charge_type: string, meter?: string|null, billing_cycle?: string|null, unit: string, quantity?: string}|null  $stored */
     public static function reference(?array $stored): ?PriceReference
     {
-        return $stored === null ? null : new PriceReference($stored['offering'], $stored['charge_type'], $stored['meter'] ?? null, $stored['billing_cycle'] ?? null, $stored['unit'], is_numeric($stored['quantity'] ?? null) ? (string) $stored['quantity'] : '1');
+        return PriceReference::fromArray($stored);
     }
 
-    /** @return array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} */
+    /** @return array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity: string} */
     public static function store(PriceReference $reference): array
     {
-        return ['offering' => $reference->offering, 'charge_type' => $reference->chargeType, 'meter' => $reference->meter, 'billing_cycle' => $reference->billingCycle, 'unit' => $reference->unit, 'quantity' => $reference->quantity];
+        return $reference->toArray();
     }
 }

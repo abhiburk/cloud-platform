@@ -38,10 +38,10 @@ final readonly class SshKeyController
         return new JsonResponse(['data' => self::json($key)], 201);
     }
 
-    public function destroy(Request $request, Organization $organization, string $key): Response
+    public function destroy(Request $request, Organization $organization, string $sshKey): Response
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        (SshKey::query()->where('organization_id', $organization->id)->whereKey($key)->first() ?? throw new NotFoundHttpException)->delete();
+        (SshKey::query()->where('organization_id', $organization->id)->whereKey($sshKey)->first() ?? throw new NotFoundHttpException)->delete();
 
         return response()->noContent();
     }

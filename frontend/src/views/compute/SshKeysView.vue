@@ -23,7 +23,7 @@ const { data: keys, error } = useQuery({ queryKey: computed(() => ['ssh-keys', o
 
 const adding = ref(false)
 const removing = ref<SshKey | null>(null)
-const confirmOpen = computed({ get: () => removing.value !== null, set: (v) => { if (!v) removing.value = null } })
+const confirmOpen = ref(false)   // separate from `removing`: the dialog closes before its confirm handler runs
 
 function added(key: SshKey): void {
   queries.setQueryData(['ssh-keys', org.value], [...(keys.value ?? []), key].sort((a, b) => a.name.localeCompare(b.name)))
@@ -70,7 +70,7 @@ async function remove(): Promise<void> {
             <p class="truncate font-mono text-xs text-muted-foreground">{{ key.fingerprint }}</p>
           </div>
           <span class="text-[13px] text-muted-foreground">Added {{ new Date(key.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }}</span>
-          <Button v-if="canManage" variant="ghost" size="icon" :aria-label="`Remove ${key.name}`" @click="removing = key"><Trash2 class="size-4" aria-hidden="true" /></Button>
+          <Button v-if="canManage" variant="ghost" size="icon" :aria-label="`Remove ${key.name}`" @click="removing = key; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" /></Button>
         </li>
       </ul>
     </section>

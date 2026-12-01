@@ -56,14 +56,14 @@ const base = (org: string) => `/api/v1/organizations/${org}`
 
 export const computeApi = {
   catalog: async (org: string) => (await api.get<{ data: Catalog }>(`${base(org)}/catalog`)).data.data,
-  machines: async (org: string) => (await api.get<{ data: Machine[]; limits: Limits }>(`${base(org)}/machines`)).data,
-  machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/machines/${id}`)).data.data,
-  create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null } }>(`${base(org)}/machines`, body)).data.data,
-  changeBilling: async (org: string, id: string, cycle: BillingCycle) => (await api.post<{ data: Machine }>(`${base(org)}/machines/${id}/billing`, { billing_cycle: cycle })).data.data,
-  act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/machines/${id}/${action}`)).data.data,
-  destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
+  machines: async (org: string) => (await api.get<{ data: Machine[]; limits: Limits }>(`${base(org)}/virtual-machines`)).data,
+  machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,
+  create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null } }>(`${base(org)}/virtual-machines`, body)).data.data,
+  changeBilling: async (org: string, id: string, cycle: BillingCycle) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle })).data.data,
+  act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
+  destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
   estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle }) =>
-    (await api.post<{ data: Estimate }>(`${base(org)}/machines/estimate`, body)).data.data,
+    (await api.post<{ data: Estimate }>(`${base(org)}/virtual-machines/estimate`, body)).data.data,
   sshKeys: async (org: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`)).data.data,
   addSshKey: async (org: string, name: string, publicKey: string) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey })).data.data,
   deleteSshKey: async (org: string, id: string) => { await api.delete(`${base(org)}/ssh-keys/${id}`) },
@@ -71,15 +71,49 @@ export const computeApi = {
 
 export const memory = (mb: number) => `${Number.isInteger(mb / 1024) ? mb / 1024 : (mb / 1024).toFixed(1)} GB`
 
-export const statusLabel: Record<MachineStatus, string> = {
-  provisioning: 'Creating', running: 'Running', starting: 'Starting', stopping: 'Stopping', stopped: 'Stopped',
-  rebooting: 'Rebooting', destroying: 'Destroying', destroyed: 'Destroyed', failed: 'Failed',
+/** Every resource's status, in words and colour (one badge style across the portal). */
+const statusWords: Record<string, string> = {
+  provisioning: 'Creating', creating: 'Creating', running: 'Running', starting: 'Starting', stopping: 'Stopping', stopped: 'Stopped',
+  rebooting: 'Rebooting', destroying: 'Destroying', destroyed: 'Destroyed', failed: 'Failed', available: 'Available', attaching: 'Attaching',
+  attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted',
+}
+export const statusText = (status: string) => statusWords[status] ?? status
+
+/** Badge colours (theme tokens only): working, idle, gone, broken; anything in progress is amber. */
+export const statusTone = (status: string) => ({
+  running: 'bg-success text-success-foreground', attached: 'bg-success text-success-foreground',
+  stopped: 'bg-secondary text-secondary-foreground', available: 'bg-secondary text-secondary-foreground',
+  destroyed: 'bg-muted text-muted-foreground', deleted: 'bg-muted text-muted-foreground',
+  failed: 'bg-destructive/10 text-destructive',
+}[status] ?? 'bg-warning text-warning-foreground')
+
+/** A data volume (Storage). */
+export interface Volume {
+  id: string
+  name: string
+  size_gb: number
+  status: 'creating' | 'available' | 'attaching' | 'attached' | 'detaching' | 'deleting' | 'deleted' | 'failed'
+  busy: boolean
+  billing_cycle: BillingCycle
+  failure_message: string | null
+  region: { id: string; code: string; name: string }
+  virtual_machine: { id: string; name: string } | null
+  device: string | null
+  price: Price | null
+  created_at: string
 }
 
-/** Badge colours by status (theme tokens only). */
-export const statusClass = (status: MachineStatus) => ({
-  running: 'bg-success text-success-foreground',
-  stopped: 'bg-muted text-muted-foreground',
-  failed: 'bg-destructive/10 text-destructive',
-  destroyed: 'bg-muted text-muted-foreground',
-}[status as string] ?? 'bg-warning text-warning-foreground')
+/** CloudBill's figures for one volume before ordering. */
+export interface OptionEstimate extends Omit<Estimate, 'total'> { offered: boolean; unit_price: Price | null; total: Money | null }
+
+export const storageApi = {
+  /** All volumes, or those of one machine (including ones on their way to it). */
+  volumes: async (org: string, machine?: string) =>
+    (await api.get<{ data: Volume[]; limits: { max_volume_gb: number; volume_gb: number; min_gb: number; max_gb: number } }>(`${base(org)}/volumes${machine ? `?virtual_machine_id=${machine}` : ''}`)).data,
+  create: async (org: string, body: unknown) => (await api.post<{ data: Volume }>(`${base(org)}/volumes`, body)).data.data,
+  attach: async (org: string, id: string, machine: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/attach`, { virtual_machine_id: machine })).data.data,
+  detach: async (org: string, id: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/detach`)).data.data,
+  destroy: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}`)).data.data,
+  estimate: async (org: string, sizeGb: number, cycle: BillingCycle) =>
+    (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle })).data.data,
+}

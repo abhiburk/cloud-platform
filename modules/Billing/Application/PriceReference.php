@@ -41,6 +41,19 @@ final readonly class PriceReference
             'billing_cycle' => $this->billingCycle, 'quantity' => $quantity === '' ? '0' : $quantity], static fn (?string $v): bool => $v !== null);
     }
 
+    /** @return array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity: string} as stored on a resource */
+    public function toArray(): array
+    {
+        return ['offering' => $this->offering, 'charge_type' => $this->chargeType, 'meter' => $this->meter, 'billing_cycle' => $this->billingCycle, 'unit' => $this->unit, 'quantity' => $this->quantity];
+    }
+
+    /** @param  array{offering: string, charge_type: string, meter?: string|null, billing_cycle?: string|null, unit: string, quantity?: string}|null  $stored */
+    public static function fromArray(?array $stored): ?self
+    {
+        return $stored === null ? null : new self($stored['offering'], $stored['charge_type'], $stored['meter'] ?? null, $stored['billing_cycle'] ?? null, $stored['unit'],
+            is_numeric($stored['quantity'] ?? null) ? (string) $stored['quantity'] : '1');
+    }
+
     public function key(): string
     {
         return implode('|', [$this->offering, $this->chargeType, $this->meter ?? '', $this->billingCycle ?? '', $this->unit, $this->quantity]);

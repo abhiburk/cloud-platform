@@ -1,0 +1,90 @@
+<script setup lang="ts">
+import { useQuery } from '@tanstack/vue-query'
+import { HardDrive, Plus } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+
+import FilterTabs from '@/components/compute/FilterTabs.vue'
+import StatusBadge from '@/components/compute/StatusBadge.vue'
+import VolumeActions from '@/components/compute/VolumeActions.vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { errorMessage } from '@/lib/api'
+import { cycleLabel, storageApi, type Volume } from '@/lib/compute'
+import { formatMoney } from '@/lib/onboarding'
+import { useAuth } from '@/stores/auth'
+
+/** Data volumes, in the same card layout as machines; refreshes while one is changing. */
+const auth = useAuth()
+const org = computed(() => auth.organization!.id)
+const { data, error } = useQuery({
+  queryKey: computed(() => ['volumes', org.value]),
+  queryFn: () => storageApi.volumes(org.value),
+  refetchInterval: (q) => (q.state.data?.data.some((v) => v.busy) ? 3000 : false),
+})
+const gone = (v: Volume) => ['deleted', 'failed'].includes(v.status)
+const filters = { all: () => true, attached: (v: Volume) => v.status === 'attached', available: (v: Volume) => v.status === 'available', gone } as const
+const filter = ref<keyof typeof filters>('all')
+const list = computed(() => data.value?.data ?? [])
+const shown = computed(() => list.value.filter(filters[filter.value]))
+const tabs = computed(() => [
+  { value: 'all' as const, label: 'All', count: list.value.length },
+  { value: 'attached' as const, label: 'Attached', count: list.value.filter(filters.attached).length },
+  { value: 'available' as const, label: 'Not attached', count: list.value.filter(filters.available).length },
+  { value: 'gone' as const, label: 'Deleted', count: list.value.filter(gone).length },
+])
+</script>
+
+<template>
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-wrap items-end gap-3">
+      <div class="mr-auto">
+        <h1 class="text-[26px] font-bold tracking-tight">Volumes</h1>
+        <p v-if="data" class="mt-1 text-muted-foreground">{{ data.limits.volume_gb }} of {{ data.limits.max_volume_gb }} GB in use · billed per GB while they exist, attached or not</p>
+      </div>
+      <Button v-if="auth.can('resources.manage')" as-child class="h-11 px-5"><RouterLink :to="{ name: 'volumes.create' }"><Plus class="size-4" aria-hidden="true" />New volume</RouterLink></Button>
+    </div>
+
+    <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
+    <div v-else-if="!data" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><Skeleton v-for="i in 3" :key="i" class="h-52 rounded-[22px]" /></div>
+
+    <section v-else-if="!list.length" class="flex flex-col items-center gap-3 rounded-[22px] border bg-card p-10 text-center">
+      <span class="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><HardDrive class="size-6" aria-hidden="true" /></span>
+      <h2 class="text-lg font-bold">No volumes yet</h2>
+      <p class="max-w-md text-sm text-muted-foreground">Add storage that outlives a machine: attach it, detach it, move it to another machine in the same region.</p>
+      <Button v-if="auth.can('resources.manage')" as-child class="mt-1 h-11"><RouterLink :to="{ name: 'volumes.create' }">Create a volume</RouterLink></Button>
+    </section>
+
+    <template v-else>
+      <FilterTabs v-model="filter" :options="tabs" label="Filter volumes" />
+      <p v-if="!shown.length" class="text-muted-foreground">No volumes with this status.</p>
+      <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <article v-for="v in shown" :key="v.id" class="relative flex flex-col gap-4 rounded-[22px] border bg-card p-5" :class="gone(v) ? 'opacity-70' : ''">
+          <div class="flex items-start gap-3">
+            <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><HardDrive class="size-5" aria-hidden="true" /></span>
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-mono text-[15px] font-semibold">{{ v.name }}</p>
+              <p class="truncate text-[13px] text-muted-foreground">SSD block storage · {{ v.region.name }}</p>
+            </div>
+            <StatusBadge :status="v.status" :busy="v.busy" />
+            <VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" />
+          </div>
+          <p class="text-sm">
+            <template v-if="v.virtual_machine">Attached to <RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="font-mono font-semibold text-primary hover:underline">{{ v.virtual_machine.name }}</RouterLink></template>
+            <span v-else class="text-muted-foreground">{{ v.status === 'deleted' ? 'Deleted' : v.status === 'failed' ? 'Not created' : 'Not attached' }}</span>
+          </p>
+          <div class="grid grid-cols-3 gap-2 rounded-2xl bg-muted p-3 text-center">
+            <div><p class="text-[11px] text-muted-foreground uppercase">Size</p><p class="font-mono font-semibold">{{ v.size_gb }} GB</p></div>
+            <div><p class="text-[11px] text-muted-foreground uppercase">Region</p><p class="truncate font-mono font-semibold">{{ v.region.code }}</p></div>
+            <div><p class="text-[11px] text-muted-foreground uppercase">Device</p><p class="font-mono font-semibold">{{ v.device ?? '—' }}</p></div>
+          </div>
+          <p v-if="v.price" class="text-sm text-muted-foreground">
+            <span class="font-mono font-semibold text-foreground">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span>/{{ v.price.unit }} · {{ cycleLabel[v.billing_cycle] }}
+          </p>
+          <p v-if="v.failure_message" class="text-sm text-destructive">{{ v.failure_message }}</p>
+        </article>
+      </div>
+    </template>
+  </div>
+</template>

@@ -6,6 +6,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import AddSshKeyDialog from '@/components/compute/AddSshKeyDialog.vue'
+import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -94,7 +95,7 @@ async function create(): Promise<void> {
     queries.invalidateQueries({ queryKey: ['billing-balance', org.value] })
     toast.success(`Creating ${machine.name}`, { description: 'It will be ready in about a minute.' })
     // A Windows password is in this answer only: hand it to the next page in memory, never in the URL or storage.
-    await router.push({ name: 'machine', params: { id: machine.id }, state: machine.initial_password ? { initialPassword: machine.initial_password } : undefined })
+    await router.push({ name: 'virtual-machines.show', params: { virtualMachine: machine.id }, state: machine.initial_password ? { initialPassword: machine.initial_password } : undefined })
   } catch (error) {
     errors.value = fieldErrors(error) ?? {}
     failure.value = Object.keys(errors.value).length ? '' : errorMessage(error)
@@ -110,7 +111,7 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
 <template>
   <div class="flex flex-col gap-6">
     <div>
-      <h1 class="text-[26px] font-bold tracking-tight">Create a machine</h1>
+      <h1 class="text-[26px] font-bold tracking-tight">Create a virtual machine</h1>
       <p class="mt-1 text-muted-foreground">Four quick choices. The price on the right updates as you go.</p>
     </div>
 
@@ -216,22 +217,7 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
 
       <aside class="flex flex-col gap-4 rounded-[22px] border bg-card p-6 lg:sticky lg:top-6" aria-label="Summary">
         <h2 class="text-[17px] font-bold">Summary</h2>
-        <div v-if="cycles.length > 1" role="radiogroup" aria-label="How you pay" class="grid rounded-xl bg-muted p-1" :style="{ gridTemplateColumns: `repeat(${cycles.length}, minmax(0, 1fr))` }">
-          <button
-            v-for="c in cycles"
-            :key="c.code"
-            type="button"
-            role="radio"
-            :aria-checked="form.cycle === c.code"
-            class="rounded-lg px-2 py-2 text-sm font-semibold transition-colors"
-            :class="form.cycle === c.code ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
-            @click="form.cycle = c.code"
-          >{{ c.label }}</button>
-        </div>
-        <p class="-mt-1 text-[13px] text-muted-foreground">
-          {{ form.cycle === 'hourly' ? 'Pay for the hours it exists. Destroy any time.' : form.cycle === 'monthly' ? 'A fixed price, charged at the start of each month.' : 'A fixed price, charged upfront for the year.' }}
-          <template v-if="form.cycle !== 'hourly'"> Destroying early credits the unused time back.</template>
-        </p>
+        <BillingCycleSwitch v-model="form.cycle" :cycles="cycles" />
         <dl class="flex flex-col gap-2.5 text-sm">
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto text-right">{{ region?.name ?? '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Image</dt><dd class="ml-auto text-right">{{ image?.name ?? '—' }}</dd></div>

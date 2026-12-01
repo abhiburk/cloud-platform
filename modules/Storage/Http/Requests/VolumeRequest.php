@@ -1,0 +1,38 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Storage\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+use Modules\Storage\Application\Volumes;
+
+/** A new volume: a name, a region, a size in GB, how it is billed, and optionally a machine to attach it to. */
+final class VolumeRequest extends FormRequest
+{
+    /** @return array<string, mixed> */
+    public function rules(): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:63', 'regex:/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/D'],
+            'region_id' => ['required', 'uuid'],
+            'size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB],
+            'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            'virtual_machine_id' => ['nullable', 'uuid'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return ['name.regex' => 'Use lowercase letters, numbers and hyphens (not at the start or end), like data-01.'];
+    }
+
+    /** @return array{name: string, region_id: string, size_gb: int, billing_cycle: string, virtual_machine_id: string|null} */
+    public function volume(): array
+    {
+        return ['name' => $this->string('name')->toString(), 'region_id' => $this->string('region_id')->toString(), 'size_gb' => $this->integer('size_gb'),
+            'billing_cycle' => $this->string('billing_cycle', 'hourly')->toString(),
+            'virtual_machine_id' => $this->filled('virtual_machine_id') ? $this->string('virtual_machine_id')->toString() : null];
+    }
+}

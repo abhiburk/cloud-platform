@@ -13,6 +13,8 @@ final readonly class AsyncJob
         public string $status,
         public ?string $virtualMachineId,
         public ?string $error = null,
+        /** The volume the job works on (null for machine jobs). */
+        public ?string $resourceId = null,
     ) {}
 
     public function isFinished(): bool

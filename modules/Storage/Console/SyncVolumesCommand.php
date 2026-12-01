@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Storage\Console;
+
+use Illuminate\Console\Command;
+use Modules\Storage\Application\Volumes;
+use Modules\Storage\Domain\Volume;
+use Throwable;
+
+/** Every minute: settles volume jobs and finishes CloudBill registrations or terminations a failed call left open. */
+final class SyncVolumesCommand extends Command
+{
+    protected $signature = 'platform:volumes:sync';
+
+    protected $description = 'Settle volume jobs and finish open CloudBill registrations and terminations';
+
+    public function handle(Volumes $volumes): int
+    {
+        $open = Volume::query()->where(fn ($q) => $q->whereNotNull('pending_operation')
+            ->orWhere(fn ($q) => $q->whereNotNull('ready_at')->whereNull('billed_at'))
+            ->orWhere(fn ($q) => $q->where('status', 'deleted')->whereNotNull('billed_at')->whereNull('billing_ended_at')))->limit(500)->get();
+        foreach ($open as $volume) {
+            try {
+                $volumes->refresh($volume);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        $this->info("Checked {$open->count()} volumes.");
+
+        return self::SUCCESS;
+    }
+}

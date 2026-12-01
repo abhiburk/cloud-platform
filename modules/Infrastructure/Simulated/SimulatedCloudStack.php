@@ -15,6 +15,7 @@ use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
+use Modules\Infrastructure\Contracts\Volume;
 use Modules\Infrastructure\Contracts\Zone;
 use stdClass;
 
@@ -105,7 +106,79 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $this->settle([$jobId]);
         $job = $this->db->table('sim_async_jobs')->where('id', $jobId)->first() ?? throw new ProviderError("Unknown job {$jobId}.");
 
-        return new AsyncJob($job->id, $job->operation, $job->status, $job->virtual_machine_id, $job->error);
+        return new AsyncJob($job->id, $job->operation, $job->status, $job->virtual_machine_id, $job->error, $job->resource_id);
+    }
+
+    public function createVolume(string $name, string $zoneId, int $sizeGb): AsyncJob
+    {
+        return $this->db->transaction(function () use ($name, $zoneId, $sizeGb): AsyncJob {
+            if (! $this->db->table('sim_zones')->where('id', $zoneId)->exists()) {
+                throw new ProviderError('Unknown zone.');
+            }
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_volumes')->insert(['id' => $id, 'name' => $name, 'state' => 'Allocated', 'zone_id' => $zoneId, 'size_gb' => $sizeGb,
+                'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('create_volume', null, $id);
+        });
+    }
+
+    public function attachVolume(string $volumeId, string $virtualMachineId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($volumeId, $virtualMachineId): AsyncJob {
+            $volume = $this->lockVolume($volumeId);
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first() ?? throw new ProviderError('Unknown virtual machine.');
+            if ($volume->state !== 'Ready' || $volume->virtual_machine_id !== null) {
+                throw new ProviderError('The volume is not ready to attach.');
+            }
+            if ($vm->zone_id !== $volume->zone_id || ! in_array($vm->state, ['Running', 'Stopped'], true)) {
+                throw new ProviderError('The machine must be running or stopped, in the same zone as the volume.');
+            }
+
+            return $this->startJob('attach_volume', $virtualMachineId, $volumeId);
+        });
+    }
+
+    public function detachVolume(string $volumeId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($volumeId): AsyncJob {
+            $volume = $this->lockVolume($volumeId);
+            if ($volume->virtual_machine_id === null) {
+                throw new ProviderError('The volume is not attached.');
+            }
+
+            return $this->startJob('detach_volume', $volume->virtual_machine_id, $volumeId);
+        });
+    }
+
+    public function deleteVolume(string $volumeId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($volumeId): AsyncJob {
+            $volume = $this->lockVolume($volumeId);
+            if ($volume->virtual_machine_id !== null || ! in_array($volume->state, ['Ready', 'Error'], true)) {
+                throw new ProviderError('Only a detached volume can be deleted.');
+            }
+
+            return $this->startJob('delete_volume', null, $volumeId);
+        });
+    }
+
+    public function volume(string $volumeId): ?Volume
+    {
+        $this->settle($this->pendingJobIds($volumeId, 'resource_id'));
+        $v = $this->db->table('sim_volumes')->where('id', $volumeId)->first();
+
+        return $v === null ? null : new Volume($v->id, $v->name, $v->state, $v->zone_id, (int) $v->size_gb, $v->virtual_machine_id, $v->device_id === null ? null : (int) $v->device_id);
+    }
+
+    private function lockVolume(string $volumeId): stdClass
+    {
+        $this->settle($this->pendingJobIds($volumeId, 'resource_id'));
+        if ($this->pendingJobIds($volumeId, 'resource_id') !== []) {
+            throw new ProviderError('The volume is busy; try again when the current operation finishes.');
+        }
+
+        return $this->db->table('sim_volumes')->where('id', $volumeId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown volume.');
     }
 
     /** @param  list<string>  $allowedFrom */
@@ -125,17 +198,17 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
-    private function startJob(string $operation, string $virtualMachineId): AsyncJob
+    private function startJob(string $operation, ?string $virtualMachineId, ?string $resourceId = null): AsyncJob
     {
         $failure = $this->cache->pull(self::FAIL_KEY.$operation);
         $id = (string) Str::uuid7();
         $this->db->table('sim_async_jobs')->insert([
-            'id' => $id, 'operation' => $operation, 'status' => 'pending', 'virtual_machine_id' => $virtualMachineId,
+            'id' => $id, 'operation' => $operation, 'status' => 'pending', 'virtual_machine_id' => $virtualMachineId, 'resource_id' => $resourceId,
             'will_fail' => is_string($failure), 'error' => is_string($failure) ? mb_substr($failure, 0, 500) : null,
             'completes_at' => $this->now()->addSeconds($this->jobSeconds), 'created_at' => $this->now(), 'updated_at' => $this->now(),
         ]);
 
-        return new AsyncJob($id, $operation, 'pending', $virtualMachineId);
+        return new AsyncJob($id, $operation, 'pending', $virtualMachineId, null, $resourceId);
     }
 
     /**
@@ -152,6 +225,12 @@ final readonly class SimulatedCloudStack implements CloudProvider
             $due = $this->db->table('sim_async_jobs')->whereIn('id', $jobIds)->where('status', 'pending')->where('completes_at', '<=', $this->now())->orderBy('created_at')->lockForUpdate()->get();
             foreach ($due as $job) {
                 $failed = (bool) $job->will_fail;
+                if ($job->resource_id !== null) {
+                    $this->settleResource($job, $failed);
+                    $this->db->table('sim_async_jobs')->where('id', $job->id)->update(['status' => $failed ? 'failed' : 'succeeded', 'updated_at' => $this->now()]);
+
+                    continue;
+                }
                 [$success, $failure] = match ($job->operation) {
                     'deploy' => ['Running', 'Error'],
                     'start' => ['Running', 'Stopped'],
@@ -164,15 +243,34 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     $this->db->table('sim_virtual_machines')->where('id', $job->virtual_machine_id)
                         ->update(['state' => $state, 'updated_at' => $this->now(), ...($state === 'Destroyed' ? ['public_ip' => null] : [])]);
                 }
+                if ($state === 'Destroyed') {
+                    // CloudStack keeps data disks: they are detached, not deleted.
+                    $this->db->table('sim_volumes')->where('virtual_machine_id', $job->virtual_machine_id)->update(['virtual_machine_id' => null, 'device_id' => null, 'updated_at' => $this->now()]);
+                }
                 $this->db->table('sim_async_jobs')->where('id', $job->id)->update(['status' => $failed ? 'failed' : 'succeeded', 'updated_at' => $this->now()]);
             }
         });
     }
 
-    /** @return list<string> */
-    private function pendingJobIds(string $virtualMachineId): array
+    /** Applies a finished volume job. */
+    private function settleResource(stdClass $job, bool $failed): void
     {
-        return array_values(array_map(strval(...), $this->db->table('sim_async_jobs')->where('virtual_machine_id', $virtualMachineId)->where('status', 'pending')->pluck('id')->all()));
+        $now = $this->now();
+        $volumes = $this->db->table('sim_volumes')->where('id', $job->resource_id);
+        match ($job->operation) {
+            'create_volume' => $volumes->update(['state' => $failed ? 'Error' : 'Ready', 'updated_at' => $now]),
+            'attach_volume' => $failed ? null : $volumes->update(['virtual_machine_id' => $job->virtual_machine_id, 'updated_at' => $now,
+                'device_id' => 1 + (int) $this->db->table('sim_volumes')->where('virtual_machine_id', $job->virtual_machine_id)->max('device_id')]),
+            'detach_volume' => $failed ? null : $volumes->update(['virtual_machine_id' => null, 'device_id' => null, 'updated_at' => $now]),
+            'delete_volume' => $failed ? null : $volumes->update(['state' => 'Destroy', 'updated_at' => $now]),
+            default => null,
+        };
+    }
+
+    /** @return list<string> */
+    private function pendingJobIds(string $id, string $column = 'virtual_machine_id'): array
+    {
+        return array_values(array_map(strval(...), $this->db->table('sim_async_jobs')->where($column, $id)->where('status', 'pending')->pluck('id')->all()));
     }
 
     private function freePublicIp(string $zoneId): string

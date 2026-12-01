@@ -59,7 +59,7 @@ async function choose(organization: Organization): Promise<void> {
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem class="gap-2 p-2" as-child>
-            <RouterLink :to="{ name: 'create-organization' }">
+            <RouterLink :to="{ name: 'organizations.create' }">
               <div class="flex size-6 items-center justify-center rounded-md border bg-transparent"><Plus class="size-4" aria-hidden="true" /></div>
               <div class="font-medium text-muted-foreground">Create organization</div>
             </RouterLink>

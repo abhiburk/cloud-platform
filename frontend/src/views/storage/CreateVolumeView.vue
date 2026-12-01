@@ -1,0 +1,136 @@
+<script setup lang="ts">
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, nextTick, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
+
+import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
+import FormField from '@/components/forms/FormField.vue'
+import SectionHeader from '@/components/layout/SectionHeader.vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
+import { computeApi, storageApi, unitShort, type BillingCycle } from '@/lib/compute'
+import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
+import { useAuth } from '@/stores/auth'
+
+/** Create a volume (optionally attached to a machine once it exists). Prices are CloudBill's quotes. */
+const auth = useAuth()
+const route = useRoute()
+const router = useRouter()
+const queries = useQueryClient()
+const org = computed(() => auth.organization!.id)
+
+const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), staleTime: 5 * 60 * 1000 })
+const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value]), queryFn: () => computeApi.machines(org.value) })
+const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
+const { data: volumes } = useQuery({ queryKey: computed(() => ['volumes', org.value]), queryFn: () => storageApi.volumes(org.value) })
+const ready = computed(() => onboarding.value?.ready_for_service === true)
+
+const preselected = typeof route.query.virtual_machine === 'string' ? route.query.virtual_machine : ''
+const form = ref({ name: 'data-01', region: '', size: 50, machine: preselected, cycle: 'hourly' as BillingCycle })
+watch(machines, (m) => {
+  const vm = m?.data.find((x) => x.id === preselected)
+  if (vm) { form.value.region = vm.region.id; form.value.name = `${vm.name}-data` }
+}, { immediate: true })
+watch(catalog, (c) => { form.value.region ||= c?.regions[0]?.id ?? '' }, { immediate: true })
+const machinesHere = computed(() => (machines.value?.data ?? []).filter((m) => m.region.id === form.value.region && ['running', 'stopped'].includes(m.status)))
+watch(machinesHere, (list) => { if (form.value.machine && !list.some((m) => m.id === form.value.machine)) form.value.machine = '' })
+
+const cycles = computed(() => catalog.value?.billing_cycles ?? [])
+const size = computed(() => Math.round(Number(form.value.size) || 0))
+const { data: estimate, isFetching } = useQuery({
+  queryKey: computed(() => ['volume-estimate', org.value, size.value, form.value.cycle]),
+  queryFn: () => storageApi.estimate(org.value, size.value, form.value.cycle),
+  enabled: computed(() => size.value >= (volumes.value?.limits.min_gb ?? 10) && size.value <= (volumes.value?.limits.max_gb ?? 2000)),
+})
+
+const errors = ref<FieldErrors>({})
+const failure = ref('')
+const busy = ref(false)
+async function create(): Promise<void> {
+  busy.value = true
+  errors.value = {}
+  failure.value = ''
+  try {
+    const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, size_gb: size.value, billing_cycle: form.value.cycle, virtual_machine_id: form.value.machine || null })
+    queries.invalidateQueries({ queryKey: ['volumes', org.value] })
+    toast.success(`Creating ${volume.name}`, { description: form.value.machine ? 'It is attached as soon as it exists.' : 'Ready in a few seconds.' })
+    await router.push(preselected ? { name: 'virtual-machines.show', params: { virtualMachine: preselected } } : { name: 'volumes.index' })
+  } catch (e) {
+    errors.value = fieldErrors(e) ?? {}
+    failure.value = Object.keys(errors.value).length ? '' : errorMessage(e)
+    await nextTick()
+    scrollToTop()
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-6">
+    <div>
+      <h1 class="text-[26px] font-bold tracking-tight">Create a volume</h1>
+      <p class="mt-1 text-muted-foreground">An SSD disk in one region. Attach it to a machine there, now or later.</p>
+    </div>
+    <Alert v-if="onboarding && !ready"><AlertDescription>Finish setting up billing before creating volumes. <RouterLink :to="{ name: 'onboarding' }" class="font-semibold text-primary hover:underline">Continue setup</RouterLink></AlertDescription></Alert>
+    <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
+    <Alert v-if="Object.keys(errors).length" variant="destructive"><AlertDescription><ul class="list-disc pl-5"><li v-for="(message, field) in errors" :key="field">{{ message }}</li></ul></AlertDescription></Alert>
+
+    <div v-if="!catalog" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><Skeleton class="h-96 rounded-[22px]" /><Skeleton class="h-72 rounded-[22px]" /></div>
+    <div v-else class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div class="flex flex-col gap-5">
+        <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Region" hint="A volume can only be attached to machines in its region." />
+          <div role="radiogroup" aria-label="Region" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <button v-for="r in catalog.regions" :key="r.id" type="button" role="radio" :aria-checked="form.region === r.id" class="rounded-2xl border p-4 text-left"
+              :class="form.region === r.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.region = r.id">
+              <span class="block font-semibold">{{ r.name }}</span><span class="block text-[13px] text-muted-foreground">{{ r.location ?? r.code }}</span>
+            </button>
+          </div>
+        </section>
+        <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Size" :hint="`From ${volumes?.limits.min_gb ?? 10} to ${volumes?.limits.max_gb ?? 2000} GB.`" />
+          <FormField id="volume-size" label="Size (GB)" :error="errors.size_gb">
+            <div class="flex items-center gap-4">
+              <input v-model.number="form.size" type="range" :min="volumes?.limits.min_gb ?? 10" :max="500" step="10" class="flex-1 accent-primary" aria-label="Size in GB" />
+              <Input id="volume-size" v-model.number="form.size" type="number" inputmode="numeric" class="h-10 w-28 font-mono" :aria-invalid="!!errors.size_gb" />
+            </div>
+          </FormField>
+        </section>
+        <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Attach and name" hint="Optional: attach it to a machine as soon as it exists." />
+          <FormField id="volume-machine" label="Attach to" :error="errors.virtual_machine_id">
+            <Select v-model="form.machine">
+              <SelectTrigger id="volume-machine" class="h-10 w-full"><SelectValue placeholder="Don't attach yet" /></SelectTrigger>
+              <SelectContent><SelectItem v-for="m in machinesHere" :key="m.id" :value="m.id">{{ m.name }}</SelectItem></SelectContent>
+            </Select>
+          </FormField>
+          <FormField id="volume-name" label="Name" :error="errors.name" hint="Lowercase letters, numbers and hyphens.">
+            <Input id="volume-name" v-model="form.name" class="h-10 max-w-md font-mono" autocomplete="off" spellcheck="false" :aria-invalid="!!errors.name" />
+          </FormField>
+        </section>
+      </div>
+
+      <aside class="flex flex-col gap-4 rounded-[22px] border bg-card p-6 lg:sticky lg:top-6" aria-label="Summary">
+        <h2 class="text-[17px] font-bold">Summary</h2>
+        <BillingCycleSwitch v-model="form.cycle" :cycles="cycles" />
+        <dl class="flex flex-col gap-2.5 text-sm">
+          <div class="flex gap-3"><dt class="text-muted-foreground">Size</dt><dd class="ml-auto font-mono">{{ size }} GB</dd></div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">Per GB</dt><dd class="ml-auto font-mono">{{ estimate?.unit_price ? `${formatMoney(estimate.unit_price.amount.amount, estimate.unit_price.amount.currency)}/${unitShort[estimate.unit_price.unit]}` : '—' }}</dd></div>
+        </dl>
+        <div class="rounded-2xl bg-muted p-4">
+          <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
+          <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
+        </div>
+        <p class="text-[13px] text-muted-foreground">Plus tax. Billed while the volume exists, attached or not.</p>
+        <Alert v-if="estimate?.wallet_covers === false" variant="destructive"><AlertDescription>Your wallet doesn't cover the first {{ form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription></Alert>
+        <Button class="h-11" :disabled="busy || !ready || !form.region || estimate?.wallet_covers === false || estimate?.offered === false" @click="create">{{ busy ? 'Creating…' : 'Create volume' }}</Button>
+      </aside>
+    </div>
+  </div>
+</template>

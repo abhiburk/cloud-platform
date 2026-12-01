@@ -10,7 +10,7 @@ export interface NavSection { title: string; icon: Component; to?: string; items
  */
 export const navigation: NavSection[] = [
   { title: 'Dashboard', icon: LayoutGrid, to: '/' },
-  { title: 'Compute', icon: Server, items: [{ title: 'Machines', to: '/machines' }, { title: 'Volumes' }, { title: 'Public IPs' }, { title: 'SSH keys', to: '/ssh-keys' }] },
+  { title: 'Compute', icon: Server, items: [{ title: 'Virtual machines', to: '/virtual-machines' }, { title: 'Volumes', to: '/volumes' }, { title: 'SSH keys', to: '/ssh-keys' }] },
   { title: 'Billing', icon: CreditCard, items: [{ title: 'Overview' }, { title: 'Invoices' }, { title: 'Payments' }, { title: 'Payment methods' }, { title: 'Add funds', to: '/billing/add-funds' }, { title: 'Billing details', to: '/billing/details' }] },
   { title: 'Organization', icon: Users, items: [{ title: 'Team', to: '/team' }, { title: 'Settings' }, { title: 'Security', to: '/security' }] },
 ]

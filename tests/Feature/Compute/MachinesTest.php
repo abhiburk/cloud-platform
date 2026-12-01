@@ -41,11 +41,14 @@ beforeEach(function (): void {
     $licence->update(['cloudbill_offering' => 'license.windows-server.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'license.os.hours', 'price_unit' => 'hour',
         'term_offering' => 'license.windows-server.term', 'quantity_basis' => 'vcpu', 'is_enabled' => true]);
     Image::query()->where('os_family', 'windows')->update(['licence_extra_id' => $licence->id, 'is_enabled' => true]);
+    Extra::query()->where('code', 'block_storage_ssd')->update(['cloudbill_offering' => 'storage.volume.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.volume.hours',
+        'price_unit' => 'hour', 'term_offering' => 'storage.block.ssd.term', 'is_enabled' => true]);
 
     // CloudBill's rates by offering and cycle ('' = hourly usage). The IPv4 has no annual price. Lines are rate × quantity.
     $this->rates = ['compute.vm.starter|' => '1.50', 'compute.vm.standard|' => '6.00', 'compute.vm.performance|' => '12.00',
         'compute.vm.starter.term|monthly' => '999.00', 'compute.vm.starter.term|annual' => '10990.00',
         'network.ipv4.hourly|' => '0.41', 'network.public_ip.v4|monthly' => '300.00',
+        'storage.volume.hourly|' => '0.011', 'storage.block.ssd.term|monthly' => '8.00', 'storage.block.ssd.term|annual' => '80.00',
         'license.windows-server.hourly|' => '0.40', 'license.windows-server.term|monthly' => '250.00', 'license.windows-server.term|annual' => '2500.00'];
     $this->wallet = '20000.00';
 
@@ -115,16 +118,16 @@ function billingCalls(): array
 }
 
 it('creates a machine, bills it only once it runs, and stops billing when it is destroyed', function (): void {
-    $machine = $this->postJson("{$this->base}/machines", order())->assertCreated()
+    $machine = $this->postJson("{$this->base}/virtual-machines", order())->assertCreated()
         ->assertJsonPath('data.status', 'provisioning')->assertJsonPath('data.price.amount.amount', '1.50')->json('data');
     expect(billingCalls())->toBe([]);   // nothing billed while it is being built
 
     $this->travel(9)->seconds();
-    $shown = $this->getJson("{$this->base}/machines/{$machine['id']}")->assertOk()->assertJsonPath('data.status', 'running')->json('data');
+    $shown = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertOk()->assertJsonPath('data.status', 'running')->json('data');
     expect($shown['public_ip'])->not->toBeNull()->and($shown['private_ip'])->not->toBeNull();
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->values();
     expect($registered[0]['external_resource_type'])->toBe('compute.instance')->and($registered[0]['offering_reference'])->toBe('compute.vm.starter')
@@ -135,40 +138,40 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     expect($subscription['auto_attach_resources'])->toBeTrue()->and($subscription['billing_account_id'])->toBe('ba_1');
 
     // Stop and start: still billed (disk and address stay reserved), so nothing goes to CloudBill.
-    $this->postJson("{$this->base}/machines/{$machine['id']}/stop")->assertOk()->assertJsonPath('data.status', 'stopping');
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/stop")->assertOk()->assertJsonPath('data.status', 'stopping');
     $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/machines/{$machine['id']}")->assertJsonPath('data.status', 'stopped');
-    $this->postJson("{$this->base}/machines/{$machine['id']}/reboot")->assertStatus(409);
-    $this->postJson("{$this->base}/machines/{$machine['id']}/start")->assertOk();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'stopped');
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/reboot")->assertStatus(409);
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(9);
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
+    expect(billingCalls())->toHaveCount(11);
 
-    $this->deleteJson("{$this->base}/machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
-    $this->deleteJson("{$this->base}/machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
-    $events = $this->getJson("{$this->base}/machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 9))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
+    expect(array_slice(billingCalls(), 11))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
     // The name is free again.
-    $this->postJson("{$this->base}/machines", order())->assertCreated();
+    $this->postJson("{$this->base}/virtual-machines", order())->assertCreated();
 });
 
 it('bills nothing for a deploy that fails, and says why', function (): void {
     app(SimulatedCloudStack::class)->failNext('deploy', 'Insufficient capacity in this zone.');
-    $id = $this->postJson("{$this->base}/machines", order())->assertCreated()->json('data.id');
+    $id = $this->postJson("{$this->base}/virtual-machines", order())->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/machines/{$id}")->assertJsonPath('data.status', 'failed')->assertJsonPath('data.failure_message', 'Insufficient capacity in this zone.');
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'failed')->assertJsonPath('data.failure_message', 'Insufficient capacity in this zone.');
     expect(billingCalls())->toBe([]);
 });
 
 it('finishes a registration CloudBill missed on the next sync, exactly once', function (): void {
-    $id = $this->postJson("{$this->base}/machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
     $this->cloudBillDown = true;
     $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/machines/{$id}")->assertJsonPath('data.status', 'running');
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
     expect(Machine::query()->find($id)->billed_at)->toBeNull();
 
     $this->cloudBillDown = false;
@@ -180,41 +183,41 @@ it('finishes a registration CloudBill missed on the next sync, exactly once', fu
 
 it('keeps to the organization\'s limits and only builds when CloudBill says the account is ready', function (): void {
     ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 2, 'max_vcpus' => 6]);
-    $this->postJson("{$this->base}/machines", order(['name' => 'a', 'size_id' => Size::query()->where('code', 'standard')->value('id')]))->assertCreated();   // 4 vCPU
-    $this->postJson("{$this->base}/machines", order(['name' => 'b', 'size_id' => Size::query()->where('code', 'performance')->value('id')]))
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'a', 'size_id' => Size::query()->where('code', 'standard')->value('id')]))->assertCreated();   // 4 vCPU
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'b', 'size_id' => Size::query()->where('code', 'performance')->value('id')]))
         ->assertUnprocessable()->assertJsonValidationErrors(['size_id' => '12 of your 6 vCPUs']);
-    $this->postJson("{$this->base}/machines", order(['name' => 'a']))->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already have a machine']);
-    $this->postJson("{$this->base}/machines", order(['name' => 'b']))->assertCreated();
-    $this->postJson("{$this->base}/machines", order(['name' => 'c']))->assertUnprocessable()->assertJsonValidationErrors(['size_id' => 'up to 2 machines']);
-    $this->getJson("{$this->base}/machines")->assertJsonPath('limits.machines', 2)->assertJsonPath('limits.vcpus', 5);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'a']))->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already have a machine']);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'b']))->assertCreated();
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'c']))->assertUnprocessable()->assertJsonValidationErrors(['size_id' => 'up to 2 machines']);
+    $this->getJson("{$this->base}/virtual-machines")->assertJsonPath('limits.machines', 2)->assertJsonPath('limits.vcpus', 5);
 
     $this->ready = false;
     BillingProfile::query()->update(['ready_for_service' => false]);
-    $this->postJson("{$this->base}/machines", order(['name' => 'd']))->assertStatus(409)->assertJsonPath('code', 'billing_not_ready');
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'd']))->assertStatus(409)->assertJsonPath('code', 'billing_not_ready');
 });
 
 it('refuses choices that are not offered and checks roles', function (): void {
     $pune = Region::query()->where('code', 'in-pnq-1')->sole();
-    $this->postJson("{$this->base}/machines", order(['region_id' => $pune->id]))->assertUnprocessable()->assertJsonValidationErrors(['image_id' => 'not offered in the chosen region']);
-    $this->postJson("{$this->base}/machines", order(['size_id' => Size::query()->where('code', 'memory')->value('id')]))->assertUnprocessable()->assertJsonValidationErrors('size_id');
-    $this->postJson("{$this->base}/machines", order(['ssh_key_id' => null]))->assertUnprocessable()->assertJsonValidationErrors(['ssh_key_id' => 'SSH key']);
-    $this->postJson("{$this->base}/machines", order(['name' => 'Web_01']))->assertUnprocessable()->assertJsonValidationErrors('name');
+    $this->postJson("{$this->base}/virtual-machines", order(['region_id' => $pune->id]))->assertUnprocessable()->assertJsonValidationErrors(['image_id' => 'not offered in the chosen region']);
+    $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'memory')->value('id')]))->assertUnprocessable()->assertJsonValidationErrors('size_id');
+    $this->postJson("{$this->base}/virtual-machines", order(['ssh_key_id' => null]))->assertUnprocessable()->assertJsonValidationErrors(['ssh_key_id' => 'SSH key']);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'Web_01']))->assertUnprocessable()->assertJsonValidationErrors('name');
 
     $billing = User::factory()->create()->fresh();
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $billing->id, 'role' => 'billing']);
-    $this->actingAs($billing)->getJson("{$this->base}/machines")->assertOk();
-    $this->actingAs($billing)->postJson("{$this->base}/machines", order())->assertForbidden();
-    $this->actingAs(User::factory()->create()->fresh())->getJson("{$this->base}/machines")->assertNotFound();
+    $this->actingAs($billing)->getJson("{$this->base}/virtual-machines")->assertOk();
+    $this->actingAs($billing)->postJson("{$this->base}/virtual-machines", order())->assertForbidden();
+    $this->actingAs(User::factory()->create()->fresh())->getJson("{$this->base}/virtual-machines")->assertNotFound();
 });
 
 it('estimates a month with CloudBill\'s own total', function (): void {
-    $this->postJson("{$this->base}/machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'public_ipv4' => true])
+    $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'public_ipv4' => true])
         ->assertOk()->assertJsonPath('data.total.amount', '1394.30')->assertJsonPath('data.hours', 730)->assertJsonPath('data.wallet_covers', null);
     $quote = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/pricing/quotes'));
     expect(collect($quote['items'])->map(fn ($i) => "{$i['offering']}×{$i['quantity']}")->all())->toBe(['compute.vm.starter×730', 'network.ipv4.hourly×730']);
 
     // A year upfront: the machine's year and the IPv4's month (it has no annual price, so it stays monthly).
-    $this->postJson("{$this->base}/machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'public_ipv4' => true, 'billing_cycle' => 'annual'])
+    $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'public_ipv4' => true, 'billing_cycle' => 'annual'])
         ->assertOk()->assertJsonPath('data.total.amount', '11290.00')->assertJsonPath('data.period', 'year')->assertJsonPath('data.wallet_covers', true);
 });
 
@@ -229,16 +232,16 @@ it('keeps SSH keys checked, fingerprinted like ssh-keygen, and unique per organi
 
 it('sells a fixed term upfront from the wallet, with the options following the term where CloudBill prices it', function (): void {
     $this->wallet = '10000.00';
-    $this->postJson("{$this->base}/machines", order(['billing_cycle' => 'annual']))->assertUnprocessable()
+    $this->postJson("{$this->base}/virtual-machines", order(['billing_cycle' => 'annual']))->assertUnprocessable()
         ->assertJsonValidationErrors(['billing_cycle' => 'charged upfront: INR 11290.00 plus tax']);
-    $this->postJson("{$this->base}/machines", order(['billing_cycle' => 'annual', 'size_id' => Size::query()->where('code', 'standard')->value('id')]))
+    $this->postJson("{$this->base}/virtual-machines", order(['billing_cycle' => 'annual', 'size_id' => Size::query()->where('code', 'standard')->value('id')]))
         ->assertUnprocessable()->assertJsonValidationErrors(['billing_cycle' => 'not offered Yearly']);
 
     $this->wallet = '20000.00';
-    $id = $this->postJson("{$this->base}/machines", order(['billing_cycle' => 'annual']))->assertCreated()->assertJsonPath('data.billing_cycle', 'annual')
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['billing_cycle' => 'annual']))->assertCreated()->assertJsonPath('data.billing_cycle', 'annual')
         ->assertJsonPath('data.price.amount.amount', '10990.00')->assertJsonPath('data.price.unit', 'year')->json('data.id');
     $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/machines/{$id}")->assertJsonPath('data.status', 'running');
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
     expect($registered['compute.instance']['offering_reference'])->toBe('compute.vm.starter.term')->and($registered['compute.instance']['billing_cycle'])->toBe('annual')
         ->and($registered['network.ip_address']['offering_reference'])->toBe('network.public_ip.v4')->and($registered['network.ip_address']['billing_cycle'])->toBe('monthly');
@@ -253,25 +256,25 @@ it('creates a Windows machine with its licence and a one-time Administrator pass
         ->and(collect($catalog['sizes'])->firstWhere('code', 'starter')['prices']['annual']['amount']['amount'])->toBe('10990.00')
         ->and(collect($catalog['extras'])->firstWhere('code', 'public_ipv4')['prices']['annual']['unit'])->toBe('month');   // no yearly IPv4 price: monthly
 
-    $created = $this->postJson("{$this->base}/machines", order(['image_id' => $windows->id, 'ssh_key_id' => null, 'size_id' => Size::query()->where('code', 'standard')->value('id')]))
+    $created = $this->postJson("{$this->base}/virtual-machines", order(['image_id' => $windows->id, 'ssh_key_id' => null, 'size_id' => Size::query()->where('code', 'standard')->value('id')]))
         ->assertCreated()->assertJsonPath('data.licence_name', 'Windows Server licence')->json('data');
     expect($created['initial_password'])->toBeString()->toHaveLength(20);
     $this->travel(9)->seconds();
-    $shown = $this->getJson("{$this->base}/machines/{$created['id']}")->json('data');
+    $shown = $this->getJson("{$this->base}/virtual-machines/{$created['id']}")->json('data');
     expect($shown)->not->toHaveKey('initial_password')->and(json_encode(Machine::query()->find($created['id'])->toArray()))->not->toContain($created['initial_password']);
     $licence = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'license.os');
     expect($licence['offering_reference'])->toBe('license.windows-server.hourly')->and($licence['quantity'])->toBe('4')   // per vCPU on a 4-vCPU machine
         ->and($licence->data())->not->toHaveKey('billing_cycle');
-    $this->postJson("{$this->base}/machines/estimate", ['size_id' => Size::query()->where('code', 'standard')->value('id'), 'image_id' => $windows->id, 'public_ipv4' => false])
+    $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => Size::query()->where('code', 'standard')->value('id'), 'image_id' => $windows->id, 'public_ipv4' => false])
         ->assertJsonPath('data.total.amount', '5548.00');   // 6.00 × 730 + 0.40 × 4 × 730, as CloudBill quotes it
 });
 
 it('switches billing between hourly and fixed terms in CloudBill, finishing after an outage with the same events', function (): void {
-    $id = $this->postJson("{$this->base}/machines", order())->assertCreated()->json('data.id');
+    $id = $this->postJson("{$this->base}/virtual-machines", order())->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/machines/{$id}")->assertJsonPath('data.status', 'running');
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
 
-    $this->postJson("{$this->base}/machines/{$id}/billing", ['billing_cycle' => 'monthly'])->assertOk()->assertJsonPath('data.billing_cycle', 'monthly')
+    $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'monthly'])->assertOk()->assertJsonPath('data.billing_cycle', 'monthly')
         ->assertJsonPath('data.price.amount.amount', '999.00');
     $events = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events'))->values();
     expect($events)->toHaveCount(2)   // the machine and its IPv4 both move from hourly to the monthly term
@@ -281,7 +284,7 @@ it('switches billing between hourly and fixed terms in CloudBill, finishing afte
 
     // CloudBill fails while recording the next switch: saved, then finished by the sync with the same event and time.
     $this->eventsDown = true;
-    $this->postJson("{$this->base}/machines/{$id}/billing", ['billing_cycle' => 'annual'])->assertStatus(409);
+    $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'annual'])->assertStatus(409);
     $this->eventsDown = false;
     expect(Machine::query()->find($id)->pending_billing_change)->not->toBeNull();
     $this->artisan('platform:machines:sync')->assertSuccessful();
@@ -290,13 +293,79 @@ it('switches billing between hourly and fixed terms in CloudBill, finishing afte
     $last = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events'))->last();
     expect($last['event_id'])->toBe("billing:compute.instance:{$id}:2")->and($last['billing_cycle'])->toBe('annual')->and($last->data())->not->toHaveKey('changes');
 
-    $this->postJson("{$this->base}/machines/{$id}/billing", ['billing_cycle' => 'hourly'])->assertOk()->assertJsonPath('data.billing_cycle', 'hourly');
+    $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'hourly'])->assertOk()->assertJsonPath('data.billing_cycle', 'hourly');
     $back = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events'))->slice(-2)->values();
     expect($back[0]['changes'])->toBe(['offering_reference' => 'compute.vm.starter'])->and($back[1]['changes'])->toBe(['offering_reference' => 'network.ipv4.hourly']);
-    expect(collect($this->getJson("{$this->base}/machines/{$id}")->json('data.events'))->where('action', 'billing')->pluck('outcome')->all())->toContain('succeeded');
+    expect(collect($this->getJson("{$this->base}/virtual-machines/{$id}")->json('data.events'))->where('action', 'billing')->pluck('outcome')->all())->toContain('succeeded');
 
     // CloudBill completely down: a clear 503, nothing changed.
     $this->cloudBillDown = true;
-    $this->postJson("{$this->base}/machines/{$id}/billing", ['billing_cycle' => 'monthly'])->assertStatus(503)->assertJsonPath('code', 'billing_unavailable');
+    $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'monthly'])->assertStatus(503)->assertJsonPath('code', 'billing_unavailable');
     expect(Machine::query()->find($id)->pending_billing_change)->toBeNull();
+});
+
+/** A running machine in Mumbai, for volumes and addresses to attach to. */
+function runningMachine(): string
+{
+    $id = test()->postJson(test()->base.'/virtual-machines', order(['public_ipv4' => false]))->assertCreated()->json('data.id');
+    test()->travel(9)->seconds();
+    test()->getJson(test()->base."/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
+
+    return $id;
+}
+
+it('creates a volume, attaches it when it exists, bills it per GB from then on, and deletes it only detached', function (): void {
+    $machine = runningMachine();
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $this->postJson("{$this->base}/volumes/estimate", ['size_gb' => 100])->assertOk()->assertJsonPath('data.total.amount', '803.00')->assertJsonPath('data.unit_price.amount.amount', '0.01');
+
+    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'data-01', 'region_id' => $mumbai, 'size_gb' => 100, 'virtual_machine_id' => $machine])
+        ->assertCreated()->assertJsonPath('data.status', 'creating')->json('data');
+    $this->getJson("{$this->base}/volumes?virtual_machine_id={$machine}")->assertJsonCount(1, 'data');   // listed on the machine while on its way
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume['id']}")->assertJsonPath('data.status', 'attaching');   // exists, now attaching as ordered
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume['id']}")->assertJsonPath('data.status', 'attached')->assertJsonPath('data.device', '/dev/vdb')
+        ->assertJsonPath('data.virtual_machine.id', $machine)->assertJsonPath('data.price.amount.amount', '1.10');   // 100 GB × 0.011 per hour
+    $registered = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.volume');
+    expect($registered['offering_reference'])->toBe('storage.volume.hourly')->and($registered['quantity'])->toBe('100')->and($registered['external_resource_id'])->toBe($volume['id']);
+    $this->getJson("{$this->base}/volumes?virtual_machine_id={$machine}")->assertJsonCount(1, 'data');
+
+    $this->deleteJson("{$this->base}/volumes/{$volume['id']}")->assertStatus(409)->assertJsonPath('message', 'Detach the volume first.');
+    $this->postJson("{$this->base}/volumes/{$volume['id']}/detach")->assertOk()->assertJsonPath('data.status', 'detaching');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume['id']}")->assertJsonPath('data.status', 'available')->assertJsonPath('data.virtual_machine', null);
+    $this->deleteJson("{$this->base}/volumes/{$volume['id']}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume['id']}")->assertJsonPath('data.status', 'deleted');
+    $terminated = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_type'] === 'storage.volume');
+    expect($terminated['type'])->toBe('terminated')->and($terminated['external_resource_id'])->toBe($volume['id']);
+});
+
+it('keeps to the volume storage limit and refuses a machine in another region', function (): void {
+    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 150]);
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $pune = Region::query()->where('code', 'in-pnq-1')->value('id');
+    $machine = runningMachine();
+    $this->postJson("{$this->base}/volumes", ['name' => 'a', 'region_id' => $mumbai, 'size_gb' => 100])->assertCreated();
+    $this->postJson("{$this->base}/volumes", ['name' => 'b', 'region_id' => $mumbai, 'size_gb' => 60])->assertUnprocessable()->assertJsonValidationErrors(['size_gb' => '160 of your 150 GB']);
+    $this->postJson("{$this->base}/volumes", ['name' => 'c', 'region_id' => $pune, 'size_gb' => 20, 'virtual_machine_id' => $machine])->assertUnprocessable()->assertJsonValidationErrors('virtual_machine_id');
+    $this->postJson("{$this->base}/volumes", ['name' => 'd', 'region_id' => $mumbai, 'size_gb' => 5])->assertUnprocessable()->assertJsonValidationErrors('size_gb');
+    $this->getJson("{$this->base}/volumes")->assertJsonPath('limits.volume_gb', 100)->assertJsonPath('limits.max_volume_gb', 150);
+});
+
+it('keeps a destroyed machine\'s volumes, detached and still billed', function (): void {
+    $machine = runningMachine();
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'keep', 'region_id' => $mumbai, 'size_gb' => 20, 'virtual_machine_id' => $machine])->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume}");
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'attached');
+
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine}", ['confirm_name' => 'web-prod-01'])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'destroyed');
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available')->assertJsonPath('data.virtual_machine', null);
+    expect(collect($this->sent)->contains(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $volume))->toBeFalse();
 });

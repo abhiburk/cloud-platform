@@ -1,0 +1,161 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Storage\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Application\Prices;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\BillingCycle;
+use Modules\Compute\Domain\ComputeLimit;
+use Modules\Organizations\Domain\Organization;
+use Modules\Organizations\Domain\Permission;
+use Modules\Organizations\Http\Membership;
+use Modules\Storage\Application\Volumes;
+use Modules\Storage\Domain\Volume;
+use Modules\Storage\Http\Requests\VolumeRequest;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Throwable;
+
+/** Volumes: any member sees them; creating, attaching, detaching and deleting needs `resources.manage`. */
+final readonly class VolumeController
+{
+    public function __construct(private Volumes $volumes, private Prices $prices, private Ordering $ordering) {}
+
+    /** The organization's volumes (deleted ones for 7 days), optionally those of one machine, and the storage limit in use. */
+    public function index(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $list = Volume::query()->where('organization_id', $organization->id)->with(['region', 'machine'])
+            // A machine's own, including those on their way to it (still being created, then attached).
+            ->when($request->filled('virtual_machine_id'), fn ($q) => $q->where(fn ($w) => $w->where('machine_id', $request->string('virtual_machine_id')->toString())
+                ->orWhere('attach_to_machine_id', $request->string('virtual_machine_id')->toString())))
+            ->where(fn ($q) => $q->whereNotIn('status', ['deleted', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))
+            ->latest()->get()->map(fn (Volume $v): Volume => $v->status->isBusy() ? $this->volumes->refresh($v)->load(['region', 'machine']) : $v);
+        $prices = $this->priced($organization, $list->values()->all());
+        $live = $list->filter(fn (Volume $v): bool => $v->status->isLive());
+
+        return new JsonResponse(['data' => array_values($list->map(fn (Volume $v): array => self::json($v, $prices[$v->id] ?? null))->all()),
+            'limits' => ['max_volume_gb' => ComputeLimit::for($organization->id)['max_volume_gb'], 'volume_gb' => $live->sum('size_gb'), 'min_gb' => Volumes::MIN_GB, 'max_gb' => Volumes::MAX_GB]]);
+    }
+
+    /** Creates a volume, optionally attaching it to a machine once it exists (`billing.ready`). */
+    public function store(VolumeRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $volume = $this->volumes->create($organization, $this->user($request), $request->volume())->load(['region', 'machine']);
+
+        return new JsonResponse(['data' => self::json($volume, $this->priced($organization, [$volume])[$volume->id] ?? null)], 201);
+    }
+
+    public function show(Request $request, Organization $organization, string $volume): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $found = $this->volumes->refresh($this->find($organization, $volume))->load(['region', 'machine']);
+
+        return new JsonResponse(['data' => self::json($found, $this->priced($organization, [$found])[$found->id] ?? null)]);
+    }
+
+    /** Deletes a detached volume and its data. */
+    public function destroy(Request $request, Organization $organization, string $volume): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+
+        return new JsonResponse(['data' => self::json($this->volumes->delete($this->find($organization, $volume))->load(['region', 'machine']))]);
+    }
+
+    public function attach(Request $request, Organization $organization, string $volume): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['virtual_machine_id' => ['required', 'uuid']]);
+        $found = $this->volumes->attach($this->find($organization, $volume), $request->string('virtual_machine_id')->toString());
+
+        return new JsonResponse(['data' => self::json($found->load(['region', 'machine']))]);
+    }
+
+    public function detach(Request $request, Organization $organization, string $volume): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+
+        return new JsonResponse(['data' => self::json($this->volumes->detach($this->find($organization, $volume))->load(['region', 'machine']))]);
+    }
+
+    /** CloudBill's total for one period of a volume size (hourly: about a month) and, for a prepaid fixed term, whether the wallet covers it. */
+    public function estimate(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual']]);
+        $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        $price = $profile?->isSetUp() ? $this->volumes->price($profile, $request->integer('size_gb'), $cycle) : null;
+        $total = $profile !== null && $price !== null ? $this->ordering->total($profile, [$price]) : null;
+
+        return new JsonResponse(['data' => ['object' => 'volume_estimate', 'billing_cycle' => $cycle->value, 'offered' => $price !== null,
+            'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(), 'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null,
+            'unit_price' => $price === null ? null : ($this->prices->quote($profile, ['u' => $price->times(1)])['u'] ?? null),
+            'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total),
+            'excludes_tax' => true]]);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $price
+     * @return array<string, mixed>
+     */
+    public static function json(Volume $v, ?array $price = null): array
+    {
+        return [
+            'object' => 'volume', 'id' => $v->id, 'name' => $v->name, 'size_gb' => $v->size_gb, 'status' => $v->status->value, 'busy' => $v->status->isBusy(),
+            'billing_cycle' => $v->billing_cycle, 'failure_message' => $v->failure_message,
+            'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name],
+            'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
+            'price' => $price, 'created_at' => $v->created_at->toIso8601ZuluString(), 'ready_at' => $v->ready_at?->toIso8601ZuluString(),
+        ];
+    }
+
+    /**
+     * @param  array<int, Volume>  $volumes
+     * @return array<string, array<string, mixed>>
+     */
+    private function priced(Organization $organization, array $volumes): array
+    {
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        $references = [];
+        foreach ($volumes as $v) {
+            if ($v->status->isLive() && ($reference = PriceReference::fromArray($v->price_reference)) !== null) {
+                $references[$v->id] = $reference;
+            }
+        }
+        try {
+            return $profile === null ? [] : $this->prices->quote($profile, $references);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return [];
+        }
+    }
+
+    private function find(Organization $organization, string $id): Volume
+    {
+        return Volume::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+    }
+
+    private function authorize(Request $request, Organization $organization, Permission $permission): void
+    {
+        if (! Membership::of($request, $organization)->can($permission)) {
+            throw new AccessDeniedHttpException('Your role in this organization cannot do that.');
+        }
+    }
+
+    private function user(Request $request): User
+    {
+        $user = $request->user();
+
+        return $user instanceof User ? $user : throw new \LogicException('Route requires a signed-in user.');
+    }
+}

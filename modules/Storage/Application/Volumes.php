@@ -1,0 +1,221 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Storage\Application;
+
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\BillableResources;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\BillingCycle;
+use Modules\Catalog\Domain\Extra;
+use Modules\Catalog\Domain\Region;
+use Modules\Compute\Domain\ComputeLimit;
+use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineStatus;
+use Modules\Infrastructure\Contracts\AsyncJob;
+use Modules\Infrastructure\Contracts\CloudProvider;
+use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Organizations\Domain\Organization;
+use Modules\Storage\Domain\Volume;
+use Modules\Storage\Domain\VolumeStatus;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Throwable;
+
+/**
+ * Data volumes from order to deletion (docs/VOLUMES_AND_IPS.md). Provider jobs settle when a volume is read and every
+ * minute (platform:volumes:sync). Billing: registered with CloudBill (storage.volume, quantity = GB) once the disk
+ * exists, so a failed create costs nothing; billed attached or not; terminated when deleted.
+ */
+final readonly class Volumes
+{
+    public const int MIN_GB = 10;
+
+    public const int MAX_GB = 2000;
+
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering) {}
+
+    /** The block storage option, and its price for a size and cycle on this account (null: not offered). */
+    public function price(BillingProfile $profile, int $sizeGb, BillingCycle $cycle): ?PriceReference
+    {
+        $storage = Extra::query()->where('kind', 'volume')->where('is_enabled', true)->first();
+
+        return $storage === null ? null : $this->ordering->first($profile, $storage->candidates($cycle, $sizeGb));
+    }
+
+    /**
+     * @param  array{name: string, region_id: string, size_gb: int, billing_cycle: string, virtual_machine_id: string|null}  $input
+     */
+    public function create(Organization $organization, User $user, array $input): Volume
+    {
+        $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
+        $machine = $input['virtual_machine_id'] === null ? null : $this->attachable($organization->id, $input['virtual_machine_id'], $region->id);
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
+        $price = $this->price($profile, $input['size_gb'], $cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "Volumes are not offered {$cycle->label()} right now."]);
+        $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+
+        $volume = DB::transaction(function () use ($organization, $user, $input, $region, $machine, $price, $cycle): Volume {
+            Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
+            $live = Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', ['deleted', 'failed'])->get();
+            $limit = ComputeLimit::for($organization->id)['max_volume_gb'];
+            $used = $live->sum('size_gb') + $input['size_gb'];
+            if ($used > $limit) {
+                throw ValidationException::withMessages(['size_gb' => "This would use {$used} of your {$limit} GB of volume storage. Choose a smaller size, or ask us to raise the limit."]);
+            }
+            if ($live->contains(fn (Volume $v): bool => $v->name === $input['name'])) {
+                throw ValidationException::withMessages(['name' => 'You already have a volume with this name.']);
+            }
+
+            return Volume::query()->create([
+                'organization_id' => $organization->id, 'name' => $input['name'], 'region_id' => $region->id, 'size_gb' => $input['size_gb'],
+                'billing_cycle' => $cycle->value, 'price_reference' => $price->toArray(), 'status' => VolumeStatus::Creating, 'pending_operation' => 'create',
+                'attach_to_machine_id' => $machine?->id, 'created_by' => $user->id,
+            ]);
+        });
+
+        try {
+            $job = $this->provider->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb);
+            $volume->forceFill(['provider_volume_id' => $job->resourceId, 'provider_job_id' => $job->id])->save();
+        } catch (ProviderError $error) {
+            $volume->forceFill(['status' => VolumeStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
+        }
+
+        return $volume;
+    }
+
+    public function attach(Volume $volume, string $machineId): Volume
+    {
+        $volume = $this->refresh($volume);
+        if ($volume->status !== VolumeStatus::Available) {
+            throw new ConflictHttpException("This volume is {$volume->status->value}; it can be attached once it is available.");
+        }
+        $machine = $this->attachable($volume->organization_id, $machineId, $volume->region_id);
+
+        return $this->start($volume, 'attach', fn () => $this->provider->attachVolume((string) $volume->provider_volume_id, (string) $machine->provider_vm_id), VolumeStatus::Attaching, ['attach_to_machine_id' => $machine->id]);
+    }
+
+    public function detach(Volume $volume): Volume
+    {
+        $volume = $this->refresh($volume);
+        if ($volume->status !== VolumeStatus::Attached) {
+            throw new ConflictHttpException('This volume is not attached.');
+        }
+
+        return $this->start($volume, 'detach', fn () => $this->provider->detachVolume((string) $volume->provider_volume_id), VolumeStatus::Detaching);
+    }
+
+    public function delete(Volume $volume): Volume
+    {
+        $volume = $this->refresh($volume);
+        if ($volume->status !== VolumeStatus::Available) {
+            throw new ConflictHttpException($volume->status === VolumeStatus::Attached ? 'Detach the volume first.' : "This volume is {$volume->status->value}; it cannot be deleted now.");
+        }
+
+        return $this->start($volume, 'delete', fn () => $this->provider->deleteVolume((string) $volume->provider_volume_id), VolumeStatus::Deleting);
+    }
+
+    /** Settles a finished provider job, then finishes any CloudBill call still open. Safe to call at any time. */
+    public function refresh(Volume $volume): Volume
+    {
+        if ($volume->provider_job_id !== null && $volume->pending_operation !== null) {
+            $job = $this->provider->job($volume->provider_job_id);
+            if ($job->isFinished()) {
+                $volume = DB::transaction(function () use ($volume, $job): Volume {
+                    $locked = Volume::query()->whereKey($volume->id)->lockForUpdate()->firstOrFail();
+                    if ($locked->provider_job_id === $job->id && $locked->pending_operation !== null) {
+                        $this->apply($locked, $job);
+                    }
+
+                    return $locked;
+                });
+            }
+        }
+        $this->syncBilling($volume);
+
+        return $volume;
+    }
+
+    /** A machine of the organization that can take a volume in this region: running or stopped there. */
+    private function attachable(string $organizationId, string $machineId, string $regionId): Machine
+    {
+        $machine = Machine::query()->where('organization_id', $organizationId)->find($machineId);
+        if ($machine === null || $machine->region_id !== $regionId || ! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true)) {
+            throw ValidationException::withMessages(['virtual_machine_id' => 'Choose a running or stopped machine in the volume\'s region.']);
+        }
+
+        return $machine;
+    }
+
+    /**
+     * @param  callable(): AsyncJob  $call
+     * @param  array<string, mixed>  $extra
+     */
+    private function start(Volume $volume, string $operation, callable $call, VolumeStatus $during, array $extra = []): Volume
+    {
+        try {
+            $job = $call();
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $volume->forceFill(['status' => $during, 'pending_operation' => $operation, 'provider_job_id' => $job->id, 'failure_message' => null, ...$extra])->save();
+
+        return $volume;
+    }
+
+    private function apply(Volume $volume, AsyncJob $job): void
+    {
+        $operation = (string) $volume->pending_operation;
+        $ok = $job->status === 'succeeded';
+        $disk = $volume->provider_volume_id === null ? null : $this->provider->volume($volume->provider_volume_id);
+        $changes = ['pending_operation' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500)];
+        $changes += match ($operation) {
+            'create' => $ok ? ['status' => VolumeStatus::Available, 'ready_at' => now()] : ['status' => VolumeStatus::Failed, 'attach_to_machine_id' => null],
+            'attach' => $ok ? ['status' => VolumeStatus::Attached, 'machine_id' => $volume->attach_to_machine_id, 'attach_to_machine_id' => null, 'device_id' => $disk?->deviceId]
+                : ['status' => VolumeStatus::Available, 'attach_to_machine_id' => null],
+            'detach' => $ok ? ['status' => VolumeStatus::Available, 'machine_id' => null, 'device_id' => null] : ['status' => VolumeStatus::Attached],
+            'delete' => $ok ? ['status' => VolumeStatus::Deleted, 'removed_at' => now()] : ['status' => VolumeStatus::Available],
+            default => [],
+        };
+        $volume->forceFill($changes)->save();
+
+        // Ordered "create and attach": attach as soon as the disk exists, if the machine still can take it.
+        if ($operation === 'create' && $ok && $volume->attach_to_machine_id !== null) {
+            try {
+                $this->attach($volume, $volume->attach_to_machine_id);
+            } catch (Throwable $exception) {
+                $volume->forceFill(['attach_to_machine_id' => null, 'failure_message' => 'Created, but not attached: '.mb_substr($exception->getMessage(), 0, 400)])->save();
+            }
+        }
+    }
+
+    /** Registers a volume that exists, and terminates a deleted one, in CloudBill; retried by the sync until it works. */
+    private function syncBilling(Volume $volume): void
+    {
+        $readyAt = $volume->ready_at;
+        $needsRegistration = $volume->billed_at === null;
+        $needsTermination = $volume->status === VolumeStatus::Deleted && $volume->billed_at !== null && $volume->billing_ended_at === null;
+        if (($readyAt === null || ! $needsRegistration) && ! $needsTermination) {
+            return;
+        }
+        try {
+            if ($needsRegistration && $readyAt !== null) {
+                $profile = BillingProfile::query()->where('organization_id', $volume->organization_id)->firstOrFail();
+                $reference = $volume->price_reference;
+                $this->billing->register($profile, 'storage.volume', $volume->id, $reference['offering'], "{$volume->name} ({$volume->size_gb} GB)", $readyAt,
+                    [], $reference['billing_cycle'], $reference['quantity'] ?? (string) $volume->size_gb);
+                $volume->forceFill(['billed_at' => now()])->save();
+            }
+            if ($volume->status === VolumeStatus::Deleted && $volume->billed_at !== null && $volume->billing_ended_at === null) {
+                $this->billing->terminate('storage.volume', $volume->id, $volume->removed_at ?? now());
+                $volume->forceFill(['billing_ended_at' => now()])->save();
+            }
+        } catch (Throwable $exception) {
+            report($exception);   // platform:volumes:sync tries again
+        }
+    }
+}

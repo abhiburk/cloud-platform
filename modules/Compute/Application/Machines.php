@@ -9,10 +9,9 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Modules\Billing\Application\Balance;
 use Modules\Billing\Application\BillableResources;
+use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
-use Modules\Billing\Application\Prices;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
@@ -25,6 +24,7 @@ use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Compute\Domain\SshKey;
+use Modules\Compute\Events\MachineDestroyed;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
@@ -45,7 +45,7 @@ use Throwable;
  */
 final readonly class Machines
 {
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Prices $prices, private Balance $balance) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering) {}
 
     /**
      * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string}  $input
@@ -69,7 +69,7 @@ final readonly class Machines
         if ($key === null && ! $windows) {
             throw ValidationException::withMessages(['ssh_key_id' => 'Choose an SSH key: it is how you sign in to a Linux machine.']);
         }
-        $this->affordable($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle);
+        $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle === BillingCycle::Hourly ? null : $cycle->unit());
 
         $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
@@ -125,9 +125,9 @@ final readonly class Machines
             return ['total' => null, 'wallet_covers' => null];
         }
         $references = array_values(array_filter($this->references($size, $image, $publicIpv4, $cycle, $profile)));
-        $total = $this->total($profile, $references);
+        $total = $this->ordering->total($profile, $references);
 
-        return ['total' => $total, 'wallet_covers' => $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->covers($profile, $total)];
+        return ['total' => $total, 'wallet_covers' => $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total)];
     }
 
     /** Moves a running or stopped machine to another billing cycle, in CloudBill too (prorated; unused time credited). */
@@ -147,7 +147,7 @@ final readonly class Machines
         $machine->loadMissing(['size', 'image.licence']);
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         [$price, $ipPrice, $licencePrice] = $this->references($machine->size, $machine->image, $machine->public_ipv4, $cycle, $profile);
-        $this->affordable($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle);
+        $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle === BillingCycle::Hourly ? null : $cycle->unit());
 
         $machine->forceFill(['pending_billing_change' => ['billing_cycle' => $cycle->value, 'version' => $machine->billing_version + 1, 'at' => now()->toIso8601ZuluString(),
             'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
@@ -241,57 +241,7 @@ final readonly class Machines
 
     private function option(?Extra $extra, BillingCycle $cycle, int $vcpus, BillingProfile $profile): ?PriceReference
     {
-        foreach ($extra?->candidates($cycle, $vcpus) ?? [] as $candidate) {
-            if ($this->prices->quote($profile, ['option' => $candidate]) !== []) {
-                return $candidate;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Refuses a choice CloudBill can't price, and a prepaid fixed term the wallet doesn't cover (it is charged upfront).
-     *
-     * @param  list<PriceReference>  $references
-     */
-    private function affordable(BillingProfile $profile, array $references, BillingCycle $cycle): void
-    {
-        $total = $this->total($profile, $references);
-        if ($cycle !== BillingCycle::Hourly && $profile->payment_model === 'prepaid' && ! $this->covers($profile, $total)) {
-            throw ValidationException::withMessages(['billing_cycle' => "A {$cycle->label()} machine is charged upfront: {$total['currency']} {$total['amount']} plus tax for the first {$cycle->unit()}. Add funds to your wallet, or choose hourly billing."]);
-        }
-    }
-
-    /**
-     * @param  list<PriceReference>  $references
-     * @return array{amount: string, currency: string}
-     */
-    private function total(BillingProfile $profile, array $references): array
-    {
-        try {
-            return $this->prices->periodTotal($profile, $references) ?? throw ValidationException::withMessages(['billing_cycle' => 'Prices are not available right now. Try again in a minute.']);
-        } catch (CloudBillException $exception) {
-            if ($exception->isValidation()) {
-                throw ValidationException::withMessages(['billing_cycle' => 'This combination can\'t be billed for your account. Choose another size or billing option.']);
-            }
-            throw $exception;
-        }
-    }
-
-    /**
-     * Whether the wallet's available funds cover a pre-tax total (tax is added when charged).
-     *
-     * shortcut: compares against the pre-tax total, so a wallet covering only that may end slightly short once tax is charged;
-     * CloudBill retries what it couldn't charge and collections follow. Upgrade with a tax-inclusive quote from CloudBill.
-     *
-     * @param  array{amount: string, currency: string}  $total
-     */
-    private function covers(BillingProfile $profile, array $total): bool
-    {
-        $available = $this->balance->of($profile)['wallet']['available']['amount'] ?? '0.00';
-
-        return is_string($available) && is_numeric($available) && is_numeric($total['amount']) && bccomp($available, $total['amount'], 4) >= 0;
+        return $extra === null ? null : $this->ordering->first($profile, $extra->candidates($cycle, $vcpus));
     }
 
     private function apply(Machine $machine, AsyncJob $job): void
@@ -314,6 +264,9 @@ final readonly class Machines
             $changes += ['destroyed_at' => now(), 'public_ip' => null];
         }
         $machine->forceFill($changes)->save();
+        if ($operation === 'destroy' && $ok) {
+            MachineDestroyed::dispatch($machine->id);
+        }
         $this->log($machine, $operation === 'deploy' ? 'create' : $operation, $ok ? 'succeeded' : 'failed', $ok ? null : $job->error);
 
         if ($operation === 'deploy' && ! $ok && $machine->provider_vm_id !== null) {

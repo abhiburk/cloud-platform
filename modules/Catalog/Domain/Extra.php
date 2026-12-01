@@ -47,16 +47,17 @@ class Extra extends Model
     }
 
     /**
-     * The prices this option could be billed at for a machine's cycle, best first, at its quantity (1, or the vCPUs for
-     * a per-vCPU licence). The option follows the machine (hourly → its hourly price; monthly / yearly → its fixed-term
+     * The prices this option could be billed at for a machine's cycle, best first, at its quantity (1, the vCPUs of a
+     * per-vCPU licence, or the GB of a volume). The option follows the machine (hourly → its hourly price; monthly / yearly → its fixed-term
      * offering at that cycle) and falls back when that has no price: a yearly machine's option to the monthly term, an
      * hourly machine's option without an hourly price to the monthly term (prorated).
      *
      * @return list<PriceReference>
      */
-    public function candidates(BillingCycle $cycle, int $vcpus): array
+    public function candidates(BillingCycle $cycle, int $units): array
     {
-        $quantity = $this->quantity_basis === 'vcpu' ? max(1, $vcpus) : 1;
+        // $units: the machine's vCPUs for a per-vCPU option, the volume's GB for a per-GB one; a per-machine option is 1.
+        $quantity = in_array($this->quantity_basis, ['vcpu', 'gb'], true) ? max(1, $units) : 1;
         $term = fn (BillingCycle $c): ?PriceReference => $this->term_offering === null ? null : new PriceReference($this->term_offering, 'recurring', null, $c->cloudBillCycle(), $c->unit());
         $order = match ($cycle) {
             BillingCycle::Hourly => [$this->priceReference(), $term(BillingCycle::Monthly)],

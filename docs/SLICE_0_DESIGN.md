@@ -31,6 +31,13 @@ Decisions taken:
 - **API:** REST under `/api/v1` for everything the portal shows, so the later customer API, Terraform and a mobile app use
   the same endpoints. Sign-in, sign-up, email verification, password reset, two-step sign-in (TOTP) and passkeys are
   Fortify, headless, under `/auth`. Icons: Lucide.
+- **Route names (decided 2026-12-01):** every resource follows Laravel's resource routes, in the API and in the
+  portal alike: plural path, singular parameter. API: `GET /virtual-machines` (index), `POST /virtual-machines` (store),
+  `GET /virtual-machines/{virtual_machine}` (show), `PATCH …/{virtual_machine}` (update), `DELETE …/{virtual_machine}`
+  (destroy), named `api.v1.virtual-machines.index|store|show|update|destroy`; actions on one record are
+  `POST /virtual-machines/{virtual_machine}/<action>` (start, stop, attach…). Portal: `/virtual-machines`,
+  `/virtual-machines/create`, `/virtual-machines/:virtualMachine` (`/…/edit` when there is one), named
+  `virtual-machines.index|create|show`. Pages that are not a resource (onboarding, billing → add funds) keep plain names.
 - **Admin:** Filament 5 at `/admin` (same as CloudBill), separate `staff` guard, MFA required.
 - **Customer API tokens** (Sanctum personal access tokens, for scripts and Terraform): a later slice, same endpoints.
 - **CloudBill client:** one `CloudBill` module with a typed HTTP client (idempotency keys, retries, error mapping), a

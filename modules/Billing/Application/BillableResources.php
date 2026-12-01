@@ -23,6 +23,7 @@ final readonly class BillableResources
         'compute.instance' => ['Virtual machine', 'compute'],
         'network.ip_address' => ['Public IP address', 'networking'],
         'license.os' => ['Operating system licence', 'software'],
+        'storage.volume' => ['Block storage volume', 'storage'],
     ];
 
     public function __construct(private CloudBillClient $cloudBill) {}
@@ -40,7 +41,7 @@ final readonly class BillableResources
                 }
             }
         }
-        Cache::forever('cloudbill.resource-setup.v2', true);
+        Cache::forever('cloudbill.resource-setup.v3', true);
     }
 
     /**
@@ -48,7 +49,7 @@ final readonly class BillableResources
      */
     public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = [], ?string $billingCycle = null, string $quantity = '1'): void
     {
-        if (! Cache::get('cloudbill.resource-setup.v2')) {
+        if (! Cache::get('cloudbill.resource-setup.v3')) {
             $this->setUp();
         }
         $this->subscription($profile);

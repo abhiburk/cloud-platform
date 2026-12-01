@@ -30,7 +30,7 @@ const router = createRouter({
     { path: '/forgot-password', name: 'forgot-password', component: () => import('@/views/auth/ForgotPasswordView.vue'), meta: { guest: true } },
     { path: '/reset-password', name: 'reset-password', component: () => import('@/views/auth/ResetPasswordView.vue'), meta: { guest: true } },
     { path: '/verify-email', name: 'verify-email', component: () => import('@/views/auth/VerifyEmailView.vue'), meta: { signedIn: true } },
-    { path: '/organizations/new', name: 'create-organization', component: () => import('@/views/organization/CreateOrganizationView.vue'), meta: { auth: true } },
+    { path: '/organizations/create', name: 'organizations.create', component: () => import('@/views/organization/CreateOrganizationView.vue'), meta: { auth: true } },
     { path: '/onboarding', name: 'onboarding', component: () => import('@/views/onboarding/OnboardingView.vue'), meta: { auth: true, organization: true } },
     { path: '/legal/:slug', name: 'legal', component: () => import('@/views/legal/LegalDocumentView.vue') },
     { path: '/legal-updates', name: 'legal-updates', component: () => import('@/views/legal/AcceptLegalView.vue'), meta: { auth: true } },
@@ -41,10 +41,13 @@ const router = createRouter({
       meta: { auth: true, organization: true },
       children: [
         { path: '', name: 'dashboard', component: () => import('@/views/app/DashboardView.vue'), meta: { title: 'Dashboard' } },
-        { path: 'machines', name: 'machines', component: () => import('@/views/compute/MachinesView.vue'), meta: { section: 'Compute', title: 'Machines' } },
-        { path: 'machines/new', name: 'machine-create', component: () => import('@/views/compute/CreateMachineView.vue'), meta: { section: 'Compute', title: 'New machine' } },
-        { path: 'machines/:id', name: 'machine', component: () => import('@/views/compute/MachineDetailView.vue'), meta: { section: 'Compute', title: 'Machine' } },
-        { path: 'ssh-keys', name: 'ssh-keys', component: () => import('@/views/compute/SshKeysView.vue'), meta: { section: 'Compute', title: 'SSH keys' } },
+        // Resources follow Laravel's resource routes: /<plural>, /<plural>/create, /<plural>/:<singular> (docs/SLICE_0_DESIGN.md §2).
+        { path: 'virtual-machines', name: 'virtual-machines.index', component: () => import('@/views/compute/MachinesView.vue'), meta: { section: 'Compute', title: 'Virtual machines' } },
+        { path: 'virtual-machines/create', name: 'virtual-machines.create', component: () => import('@/views/compute/CreateMachineView.vue'), meta: { section: 'Compute', title: 'New virtual machine' } },
+        { path: 'virtual-machines/:virtualMachine', name: 'virtual-machines.show', component: () => import('@/views/compute/MachineDetailView.vue'), meta: { section: 'Compute', title: 'Virtual machine' } },
+        { path: 'volumes', name: 'volumes.index', component: () => import('@/views/storage/VolumesView.vue'), meta: { section: 'Compute', title: 'Volumes' } },
+        { path: 'volumes/create', name: 'volumes.create', component: () => import('@/views/storage/CreateVolumeView.vue'), meta: { section: 'Compute', title: 'New volume' } },
+        { path: 'ssh-keys', name: 'ssh-keys.index', component: () => import('@/views/compute/SshKeysView.vue'), meta: { section: 'Compute', title: 'SSH keys' } },
         { path: 'billing/add-funds', name: 'add-funds', component: () => import('@/views/billing/AddFundsView.vue'), meta: { section: 'Billing', title: 'Add funds' } },
         { path: 'billing/details', name: 'billing-details', component: () => import('@/views/billing/BillingDetailsView.vue'), meta: { section: 'Billing', title: 'Billing details' } },
         { path: 'security', name: 'security', component: () => import('@/views/app/SecurityView.vue'), meta: { section: 'Organization', title: 'Security' } },
@@ -78,7 +81,7 @@ router.beforeEach(async (to) => {
       await auth.createOrganization(user.name)
       return to.fullPath
     } catch {
-      return { name: 'create-organization' }
+      return { name: 'organizations.create' }
     }
   }
   return true

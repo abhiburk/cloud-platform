@@ -78,6 +78,13 @@ choice, not a service, so it sits with the price, not among the service sections
   the saved time, so a retry after an outage replays instead of switching twice; the sync finishes it.
 - A CloudBill outage answers `503 billing_unavailable` instead of an error page; nothing is changed.
 
+## Confirmations
+
+Start runs at once (nothing is lost; billing does not change). Stop and reboot ask first, saying what happens (stop:
+shut down, still charged while stopped; reboot: interrupted for a minute or two). Destroy asks for the machine's name.
+The same rules apply from the machine page (buttons) and the list (the card's "⋯" menu): one component,
+`MachineActions`.
+
 ## Prices shown
 
 The list, detail and create pages show CloudBill's quote for the machine's offering (hourly, and CloudBill's quote for
@@ -88,18 +95,18 @@ The list, detail and create pages show CloudBill's quote for the machine's offer
 
 | | |
 |---|---|
-| `GET /organizations/{org}/machines` | list (destroyed ones for 7 days) + limits in use |
-| `POST /organizations/{org}/machines` | order (`billing.ready`) |
-| `POST /organizations/{org}/machines/estimate` | CloudBill's month total for a size (+ IPv4) |
-| `GET /organizations/{org}/machines/{id}` | one machine, with its activity |
-| `POST …/machines/{id}/start` (`billing.ready`), `/stop`, `/reboot` | power |
-| `DELETE …/machines/{id}` with `confirm_name` | destroy |
-| `POST …/machines/{id}/billing` `{billing_cycle}` (`billing.ready`) | change hourly / monthly / yearly |
-| `GET/POST /organizations/{org}/ssh-keys`, `DELETE …/ssh-keys/{id}` | SSH public keys (fingerprints as `ssh-keygen -l`) |
+| `GET /organizations/{org}/virtual-machines` | list (destroyed ones for 7 days) + limits in use |
+| `POST /organizations/{org}/virtual-machines` | order (`billing.ready`) |
+| `POST /organizations/{org}/virtual-machines/estimate` | CloudBill's total for a size, image, IPv4 and billing |
+| `GET /organizations/{org}/virtual-machines/{virtual_machine}` | one machine, with its activity |
+| `POST …/virtual-machines/{virtual_machine}/start` (`billing.ready`), `/stop`, `/reboot` | power |
+| `DELETE …/virtual-machines/{virtual_machine}` with `confirm_name` | destroy |
+| `POST …/virtual-machines/{virtual_machine}/billing` `{billing_cycle}` (`billing.ready`) | change hourly / monthly / yearly |
+| `GET/POST /organizations/{org}/ssh-keys`, `DELETE …/ssh-keys/{ssh_key}` | SSH public keys (fingerprints as `ssh-keygen -l`) |
 
 Viewing needs `resources.view`; everything else `resources.manage` (owner, admin, member).
 
 ## Not yet
 
-Volumes, more public IPs, snapshots and firewalls (3c and later); console and metrics (the simulator has no real
+Snapshots, networks and firewalls (volumes: docs/VOLUMES.md); console and metrics (the simulator has no real
 data); resizing; commitments without refunds; resetting a Windows password.

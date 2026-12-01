@@ -9,6 +9,7 @@ use Modules\Compute\ComputeServiceProvider;
 use Modules\Infrastructure\InfrastructureServiceProvider;
 use Modules\Organizations\OrganizationsServiceProvider;
 use Modules\Site\SiteServiceProvider;
+use Modules\Storage\StorageServiceProvider;
 
 return [
     AppServiceProvider::class,
@@ -20,4 +21,5 @@ return [
     SiteServiceProvider::class,
     CatalogServiceProvider::class,
     ComputeServiceProvider::class,
+    StorageServiceProvider::class,
 ];

@@ -1,0 +1,56 @@
+# Volumes (slice 3c)
+
+Storage is a module of its own; it talks to the cloud through Infrastructure and to CloudBill through Billing, and
+follows the same rules as machines (docs/MACHINES.md).
+
+Extra public IPs were built and then taken out (2026-12-01): in CloudStack, public addresses belong to a guest network
+(acquired on the network, then pointed at machines with static NAT or port forwarding), so they come with the
+networking slice, together with the machine's own address.
+
+## Volumes
+
+```
+order ─► checks ─► provider createVolume ─► available ─► (attach, if ordered with a machine) ─► attached
+available ⇄ attached (attach / detach, same region, running or stopped machine)
+available ─► deleting ─► deleted
+```
+
+- 10–2,000 GB, in one region; attaches to at most one machine there (shown inside it as /dev/vdb, /dev/vdc…).
+- **Billed while it exists, attached or not**: registered with CloudBill (`storage.volume`, quantity = GB) once the
+  disk exists, terminated when deleted. A failed create is never billed.
+- **Billing**: Hourly (per GB-hour on `storage.volume.hours`), Monthly or Yearly (the fixed-term offering, per GB),
+  chosen in the order summary, like machines. Prices come from the "SSD block storage" option (admin → Catalog →
+  Options and licences, priced per GB).
+- Only a detached volume can be deleted.
+- **Limit**: total GB per organization (`PLATFORM_MAX_VOLUME_GB`, 2,000 by default; staff: Change limits).
+
+## When a machine is destroyed
+
+The provider detaches its volumes. Compute raises `MachineDestroyed`; Storage listens and marks them available. They
+**keep being billed** until deleted (the portal says so in the destroy dialog and on the machine page).
+
+## Jobs and billing
+
+Like machines: provider jobs settle when a record is read and every minute (`platform:volumes:sync`); CloudBill calls
+carry deterministic event ids and are retried until they succeed. The machine page lists volumes on their way to it
+(created with "attach to"), so reading it moves them on. *Shortcut:* billing starts when the portal settles the job (up to a minute late when nobody is
+watching), in the customer's favour.
+
+## API (Laravel resource routes)
+
+| | |
+|---|---|
+| `GET /organizations/{org}/volumes[?virtual_machine_id=]` | list + storage in use |
+| `POST /organizations/{org}/volumes` (`billing.ready`) | create `{name, region_id, size_gb, billing_cycle, virtual_machine_id?}` |
+| `POST /organizations/{org}/volumes/estimate` | CloudBill's total for a size and billing |
+| `GET /organizations/{org}/volumes/{volume}` | one volume |
+| `POST …/volumes/{volume}/attach` `{virtual_machine_id}`, `POST …/volumes/{volume}/detach` | |
+| `DELETE …/volumes/{volume}` | delete (detached only) |
+
+Portal pages: `/volumes`, `/volumes/create` (`?virtual_machine=` preselects the machine, as the machine page's "Add a
+volume" does). Volumes and machines share one list style: cards with the same status badge, filter tabs and a "⋯"
+actions menu; detach and delete ask first.
+
+## Not yet
+
+Changing a volume's billing later; resizing volumes; snapshots.

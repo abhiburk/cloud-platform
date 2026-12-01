@@ -55,28 +55,28 @@ final readonly class MachineController
         return new JsonResponse(['data' => [...MachineJson::of($machine, $this->priced($organization, [$machine])[$machine->id] ?? null, events: true), 'initial_password' => $password]], 201);
     }
 
-    public function show(Request $request, Organization $organization, string $machine): JsonResponse
+    public function show(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $found = $this->machines->refresh($this->find($organization, $machine))->load(['region', 'image', 'size']);
+        $found = $this->machines->refresh($this->find($organization, $virtualMachine))->load(['region', 'image', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }
 
     /** start (needs a ready account), stop, reboot. */
-    public function act(Request $request, Organization $organization, string $machine, string $action): JsonResponse
+    public function act(Request $request, Organization $organization, string $virtualMachine, string $action): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $found = $this->machines->act($this->find($organization, $machine), $action, $this->user($request))->load(['region', 'image', 'size']);
+        $found = $this->machines->act($this->find($organization, $virtualMachine), $action, $this->user($request))->load(['region', 'image', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, events: true)]);
     }
 
     /** Destroys the machine and everything on it; the caller repeats the machine's name to confirm. */
-    public function destroy(Request $request, Organization $organization, string $machine): JsonResponse
+    public function destroy(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $found = $this->find($organization, $machine);
+        $found = $this->find($organization, $virtualMachine);
         if ($request->input('confirm_name') !== $found->name) {
             throw ValidationException::withMessages(['confirm_name' => "Type the machine's name, {$found->name}, to confirm."]);
         }
@@ -103,11 +103,11 @@ final readonly class MachineController
     }
 
     /** Moves the machine to hourly, monthly or yearly billing (prorated in CloudBill; unused prepaid time credited). */
-    public function billing(Request $request, Organization $organization, string $machine): JsonResponse
+    public function billing(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
         $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual']]);
-        $found = $this->machines->changeBillingCycle($this->find($organization, $machine), $request->string('billing_cycle')->toString(), $this->user($request))->load(['region', 'image', 'size']);
+        $found = $this->machines->changeBillingCycle($this->find($organization, $virtualMachine), $request->string('billing_cycle')->toString(), $this->user($request))->load(['region', 'image', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }

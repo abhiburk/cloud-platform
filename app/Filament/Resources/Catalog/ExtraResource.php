@@ -45,7 +45,7 @@ class ExtraResource extends Resource
                 ->searchable()->live()->helperText('A usage price on an hours meter, for hourly machines.'),
             Select::make('term_offering')->label('Fixed-term offering (monthly / yearly)')->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
                 ->helperText('For monthly and yearly machines. A separate offering from the hourly one, or CloudBill would charge both.'),
-            Select::make('quantity_basis')->label('Priced per')->options(['machine' => 'Machine', 'vcpu' => 'vCPU (quantity = the machine\'s vCPUs)'])->required()->native(false),
+            Select::make('quantity_basis')->label('Priced per')->options(['machine' => 'Machine', 'vcpu' => 'vCPU (quantity = the machine\'s vCPUs)', 'gb' => 'GB (quantity = the volume\'s size)'])->required()->native(false),
             Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering')))->helperText('Needs a CloudBill price.'),
         ]);
     }
@@ -54,11 +54,11 @@ class ExtraResource extends Resource
     {
         return $table->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (Extra $e) => $e->description),
-            TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => $state === 'licence' ? 'Licence' : 'Public IPv4'),
+            TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => ['licence' => 'Licence', 'volume' => 'Block storage'][$state] ?? 'Public IPv4'),
             TextColumn::make('cloudbill_offering')->label('CloudBill price')->placeholder('No price yet')->fontFamily('mono')
                 ->description(fn (Extra $e) => $e->price_unit === null ? null : 'per '.$e->price_unit),
             TextColumn::make('term_offering')->label('Fixed term')->placeholder('—')->fontFamily('mono'),
-            TextColumn::make('quantity_basis')->label('Per')->formatStateUsing(fn (string $state): string => $state === 'vcpu' ? 'vCPU' : 'machine'),
+            TextColumn::make('quantity_basis')->label('Per')->formatStateUsing(fn (string $state): string => ['vcpu' => 'vCPU', 'gb' => 'GB'][$state] ?? 'machine'),
             ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Extra $e) => $e->priceReference() === null && $e->term_offering === null),
         ])->recordActions([
             EditAction::make()

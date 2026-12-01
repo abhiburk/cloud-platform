@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Storage\Domain;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Modules\Catalog\Domain\Region;
+use Modules\Compute\Domain\Machine;
+
+/**
+ * A data volume an organization keeps, and where it stands with the provider and with CloudBill.
+ *
+ * @property string $id
+ * @property string $organization_id
+ * @property string $name
+ * @property string $region_id
+ * @property int $size_gb
+ * @property string $billing_cycle
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
+ * @property VolumeStatus $status
+ * @property string|null $pending_operation
+ * @property string|null $provider_volume_id
+ * @property string|null $provider_job_id
+ * @property string|null $machine_id
+ * @property string|null $attach_to_machine_id
+ * @property int|null $device_id
+ * @property string|null $failure_message
+ * @property string|null $created_by
+ * @property CarbonImmutable|null $ready_at
+ * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $removed_at
+ * @property CarbonImmutable|null $billing_ended_at
+ * @property CarbonImmutable $created_at
+ * @property-read Region $region
+ * @property-read Machine|null $machine
+ */
+class Volume extends Model
+{
+    use HasUuids;
+
+    protected $guarded = ['id'];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['status' => VolumeStatus::class, 'price_reference' => 'array', 'size_gb' => 'integer', 'device_id' => 'integer',
+            'ready_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'removed_at' => 'immutable_datetime',
+            'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+    }
+
+    /** @return BelongsTo<Region, $this> */
+    public function region(): BelongsTo
+    {
+        return $this->belongsTo(Region::class);
+    }
+
+    /** @return BelongsTo<Machine, $this> */
+    public function machine(): BelongsTo
+    {
+        return $this->belongsTo(Machine::class);
+    }
+
+    /** The device name inside the machine (vdb for the first data disk). */
+    public function device(): ?string
+    {
+        return $this->device_id === null ? null : '/dev/vd'.(range('a', 'z')[$this->device_id] ?? '?');
+    }
+}
