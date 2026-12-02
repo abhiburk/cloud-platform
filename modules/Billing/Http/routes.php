@@ -24,6 +24,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/overview', [InvoiceController::class, 'overview'])->name('api.v1.billing.overview');
     Route::get('/spend', [InvoiceController::class, 'spend'])->name('api.v1.billing.spend');
     Route::get('/terms', [InvoiceController::class, 'terms'])->name('api.v1.billing.terms');
+    Route::get('/costs', [InvoiceController::class, 'costs'])->middleware('throttle:30,1')->name('api.v1.billing.costs');
     Route::get('/details', [OnboardingController::class, 'details'])->name('api.v1.billing.details');
     Route::patch('/details', [OnboardingController::class, 'updateDetails'])->middleware('throttle:10,1')->name('api.v1.billing.details.update');
     Route::post('/verification', [OnboardingController::class, 'verify'])->middleware('throttle:5,1')->name('api.v1.billing.verification');

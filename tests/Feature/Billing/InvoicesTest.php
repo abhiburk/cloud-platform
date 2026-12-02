@@ -191,3 +191,30 @@ it('records TDS on an open invoice of an Indian business, never more than is due
     // Paid invoices take none.
     $this->postJson("{$this->base}/invoices/00000000-0000-7000-8000-000000000001/tax-withholdings", ['amount' => '10.00'])->assertConflict();
 });
+
+it('sums costs per month by kind and project from invoices (never top-ups), with this month so far as an estimate', function (): void {
+    $this->travelTo('2026-12-15T10:00:00Z');
+    $project = DB::table('projects')->where('organization_id', $this->org)->value('id');
+    $volume = (string) Str::uuid();
+    app(Modules\Infrastructure\Simulated\SimulatedCatalog::class)->seed();
+    app(Modules\Catalog\Application\CatalogSync::class)->sync();
+    DB::table('volumes')->insert(['id' => $volume, 'organization_id' => $this->org, 'project_id' => $project, 'name' => 'db-data', 'region_id' => DB::table('catalog_regions')->value('id'),
+        'size_gb' => 50, 'billing_cycle' => 'hourly', 'price_reference' => '{}', 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
+    $line = fn (string $amount, ?array $resource, string $discount = '0.00') => ['description' => 'x', 'line_type' => 'usage', 'quantity' => '1', 'unit_amount' => $amount,
+        'amount' => $amount, 'discount_amount' => $discount, 'tax_amount' => '0.00', 'total' => $amount, 'period' => null, 'taxes' => [], 'resource' => $resource];
+    $this->invoices['inv_0003']['items'] = [
+        $line('300.00', ['type' => 'compute.instance', 'external_id' => 'vm_old', 'name' => 'gone-vm'], '50.00'),
+        $line('25.00', ['type' => 'network.ip_address', 'external_id' => 'vm_old', 'name' => 'gone-vm public IPv4']),
+        $line('40.00', ['type' => 'storage.volume', 'external_id' => $volume, 'name' => 'db-data']),
+        $line('100.00', ['type' => 'license.os', 'external_id' => 'vm_old', 'name' => 'gone-vm licence']),
+    ];
+    $this->invoices['inv_0001']['kind'] = 'prepayment';   // a top-up: never a cost
+
+    $months = collect($this->getJson("{$this->base}/billing/costs")->assertOk()->json('data.months'))->keyBy('month');
+    expect($months)->toHaveCount(12)->and($months->keys()->first())->toBe('2026-01')
+        ->and($months['2026-11']['total'])->toBe('415.00')
+        ->and($months['2026-11']['kinds'])->toBe(['compute' => '250.00', 'storage' => '40.00', 'network' => '25.00', 'licences' => '100.00', 'other' => '0.00'])
+        ->and(array_map(fn ($p) => [$p['name'], $p['amount']], $months['2026-11']['projects']))->toBe([[null, '375.00'], ['Default', '40.00']])
+        ->and($months['2026-12']['estimate'])->toBeTrue()->and($months['2026-12']['kinds']['compute'])->toBe('6.00')
+        ->and($months['2026-12']['kinds']['network'])->toBe('1.86')->and($months['2026-10']['total'])->toBe('0.00');
+});

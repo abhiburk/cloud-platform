@@ -143,7 +143,13 @@ export interface Term {
   switch: { to: string; at: string | null } | null
 }
 
+/** A month's costs before tax, by kind and project; the current month is CloudBill's estimate so far. */
+export type CostKind = 'compute' | 'storage' | 'network' | 'licences' | 'other'
+export interface CostMonth { month: string; estimate: boolean; total: string; kinds: Record<CostKind, string>; projects: { id: string | null; name: string | null; amount: string }[] }
+export interface CostHistory { currency: string; timezone: string; months: CostMonth[] }
+
 export const billingApi = {
+  costs: async (org: string) => (await api.get<{ data: CostHistory }>(`${org$(org)}/billing/costs`)).data.data,
   terms: async (org: string) => (await api.get<{ data: Term[] }>(`${org$(org)}/billing/terms`)).data.data,
   balance: async (org: string) => (await api.get<{ data: Balance }>(`${org$(org)}/billing/balance`)).data.data,
   spend: async (org: string) => (await api.get<{ data: Spend }>(`${org$(org)}/billing/spend`)).data.data,
