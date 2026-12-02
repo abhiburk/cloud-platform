@@ -64,6 +64,8 @@ use Modules\Organizations\Domain\Project;
  * @property-read Region $region
  * @property-read Image $image
  * @property-read Size $size
+ * @property string|null $marketplace_app_id the marketplace app it was made from (docs/MARKETPLACE.md)
+ * @property int|null $marketplace_app_version the version of the app's script it got
  * @property bool $stopped_for_enforcement stopped by a CloudBill suspension; a resume starts it again
  */
 class Machine extends Model

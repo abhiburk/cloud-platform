@@ -34,6 +34,7 @@ use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Marketplace\Application\Apps;
 use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
@@ -62,10 +63,10 @@ final readonly class Machines
     /** Scheduled billing changes happen this long before the term renews, so the next term is never charged. */
     public const int SWITCH_LEAD_MINUTES = 15;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps) {}
 
     /**
-     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string}  $input
+     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null}  $input
      * @return array{0: Machine, 1: string|null} the machine, and the Windows Administrator password (shown once, never stored)
      */
     public function create(Organization $organization, User $user, array $input): array
@@ -86,6 +87,8 @@ final readonly class Machines
         $volumes = $input['volumes'] ?? [];
         $diskPrices = array_map(fn (int $gb): PriceReference => $this->diskPrice($profile, $gb, $cycle), $bootGb === null ? $volumes : [$bootGb, ...$volumes]);
         $bootPrice = $bootGb === null ? null : $diskPrices[0];
+        // A marketplace app: checked against what is ordered; its script runs on first boot (docs/MARKETPLACE.md).
+        [$app, $appVersion] = ($input['app_id'] ?? null) === null ? [null, null] : $this->apps->forMachine($input['app_id'], $image, $size, $bootGb, $input['public_ipv4']);
         // Every machine joins a network (CloudStack advanced zone): the one chosen, or the region's default one.
         $network = $input['network_id'] === null ? null : (Network::query()->where('organization_id', $organization->id)->where('project_id', $input['project_id'])->where('region_id', $region->id)
             ->whereIn('status', ['allocated', 'implemented'])->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => 'Choose one of this project\'s networks in this region.']));
@@ -107,7 +110,7 @@ final readonly class Machines
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle === BillingCycle::Hourly ? null : $cycle->unit());
         $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle, $input['project_id'], $paidMonthly);
 
-        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes): Machine {
+        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes, $app, $appVersion): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();
             // Limits (docs/QUOTAS.md): the project's, the organization's in total and in the region.
@@ -127,6 +130,7 @@ final readonly class Machines
                 'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice), 'licence_name' => $image->licence?->name,
                 'boot_disk_gb' => $bootGb, 'boot_disk_price_reference' => $bootPrice === null ? null : Machine::store($bootPrice), 'extra_volumes' => $volumes ?: null,
                 'status' => MachineStatus::Provisioning, 'pending_operation' => 'deploy', 'created_by' => $user->id,
+                'marketplace_app_id' => $app?->id, 'marketplace_app_version' => $appVersion?->version,
             ]);
             $this->log($machine, 'create', 'requested', null, $user);
 
@@ -136,7 +140,9 @@ final readonly class Machines
         $password = $image->passwordEnabled() ? Str::password(20, symbols: false) : null;
         // The key goes as the cloud's key pair, or in the startup script for templates that take it that way.
         $byScript = $key !== null && $image->sshKeyMethod() === 'user_data';
-        $userData = UserData::combine([$byScript ? UserData::sshKey($image->defaultUsername(), $key->public_key) : null]);
+        $userData = UserData::combine([$byScript ? UserData::sshKey($image->defaultUsername(), $key->public_key) : null,
+            $appVersion === null ? null : Apps::fill($appVersion->script, ['machine_name' => $machine->name, 'hostname' => $machine->name,
+                'username' => $image->defaultUsername(), 'organization' => $organization->name])]);
         try {
             $job = $this->provider->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $image->provider_template_id,
                 $size->provider_offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData));

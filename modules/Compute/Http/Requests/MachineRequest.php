@@ -24,6 +24,7 @@ final class MachineRequest extends FormRequest
             /** Yearly billing collected in 12 monthly instalments (a one-year commitment). */
             'paid_monthly' => ['sometimes', 'boolean'],
             'network_id' => ['nullable', 'uuid'],
+            'app_id' => ['nullable', 'uuid'],
             'project_id' => ['nullable', 'uuid'],
             'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
             'volumes' => ['sometimes', 'array', 'max:'.config()->integer('platform.compute.max_volumes_with_machine')],
@@ -37,7 +38,7 @@ final class MachineRequest extends FormRequest
         return ['name.regex' => 'Use lowercase letters, numbers and hyphens (not at the start or end), like web-prod-01.'];
     }
 
-    /** @return array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly: bool, network_id: string|null, boot_disk_gb: int|null, volumes: list<int>} */
+    /** @return array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly: bool, network_id: string|null, boot_disk_gb: int|null, volumes: list<int>, app_id: string|null} */
     public function machine(): array
     {
         return ['name' => $this->string('name')->toString(), 'region_id' => $this->string('region_id')->toString(), 'image_id' => $this->string('image_id')->toString(),
@@ -45,6 +46,7 @@ final class MachineRequest extends FormRequest
             'public_ipv4' => $this->boolean('public_ipv4', true), 'billing_cycle' => $this->string('billing_cycle', 'hourly')->toString(), 'paid_monthly' => $this->boolean('paid_monthly'),
             'network_id' => $this->filled('network_id') ? $this->string('network_id')->toString() : null,
             'boot_disk_gb' => $this->filled('boot_disk_gb') ? $this->integer('boot_disk_gb') : null,
-            'volumes' => array_values(array_map('intval', (array) $this->input('volumes', [])))];
+            'volumes' => array_values(array_map('intval', (array) $this->input('volumes', []))),
+            'app_id' => $this->filled('app_id') ? $this->string('app_id')->toString() : null];
     }
 }

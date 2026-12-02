@@ -7,6 +7,7 @@ use Modules\Billing\BillingServiceProvider;
 use Modules\Catalog\CatalogServiceProvider;
 use Modules\Compute\ComputeServiceProvider;
 use Modules\Infrastructure\InfrastructureServiceProvider;
+use Modules\Marketplace\MarketplaceServiceProvider;
 use Modules\Network\NetworkServiceProvider;
 use Modules\Notifications\NotificationsServiceProvider;
 use Modules\Organizations\OrganizationsServiceProvider;
@@ -24,6 +25,7 @@ return [
     SiteServiceProvider::class,
     CatalogServiceProvider::class,
     QuotasServiceProvider::class,
+    MarketplaceServiceProvider::class,
     ComputeServiceProvider::class,
     StorageServiceProvider::class,
     NetworkServiceProvider::class,

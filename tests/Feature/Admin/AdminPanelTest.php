@@ -6,6 +6,8 @@ use App\Filament\Pages\Branding;
 use App\Filament\Resources\Catalog\Pages\ManageRegions;
 use App\Filament\Resources\LegalDocuments\Pages\CreateLegalDocument;
 use App\Filament\Resources\LegalDocuments\Pages\ListLegalDocuments;
+use App\Filament\Resources\Marketplace\Pages\CreateApp;
+use App\Filament\Resources\Marketplace\Pages\EditApp;
 use App\Filament\Resources\Organizations\Pages\ListOrganizations;
 use App\Filament\Resources\Organizations\Pages\ViewOrganization;
 use App\Filament\Resources\Organizations\RelationManagers\MembersRelationManager;
@@ -216,4 +218,26 @@ it('lets staff edit quota tiers and decide limit requests', function (): void {
         ->callTableAction('approve', $request, data: ['limit' => 32, 'note' => 'Up to 32 for now.'])->assertHasNoTableActionErrors();
     expect(app(Quotas::class)->limit($org->id, 'compute.vcpus'))->toBe(32)
         ->and(QuotaRequestResource::getNavigationBadge())->toBeNull();
+});
+
+it('lets staff make marketplace apps: a script that is a valid cloud-init start, kept as versions', function (): void {
+    app(SimulatedCatalog::class)->seed();
+    app(CatalogSync::class)->sync();
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops7@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $this->actingAs($staff, 'staff');
+    $form = ['name' => 'cPanel & WHM', 'slug' => 'cpanel', 'summary' => 'The classic hosting control panel', 'category' => 'control_panels', 'images' => ['Ubuntu 24.04 LTS'],
+        'min_memory_mb' => 2048, 'needs_public_ip' => true, 'install_minutes' => 30, 'is_enabled' => true, 'sort' => 1, 'ports' => [],
+        'after_install' => 'Open WHM at https://{{public_ip}}:2087 and enter your cPanel licence.'];
+
+    Livewire::test(CreateApp::class)->fillForm([...$form, 'script' => 'curl install'])->call('create')->assertHasFormErrors(['script']);
+    Livewire::test(CreateApp::class)
+        ->fillForm([...$form, 'script' => "#!/bin/bash\ncd /home && curl -o latest -L https://securedownloads.cpanel.net/latest && sh latest"])->call('create')->assertHasNoFormErrors();
+    $app = Modules\Marketplace\Domain\App::query()->where('slug', 'cpanel')->sole();
+    expect($app->imageNames())->toBe(['Ubuntu 24.04 LTS'])->and($app->latestVersion()?->version)->toBe(1)->and($app->latestVersion()?->created_by)->toBe('Ops');
+
+    Livewire::test(EditApp::class, ['record' => $app->id])
+        ->assertFormSet(['script' => "#!/bin/bash\ncd /home && curl -o latest -L https://securedownloads.cpanel.net/latest && sh latest", 'images' => ['Ubuntu 24.04 LTS']])
+        ->fillForm(['script' => "#cloud-config\nruncmd:\n  - [sh, -c, 'curl -o /root/latest -L https://securedownloads.cpanel.net/latest && sh /root/latest']"])
+        ->call('save')->assertHasNoFormErrors();
+    expect($app->versions()->pluck('version')->all())->toBe([1, 2]);
 });

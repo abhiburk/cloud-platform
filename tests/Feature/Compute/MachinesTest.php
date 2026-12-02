@@ -23,6 +23,8 @@ use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
+use Modules\Marketplace\Application\Apps;
+use Modules\Marketplace\Domain\App;
 use Modules\Network\Domain\Network;
 use Modules\Organizations\Domain\Member;
 use Modules\Quotas\Application\Quotas;
@@ -1180,4 +1182,65 @@ it('combines startup parts into one multipart document when there are several', 
     expect($both)->toStartWith('Content-Type: multipart/mixed; boundary=')
         ->toContain('Content-Type: text/cloud-config; charset="utf-8"')->toContain('Content-Type: text/x-shellscript; charset="utf-8"')
         ->toContain('disable_root: false')->toContain(ED25519)->toEndWith("--\n");
+});
+
+/** A marketplace app on Ubuntu, with its first script version. */
+function marketplaceApp(array $overrides = []): App
+{
+    $app = App::query()->create([...['slug' => 'wordpress', 'name' => 'WordPress', 'summary' => 'Blog and website builder', 'category' => 'cms',
+        'min_vcpus' => 1, 'min_memory_mb' => 1024, 'needs_public_ip' => true, 'ports' => [['port' => 443, 'protocol' => 'tcp', 'purpose' => 'HTTPS']],
+        'install_minutes' => 10, 'after_install' => 'Open https://{{public_ip}}/wp-admin and sign in; SSH as {{username}}.', 'is_enabled' => true], ...$overrides]);
+    $apps = app(Apps::class);
+    $apps->setImages($app, ['Ubuntu 24.04 LTS']);
+    $apps->saveScript($app, "#!/bin/bash\necho {{machine_name}} > /etc/motd\napt-get install -y wordpress", 'Ops');
+
+    return $app;
+}
+
+it('installs a marketplace app at first boot: its script filled in and sent as user data, the machine keeping its version', function (): void {
+    $app = marketplaceApp();
+    $this->getJson("{$this->base}/marketplace/apps")->assertOk()->assertJsonPath('data.0.slug', 'wordpress')->assertJsonPath('data.0.images', ['Ubuntu 24.04 LTS'])
+        ->assertJsonPath('data.0.requirements', ['vcpus' => 1, 'memory_mb' => 1024, 'disk_gb' => null, 'public_ip' => true]);
+    $this->getJson("{$this->base}/marketplace/apps/wordpress")->assertOk()->assertJsonPath('data.after_install', 'Open https://{{public_ip}}/wp-admin and sign in; SSH as {{username}}.');
+
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'blog-01', 'app_id' => $app->id]))->assertCreated()->json('data.id');
+    $machine = Machine::query()->findOrFail($id);
+    expect($machine->marketplace_app_id)->toBe($app->id)->and($machine->marketplace_app_version)->toBe(1)
+        ->and(DB::table('sim_virtual_machines')->where('id', $machine->provider_vm_id)->value('user_data'))->toBe("#!/bin/bash\necho blog-01 > /etc/motd\napt-get install -y wordpress");
+
+    $this->travel(9)->seconds();
+    $shown = $this->getJson("{$this->base}/virtual-machines/{$id}")->assertOk()->json('data.app');
+    expect($shown)->toMatchArray(['slug' => 'wordpress', 'version' => 1, 'installing' => true])
+        ->and($shown['after_install'])->toBe('Open https://'.Machine::query()->findOrFail($id)->public_ip.'/wp-admin and sign in; SSH as root.');
+    $this->travel(11)->minutes();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.app.installing', false);
+    expect($this->getJson("{$this->base}/virtual-machines")->json('data.0.app'))->toBe(['id' => $app->id]);   // lists: just which app
+
+    // A new script is a new version for new machines; the machine keeps the one it got. Saving the same script again changes nothing.
+    app(Apps::class)->saveScript($app, "#!/bin/bash\necho v2", 'Ops');
+    app(Apps::class)->saveScript($app, "#!/bin/bash\necho v2", 'Ops');
+    expect($app->versions()->count())->toBe(2)->and($machine->refresh()->marketplace_app_version)->toBe(1);
+});
+
+it('refuses an app on a machine that does not meet it, and sends the SSH key and the app as one multipart script', function (): void {
+    $app = marketplaceApp(['min_memory_mb' => 1024 * 64]);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'blog-01', 'app_id' => $app->id]))->assertUnprocessable()
+        ->assertJsonValidationErrors(['app_id' => 'WordPress needs at least 64 GB of memory.']);
+    $app->forceFill(['min_memory_mb' => null])->save();
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'blog-01', 'app_id' => $app->id, 'public_ipv4' => false]))->assertUnprocessable()
+        ->assertJsonValidationErrors(['app_id' => 'WordPress needs a public IPv4 address.']);
+    $debian = Image::query()->where('region_id', Region::query()->where('code', 'in-mum-1')->value('id'))->where('name', '!=', 'Ubuntu 24.04 LTS')->where('os_family', 'linux')->first();
+    if ($debian !== null) {
+        $this->postJson("{$this->base}/virtual-machines", order(['name' => 'blog-01', 'app_id' => $app->id, 'image_id' => $debian->id]))->assertUnprocessable()
+            ->assertJsonValidationErrors(['app_id' => 'WordPress runs on Ubuntu 24.04 LTS.']);
+    }
+    $app->forceFill(['is_enabled' => false])->save();
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'blog-01', 'app_id' => $app->id]))->assertUnprocessable()->assertJsonValidationErrors('app_id');
+    $this->getJson("{$this->base}/marketplace/apps")->assertJsonPath('data', []);
+
+    $app->forceFill(['is_enabled' => true])->save();
+    Image::query()->where('name', 'Ubuntu 24.04 LTS')->update(['ssh_key_method' => 'user_data']);
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'blog-02', 'app_id' => $app->id]))->assertCreated()->json('data.id');
+    $data = DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($id)->provider_vm_id)->value('user_data');
+    expect($data)->toStartWith('Content-Type: multipart/mixed')->toContain('text/cloud-config')->toContain(ED25519)->toContain('echo blog-02 > /etc/motd');
 });

@@ -7,11 +7,30 @@ namespace Modules\Compute\Http;
 use App\Models\User;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineEvent;
+use Modules\Marketplace\Application\Apps;
+use Modules\Marketplace\Domain\App;
 use Modules\Network\Domain\Network;
 
 /** The machine as the API shows it. Prices are added by the caller from CloudBill quotes. */
 final class MachineJson
 {
+    /** @return array<string, mixed>|null */
+    private static function app(Machine $m): ?array
+    {
+        $app = App::query()->find($m->marketplace_app_id);
+        if ($app === null) {
+            return null;
+        }
+        $values = ['public_ip' => $m->public_ip ?? 'its public IP', 'username' => $m->image->defaultUsername(), 'machine_name' => $m->name, 'hostname' => $m->name];
+        $ready = $m->running_since?->addMinutes($app->install_minutes ?? 0);
+
+        return ['id' => $app->id, 'slug' => $app->slug, 'name' => $app->name, 'logo_url' => $app->logoUrl(), 'version' => $m->marketplace_app_version,
+            'ports' => $app->ports, 'install_minutes' => $app->install_minutes,
+            'after_install' => $app->after_install === null ? null : Apps::fill($app->after_install, $values),
+            // An estimate from the app's stated install time: we never read the machine's own state.
+            'installing' => $ready === null || $ready->isFuture(), 'ready_at' => $ready?->toIso8601ZuluString()];
+    }
+
     /**
      * @param  array<string, mixed>|null  $price
      * @return array<string, mixed>
@@ -33,6 +52,8 @@ final class MachineJson
             'scheduled_resize' => $m->scheduled_size_id === null ? null : ['size' => ['id' => $m->scheduled_size_id, 'name' => $m->scheduledSize?->name], 'at' => $m->scheduled_resize_at?->toIso8601ZuluString()],
             'public_ipv4' => $m->public_ipv4, 'public_ip' => $m->public_ip, 'private_ip' => $m->private_ip, 'ssh_key_name' => $m->ssh_key_name,
             'price' => $price,
+            // The marketplace app it was made from: in full on its own page (notes filled in), just the id in lists.
+            'app' => $m->marketplace_app_id === null ? null : ($events ? self::app($m) : ['id' => $m->marketplace_app_id]),
             'created_at' => $m->created_at->toIso8601ZuluString(), 'running_since' => $m->running_since?->toIso8601ZuluString(),
             'destroyed_at' => $m->destroyed_at?->toIso8601ZuluString(),
             'events' => $events ? array_values($m->events()->latest()->limit(30)->get()->map(static fn (MachineEvent $e): array => [

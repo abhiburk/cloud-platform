@@ -73,3 +73,20 @@ app's script) become a MIME multipart document, which both cloud-init and cloudb
 3. **Only at creation**: no installing apps on existing machines.
 4. **Script format**: cloud-init (`#cloud-config` or a `#!` shell script), up to 16 KB (CloudStack's user-data limit
    is 32 KB with base64).
+
+## 6. As built (backend and admin, 2026-12-02)
+
+- Module `Marketplace`: `marketplace_apps`, `marketplace_app_images` (by image name), `marketplace_app_versions`
+  (append-only; a changed script is a new version); `machines.marketplace_app_id` / `marketplace_app_version`.
+- Admin → Catalog → **Marketplace apps**: content, images it runs on, minimum vCPUs, memory and disk, needs a
+  public IPv4, the startup script (checked: `#cloud-config`, `#!`, `#ps1…` or `<powershell>`, at most 16 KB), install
+  time, ports, after-install notes.
+- API: `GET …/marketplace/apps` lists only apps that can be made now (enabled, a script, an offered image that runs
+  startup scripts). `GET …/marketplace/apps/{slug}` gives one app. Creating a machine takes `app_id`: it is checked
+  against the image, size, boot disk and public IP (refused on `app_id` with the reason). The script is filled in
+  (`{{machine_name}}`, `{{hostname}}`, `{{username}}`, `{{organization}}`) and sent with any SSH-key part as user data.
+- The machine's own page carries `app`: name, logo, version, ports, after-install notes filled in (`{{public_ip}}`,
+  `{{username}}`, `{{machine_name}}`), and `installing` until its stated time after it started. Lists carry only
+  the app's id.
+- Next: the customer screens (Marketplace page, app page, the Apps tab on create, the machine's app panel), after
+  choosing a design.
