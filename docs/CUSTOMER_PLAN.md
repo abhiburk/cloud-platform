@@ -258,3 +258,8 @@ wallet balance are a matching pair (same height, border and corners).
 the page scroll sideways (wide tables scroll inside their own box, or become stacked lists on phones, as Team does).
 Long codes (ids, URLs) wrap. On Billing, Organization and Account pages the top bar shows the organization instead of
 the project picker: billing is the organization's, all projects together (a project only groups resources).
+
+**Search (2026-12-02):** every list that loads in full (virtual machines, volumes, networks, SSH keys, projects,
+subscriptions) has the same search box (`SearchBox`, `lib/search.ts`: every word must appear in one of the row's
+fields): beside the filter chips on wide screens, full width under them on phones. Search replaces filter dropdowns.
+Invoices and payments load a page at a time, so they need a server-side search first.

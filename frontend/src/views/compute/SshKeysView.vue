@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SearchBox from '@/components/compute/SearchBox.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { dateText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -13,6 +14,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
+import { matches } from '@/lib/search'
 import { computeApi, type SshKey } from '@/lib/compute'
 import { useAuth } from '@/stores/auth'
 
@@ -22,6 +24,8 @@ const queries = useQueryClient()
 const org = computed(() => auth.organization!.id)
 const canManage = computed(() => auth.can('resources.manage'))
 const { data: keys, error } = useQuery({ queryKey: computed(() => ['ssh-keys', org.value]), queryFn: () => computeApi.sshKeys(org.value) })
+const search = ref('')
+const shown = computed(() => (keys.value ?? []).filter((k) => matches(search.value, k.name, k.type, k.fingerprint)))
 
 const adding = ref(false)
 const removing = ref<SshKey | null>(null)
@@ -62,9 +66,12 @@ async function remove(): Promise<void> {
       <Button v-if="canManage" class="mt-1 h-11" @click="adding = true">Add your first key</Button>
     </section>
     <section v-else class="rounded-[22px] border bg-card p-6">
-      <SectionHeader title="Keys" :hint="`${keys.length} ${keys.length === 1 ? 'key' : 'keys'} in ${auth.organization?.name}`" />
+      <SectionHeader title="Keys" :hint="`${keys.length} ${keys.length === 1 ? 'key' : 'keys'} in ${auth.organization?.name}`">
+        <SearchBox v-if="keys.length > 3" v-model="search" label="Search SSH keys" />
+      </SectionHeader>
+      <p v-if="search && !shown.length" class="mt-4 text-muted-foreground">Nothing matches your search.</p>
       <ul class="mt-4 divide-y">
-        <li v-for="key in keys" :key="key.id" class="flex flex-wrap items-center gap-3 py-3">
+        <li v-for="key in shown" :key="key.id" class="flex flex-wrap items-center gap-3 py-3">
           <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><KeyRound class="size-5" aria-hidden="true" /></span>
           <div class="min-w-0 flex-1">
             <p class="font-semibold">{{ key.name }} <span class="ml-1 text-[13px] font-normal text-muted-foreground">{{ key.type.replace('ssh-', '') }}</span></p>

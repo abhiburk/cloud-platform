@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Check, HardDrive, Network as NetworkIcon, Plus, Server } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import SearchBox from '@/components/compute/SearchBox.vue'
 import ProjectActions from '@/components/projects/ProjectActions.vue'
 import ProjectIcon from '@/components/projects/ProjectIcon.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -12,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { useSpend } from '@/lib/billing'
 import { formatMoney } from '@/lib/onboarding'
+import { matches } from '@/lib/search'
 import { PROJECT_PURPOSES, useProjects } from '@/lib/projects'
 import { useAuth } from '@/stores/auth'
 
@@ -20,6 +22,8 @@ const auth = useAuth()
 const org = computed(() => auth.organization?.id)
 const { projects, currentId, error, isPending, choose } = useProjects(org)
 const { data: spend } = useSpend(org, computed(() => auth.can('billing.view')))
+const search = ref('')
+const shown = computed(() => (projects.value ?? []).filter((p) => matches(search.value, p.name, p.description, p.purpose)))
 const spent = (id: string) => spend.value?.projects.find((p) => p.id === id)?.amount
 </script>
 
@@ -33,11 +37,13 @@ const spent = (id: string) => spend.value?.projects.find((p) => p.id === id)?.am
     </PageHeader>
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <div v-else-if="isPending" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><Skeleton v-for="i in 3" :key="i" class="h-44 rounded-[22px]" /></div>
-    <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <SearchBox v-if="!isPending && !error && (projects?.length ?? 0) > 3" v-model="search" label="Search projects" class="md:ml-auto" />
+    <p v-if="search && !shown.length" class="text-muted-foreground">Nothing matches your search.</p>
+    <div v-else-if="!isPending && !error" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <!-- Same shape whatever the description: it is clamped to two lines in a fixed space; the counts and footer sit at the bottom. -->
       <!-- Who it is (top), what it holds (one quiet line), what it costs and whether you work in it (footer band).
            Same shape whatever the description: it is clamped, and the rest sits at the bottom. -->
-      <article v-for="p in projects" :key="p.id" class="relative flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] border bg-card transition-colors hover:border-primary/40" :class="p.id === currentId ? 'border-primary/60' : ''">
+      <article v-for="p in shown" :key="p.id" class="relative flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] border bg-card transition-colors hover:border-primary/40" :class="p.id === currentId ? 'border-primary/60' : ''">
         <div class="flex flex-1 flex-col gap-3 p-5">
           <div class="flex items-start gap-3">
             <ProjectIcon :icon="p.icon" :color="p.color" :image="p.icon_url" />

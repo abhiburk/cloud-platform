@@ -10,12 +10,14 @@ import FilterTabs from '@/components/compute/FilterTabs.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
 import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
+import SearchBox from '@/components/compute/SearchBox.vue'
 import ViewToggle from '@/components/compute/ViewToggle.vue'
 import ListPager from '@/components/layout/ListPager.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
+import { matches } from '@/lib/search'
 import { computeApi, cycleLabel, memory, type Machine } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 import { useViewMode } from '@/lib/viewMode'
@@ -40,7 +42,8 @@ const { data, error } = useQuery({
 })
 const gone = (m: Machine) => ['destroyed', 'failed'].includes(m.status)
 // This page's rows; the server already applied the filter.
-const shown = computed(() => data.value?.data ?? [])
+const search = ref('')
+const shown = computed(() => (data.value?.data ?? []).filter((m) => matches(search.value, m.name, m.image.name, m.region.name, m.region.location, m.size.name, m.project.name, m.public_ip, m.private_ip, m.network?.name)))
 const tabs = computed(() => [
   { value: 'all' as const, label: 'All', count: data.value?.meta.counts.all },
   { value: 'running' as const, label: 'Running', count: data.value?.meta.counts.running },
@@ -69,11 +72,13 @@ const tabs = computed(() => [
     </section>
 
     <template v-else>
-      <div class="flex items-center gap-3">
-        <FilterTabs v-model="filter" :options="tabs" label="Filter virtual machines" class="mr-auto min-w-0 flex-1" />
+      <!-- Phones: the chips on one row, then the search (full width) beside the view switch. -->
+      <div class="flex flex-wrap items-center gap-3">
+        <FilterTabs v-model="filter" :options="tabs" label="Filter virtual machines" class="min-w-0 flex-[1_1_100%] md:flex-1" />
+        <SearchBox v-model="search" label="Search virtual machines" class="min-w-0 flex-1 md:flex-none" />
         <ViewToggle v-model="view" class="shrink-0" />
       </div>
-      <p v-if="!shown.length" class="text-muted-foreground">No machines with this status.</p>
+      <p v-if="!shown.length" class="text-muted-foreground">{{ search ? 'Nothing matches your search.' : 'No machines with this status.' }}</p>
       <div v-else-if="view === 'cards'" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <article v-for="m in shown" :key="m.id" class="relative flex min-w-0 flex-col gap-4 rounded-[22px] border bg-card p-5 transition-colors hover:border-primary/40" :class="gone(m) ? 'opacity-70' : ''">
           <div class="flex items-start gap-3">

@@ -6,10 +6,10 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import FilterTabs from '@/components/compute/FilterTabs.vue'
+import SearchBox from '@/components/compute/SearchBox.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { billingApi, useBalance, type Subscription } from '@/lib/billing'
@@ -17,6 +17,7 @@ import { computeApi } from '@/lib/compute'
 import { dateText } from '@/lib/dates'
 import { addAmounts } from '@/lib/money'
 import { formatMoney } from '@/lib/onboarding'
+import { matches } from '@/lib/search'
 import { useAuth } from '@/stores/auth'
 
 /**
@@ -44,9 +45,7 @@ const show = computed<Show>({
   get: () => (['renewing', 'hourly', 'monthly', 'annual'].includes(String(route.query.show)) ? (route.query.show as Show) : 'all'),
   set: (v) => router.replace({ query: { ...route.query, show: v === 'all' ? undefined : v } }),
 })
-const kind = ref('all')
-const project = ref('all')
-const projects = computed(() => [...new Map((rows.value ?? []).filter((s) => s.project).map((s) => [s.project!.id, s.project!.name])).entries()])
+const search = ref('')
 const count = (f: (s: Subscription) => boolean) => (rows.value ?? []).filter(f).length
 const tabs = computed(() => [
   { value: 'all' as const, label: 'All', count: rows.value?.length },
@@ -57,7 +56,7 @@ const tabs = computed(() => [
 ])
 const shown = computed(() => {
   const list = (rows.value ?? []).filter((s) => (show.value === 'all' || (show.value === 'renewing' ? renewingSoon(s) : s.billing === show.value))
-    && (kind.value === 'all' || s.kind === kind.value) && (project.value === 'all' || s.project?.id === project.value))
+    && matches(search.value, s.name, kindText[s.kind], s.project?.name, ...s.details))
   // Renewing soon: soonest first; otherwise as the server orders them (by kind, then name).
   return show.value === 'renewing' ? [...list].sort((a, b) => a.term!.renews_at!.localeCompare(b.term!.renews_at!)) : list
 })
@@ -106,23 +105,10 @@ async function switchAtEnd(s: Subscription, on: boolean): Promise<void> {
 
       <div class="flex flex-wrap items-center gap-3">
         <FilterTabs v-model="show" :options="tabs" label="Filter subscriptions" class="min-w-0 flex-[1_1_100%] md:flex-1" />
-        <Select v-model="kind">
-          <SelectTrigger class="h-9 w-40 bg-card" aria-label="Kind"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All kinds</SelectItem>
-            <SelectItem v-for="(text, k) in kindText" :key="k" :value="k">{{ text }}</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select v-if="projects.length > 1" v-model="project">
-          <SelectTrigger class="h-9 w-40 bg-card" aria-label="Project"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All projects</SelectItem>
-            <SelectItem v-for="[id, name] in projects" :key="id" :value="id">{{ name }}</SelectItem>
-          </SelectContent>
-        </Select>
+        <SearchBox v-model="search" label="Search subscriptions" />
       </div>
 
-      <p v-if="!shown.length" class="text-muted-foreground">Nothing matches these filters.</p>
+      <p v-if="!shown.length" class="text-muted-foreground">{{ search ? 'Nothing matches your search.' : 'Nothing here.' }}</p>
       <ul v-else class="divide-y overflow-hidden rounded-[22px] border bg-card">
         <li v-for="s in shown" :key="s.key" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-4 sm:gap-x-5 sm:px-5">
           <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><component :is="icon[s.kind]" class="size-5" aria-hidden="true" /></span>

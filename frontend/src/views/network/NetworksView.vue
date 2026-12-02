@@ -9,12 +9,14 @@ import { RouterLink } from 'vue-router'
 import FilterTabs from '@/components/compute/FilterTabs.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
+import SearchBox from '@/components/compute/SearchBox.vue'
 import ViewToggle from '@/components/compute/ViewToggle.vue'
 import ListPager from '@/components/layout/ListPager.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
+import { matches } from '@/lib/search'
 import { cycleLabel, networkApi, type Network } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 import { useViewMode } from '@/lib/viewMode'
@@ -39,7 +41,8 @@ const { data, error } = useQuery({
 })
 const gone = (n: Network) => n.status === 'deleted'
 // This page's rows; the server already applied the filter.
-const shown = computed(() => data.value?.data ?? [])
+const search = ref('')
+const shown = computed(() => (data.value?.data ?? []).filter((n) => matches(search.value, n.name, n.region.name, n.project.name, n.cidr, n.offering.name, n.source_nat_ip)))
 const tabs = computed(() => [
   { value: 'all' as const, label: 'All', count: data.value?.meta.counts.all },
   { value: 'active' as const, label: 'Active', count: data.value?.meta.counts.active },
@@ -69,11 +72,13 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
     </section>
 
     <template v-else>
-      <div class="flex items-center gap-3">
-        <FilterTabs v-model="filter" :options="tabs" label="Filter networks" class="mr-auto min-w-0 flex-1" />
+      <!-- Phones: the chips on one row, then the search (full width) beside the view switch. -->
+      <div class="flex flex-wrap items-center gap-3">
+        <FilterTabs v-model="filter" :options="tabs" label="Filter networks" class="min-w-0 flex-[1_1_100%] md:flex-1" />
+        <SearchBox v-model="search" label="Search networks" class="min-w-0 flex-1 md:flex-none" />
         <ViewToggle v-model="view" class="shrink-0" />
       </div>
-      <p v-if="!shown.length" class="text-muted-foreground">No networks with this status.</p>
+      <p v-if="!shown.length" class="text-muted-foreground">{{ search ? 'Nothing matches your search.' : 'No networks with this status.' }}</p>
 
       <div v-else-if="view === 'cards'" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <article v-for="n in shown" :key="n.id" class="relative flex min-w-0 flex-col gap-4 rounded-[22px] border bg-card p-5 transition-colors hover:border-primary/40" :class="gone(n) ? 'opacity-70' : ''">
