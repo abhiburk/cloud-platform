@@ -24,6 +24,7 @@ import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { ALL_LIVE, computeApi, networkApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAccountStatus } from '@/lib/billing'
+import { quotaAmount, useQuotas } from '@/lib/quotas'
 import { useAuth } from '@/stores/auth'
 
 /**
@@ -34,6 +35,10 @@ const auth = useAuth()
 const router = useRouter()
 const queries = useQueryClient()
 const org = computed(() => auth.organization!.id)
+// Room left under the organization's limits, shown before ordering (the order is still checked when sent).
+const { data: quotas } = useQuotas(computed(() => auth.organization?.id))
+const room = computed(() => (quotas.value?.resources ?? []).filter((r) => ['compute.machines', 'compute.vcpus', 'compute.memory_gb'].includes(r.key) && r.limit !== null)
+  .map((r) => ({ key: r.key, label: r.label, text: `${quotaAmount(r.used, r.unit)} of ${quotaAmount(r.limit!, r.unit)}` })))
 
 const { data: catalog, error: catalogError } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), staleTime: 5 * 60 * 1000 })
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
@@ -348,6 +353,10 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
           <Check v-if="!busy" class="size-4" aria-hidden="true" />{{ busy ? 'Creating…' : 'Create machine' }}
         </Button>
         <p class="text-center text-[13px] text-muted-foreground">Ready in about a minute.</p>
+        <div v-if="room.length" class="border-t pt-3 text-[12.5px] text-muted-foreground">
+          <p class="mb-1 flex justify-between"><span class="font-medium text-foreground">In use</span><RouterLink :to="{ name: 'limits' }" class="font-medium text-primary hover:underline">Limits</RouterLink></p>
+          <p v-for="r in room" :key="r.key" class="flex justify-between"><span>{{ r.label }}</span><span>{{ r.text }}</span></p>
+        </div>
       </aside>
     </div>
     <AddSshKeyDialog v-model:open="adding" :org="org" :project="projectId || null" @added="keyAdded" />

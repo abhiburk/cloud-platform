@@ -18,7 +18,8 @@ import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { useSpend } from '@/lib/billing'
 import { dateTimeText } from '@/lib/dates'
 import { formatMoney } from '@/lib/onboarding'
-import { PROJECT_PURPOSES, projectsApi, useProjects, type ProjectLimits } from '@/lib/projects'
+import {PROJECT_PURPOSES, projectsApi, useProjects } from '@/lib/projects'
+import { quotaAmount, quotasApi } from '@/lib/quotas'
 import { useAuth } from '@/stores/auth'
 
 /** One project: a header, then tabs — Overview (what it holds, what it costs so far) and Settings (ending with Delete). */
@@ -71,28 +72,28 @@ async function removeImage(): Promise<void> {
   await projectsApi.removeIcon(org.value, id.value)
   await refresh()
 }
-// Its own limits (empty: only the organization's apply). Owner and admins.
-const LIMIT_FIELDS = [['max_machines', 'Machines', ''], ['max_vcpus', 'vCPUs', ''], ['max_volume_gb', 'Disk storage', 'GB'], ['max_networks', 'Networks', '']] as const
-const limits = ref<Record<keyof ProjectLimits, string>>({ max_machines: '', max_vcpus: '', max_volume_gb: '', max_networks: '' })
-watch(project, (p) => { if (p) for (const [k] of LIMIT_FIELDS) limits.value[k] = p.limits[k] === null ? '' : String(p.limits[k]) }, { immediate: true })
+// Its own caps, per resource (empty: only the organization's limits apply; docs/QUOTAS.md). Owner and admins set them.
+const { data: quotas } = useQuery({ queryKey: computed(() => ['project-quotas', org.value, id.value]), queryFn: () => quotasApi.project(org.value, id.value) })
+const caps = ref<Record<string, string>>({})
+watch(quotas, (q) => { caps.value = Object.fromEntries((q ?? []).map((r) => [r.key, r.project.limit === null ? '' : String(r.project.limit)])) }, { immediate: true })
 const limitErrors = ref<FieldErrors>({})
 const savingLimits = ref(false)
 async function saveLimits(): Promise<void> {
   savingLimits.value = true
   limitErrors.value = {}
   try {
-    const body = Object.fromEntries(LIMIT_FIELDS.map(([k]) => [k, String(limits.value[k] ?? '').trim() === '' ? null : Number(limits.value[k])])) as unknown as ProjectLimits
-    await projectsApi.setLimits(org.value, id.value, body)
-    await refresh()
+    const limits = (quotas.value ?? []).map((r) => ({ resource: r.key, limit: String(caps.value[r.key] ?? '').trim() === '' ? null : Number(caps.value[r.key]) }))
+    queries.setQueryData(['project-quotas', org.value, id.value], await quotasApi.setProject(org.value, id.value, limits))
     toast.success('Limits saved')
   } catch (e) {
     limitErrors.value = fieldErrors(e) ?? {}
-    if (!Object.keys(limitErrors.value).length) toast.error(errorMessage(e))
+    toast.error(Object.keys(limitErrors.value).length ? 'Check the numbers.' : errorMessage(e))
   } finally {
     savingLimits.value = false
   }
 }
-const limitOf = { 'virtual-machines.index': 'max_machines', 'volumes.index': null, 'networks.index': 'max_networks' } as const
+const capOf = { 'virtual-machines.index': 'compute.machines', 'volumes.index': 'storage.volumes', 'networks.index': 'network.networks' } as const
+const capFor = (list: keyof typeof capOf) => quotas.value?.find((r) => r.key === capOf[list])?.project.limit ?? null
 const moreOpen = ref(false)
 // Tabs under the header, each with its own address (/projects/:project/:tab): what it holds and costs, then its settings.
 const tab = computed(() => (route.params.tab === 'settings' ? 'settings' : 'overview'))
@@ -139,7 +140,7 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
           :key="r[0]" type="button" class="flex items-center gap-4 rounded-[22px] border bg-card p-5 text-left hover:border-primary/40" @click="open(r[0])">
           <span class="flex size-11 items-center justify-center rounded-xl bg-secondary text-primary"><component :is="r[3]" class="size-5" aria-hidden="true" /></span>
           <span><span class="block text-[13px] text-muted-foreground">{{ r[1] }}</span><span class="font-mono text-2xl font-bold">{{ r[2] }}</span>
-            <span v-if="limitOf[r[0]] && project.limits[limitOf[r[0]]!] !== null" class="ml-1 text-[13px] text-muted-foreground">of {{ project.limits[limitOf[r[0]]!] }}</span></span>
+            <span v-if="capFor(r[0]) !== null" class="ml-1 text-[13px] text-muted-foreground">of {{ capFor(r[0]) }}</span></span>
         </button>
       </div>
 
@@ -171,9 +172,10 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
 
       <form v-if="auth.can('organization.update')" class="flex flex-col gap-5 rounded-[22px] border bg-card p-6" @submit.prevent="saveLimits">
         <SectionHeader title="Limits" hint="Caps for this project alone; leave empty for none. Your organization's limits always apply too." />
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <FormField v-for="[k, label, unit] in LIMIT_FIELDS" :id="`limit-${k}`" :key="k" :label="unit ? `${label} (${unit})` : label" :error="limitErrors[k]">
-            <Input :id="`limit-${k}`" v-model="limits[k]" type="number" min="0" inputmode="numeric" placeholder="No limit" class="h-10" :aria-invalid="!!limitErrors[k]" />
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <FormField v-for="(r, i) in quotas ?? []" :id="`limit-${r.key}`" :key="r.key" :label="r.unit === 'gb' ? `${r.label} (GB)` : r.label" :error="limitErrors[`limits.${i}.limit`]"
+            :hint="`${quotaAmount(r.project.used, r.unit)} in use here${r.limit === null ? '' : ` · organization: ${quotaAmount(r.limit, r.unit)}`}`">
+            <Input :id="`limit-${r.key}`" v-model="caps[r.key]" type="number" min="0" inputmode="numeric" placeholder="No limit" class="h-10" :aria-invalid="!!limitErrors[`limits.${i}.limit`]" />
           </FormField>
         </div>
         <div><Button type="submit" :disabled="savingLimits">{{ savingLimits ? 'Saving…' : 'Save limits' }}</Button></div>

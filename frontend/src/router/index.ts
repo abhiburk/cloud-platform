@@ -74,6 +74,7 @@ const router = createRouter({
         { path: 'security', name: 'security', redirect: { name: 'account', params: { tab: 'two-step' } } },
         { path: 'organization/settings/:tab?', name: 'organization-settings', component: () => import('@/views/organization/OrganizationSettingsView.vue'), meta: { section: 'Organization', title: 'Settings' } },
         { path: 'developers', name: 'developers', component: () => import('@/views/developers/DevelopersView.vue'), meta: { section: 'Organization', title: 'Developers' } },
+        { path: 'organization/limits', name: 'limits', component: () => import('@/views/organization/LimitsView.vue'), meta: { section: 'Organization', title: 'Limits' } },
         { path: 'team', name: 'team', component: () => import('@/views/organization/TeamView.vue'), meta: { section: 'Organization', title: 'Team' } },
       ],
     },

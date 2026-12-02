@@ -14,17 +14,13 @@ export interface Project {
   icon_url: string | null
   is_default: boolean
   resources: { machines: number; volumes: number; networks: number }
-  /** The project's own limits, within the organization's; null: none of its own. */
-  limits: ProjectLimits
   created_at: string
 }
 
-export interface ProjectLimits { max_machines: number | null; max_vcpus: number | null; max_volume_gb: number | null; max_networks: number | null }
 
 const base = (org: string) => `/api/v1/organizations/${org}`
 
 export const projectsApi = {
-  setLimits: async (org: string, id: string, limits: ProjectLimits) => (await api.put<{ data: Project }>(`${base(org)}/projects/${id}/limits`, limits)).data.data,
   list: async (org: string) => (await api.get<{ data: Project[]; current_project_id: string | null }>(`${base(org)}/projects`)).data,
   get: async (org: string, id: string) => (await api.get<{ data: Project }>(`${base(org)}/projects/${id}`)).data.data,
   create: async (org: string, body: Partial<Project>) => (await api.post<{ data: Project }>(`${base(org)}/projects`, body)).data.data,
