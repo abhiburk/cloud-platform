@@ -59,6 +59,22 @@ final readonly class ProjectController
         return new JsonResponse(['data' => $this->json($this->projects->update($this->find($organization, $project), $request->project()))]);
     }
 
+    /**
+     * The project's own limits, within the organization's (which always apply too); null: none of its own. Owner and
+     * admins, so a member can't raise the project they work in.
+     */
+    public function limits(Request $request, Organization $organization, string $project): JsonResponse
+    {
+        $this->member($request, $organization, Permission::UpdateOrganization);
+        $limits = $request->validate(array_fill_keys(self::LIMITS, ['present', 'nullable', 'integer', 'min:0', 'max:1000000']));
+        $found = $this->find($organization, $project);
+        $found->forceFill($limits)->save();
+
+        return new JsonResponse(['data' => $this->json($found)]);
+    }
+
+    private const LIMITS = ['max_machines', 'max_vcpus', 'max_volume_gb', 'max_networks'];
+
     public function destroy(Request $request, Organization $organization, string $project): JsonResponse
     {
         $this->member($request, $organization, Permission::UpdateOrganization);
@@ -113,7 +129,8 @@ final readonly class ProjectController
     {
         return ['object' => 'project', 'id' => $p->id, 'name' => $p->name, 'description' => $p->description, 'purpose' => $p->purpose, 'icon' => $p->icon, 'color' => $p->color,
             'icon_url' => $p->icon_path === null ? null : Storage::disk('public')->url($p->icon_path), 'is_default' => $p->is_default,
-            'resources' => $this->projects->counts($p), 'created_at' => $p->created_at->toIso8601ZuluString()];
+            'resources' => $this->projects->counts($p), 'limits' => array_map(fn (string $k): ?int => $p->{$k}, array_combine(self::LIMITS, self::LIMITS)),
+            'created_at' => $p->created_at->toIso8601ZuluString()];
     }
 
     private function find(Organization $organization, string $id): Project

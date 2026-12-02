@@ -75,6 +75,9 @@ final readonly class Volumes
             if ($used > $limit && ! $prechecked) {
                 throw ValidationException::withMessages(['size_gb' => "This would use {$used} of your {$limit} GB of volume storage. Choose a smaller size, or ask us to raise the limit."]);
             }
+            if (! $prechecked) {
+                ComputeLimit::checkProject($input['project_id'], 'size_gb', volumeGb: $input['size_gb']);
+            }
             if ($live->contains(fn (Volume $v): bool => $v->name === $input['name'] && $v->project_id === $input['project_id'])) {
                 throw ValidationException::withMessages(['name' => 'This project already has a volume with this name.']);
             }
@@ -137,6 +140,7 @@ final readonly class Volumes
         if ($used > $limit) {
             throw ValidationException::withMessages(['size_gb' => "This would use {$used} of your {$limit} GB of disk storage. Choose a smaller size, or ask us to raise the limit."]);
         }
+        ComputeLimit::checkProject($volume->project_id, 'size_gb', volumeGb: $sizeGb - $volume->size_gb);
         $cycle = BillingCycle::from($volume->billing_cycle);
         $profile = BillingProfile::query()->where('organization_id', $volume->organization_id)->firstOrFail();
         $price = $this->price($profile, $sizeGb, $cycle) ?? throw ValidationException::withMessages(['size_gb' => 'Disks are not offered right now.']);
@@ -211,6 +215,7 @@ final readonly class Volumes
         if (Volume::query()->where('project_id', $target->id)->where('name', $volume->name)->whereNotIn('status', ['deleted', 'failed'])->exists()) {
             throw ValidationException::withMessages(['project_id' => "{$target->name} already has a volume named {$volume->name}. Rename first."]);
         }
+        ComputeLimit::checkProject($target->id, 'project_id', volumeGb: $volume->size_gb);
         $volume->forceFill(['project_id' => $target->id])->save();
 
         return $volume;

@@ -115,6 +115,7 @@ final readonly class Machines
             if ($vcpus > $limits['max_vcpus']) {
                 throw ValidationException::withMessages(['size_id' => "This would use {$vcpus} of your {$limits['max_vcpus']} vCPUs. Choose a smaller size, or ask us to raise the limit."]);
             }
+            ComputeLimit::checkProject($input['project_id'], 'size_id', machines: 1, vcpus: $size->cpu);
             if ($live->contains(fn (Machine $m): bool => $m->name === $input['name'] && $m->project_id === $input['project_id'])) {
                 throw ValidationException::withMessages(['name' => 'This project already has a machine with this name.']);
             }
@@ -315,6 +316,7 @@ final readonly class Machines
         if ($vcpus > $limits['max_vcpus']) {
             throw ValidationException::withMessages(['size_id' => "This would use {$vcpus} of your {$limits['max_vcpus']} vCPUs. Choose a smaller size, or ask us to raise the limit."]);
         }
+        ComputeLimit::checkProject($machine->project_id, 'size_id', vcpus: $size->cpu - $machine->size->cpu);
         $cycle = BillingCycle::from($machine->billing_cycle);
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         [$price, $ipPrice, $licencePrice] = $this->references($size, $machine->image, $machine->public_ipv4, $cycle, $profile);

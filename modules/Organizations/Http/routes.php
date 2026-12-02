@@ -34,6 +34,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function (): void {
 
         Route::apiResource('projects', ProjectController::class)->names('api.v1.projects')->where(['project' => '[0-9a-f-]{36}'])
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:30,1');
+        Route::put('/projects/{project}/limits', [ProjectController::class, 'limits'])->whereUuid('project')->name('api.v1.projects.limits');
         Route::post('/projects/{project}/icon', [ProjectController::class, 'storeIcon'])->whereUuid('project')->middleware('throttle:10,1')->name('api.v1.projects.icon.store');
         Route::delete('/projects/{project}/icon', [ProjectController::class, 'destroyIcon'])->whereUuid('project')->name('api.v1.projects.icon.destroy');
         Route::put('/current-project', [ProjectController::class, 'current'])->name('api.v1.current-project.update');

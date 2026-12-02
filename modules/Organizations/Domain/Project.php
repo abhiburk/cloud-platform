@@ -23,6 +23,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property bool $is_default
  * @property string|null $created_by
  * @property CarbonImmutable $created_at
+ * @property int|null $max_machines the project's own limits (null: only the organization's)
+ * @property int|null $max_vcpus
+ * @property int|null $max_volume_gb
+ * @property int|null $max_networks
  * @property-read Organization $organization
  */
 final class Project extends Model

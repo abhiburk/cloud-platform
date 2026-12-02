@@ -58,6 +58,7 @@ final readonly class Networks
             if ($live->count() + 1 > $limit) {
                 throw ValidationException::withMessages(['name' => "Your organization can have up to {$limit} networks. Delete one, or ask us to raise the limit."]);
             }
+            ComputeLimit::checkProject($input['project_id'], 'name', networks: 1);
             // Names, and private ranges in a region, are the project's own (each project's networks have their own routers).
             $mine = $live->where('project_id', $input['project_id']);
             if ($mine->contains(fn (Network $n): bool => $n->name === $input['name'])) {
@@ -177,7 +178,7 @@ final readonly class Networks
 
         return DB::transaction(function () use ($network, $target): Network {
             Organization::query()->whereKey($network->organization_id)->lockForUpdate()->first();   // one change at a time per organization
-            $machines = Machine::query()->where('network_id', $network->id)->whereNotIn('status', ['destroyed', 'failed'])->lockForUpdate()->get();
+            $machines = Machine::query()->where('network_id', $network->id)->whereNotIn('status', ['destroyed', 'failed'])->with('size')->lockForUpdate()->get();
             if ($machines->contains(fn (Machine $m): bool => $m->status->isBusy())) {
                 throw new ConflictHttpException('A machine on this network is busy. Try again when it has finished.');
             }
@@ -196,6 +197,8 @@ final readonly class Networks
                     throw ValidationException::withMessages(['project_id' => "Its range overlaps {$other->name} ({$other->cidr}) in {$target->name}."]);
                 }
             }
+            ComputeLimit::checkProject($target->id, 'project_id', machines: $machines->count(), vcpus: $machines->sum(fn (Machine $m): int => $m->size->cpu),
+                volumeGb: (int) DB::table('volumes')->whereIn('id', $volumes->pluck('id')->all())->sum('size_gb'), networks: 1);
             $network->forceFill(['project_id' => $target->id])->save();
             Machine::query()->whereIn('id', $machineIds)->update(['project_id' => $target->id]);
             DB::table('volumes')->whereIn('id', $volumes->pluck('id')->all())->update(['project_id' => $target->id]);

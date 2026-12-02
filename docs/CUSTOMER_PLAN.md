@@ -159,7 +159,9 @@ Then the billing completion plan (subscriptions / fixed terms, invoice page, sta
   machines and their disks, as a project's machines are on its own networks) and a detached volume on its own; refused
   when a name is taken or a range overlaps there. Project members: a member (role "member") works in every project or only
   the ones an admin ticks (Team → Projects…); other projects' resources are "not found" for them. Owners, admins and
-  billing members always see every project. Later: per-project limits, separate invoices per project.
+  billing members always see every project. Per-project limits: owners and admins cap a project's machines, vCPUs, disk GB and
+  networks (project → Settings → Limits; empty: none of its own); checked on create, resize, grow and move, with the
+  organization's limits on top. Later: separate invoices per project.
 
 ## 12. Account settings layout
 

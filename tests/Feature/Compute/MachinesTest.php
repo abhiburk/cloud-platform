@@ -903,3 +903,21 @@ it('keeps a member limited to some projects to those', function (): void {
     $this->actingAs($this->owner)->putJson("{$this->base}/members/{$member}/projects", ['all_projects' => true])->assertOk();
     $this->actingAs($dev)->getJson("{$this->base}/virtual-machines/{$machine}")->assertOk();
 });
+
+it('keeps a project within its own limits', function (): void {
+    $staging = $this->postJson("{$this->base}/projects", ['name' => 'Staging'])->assertCreated()->json('data.id');
+    $this->putJson("{$this->base}/projects/{$staging}/limits", ['max_machines' => 1, 'max_vcpus' => null, 'max_volume_gb' => 30, 'max_networks' => null])
+        ->assertOk()->assertJsonPath('data.limits.max_machines', 1)->assertJsonPath('data.limits.max_vcpus', null);
+
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'stage-01', 'project_id' => $staging]))->assertCreated();
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'stage-02', 'project_id' => $staging]))->assertUnprocessable()
+        ->assertJsonValidationErrors(['size_id' => 'Staging can run up to 1 machines']);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02']))->assertCreated();   // the default project has none of its own
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $this->postJson("{$this->base}/volumes", ['name' => 'big', 'region_id' => $mumbai, 'size_gb' => 50, 'project_id' => $staging])->assertUnprocessable()
+        ->assertJsonValidationErrors(['size_gb' => "of Staging's 30 GB"]);
+
+    $dev = User::factory()->create()->fresh();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $dev->id, 'role' => 'member']);
+    $this->actingAs($dev)->putJson("{$this->base}/projects/{$staging}/limits", ['max_machines' => 9, 'max_vcpus' => null, 'max_volume_gb' => null, 'max_networks' => null])->assertForbidden();
+});
