@@ -38,7 +38,7 @@ async function save(): Promise<void> {
     </FormField>
     <dl class="grid gap-3 text-sm sm:grid-cols-2">
       <div><dt class="text-[12px] text-muted-foreground">Account number</dt><dd class="font-mono font-medium">{{ auth.organization?.account_number ?? '—' }}</dd></div>
-      <div><dt class="text-[12px] text-muted-foreground">Organization ID</dt><dd class="truncate font-mono font-medium">{{ auth.organization?.id }}</dd></div>
+      <div><dt class="text-[12px] text-muted-foreground">Organization ID</dt><dd class="font-mono font-medium break-all">{{ auth.organization?.id }}</dd></div>
     </dl>
     <div v-if="auth.can('organization.update')" class="flex justify-end border-t pt-5">
       <Button type="submit" class="h-10 px-6" :disabled="busy || !name.trim() || name.trim() === auth.organization?.name">{{ busy ? 'Saving…' : 'Save' }}</Button>

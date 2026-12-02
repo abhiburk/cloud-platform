@@ -32,7 +32,7 @@ async function pick(id: string | null, name: string): Promise<void> {
 <template>
   <DropdownMenu v-if="org">
     <DropdownMenuTrigger as-child>
-      <Button variant="ghost" size="sm" class="h-8 max-w-56 gap-2 px-2 font-semibold" :aria-label="`Project: ${current?.name ?? 'All projects'}. Change project`">
+      <Button variant="ghost" size="sm" class="h-8 max-w-[38vw] gap-2 px-2 font-semibold sm:max-w-56" :aria-label="`Project: ${current?.name ?? 'All projects'}. Change project`">
         <ProjectIcon v-if="current" :icon="current.icon" :color="current.color" :image="current.icon_url" size="sm" />
         <Layers v-else class="size-4 text-muted-foreground" aria-hidden="true" />
         <span class="truncate">{{ current?.name ?? 'All projects' }}</span>

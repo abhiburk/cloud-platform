@@ -121,7 +121,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
               </span>
             </SectionHeader>
           </div>
-          <div class="overflow-x-auto">
+          <div class="hidden overflow-x-auto sm:block">
             <table class="w-full border-collapse text-sm">
               <thead>
                 <tr class="bg-muted text-left text-[13px] text-muted-foreground">
@@ -138,7 +138,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                   <td class="px-5 py-3">
                     <div class="flex items-center gap-3">
                       <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-[13px] font-bold text-secondary-foreground">{{ initials(m.user.name) }}</span>
-                      <span class="min-w-0">
+                      <span class="min-w-0 flex-1">
                         <span class="block truncate font-semibold">{{ m.user.name }}<span v-if="isMe(m)" class="font-normal text-muted-foreground"> (you)</span></span>
                         <span class="block truncate text-[13px] text-muted-foreground">{{ m.user.email }}</span>
                       </span>
@@ -176,6 +176,45 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
               </tbody>
             </table>
           </div>
+          <!-- Phones: each member as a block — who, then role, two-step and joined, then the actions. -->
+          <ul class="divide-y border-t sm:hidden">
+            <li v-if="membersLoading" class="px-4 py-4"><Skeleton class="h-12 w-full" /></li>
+            <li v-for="m in members ?? []" :key="m.id" class="flex flex-col gap-2.5 px-4 py-3.5">
+              <div class="flex min-w-0 items-center gap-3">
+                <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-[13px] font-bold text-secondary-foreground">{{ initials(m.user.name) }}</span>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate font-semibold">{{ m.user.name }}<span v-if="isMe(m)" class="font-normal text-muted-foreground"> (you)</span></span>
+                  <span class="block truncate text-[13px] text-muted-foreground">{{ m.user.email }}</span>
+                </span>
+                <DropdownMenu v-if="(isMe(m) && m.role !== 'owner') || (!isMe(m) && m.role !== 'owner' && (canManage || isOwner))">
+                  <DropdownMenuTrigger as-child>
+                    <Button variant="ghost" size="icon" :aria-label="`Actions for ${m.user.name}`"><MoreHorizontal /></Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem v-if="isMe(m)" @select="ask('leave', m)"><LogOut />Leave organization</DropdownMenuItem>
+                    <template v-else>
+                      <DropdownMenuItem v-if="isOwner" @select="ask('transfer', m)"><Crown />Make owner</DropdownMenuItem>
+                      <DropdownMenuSeparator v-if="isOwner && canManage" />
+                      <DropdownMenuItem v-if="canManage" class="text-destructive" @select="ask('remove', m)"><UserMinus />Remove</DropdownMenuItem>
+                    </template>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-12 text-[13px]">
+                <Select v-if="canManage && m.role !== 'owner' && !isMe(m)" :model-value="m.role" @update:model-value="(r) => changeRole(m, r as Role)">
+                  <SelectTrigger class="h-8 w-32" :aria-label="`Role of ${m.user.name}`"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="r in assignableRoles" :key="r" :value="r">{{ roles[r].label }}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <span v-else class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold" :class="m.role === 'owner' ? 'bg-sidebar text-sidebar-primary' : 'bg-secondary text-secondary-foreground'">
+                  <Crown v-if="m.role === 'owner'" class="size-3" aria-hidden="true" />{{ roles[m.role].label }}
+                </span>
+                <span class="font-semibold" :class="m.two_factor_enabled ? 'text-success-foreground' : 'text-warning-foreground'">Two-step {{ m.two_factor_enabled ? 'on' : 'off' }}</span>
+                <span class="text-muted-foreground">Joined {{ date(m.joined_at) }}</span>
+              </div>
+            </li>
+          </ul>
         </section>
 
         <section v-if="canManage && invitations?.length" class="rounded-[22px] border bg-card p-5">
@@ -184,7 +223,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
           </SectionHeader>
           <ul class="mt-3">
             <li v-for="i in invitations" :key="i.id" class="flex flex-wrap items-center gap-3 border-t py-2.5 text-sm">
-              <span class="min-w-48 flex-1 truncate font-mono text-[13px]">{{ i.email }}</span>
+              <span class="min-w-0 flex-[1_1_100%] truncate font-mono text-[13px] sm:flex-1">{{ i.email }}</span>
               <span class="rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold text-secondary-foreground">{{ roles[i.role].label }}</span>
               <span class="text-[13px]" :class="i.status === 'expired' ? 'font-semibold text-warning-foreground' : 'text-muted-foreground'">
                 {{ i.status === 'expired' ? 'Expired' : `Expires ${date(i.expires_at)}` }}

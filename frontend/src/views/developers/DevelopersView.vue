@@ -119,13 +119,13 @@ const expired = (t: ApiToken) => !!t.expires_at && new Date(t.expires_at) < new 
     <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
       <SectionHeader title="Use the API" hint="Send the token as a Bearer token. Every endpoint is in the API reference." />
       <dl class="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt class="text-[12px] text-muted-foreground">Base URL</dt><dd class="flex items-center gap-2"><code class="truncate font-mono font-medium">{{ origin }}/api/v1</code>
+        <div><dt class="text-[12px] text-muted-foreground">Base URL</dt><dd class="flex items-center gap-2"><code class="min-w-0 font-mono font-medium break-all">{{ origin }}/api/v1</code>
           <button type="button" class="text-muted-foreground hover:text-foreground" aria-label="Copy base URL" @click="copy(`${origin}/api/v1`)"><Copy class="size-3.5" aria-hidden="true" /></button></dd></div>
-        <div><dt class="text-[12px] text-muted-foreground">Organization ID</dt><dd class="flex items-center gap-2"><code class="truncate font-mono font-medium">{{ org }}</code>
+        <div><dt class="text-[12px] text-muted-foreground">Organization ID</dt><dd class="flex items-center gap-2"><code class="min-w-0 font-mono font-medium break-all">{{ org }}</code>
           <button type="button" class="text-muted-foreground hover:text-foreground" aria-label="Copy organization ID" @click="copy(org)"><Copy class="size-3.5" aria-hidden="true" /></button></dd></div>
       </dl>
       <div class="relative rounded-xl bg-muted p-4">
-        <pre class="overflow-x-auto font-mono text-[13px] leading-6">{{ example }}</pre>
+        <pre class="overflow-x-auto pr-8 font-mono text-[13px] leading-6">{{ example }}</pre>
         <button type="button" class="absolute top-3 right-3 text-muted-foreground hover:text-foreground" aria-label="Copy example" @click="copy(example.replace('\\\n  ', ''))"><Copy class="size-4" aria-hidden="true" /></button>
       </div>
       <p class="text-[12px] text-muted-foreground">Tokens reach this organization's resources and billing only: not the team, its settings or other tokens. Up to 120 requests a minute per token.</p>

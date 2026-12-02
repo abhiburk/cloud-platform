@@ -253,3 +253,8 @@ wallet balance are a matching pair (same height, border and corners).
   Account settings → **Delete account**.
 - Not yet: an email link to cancel closing (the owner cancels in the portal), and statements for closed organizations
   (support provides invoices).
+
+**Phones (2026-12-02):** every page is checked at 390 px and 360 px wide: nothing may stick out past the screen or make
+the page scroll sideways (wide tables scroll inside their own box, or become stacked lists on phones, as Team does).
+Long codes (ids, URLs) wrap. On Billing, Organization and Account pages the top bar shows the organization instead of
+the project picker: billing is the organization's, all projects together (a project only groups resources).

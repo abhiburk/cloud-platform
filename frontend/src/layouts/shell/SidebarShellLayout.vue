@@ -19,6 +19,7 @@ const auth = useAuth()
 const paletteOpen = ref(false)
 const section = computed(() => route.meta.section)
 const title = computed(() => route.meta.title ?? '')
+const projectScoped = computed(() => !['Billing', 'Organization', 'Account'].includes(String(route.meta.section ?? '')) || route.name === 'projects.index' || String(route.name ?? '').startsWith('projects.'))
 </script>
 
 <template>
@@ -31,8 +32,13 @@ const title = computed(() => route.meta.title ?? '')
           <Separator orientation="vertical" class="mr-2 data-[orientation=vertical]:h-4" />
           <Breadcrumb class="min-w-0">
             <BreadcrumbList>
-              <BreadcrumbItem><ProjectSwitcher /></BreadcrumbItem>
-              <BreadcrumbSeparator class="hidden sm:block" />
+              <!-- Projects only group resources: billing, the organization and your account are the same whichever is picked. -->
+              <template v-if="projectScoped">
+                <BreadcrumbItem><ProjectSwitcher /></BreadcrumbItem>
+                <BreadcrumbSeparator class="hidden sm:block" />
+              </template>
+              <BreadcrumbItem v-else class="min-w-0 max-w-[36vw] font-semibold text-foreground sm:max-w-56"><span class="block min-w-0 truncate">{{ auth.organization?.name }}</span></BreadcrumbItem>
+              <BreadcrumbSeparator v-if="!projectScoped" class="hidden sm:block" />
               <template v-if="section">
                 <BreadcrumbItem class="hidden md:block">
                   <BreadcrumbLink as-child><RouterLink to="/">{{ section }}</RouterLink></BreadcrumbLink>
