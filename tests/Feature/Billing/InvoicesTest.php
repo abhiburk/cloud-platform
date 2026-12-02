@@ -107,6 +107,10 @@ it('lists the account\'s invoices newest first, never drafts or another account\
     $last = collect($this->sent)->filter(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/invoices'))->last();
     expect($last->data()['kind'])->toBe('periodic,prepayment,installment');
     $this->getJson("{$this->base}/invoices?type=receipts")->assertUnprocessable();
+
+    // Searching by number is CloudBill's (`q`).
+    $this->getJson("{$this->base}/invoices?q=%2000015%20")->assertOk();
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/invoices'))->last()->data()['q'])->toBe('00015');
 });
 
 it('shows one invoice with its lines, a tax summary and credit notes; others\' and drafts are not found', function (): void {

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import PageHeader from '@/components/layout/PageHeader.vue'
+import SearchBox from '@/components/compute/SearchBox.vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
-import { computed } from 'vue'
+import { refDebounced } from '@vueuse/core'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import StatusBadge from '@/components/compute/StatusBadge.vue'
@@ -16,9 +18,12 @@ import { useAuth } from '@/stores/auth'
 /** Every payment, newest first: method, what it paid (an invoice, or the wallet), refunds. Receipts come by email from CloudBill. */
 const auth = useAuth()
 const org = computed(() => auth.organization!.id)
+// Searched by CloudBill (part of the reference, or the exact amount), once typing pauses.
+const search = ref('')
+const query = refDebounced(computed(() => search.value.trim()), 300)
 const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
-  queryKey: computed(() => ['payments', org.value]),
-  queryFn: ({ pageParam }) => billingApi.payments(org.value, pageParam),
+  queryKey: computed(() => ['payments', org.value, query.value]),
+  queryFn: ({ pageParam }) => billingApi.payments(org.value, pageParam, query.value),
   initialPageParam: null as string | null,
   getNextPageParam: (last) => last.next_cursor,
   enabled: computed(() => auth.can('billing.view')),
@@ -33,9 +38,10 @@ const money = (m: { amount: string; currency: string }) => formatMoney(m.amount,
       <template #description>Money you paid us, newest first. A receipt is emailed for each one.</template>
     </PageHeader>
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>
-    <Alert v-else-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
+    <SearchBox v-else v-model="search" label="Search payments" placeholder="Reference or amount" class="md:ml-auto" />
+    <Alert v-if="auth.can('billing.view') && error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!data" class="h-64 rounded-[22px]" />
-    <section v-else-if="!payments.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">No payments yet.</section>
+    <section v-else-if="!payments.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ query ? 'Nothing matches your search.' : 'No payments yet.' }}</section>
     <section v-else class="rounded-[22px] border bg-card">
       <div class="overflow-x-auto">
         <table class="w-full min-w-[760px] text-sm">

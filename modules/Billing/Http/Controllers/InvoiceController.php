@@ -63,13 +63,13 @@ final readonly class InvoiceController
         return new JsonResponse(['data' => ['object' => 'billing_spend', ...$this->spend->of($this->profile($organization))]]);
     }
 
-    /** Newest first, 10 a page; `type` = tax (tax invoices) or statements (usage statements); `status` = open, paid, void or uncollectible; `cursor` from `next_cursor`. */
+    /** Newest first, 10 a page; `type` = tax (tax invoices) or statements (usage statements); `q`: part of the number; `status` = open, paid, void or uncollectible; `cursor` from `next_cursor`. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewBilling);
-        $request->validate(['status' => ['nullable', 'in:open,paid,void,uncollectible'], 'cursor' => ['nullable', 'string', 'max:512'], 'type' => ['nullable', 'in:tax,statements']]);
+        $request->validate(['status' => ['nullable', 'in:open,paid,void,uncollectible'], 'cursor' => ['nullable', 'string', 'max:512'], 'type' => ['nullable', 'in:tax,statements'], 'q' => ['nullable', 'string', 'max:64']]);
         $page = $this->invoices->list($this->profile($organization), $request->string('status')->toString() ?: null, $request->string('cursor')->toString() ?: null,
-            type: $request->string('type')->toString() ?: null);
+            type: $request->string('type')->toString() ?: null, search: $request->string('q')->trim()->toString() ?: null);
 
         return new JsonResponse(['data' => $page['data'], 'next_cursor' => $page['next_cursor']]);
     }

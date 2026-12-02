@@ -19,10 +19,11 @@ final readonly class PaymentController
 {
     public function __construct(private Payments $payments) {}
 
-    /** Newest first, 10 a page; `cursor` from `next_cursor`. */
+    /** Newest first, 10 a page; `q`: part of the payment's reference, or its exact amount; `cursor` from `next_cursor`. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
-        $page = $this->payments->list($this->profile($request, $organization), $this->cursor($request));
+        $request->validate(['q' => ['nullable', 'string', 'max:64']]);
+        $page = $this->payments->list($this->profile($request, $organization), $this->cursor($request), $request->string('q')->trim()->toString() ?: null);
 
         return new JsonResponse(['data' => $page['data'], 'next_cursor' => $page['next_cursor']]);
     }

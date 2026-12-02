@@ -192,10 +192,10 @@ export const billingApi = {
   balance: async (org: string) => (await api.get<{ data: Balance }>(`${org$(org)}/billing/balance`)).data.data,
   spend: async (org: string) => (await api.get<{ data: Spend }>(`${org$(org)}/billing/spend`)).data.data,
   overview: async (org: string) => (await api.get<{ data: BillingOverview }>(`${org$(org)}/billing/overview`)).data.data,
-  invoices: async (org: string, status: string | null, cursor: string | null, type: 'tax' | 'statements' = 'tax') =>
-    (await api.get<{ data: Invoice[]; next_cursor: string | null }>(`${org$(org)}/invoices`, { params: { status: status || undefined, cursor: cursor || undefined, type } })).data,
-  payments: async (org: string, cursor: string | null) =>
-    (await api.get<{ data: Payment[]; next_cursor: string | null }>(`${org$(org)}/payments`, { params: { cursor: cursor || undefined } })).data,
+  invoices: async (org: string, status: string | null, cursor: string | null, type: 'tax' | 'statements' = 'tax', q = '') =>
+    (await api.get<{ data: Invoice[]; next_cursor: string | null }>(`${org$(org)}/invoices`, { params: { status: status || undefined, cursor: cursor || undefined, type, q: q || undefined } })).data,
+  payments: async (org: string, cursor: string | null, q = '') =>
+    (await api.get<{ data: Payment[]; next_cursor: string | null }>(`${org$(org)}/payments`, { params: { cursor: cursor || undefined, q: q || undefined } })).data,
   walletTransactions: async (org: string, cursor: string | null) =>
     (await api.get<{ data: WalletTransaction[]; next_cursor: string | null }>(`${org$(org)}/wallet-transactions`, { params: { cursor: cursor || undefined } })).data,
   paymentMethods: async (org: string) => (await api.get<{ data: PaymentMethod[] }>(`${org$(org)}/payment-methods`)).data.data,

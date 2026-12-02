@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
-import { computed } from 'vue'
+import { refDebounced } from '@vueuse/core'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import InvoiceTable from '@/components/billing/InvoiceTable.vue'
+import SearchBox from '@/components/compute/SearchBox.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import FilterTabs from '@/components/compute/FilterTabs.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -32,9 +34,12 @@ const filter = computed<Filter>({
   get: () => (docType.value === 'tax' && ['open', 'paid', 'void'].includes(String(route.query.status)) ? (String(route.query.status) as Filter) : 'all'),
   set: (v) => router.replace({ query: { ...(docType.value === 'tax' ? {} : { type: docType.value }), ...(v === 'all' ? {} : { status: v }) } }),
 })
+// Searched by CloudBill (part of the number), once typing pauses.
+const search = ref('')
+const query = refDebounced(computed(() => search.value.trim()), 300)
 const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
-  queryKey: computed(() => ['invoices', org.value, docType.value, filter.value]),
-  queryFn: ({ pageParam }) => billingApi.invoices(org.value, filter.value === 'all' ? null : filter.value, pageParam, docType.value),
+  queryKey: computed(() => ['invoices', org.value, docType.value, filter.value, query.value]),
+  queryFn: ({ pageParam }) => billingApi.invoices(org.value, filter.value === 'all' ? null : filter.value, pageParam, docType.value, query.value),
   initialPageParam: null as string | null,
   getNextPageParam: (last) => last.next_cursor,
   enabled: computed(() => auth.can('billing.view')),
@@ -55,10 +60,11 @@ const types = [{ value: 'tax' as const, label: 'Tax invoices' }, { value: 'state
       <div class="flex flex-wrap items-center gap-3">
         <SectionTabs v-model="docType" :options="types" label="Document type" />
         <FilterTabs v-if="docType === 'tax'" v-model="filter" :options="tabs" label="Filter by status" class="min-w-0 flex-[1_1_100%] sm:flex-1" />
+        <SearchBox v-model="search" label="Search by number" placeholder="Search by number" class="md:ml-auto" />
       </div>
       <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
       <Skeleton v-else-if="!data" class="h-64 rounded-[22px]" />
-      <section v-else-if="!invoices.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ filter !== 'all' ? 'Nothing here.' : docType === 'statements' ? 'No usage statements yet: the first one comes after your first month of prepaid usage.' : 'No tax invoices yet.' }}</section>
+      <section v-else-if="!invoices.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ query ? 'Nothing matches your search.' : filter !== 'all' ? 'Nothing here.' : docType === 'statements' ? 'No usage statements yet: the first one comes after your first month of prepaid usage.' : 'No tax invoices yet.' }}</section>
       <section v-else class="rounded-[22px] border bg-card">
         <InvoiceTable :org="org" :invoices="invoices" />
         <div v-if="hasNextPage" class="border-t p-4 text-center"><Button variant="outline" :disabled="isFetchingNextPage" @click="fetchNextPage()">{{ isFetchingNextPage ? 'Loading…' : 'Show older invoices' }}</Button></div>

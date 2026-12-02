@@ -18,10 +18,11 @@ final readonly class Payments
     public function __construct(private CloudBillClient $cloudBill) {}
 
     /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first, 10 a page */
-    public function list(BillingProfile $profile, ?string $cursor = null): array
+    public function list(BillingProfile $profile, ?string $cursor = null, ?string $search = null): array
     {
         $account = (string) $profile->cloudbill_billing_account_id;
-        $page = $this->cloudBill->get('payments', array_filter(['billing_account_id' => $account, 'sort' => '-id', 'limit' => FilteredPage::PER_PAGE, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
+        $page = $this->cloudBill->get('payments', array_filter(['billing_account_id' => $account, 'sort' => '-id', 'limit' => FilteredPage::PER_PAGE, 'cursor' => $cursor, 'q' => $search],
+            static fn ($v): bool => $v !== null && $v !== ''));
         $mine = array_values(array_filter(is_array($page['data'] ?? null) ? $page['data'] : [], static fn (mixed $p): bool => is_array($p) && ($p['billing_account_id'] ?? null) === $account));
         $numbers = $this->invoiceNumbers($account, $mine);
 

@@ -130,3 +130,5 @@ organization or project (platform-side, from spend).
 - Subscriptions are filtered and paged in the browser: the list is built from the portal's resources plus CloudBill's
   terms and estimate, which come whole either way. shortcut: fine to a few hundred services per organization; past that,
   page on the server (and ask CloudBill for terms per page).
+- Search: Invoices by part of the number, Payments by part of the reference or the exact amount — CloudBill's `q`
+  on `/invoices` and `/payments` (the portal passes it through, after typing pauses).

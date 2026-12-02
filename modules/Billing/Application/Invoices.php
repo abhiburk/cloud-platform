@@ -42,10 +42,10 @@ final readonly class Invoices
     public const array TYPES = ['tax' => 'periodic,prepayment,installment', 'statements' => 'statement'];
 
     /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first, 10 a page */
-    public function list(BillingProfile $profile, ?string $status = null, ?string $cursor = null, int $limit = FilteredPage::PER_PAGE, ?string $type = null): array
+    public function list(BillingProfile $profile, ?string $status = null, ?string $cursor = null, int $limit = FilteredPage::PER_PAGE, ?string $type = null, ?string $search = null): array
     {
-        $page = $this->cloudBill->get('invoices', array_filter(['billing_account_id' => $this->account($profile), 'status' => $status, 'kind' => self::TYPES[$type] ?? null, 'sort' => '-id',
-            'limit' => $limit, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
+        $page = $this->cloudBill->get('invoices', array_filter(['billing_account_id' => $this->account($profile), 'status' => $status, 'kind' => self::TYPES[$type] ?? null, 'q' => $search, 'sort' => '-id',
+            'limit' => $limit, 'cursor' => $cursor], static fn ($v): bool => $v !== null && $v !== ''));
         $mine = array_filter(is_array($page['data'] ?? null) ? $page['data'] : [], fn (mixed $i): bool => is_array($i) && $this->visible($profile, $i));
 
         $tz = $this->timezone($profile);
