@@ -91,6 +91,15 @@ final readonly class NetworkController
         return new JsonResponse(['data' => self::json($found->load(['region', 'offering']))]);
     }
 
+    /** Moves it to another project with everything on it: its machines and their disks. */
+    public function move(Request $request, Organization $organization, string $network): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['project_id' => ['required', 'uuid']]);
+
+        return new JsonResponse(['data' => self::json($this->networks->move($this->find($organization, $network), $request->string('project_id')->toString())->load(['region', 'offering', 'project']))]);
+    }
+
     /** Cancels a change of billing scheduled for the end of the term. */
     public function cancelBillingSwitch(Request $request, Organization $organization, string $network): JsonResponse
     {

@@ -158,6 +158,52 @@ final readonly class Networks
         return $done;
     }
 
+    /**
+     * Moves a network to another project of the organization with everything on it: its machines and their disks (a
+     * project's machines are on its own networks, as in CloudStack). Refused while something on it is busy, when a name
+     * is taken in that project, or when its range overlaps one of that project's networks in the region. Billing goes
+     * on unchanged; costs follow the new project.
+     */
+    public function move(Network $network, string $projectId): Network
+    {
+        $target = DB::table('projects')->where('organization_id', $network->organization_id)->where('id', $projectId)->first(['id', 'name'])
+            ?? throw ValidationException::withMessages(['project_id' => 'Choose one of your projects.']);
+        if ($network->project_id === $target->id) {
+            return $network;
+        }
+        if (! in_array($network->status, [NetworkStatus::Allocated, NetworkStatus::Implemented], true)) {
+            throw new ConflictHttpException("This network is {$network->status->value}; it can't move now.");
+        }
+
+        return DB::transaction(function () use ($network, $target): Network {
+            Organization::query()->whereKey($network->organization_id)->lockForUpdate()->first();   // one change at a time per organization
+            $machines = Machine::query()->where('network_id', $network->id)->whereNotIn('status', ['destroyed', 'failed'])->lockForUpdate()->get();
+            if ($machines->contains(fn (Machine $m): bool => $m->status->isBusy())) {
+                throw new ConflictHttpException('A machine on this network is busy. Try again when it has finished.');
+            }
+            $machineIds = $machines->pluck('id')->all();
+            // shortcut: reads and moves the volumes' rows directly (Storage has no move of its own for attached disks).
+            $volumes = $machineIds === [] ? collect() : DB::table('volumes')->whereIn('machine_id', $machineIds)->whereNotIn('status', ['deleted', 'failed'])->get(['id', 'name']);
+            $clash = fn (string $table, array $names): array => $names === [] ? [] : DB::table($table)->where('project_id', $target->id)->whereIn('name', $names)
+                ->whereNotIn('status', $table === 'machines' ? ['destroyed', 'failed'] : ['deleted', 'failed'])->pluck('name')->all();
+            $taken = [...$clash('networks', [$network->name]), ...$clash('machines', $machines->pluck('name')->all()), ...$clash('volumes', $volumes->pluck('name')->all())];
+            if ($taken !== []) {
+                throw ValidationException::withMessages(['project_id' => "{$target->name} already has ".implode(', ', array_unique($taken)).'. Rename first.']);
+            }
+            $range = Cidr::parse($network->cidr);
+            foreach (Network::query()->where('project_id', $target->id)->where('region_id', $network->region_id)->where('status', '!=', 'deleted')->get() as $other) {
+                if ($range !== null && Cidr::overlaps($range, Cidr::parse($other->cidr))) {
+                    throw ValidationException::withMessages(['project_id' => "Its range overlaps {$other->name} ({$other->cidr}) in {$target->name}."]);
+                }
+            }
+            $network->forceFill(['project_id' => $target->id])->save();
+            Machine::query()->whereIn('id', $machineIds)->update(['project_id' => $target->id]);
+            DB::table('volumes')->whereIn('id', $volumes->pluck('id')->all())->update(['project_id' => $target->id]);
+
+            return $network;
+        });
+    }
+
     public function delete(Network $network): Network
     {
         $network = $this->refresh($network);

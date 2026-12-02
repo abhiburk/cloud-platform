@@ -155,8 +155,10 @@ Then the billing completion plan (subscriptions / fixed terms, invoice page, sta
 - **Pages**: Projects (cards: icon, description, counts, spend, current or "Switch"), New project, a project page (counts that
   open the lists in that project, spend and the costliest resources, settings, delete).
 - SSH keys are the whole organization's or one project's ("Use in" when adding; the keys list and the machine form
-  show those a project can use). Later: project members and roles, per-project limits, moving resources between
-  projects, separate invoices per project.
+  show those a project can use). Moving between projects: a network moves with everything on it (its
+  machines and their disks, as a project's machines are on its own networks) and a detached volume on its own; refused
+  when a name is taken or a range overlaps there. Later: project members and roles, per-project limits, separate
+  invoices per project.
 
 ## 12. Account settings layout
 

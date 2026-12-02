@@ -855,3 +855,29 @@ it('keeps SSH keys to a project or the whole organization', function (): void {
     $this->postJson("{$this->base}/virtual-machines", order(['ssh_key_id' => $staging]))->assertUnprocessable()->assertJsonValidationErrors('ssh_key_id');   // the default project
     $this->postJson("{$this->base}/ssh-keys", ['name' => 'x', 'project_id' => (string) Str::uuid(), 'public_key' => ED25519])->assertUnprocessable()->assertJsonValidationErrors('project_id');
 });
+
+it('moves a network to another project with its machines and their disks, and a detached volume on its own', function (): void {
+    $staging = $this->postJson("{$this->base}/projects", ['name' => 'Staging'])->assertCreated()->json('data.id');
+    $machine = runningMachine();
+    $network = Machine::query()->find($machine)->network_id;
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $attached = $this->postJson("{$this->base}/volumes", ['name' => 'data-1', 'region_id' => $mumbai, 'size_gb' => 20, 'virtual_machine_id' => $machine])->assertCreated()->json('data.id');
+    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'spare', 'region_id' => $mumbai, 'size_gb' => 20])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$attached}");
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$attached}")->assertJsonPath('data.status', 'attached');
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available');
+    $this->postJson("{$this->base}/volumes/{$attached}/move", ['project_id' => $staging])->assertStatus(409);   // attached: moves with its machine's network
+
+    $this->postJson("{$this->base}/networks/{$network}/move", ['project_id' => $staging])->assertOk()->assertJsonPath('data.project.name', 'Staging');
+    expect(Machine::query()->find($machine)->project_id)->toBe($staging)
+        ->and(Volume::query()->find($attached)->project_id)->toBe($staging);
+    $this->postJson("{$this->base}/volumes/{$volume}/move", ['project_id' => $staging])->assertOk()->assertJsonPath('data.project.name', 'Staging');
+
+    // Back to the default project: its new default network for the region took the name, so the old one can't return.
+    $default = DB::table('projects')->where('organization_id', $this->org)->where('is_default', true)->value('id');
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02']))->assertCreated();
+    $this->postJson("{$this->base}/networks/{$network}/move", ['project_id' => $default])->assertUnprocessable()->assertJsonValidationErrors(['project_id' => 'already has default-in-mum-1']);
+    $this->postJson("{$this->base}/networks/{$network}/move", ['project_id' => (string) Str::uuid()])->assertUnprocessable();
+});

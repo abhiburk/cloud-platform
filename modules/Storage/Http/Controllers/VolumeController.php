@@ -109,6 +109,15 @@ final readonly class VolumeController
         return new JsonResponse(['data' => self::json($found->load(['region', 'machine']))]);
     }
 
+    /** Moves a detached volume to another project. */
+    public function move(Request $request, Organization $organization, string $volume): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['project_id' => ['required', 'uuid']]);
+
+        return new JsonResponse(['data' => self::json($this->volumes->move($this->find($organization, $volume), $request->string('project_id')->toString())->load(['region', 'machine', 'project']))]);
+    }
+
     /** Cancels a change of billing scheduled for the end of the term. */
     public function cancelBillingSwitch(Request $request, Organization $organization, string $volume): JsonResponse
     {
