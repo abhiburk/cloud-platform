@@ -30,10 +30,10 @@ final readonly class Payments
     }
 
     /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first, 10 a page */
-    public function walletHistory(BillingProfile $profile, ?string $cursor = null): array
+    public function walletHistory(BillingProfile $profile, ?string $cursor = null, int $limit = FilteredPage::PER_PAGE): array
     {
         $account = (string) $profile->cloudbill_billing_account_id;
-        $page = $this->cloudBill->get("billing-accounts/{$account}/wallet/transactions", array_filter(['limit' => FilteredPage::PER_PAGE, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
+        $page = $this->cloudBill->get("billing-accounts/{$account}/wallet/transactions", array_filter(['limit' => $limit, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
         $rows = array_values(array_filter(is_array($page['data'] ?? null) ? $page['data'] : [], 'is_array'));
 
         return ['data' => array_map(static fn (array $t): array => [

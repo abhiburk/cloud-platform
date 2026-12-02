@@ -80,6 +80,16 @@ export interface BillingOverview {
   unbilled: Money
   due: { count: number; amount: Money }
   recent_invoices: Invoice[]
+  /** The overview page's other parts, in the same answer; null when CloudBill couldn't answer for that part. */
+  months: { timezone: string; this: CostMonth | null; last: CostMonth | null } | null
+  spend: Spend
+  terms: Term[] | null
+  budget: { amount: Money | null; spend: Money } | null
+  offers: { discounts: { id: string; status: string; coupon_code: string | null; periods_remaining: number | null; discount: { name: string; duration: string } | null }[]; credits: { id: string; remaining: string; currency: string; reason: string; status: string }[] } | null
+  /** Prepaid: the wallet's latest movements. */
+  wallet_activity: WalletTransaction[] | null
+  /** Prepaid: running cost from the wallet's hourly usage charges in the last 24 hours (their median), and a day of it. */
+  running: { hourly: Money; daily: Money; hours: number } | null
 }
 
 export interface Payment {

@@ -76,6 +76,11 @@ beforeEach(function (): void {
                     ['external_resource_type' => 'network.network', 'external_resource_id' => 'net_1', 'display_name' => 'Network default', 'amount' => $money('0.22')]]]]),
             str_ends_with($path, '/billing-accounts/ba_1/credit') => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'over_limit' => false,
                 'wallet' => ['cash' => $money('2000.00'), 'reserved' => $money('0.00'), 'available' => $money('2000.00')]]]),
+            // The wallet's hourly usage charges (one a fixed term made larger) and a top-up, newest first.
+            str_ends_with($path, '/billing-accounts/ba_1/wallet/transactions') => Http::response(['data' => array_map(fn (array $t) => [...$t, 'occurred_at' => now()->subHours($t['h'])->toIso8601ZuluString()], [
+                ['id' => 't1', 'type' => 'charge', 'amount' => '-25.60', 'h' => 1], ['id' => 't2', 'type' => 'charge', 'amount' => '-593.75', 'h' => 2],
+                ['id' => 't3', 'type' => 'charge', 'amount' => '-25.45', 'h' => 3], ['id' => 't4', 'type' => 'top_up', 'amount' => '5000.00', 'h' => 4],
+                ['id' => 't5', 'type' => 'charge', 'amount' => '-25.84', 'h' => 30]])]),
             str_ends_with($path, '/billing-accounts/ba_1/wallet') => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
             str_ends_with($path, '/settings') => Http::response(['data' => ['settings' => []]]),
             str_ends_with($path, '/billing-setup/options') => Http::response(['data' => ['countries' => [], 'payment_models' => ['prepaid']]]),
@@ -139,7 +144,10 @@ it('sums the overview from CloudBill: balance, prepaid charges so far and what i
     $data = $this->getJson("{$this->base}/billing/overview")->assertOk()->json('data');
     expect($data['accruing'])->toBe(['estimated' => ['amount' => '500.00', 'currency' => 'INR'], 'charged' => ['amount' => '487.70', 'currency' => 'INR']])
         ->and($data['due'])->toBe(['count' => 1, 'amount' => ['amount' => '1180.00', 'currency' => 'INR']])
-        ->and($data['recent_invoices'])->toHaveCount(2)->and($data['balance']['wallet']['available']['amount'])->toBe('2000.00');
+        ->and($data['recent_invoices'])->toHaveCount(2)->and($data['balance']['wallet']['available']['amount'])->toBe('2000.00')
+        // Running cost: the median of the last 24 hours' hourly charges (25.45, 25.60, 593.75), not their average; the 30-hour-old one is out.
+        ->and($data['running'])->toBe(['hourly' => ['amount' => '25.60', 'currency' => 'INR'], 'daily' => ['amount' => '614.40', 'currency' => 'INR'], 'hours' => 3])
+        ->and($data['wallet_activity'])->toHaveCount(5)->and($data['spend']['total']['amount'])->toBe('9.46');
 });
 
 it('keeps billing to members with billing access; paying needs billing.manage', function (): void {
