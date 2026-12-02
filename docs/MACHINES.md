@@ -108,5 +108,4 @@ Viewing needs `resources.view`; everything else `resources.manage` (owner, admin
 
 ## Not yet
 
-Snapshots, networks and firewalls (volumes: docs/VOLUMES.md); console and metrics (the simulator has no real
-data); resizing; commitments without refunds; resetting a Windows password.
+Firewalls (N2); a console; volume snapshots and resetting a Windows password (docs/OPEN_ITEMS.md).

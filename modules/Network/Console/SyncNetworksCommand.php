@@ -28,7 +28,8 @@ final class SyncNetworksCommand extends Command
                 report($exception);
             }
         }
-        $this->info("Checked {$open->count()} networks.");
+        $switched = $networks->runBillingSwitches();   // billing changes scheduled for the end of a term
+        $this->info("Checked {$open->count()} networks; {$switched} billing changes made.");
 
         return self::SUCCESS;
     }

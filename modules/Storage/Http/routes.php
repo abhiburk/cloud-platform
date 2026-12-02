@@ -16,5 +16,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/attach', [VolumeController::class, 'attach'])->name('attach');
         Route::post('/detach', [VolumeController::class, 'detach'])->name('detach');
         Route::post('/resize', [VolumeController::class, 'resize'])->middleware('billing.ready')->name('resize');
+        Route::post('/billing', [VolumeController::class, 'billing'])->middleware('billing.ready')->name('billing');
+        Route::delete('/billing-switch', [VolumeController::class, 'cancelBillingSwitch'])->name('billing-switch');
     });
 });

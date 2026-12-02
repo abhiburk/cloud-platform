@@ -149,6 +149,8 @@ export interface Volume {
   billing_cycle: BillingCycle
   /** Yearly, collected in 12 monthly instalments (a one-year commitment). */
   paid_monthly: boolean
+  /** A billing change scheduled for the end of its term. */
+  billing_switch: { to: BillingCycle; paid_monthly: boolean; at: string | null } | null
   failure_message: string | null
   region: { id: string; code: string; name: string }
   virtual_machine: { id: string; name: string } | null
@@ -169,6 +171,9 @@ export const storageApi = {
   detach: async (org: string, id: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/detach`)).data.data,
   grow: async (org: string, id: string, sizeGb: number) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/resize`, { size_gb: sizeGb })).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}`)).data.data,
+  changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end', paidMonthly = false) =>
+    (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/billing`, { billing_cycle: cycle, timing, paid_monthly: paidMonthly })).data.data,
+  cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}/billing-switch`)).data.data,
   estimate: async (org: string, sizeGb: number, cycle: BillingCycle, paidMonthly = false) =>
     (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle, paid_monthly: paidMonthly })).data.data,
 }
@@ -190,6 +195,8 @@ export interface Network {
   billing_cycle: BillingCycle
   /** Yearly, collected in 12 monthly instalments (a one-year commitment). */
   paid_monthly: boolean
+  /** A billing change scheduled for the end of its term. */
+  billing_switch: { to: BillingCycle; paid_monthly: boolean; at: string | null } | null
   price: Price | null
   machine_count: number | null
   created_at: string
@@ -203,6 +210,9 @@ export const networkApi = {
   network: async (org: string, id: string) => (await api.get<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Network }>(`${base(org)}/networks`, body)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
+  changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end', paidMonthly = false) =>
+    (await api.post<{ data: Network }>(`${base(org)}/networks/${id}/billing`, { billing_cycle: cycle, timing, paid_monthly: paidMonthly })).data.data,
+  cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}/billing-switch`)).data.data,
   estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle, projectId?: string, paidMonthly = false) =>
     (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle, project_id: projectId || undefined, paid_monthly: paidMonthly })).data.data,
 }

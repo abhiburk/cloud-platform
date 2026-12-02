@@ -26,6 +26,10 @@ use Modules\Organizations\Domain\Project;
  * @property string $gateway
  * @property string $billing_cycle
  * @property bool $paid_monthly
+ * @property int $billing_version
+ * @property string|null $billing_switch_to
+ * @property bool $billing_switch_paid_monthly
+ * @property CarbonImmutable|null $billing_switch_at
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
  * @property NetworkStatus $status
  * @property string|null $pending_operation
@@ -51,7 +55,7 @@ class Network extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['paid_monthly' => 'boolean', 'status' => NetworkStatus::class, 'price_reference' => 'array', 'implemented_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime',
+        return ['paid_monthly' => 'boolean', 'billing_switch_paid_monthly' => 'boolean', 'billing_switch_at' => 'immutable_datetime', 'billing_version' => 'integer', 'status' => NetworkStatus::class, 'price_reference' => 'array', 'implemented_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime',
             'removed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 

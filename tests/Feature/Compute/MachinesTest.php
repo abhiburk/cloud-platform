@@ -21,6 +21,7 @@ use Modules\Compute\Domain\Machine;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
 use Modules\Organizations\Domain\Member;
+use Modules\Storage\Domain\Volume;
 
 /* Machines (slice 3b) on the simulated CloudStack, billed through a fake CloudBill. */
 
@@ -755,4 +756,43 @@ it('bills a year paid monthly: each yearly part committed, the first instalment 
     $switched = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_type'] === 'compute.instance')->last();
     expect($switched->data())->toHaveKey('commitment')->and($switched['commitment'])->toBeNull()->and($switched['changes'])->toBe(['offering_reference' => 'compute.vm.starter']);
     expect(Machine::query()->find($id))->billing_cycle->toBe('hourly')->paid_monthly->toBeFalse();
+});
+
+it('changes a volume\'s and a network\'s billing now or when the term ends; a boot disk follows its machine', function (): void {
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
+        'price_unit' => 'hour', 'term_offering' => 'compute.std.basic.term', 'is_enabled' => true]);
+    $this->rates += ['compute.std.basic|' => '2.56', 'compute.std.basic.term|monthly' => '1499.00'];
+    $events = fn (string $id) => collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $id)->values();
+
+    // A machine with a boot disk: its billing change moves the boot disk too, which can't be changed on its own.
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'c2-4')->value('id'), 'boot_disk_gb' => 40, 'public_ipv4' => false]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running');
+    $boot = Volume::query()->where('machine_id', $machine)->where('kind', 'boot')->sole();
+    $this->postJson("{$this->base}/volumes/{$boot->id}/billing", ['billing_cycle' => 'monthly'])->assertStatus(409);
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/billing", ['billing_cycle' => 'monthly'])->assertOk();
+    expect($boot->refresh()->billing_cycle)->toBe('monthly')->and($events($boot->id)->last()['changes'])->toBe(['offering_reference' => 'storage.block.ssd.term']);
+
+    // A data volume: monthly now, then back to hourly when its term ends (made by the volumes' sync).
+    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'data-01', 'region_id' => Region::query()->where('code', 'in-mum-1')->value('id'), 'size_gb' => 100])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available');
+    $this->postJson("{$this->base}/volumes/{$volume}/billing", ['billing_cycle' => 'monthly'])->assertOk()->assertJsonPath('data.billing_cycle', 'monthly');
+    expect($events($volume)->last()['event_id'])->toBe("billing:storage.volume:{$volume}:1")->and($events($volume)->last()['billing_cycle'])->toBe('monthly');
+    $this->terms = [['subscription_item_id' => 'si_v', 'resource' => ['type' => 'storage.volume', 'external_id' => $volume, 'name' => 'data-01'], 'cycle' => ['code' => 'monthly'],
+        'period' => ['start' => now()->toIso8601ZuluString(), 'end' => now()->addMonth()->toIso8601ZuluString()], 'charged' => ['amount' => '800.00', 'currency' => 'INR'],
+        'renews_at' => now()->addMonth()->toIso8601ZuluString(), 'ends_at' => null, 'next_amount' => ['amount' => '800.00', 'currency' => 'INR']]];
+    $this->postJson("{$this->base}/volumes/{$volume}/billing", ['billing_cycle' => 'hourly', 'timing' => 'term_end'])->assertOk()
+        ->assertJsonPath('data.billing_cycle', 'monthly')->assertJsonPath('data.billing_switch.to', 'hourly');
+    $this->artisan('platform:volumes:sync')->assertSuccessful();
+    expect(Volume::query()->find($volume)->billing_cycle)->toBe('monthly');   // not yet
+    $this->travelTo(now()->addMonth()->subMinutes(10));
+    $this->artisan('platform:volumes:sync')->assertSuccessful();
+    expect(Volume::query()->find($volume))->billing_cycle->toBe('hourly')->billing_switch_to->toBeNull();
+    expect($events($volume)->last()['changes'])->toBe(['offering_reference' => 'storage.volume.hourly']);
+
+    // The machine's network: yearly now.
+    $network = Machine::query()->find($machine)->network_id;
+    $this->postJson("{$this->base}/networks/{$network}/billing", ['billing_cycle' => 'annual'])->assertOk()->assertJsonPath('data.billing_cycle', 'annual');
+    expect($events($network)->last()['event_id'])->toBe("billing:network.network:{$network}:1")->and($events($network)->last()['billing_cycle'])->toBe('annual');
 });

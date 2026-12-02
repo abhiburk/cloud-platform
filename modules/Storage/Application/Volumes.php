@@ -11,6 +11,7 @@ use Modules\Billing\Application\BillableResources;
 use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Application\ResourceBilling;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
@@ -141,6 +142,55 @@ final readonly class Volumes
         }
 
         return $this->start($volume, 'resize', fn () => $this->provider->resizeVolume((string) $volume->provider_volume_id, $sizeGb), VolumeStatus::Resizing);
+    }
+
+    /**
+     * Changes a volume's billing: now (prorated; unused prepaid time credited) or at the end of its term. A boot disk
+     * follows its machine (`$withMachine`: the machine's change, already checked).
+     */
+    public function changeBilling(Volume $volume, string $to, bool $paidMonthly, string $timing = 'now', bool $withMachine = false, bool $scheduled = false): Volume
+    {
+        if (! $withMachine && $volume->kind === 'boot') {
+            throw new ConflictHttpException('A boot disk is billed like its machine: change the machine\'s billing.');
+        }
+        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        if (! $volume->status->isLive()) {
+            throw new ConflictHttpException("This volume is {$volume->status->value}; its billing can't change now.");
+        }
+        $billing = app(ResourceBilling::class);
+        if ($timing === 'term_end') {
+            $billing->schedule($volume, "volume:{$volume->id}", $cycle, $paidMonthly);
+
+            return $volume;
+        }
+        $profile = BillingProfile::query()->where('organization_id', $volume->organization_id)->firstOrFail();
+        $price = $this->price($profile, $volume->size_gb, $cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "Volumes are not offered {$cycle->label()} right now."]);
+        $billing->change($volume, 'storage.volume', "volume:{$volume->id}", $price, $cycle, $paidMonthly, $withMachine || $scheduled);
+
+        return $volume;
+    }
+
+    public function cancelBillingSwitch(Volume $volume): Volume
+    {
+        app(ResourceBilling::class)->cancel($volume);
+
+        return $volume;
+    }
+
+    /** Makes the scheduled changes that are due; one that fails stays scheduled and is tried again. */
+    public function runBillingSwitches(): int
+    {
+        $done = 0;
+        foreach (Volume::query()->whereNotNull('billing_switch_to')->where('billing_switch_at', '<=', now())->limit(200)->get() as $volume) {
+            try {
+                $this->changeBilling($volume, (string) $volume->billing_switch_to, $volume->billing_switch_paid_monthly, 'now', withMachine: true, scheduled: true);
+                $done++;
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return $done;
     }
 
     public function delete(Volume $volume): Volume

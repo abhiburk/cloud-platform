@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { useQueryClient } from '@tanstack/vue-query'
-import { Expand, Link2, MoreHorizontal, Trash2, Unlink } from 'lucide-vue-next'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { Expand, Link2, MoreHorizontal, Receipt, Trash2, Undo2, Unlink } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
+import ChangeBillingDialog from '@/components/billing/ChangeBillingDialog.vue'
 import ChooseMachineDialog from '@/components/compute/ChooseMachineDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
@@ -11,7 +12,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import { storageApi, type Volume } from '@/lib/compute'
+import { billingApi } from '@/lib/billing'
+import { computeApi, cycleLabel, storageApi, type BillingCycle, type Volume } from '@/lib/compute'
+import { useAuth } from '@/stores/auth'
 
 /** A volume's actions in a "⋯" menu: grow, attach (choose a machine), detach and delete (both confirmed). A boot disk can only grow. */
 const props = defineProps<{ org: string; volume: Volume }>()
@@ -20,8 +23,42 @@ const queries = useQueryClient()
 const busy = ref(false)
 const boot = computed(() => props.volume.kind === 'boot')
 const can = computed(() => ({ grow: ['available', 'attached'].includes(props.volume.status), attach: !boot.value && props.volume.status === 'available',
-  detach: !boot.value && props.volume.status === 'attached', delete: !boot.value && props.volume.status === 'available' }))
+  detach: !boot.value && props.volume.status === 'attached', delete: !boot.value && props.volume.status === 'available',
+  billing: !boot.value && ['available', 'attached'].includes(props.volume.status) }))
 const refresh = () => queries.invalidateQueries({ queryKey: ['volumes', props.org] })
+
+// Change billing (a boot disk follows its machine): the disk's prices, CloudBill's rules for paying monthly, and its year if it is paid monthly.
+const auth = useAuth()
+const billingOpen = ref(false)
+const billingError = ref('')
+const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org), enabled: computed(() => billingOpen.value || can.value.billing), staleTime: 5 * 60 * 1000 })
+const { data: terms } = useQuery({ queryKey: computed(() => ['billing-terms', props.org]), queryFn: () => billingApi.terms(props.org),
+  enabled: computed(() => billingOpen.value && props.volume.paid_monthly && auth.can('billing.view')) })
+const commitment = computed(() => terms.value?.find((t) => t.key === `volume:${props.volume.id}`)?.commitment ?? null)
+async function changeBilling(cycle: BillingCycle, paid: boolean, timing: 'now' | 'term_end'): Promise<void> {
+  busy.value = true
+  billingError.value = ''
+  try {
+    await storageApi.changeBilling(props.org, props.volume.id, cycle, timing, paid)
+    await refresh()
+    queries.invalidateQueries({ queryKey: ['billing-terms', props.org] })
+    billingOpen.value = false
+    toast.success(timing === 'term_end' ? `${props.volume.name}: ${paid ? 'yearly, paid monthly' : cycleLabel[cycle].toLowerCase()} from the end of its term` : `${props.volume.name} is billed ${paid ? 'yearly, paid monthly' : cycleLabel[cycle].toLowerCase()}`)
+  } catch (e) {
+    billingError.value = fieldErrors(e)?.billing_cycle ?? fieldErrors(e)?.paid_monthly ?? errorMessage(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function keepBilling(): Promise<void> {
+  try {
+    await storageApi.cancelBillingSwitch(props.org, props.volume.id)
+    await refresh()
+    toast.success(`${props.volume.name} keeps its billing`)
+  } catch (e) {
+    toast.error(errorMessage(e))
+  }
+}
 
 const attachOpen = ref(false)
 const attachError = ref('')
@@ -83,7 +120,7 @@ async function confirmed(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="can.grow || can.attach || can.detach || can.delete">
+  <div v-if="can.grow || can.attach || can.detach || can.delete || can.billing">
     <DropdownMenu>
       <DropdownMenuTrigger as-child>
         <Button variant="ghost" size="icon" class="relative z-10 size-8" :aria-label="`Actions for ${volume.name}`" :disabled="busy || volume.busy"><MoreHorizontal class="size-4" aria-hidden="true" /></Button>
@@ -92,6 +129,8 @@ async function confirmed(): Promise<void> {
         <DropdownMenuItem v-if="can.grow" @select="openGrow"><Expand class="size-4" aria-hidden="true" />Grow…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.attach" @select="attachError = ''; attachOpen = true"><Link2 class="size-4" aria-hidden="true" />Attach…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.detach" @select="ask('detach')"><Unlink class="size-4" aria-hidden="true" />Detach…</DropdownMenuItem>
+        <DropdownMenuItem v-if="can.billing" @select="billingError = ''; billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
+        <DropdownMenuItem v-if="can.billing && volume.billing_switch" @select="keepBilling"><Undo2 class="size-4" aria-hidden="true" />Keep current billing</DropdownMenuItem>
         <template v-if="can.delete">
           <DropdownMenuSeparator />
           <DropdownMenuItem class="text-destructive focus:text-destructive" @select="ask('delete')"><Trash2 class="size-4" aria-hidden="true" />Delete…</DropdownMenuItem>
@@ -128,6 +167,19 @@ async function confirmed(): Promise<void> {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <ChangeBillingDialog
+      v-model:open="billingOpen"
+      :name="volume.name"
+      :cycle="volume.billing_cycle"
+      :paid-monthly="volume.paid_monthly"
+      :prices="catalog?.disk?.prices"
+      :rules="catalog?.disk?.paid_monthly"
+      :commitment="commitment"
+      unit-note="per GB"
+      :busy="busy"
+      :error="billingError"
+      @change="changeBilling"
+    />
     <ConfirmDialog v-model:open="confirmOpen" :title="confirmText.title" :description="confirmText.description" :confirm="confirmText.label" :destructive="confirmText.destructive" @confirmed="confirmed" />
   </div>
 </template>

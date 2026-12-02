@@ -1,0 +1,16 @@
+# Open items (2026-12-02)
+
+Everything still open before networking (N2/N3) and the services section outside compute ("Store", later). Done in
+this order, each its own commit.
+
+| # | Item | Notes |
+|---|---|---|
+| 1 | ✓ Change billing of volumes and networks (now or at term end); a machine's boot disk switches with the machine | done |
+| 2 | Paid monthly: a smaller size scheduled for the year's end; the exact new instalment before a resize | BC6b follow-up |
+| 3 | Search invoices and payments (server-side) | lists load a page at a time |
+| 4 | Monthly budget alert | warn at a share of a monthly budget |
+| 5 | Notices when volumes and networks finish or fail | C3 follow-up |
+| 6 | Email link to cancel closing an organization | C5 follow-up |
+| 7 | Projects: SSH keys per project, moving resources, project members and roles, per-project limits | C2 follow-up |
+| 8 | Machines: reset the Windows password; volume snapshots | |
+| — | Auto top-up | blocked on Razorpay |

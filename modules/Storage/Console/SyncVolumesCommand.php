@@ -29,7 +29,8 @@ final class SyncVolumesCommand extends Command
                 report($exception);
             }
         }
-        $this->info("Checked {$open->count()} volumes.");
+        $switched = $volumes->runBillingSwitches();   // billing changes scheduled for the end of a term
+        $this->info("Checked {$open->count()} volumes; {$switched} billing changes made.");
 
         return self::SUCCESS;
     }

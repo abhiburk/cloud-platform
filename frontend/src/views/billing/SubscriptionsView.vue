@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { billingApi, useBalance, type Subscription } from '@/lib/billing'
-import { computeApi } from '@/lib/compute'
+import { computeApi, networkApi, storageApi } from '@/lib/compute'
 import { dateText } from '@/lib/dates'
 import { addAmounts } from '@/lib/money'
 import { formatMoney } from '@/lib/onboarding'
@@ -76,8 +76,9 @@ const busy = ref('')
 async function switchAtEnd(s: Subscription, on: boolean): Promise<void> {
   busy.value = s.key
   try {
-    if (on) await computeApi.changeBilling(org.value, s.id!, 'hourly', 'term_end')
-    else await computeApi.cancelBillingSwitch(org.value, s.id!)
+    const api = s.kind === 'machine' ? computeApi : s.kind === 'volume' ? storageApi : networkApi
+    if (on) await api.changeBilling(org.value, s.id!, 'hourly', 'term_end')
+    else await api.cancelBillingSwitch(org.value, s.id!)
     await queries.invalidateQueries({ queryKey: ['subscriptions', org.value] })
     toast.success(on ? `${s.name} switches to hourly when its term ends` : `${s.name} keeps renewing`)
   } catch (e) {
@@ -136,7 +137,7 @@ async function switchAtEnd(s: Subscription, on: boolean): Promise<void> {
             <p v-if="!s.term && s.so_far" class="text-[13px] text-muted-foreground">since the last invoice</p>
             <p v-else-if="!s.term" class="text-[13px] text-muted-foreground">charged as it runs</p>
           </div>
-          <template v-if="s.kind === 'machine' && s.term && auth.can('resources.manage')">
+          <template v-if="s.term && s.id && s.kind !== 'other' && !s.details.includes('Boot disk') && auth.can('resources.manage')">
             <Button v-if="s.term.switch" variant="outline" size="sm" class="ml-[3.25rem] sm:ml-0" :disabled="busy === s.key" @click="switchAtEnd(s, false)">Keep renewing</Button>
             <Button v-else-if="s.term.renews_at" variant="outline" size="sm" class="ml-[3.25rem] sm:ml-0" :disabled="busy === s.key" @click="switchAtEnd(s, true)">Hourly at term end</Button>
           </template>

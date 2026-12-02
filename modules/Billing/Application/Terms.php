@@ -66,13 +66,15 @@ final readonly class Terms
                 $groups[$key]['project'] = $known['project'];
             }
         }
-        // A machine's billing change scheduled for the end of its term.
-        $machines = array_values(array_filter(array_map(static fn (array $g): ?string => $g['kind'] === 'machine' ? (string) $g['id'] : null, $groups)));
-        // shortcut: reads Compute's table directly, as the resource directory does.
-        foreach ($machines === [] ? [] : DB::table('machines')->whereIn('id', array_filter($machines, 'Illuminate\Support\Str::isUuid'))->whereNotNull('billing_switch_to')
-            ->get(['id', 'billing_switch_to', 'billing_switch_at']) as $m) {
-            if (isset($groups["machine:{$m->id}"])) {
-                $groups["machine:{$m->id}"]['switch'] = ['to' => $m->billing_switch_to, 'at' => $m->billing_switch_at === null ? null : date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $m->billing_switch_at))];
+        // A billing change scheduled for the end of the term (machines, volumes, networks).
+        // shortcut: reads the resource tables directly, as the resource directory does.
+        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks'] as $kind => $table) {
+            $ids = array_values(array_filter(array_map(static fn (array $g): ?string => $g['kind'] === $kind ? (string) $g['id'] : null, $groups), 'Illuminate\Support\Str::isUuid'));
+            foreach ($ids === [] ? [] : DB::table($table)->whereIn('id', $ids)->whereNotNull('billing_switch_to')->get() as $r) {
+                if (isset($groups["{$kind}:{$r->id}"])) {
+                    $groups["{$kind}:{$r->id}"]['switch'] = ['to' => $r->billing_switch_to, 'paid_monthly' => (bool) ($r->billing_switch_paid_monthly ?? false),
+                        'at' => $r->billing_switch_at === null ? null : date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $r->billing_switch_at))];
+                }
             }
         }
         $groups = array_values($groups);

@@ -53,4 +53,4 @@ actions menu; detach and delete ask first.
 
 ## Not yet
 
-Changing a volume's billing later; resizing volumes; snapshots.
+Changing a volume's billing later and snapshots (docs/OPEN_ITEMS.md). Volumes grow; they never shrink.

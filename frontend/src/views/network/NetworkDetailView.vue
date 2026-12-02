@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { dateTimeShort } from '@/lib/dates'
-import { useQuery } from '@tanstack/vue-query'
+import { dateText, dateTimeShort } from '@/lib/dates'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Copy, Network as NetworkIcon } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import ChangeBillingDialog from '@/components/billing/ChangeBillingDialog.vue'
 import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
@@ -13,8 +14,9 @@ import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { errorMessage } from '@/lib/api'
-import { cycleLabel, networkApi, serviceLabel } from '@/lib/compute'
+import { errorMessage, fieldErrors } from '@/lib/api'
+import { billingApi } from '@/lib/billing'
+import { computeApi, cycleLabel, networkApi, serviceLabel, type BillingCycle } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -29,6 +31,42 @@ const { data: network, error } = useQuery({
   refetchInterval: (q) => (q.state.data?.busy || q.state.data?.machines?.some((m) => m.busy) ? 3000 : false),
 })
 const tab = ref<'overview' | 'machines'>('overview')
+
+// Change billing: the network type's prices, CloudBill's rules for paying monthly, and its year if it is paid monthly.
+const queries = useQueryClient()
+const billingOpen = ref(false)
+const canChangeBilling = computed(() => auth.can('resources.manage') && ['allocated', 'implemented'].includes(network.value?.status ?? ''))
+const billingBusy = ref(false)
+const billingError = ref('')
+const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), enabled: computed(() => billingOpen.value || canChangeBilling.value), staleTime: 5 * 60 * 1000 })
+const offering = computed(() => catalog.value?.network_offerings.find((o) => o.id === network.value?.offering.id))
+const { data: terms } = useQuery({ queryKey: computed(() => ['billing-terms', org.value]), queryFn: () => billingApi.terms(org.value),
+  enabled: computed(() => !!network.value?.paid_monthly && auth.can('billing.view')) })
+const commitment = computed(() => terms.value?.find((t) => t.key === `network:${id.value}`)?.commitment ?? null)
+const billingLabel = computed(() => (network.value?.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[network.value?.billing_cycle ?? 'hourly']))
+async function changeBilling(cycle: BillingCycle, paid: boolean, timing: 'now' | 'term_end'): Promise<void> {
+  billingBusy.value = true
+  billingError.value = ''
+  try {
+    queries.setQueryData(['network', org.value, id.value], { ...network.value, ...(await networkApi.changeBilling(org.value, id.value, cycle, timing, paid)) })
+    queries.invalidateQueries({ queryKey: ['networks', org.value] })
+    queries.invalidateQueries({ queryKey: ['billing-terms', org.value] })
+    billingOpen.value = false
+    toast.success(timing === 'term_end' ? 'Changes when its term ends' : 'Billing changed')
+  } catch (e) {
+    billingError.value = fieldErrors(e)?.billing_cycle ?? fieldErrors(e)?.paid_monthly ?? errorMessage(e)
+  } finally {
+    billingBusy.value = false
+  }
+}
+async function keepBilling(): Promise<void> {
+  try {
+    queries.setQueryData(['network', org.value, id.value], { ...network.value, ...(await networkApi.cancelBillingSwitch(org.value, id.value)) })
+    toast.success('It keeps its billing')
+  } catch (e) {
+    toast.error(errorMessage(e))
+  }
+}
 const when = dateTimeShort
 async function copy(text: string): Promise<void> {
   await navigator.clipboard.writeText(text)
@@ -77,7 +115,7 @@ async function copy(text: string): Promise<void> {
         </section>
         <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
           <SectionHeader title="Billing" hint="CloudBill's price for your account, before tax.">
-            <span class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">{{ cycleLabel[network.billing_cycle] }}</span>
+            <span class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">{{ billingLabel }}</span>
           </SectionHeader>
           <p v-if="network.price"><span class="font-mono text-2xl font-bold">{{ formatMoney(network.price.amount.amount, network.price.amount.currency) }}</span><span class="text-muted-foreground">/{{ network.price.unit }}</span></p>
           <p v-if="network.price?.monthly && network.billing_cycle === 'hourly'" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(network.price.monthly.amount, network.price.monthly.currency) }} for a month. Includes the router and its outbound address.</p>
@@ -86,7 +124,13 @@ async function copy(text: string): Promise<void> {
             <template v-else-if="network.status === 'allocated'">Not billed yet: billing starts with its first machine.</template>
             <template v-else>No longer billed.</template>
           </p>
+          <p v-if="commitment" class="text-[13px] text-muted-foreground">Month {{ Math.max(1, commitment.installments.invoiced) }} of {{ commitment.installments.count }}<template v-if="commitment.term">, until {{ dateText(commitment.term.end) }}</template>.</p>
+          <p v-if="network.billing_switch" class="flex flex-wrap items-center gap-2 rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
+            {{ network.billing_switch.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[network.billing_switch.to] }} when this term ends{{ network.billing_switch.at ? ` (${dateText(network.billing_switch.at)})` : '' }}.
+            <button v-if="canChangeBilling" type="button" class="font-semibold underline" @click="keepBilling">Keep current billing</button>
+          </p>
           <SpendSoFar kind="network" :id="network.id" />
+          <Button v-if="canChangeBilling" variant="outline" class="h-9 self-start" @click="billingError = ''; billingOpen = true">Change billing</Button>
         </section>
       </div>
 
@@ -107,5 +151,7 @@ async function copy(text: string): Promise<void> {
         </ul>
       </section>
     </template>
+    <ChangeBillingDialog v-if="network" v-model:open="billingOpen" :name="network.name" :cycle="network.billing_cycle" :paid-monthly="network.paid_monthly"
+      :prices="offering?.prices" :rules="offering?.paid_monthly" :commitment="commitment" :busy="billingBusy" :error="billingError" @change="changeBilling" />
   </div>
 </template>

@@ -46,8 +46,10 @@ organization or project (platform-side, from spend).
   Change billing dialog offer "When this term ends" or "Now"; term machines show each part's next-term price from CloudBill.
 - **Reminders**: `platform:billing:renewal-reminders` (daily 04:30): one message per organization to billing members
   about terms renewing within 7 days, once per term and period (`term_reminders`), warning when the wallet is short.
-- Not yet: the boot disk (a volume) keeps its own term when its machine switches to hourly; volumes and networks can't
-  switch at term end yet.
+- Volumes and networks change billing too (`POST /volumes|networks/{id}/billing {billing_cycle, paid_monthly?, timing}`,
+  `DELETE …/billing-switch`; `ResourceBilling`): now, or when the term ends (made by their sync). A machine's boot disk
+  follows every billing change of its machine and can't be changed on its own. Billing → Subscriptions offers "Hourly at
+  term end" for them as for machines; the volume menu and the network page have "Change billing".
 
 ## BC4 as built
 

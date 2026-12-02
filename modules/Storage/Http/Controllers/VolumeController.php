@@ -98,6 +98,25 @@ final readonly class VolumeController
         return new JsonResponse(['data' => self::json($this->volumes->detach($this->find($organization, $volume))->load(['region', 'machine']))]);
     }
 
+    /** Changes its billing: now (prorated; unused prepaid time credited) or when its term ends; `paid_monthly` for a year paid monthly. */
+    public function billing(Request $request, Organization $organization, string $volume): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'timing' => ['sometimes', 'in:now,term_end']]);
+        $found = $this->volumes->changeBilling($this->find($organization, $volume), $request->string('billing_cycle')->toString(), $request->boolean('paid_monthly'),
+            $request->input('timing') === 'term_end' ? 'term_end' : 'now');
+
+        return new JsonResponse(['data' => self::json($found->load(['region', 'machine']))]);
+    }
+
+    /** Cancels a change of billing scheduled for the end of the term. */
+    public function cancelBillingSwitch(Request $request, Organization $organization, string $volume): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+
+        return new JsonResponse(['data' => self::json($this->volumes->cancelBillingSwitch($this->find($organization, $volume))->load(['region', 'machine']))]);
+    }
+
     /** Grows a volume (boot disk or data) to a larger size; never shrinks. */
     public function resize(Request $request, Organization $organization, string $volume): JsonResponse
     {
@@ -138,7 +157,8 @@ final readonly class VolumeController
     {
         return [
             'object' => 'volume', 'id' => $v->id, 'name' => $v->name, 'size_gb' => $v->size_gb, 'status' => $v->status->value, 'busy' => $v->status->isBusy(),
-            'billing_cycle' => $v->billing_cycle, 'paid_monthly' => $v->paid_monthly, 'failure_message' => $v->failure_message,
+            'billing_cycle' => $v->billing_cycle, 'paid_monthly' => $v->paid_monthly,
+            'billing_switch' => $v->billing_switch_to === null ? null : ['to' => $v->billing_switch_to, 'paid_monthly' => $v->billing_switch_paid_monthly, 'at' => $v->billing_switch_at?->toIso8601ZuluString()], 'failure_message' => $v->failure_message,
             'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name],
             'kind' => $v->kind, 'project' => ['id' => $v->project_id, 'name' => $v->project->name], 'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
             'price' => $price, 'created_at' => $v->created_at->toIso8601ZuluString(), 'ready_at' => $v->ready_at?->toIso8601ZuluString(),

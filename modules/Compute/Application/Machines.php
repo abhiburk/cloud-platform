@@ -599,6 +599,15 @@ final readonly class Machines
         $machine->forceFill(['billing_cycle' => $change['billing_cycle'], 'paid_monthly' => $paid, 'billing_version' => $change['version'], 'pending_billing_change' => null,
             'price_reference' => $change['price_reference'], 'ip_price_reference' => $change['ip_price_reference'], 'licence_price_reference' => $change['licence_price_reference']])->save();
         $this->log($machine, 'billing', 'succeeded', $label);
+        // Its boot disk is billed like the machine (a failure is reported; the disk keeps its billing until changed).
+        $boot = Volume::query()->where('machine_id', $machine->id)->where('kind', 'boot')->whereNotIn('status', ['deleted', 'failed'])->first();
+        if ($boot !== null) {
+            try {
+                app(Volumes::class)->changeBilling($boot, $change['billing_cycle'], $paid, 'now', withMachine: true);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
 
         return true;
     }

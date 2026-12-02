@@ -80,6 +80,25 @@ final readonly class NetworkController
                 'private_ip' => $m->private_ip, 'public_ip' => $m->public_ip, 'image' => $m->image->name, 'size' => "{$m->size->name} · {$m->size->cpu} vCPU"])->all())]]);
     }
 
+    /** Changes its billing: now (prorated; unused prepaid time credited) or when its term ends; `paid_monthly` for a year paid monthly. */
+    public function billing(Request $request, Organization $organization, string $network): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'timing' => ['sometimes', 'in:now,term_end']]);
+        $found = $this->networks->changeBilling($this->find($organization, $network), $request->string('billing_cycle')->toString(), $request->boolean('paid_monthly'),
+            $request->input('timing') === 'term_end' ? 'term_end' : 'now');
+
+        return new JsonResponse(['data' => self::json($found->load(['region', 'offering']))]);
+    }
+
+    /** Cancels a change of billing scheduled for the end of the term. */
+    public function cancelBillingSwitch(Request $request, Organization $organization, string $network): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+
+        return new JsonResponse(['data' => self::json($this->networks->cancelBillingSwitch($this->find($organization, $network))->load(['region', 'offering']))]);
+    }
+
     /** Deletes an empty network: its router and outbound address go with it; billing ends. */
     public function destroy(Request $request, Organization $organization, string $network): JsonResponse
     {
@@ -124,7 +143,8 @@ final readonly class NetworkController
             'region' => ['id' => $n->region->id, 'code' => $n->region->code, 'name' => $n->region->name],
             'offering' => ['id' => $n->offering->id, 'name' => $n->offering->name, 'services' => $n->offering->services, 'egress_default_allow' => $n->offering->egress_default_allow],
             'cidr' => $n->cidr, 'gateway' => $n->gateway, 'dns' => $n->gateway, 'source_nat_ip' => $n->source_nat_ip,
-            'billing_cycle' => $n->billing_cycle, 'paid_monthly' => $n->paid_monthly, 'price' => $price, 'machine_count' => $machines,
+            'billing_cycle' => $n->billing_cycle, 'paid_monthly' => $n->paid_monthly,
+            'billing_switch' => $n->billing_switch_to === null ? null : ['to' => $n->billing_switch_to, 'paid_monthly' => $n->billing_switch_paid_monthly, 'at' => $n->billing_switch_at?->toIso8601ZuluString()], 'price' => $price, 'machine_count' => $machines,
             'created_at' => $n->created_at->toIso8601ZuluString(), 'implemented_at' => $n->implemented_at?->toIso8601ZuluString(),
         ];
     }

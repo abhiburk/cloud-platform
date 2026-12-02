@@ -11,6 +11,7 @@ use Modules\Billing\Application\BillableResources;
 use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Application\ResourceBilling;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\NetworkOffering;
@@ -109,6 +110,49 @@ final readonly class Networks
         }
 
         return NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get()->map(fn (NetworkOffering $o): ?PriceReference => $o->reference($cycle))->filter()->first();
+    }
+
+    /** Changes a network's billing: now (prorated; unused prepaid time credited) or at the end of its term. */
+    public function changeBilling(Network $network, string $to, bool $paidMonthly, string $timing = 'now', bool $scheduled = false): Network
+    {
+        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        if (! in_array($network->status, [NetworkStatus::Allocated, NetworkStatus::Implemented], true)) {
+            throw new ConflictHttpException("This network is {$network->status->value}; its billing can't change now.");
+        }
+        $billing = app(ResourceBilling::class);
+        if ($timing === 'term_end') {
+            $billing->schedule($network, "network:{$network->id}", $cycle, $paidMonthly);
+
+            return $network;
+        }
+        $offering = NetworkOffering::query()->find($network->offering_id);
+        $price = $offering?->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "This network type is not offered {$cycle->label()}."]);
+        $billing->change($network, 'network.network', "network:{$network->id}", $price, $cycle, $paidMonthly, $scheduled);
+
+        return $network;
+    }
+
+    public function cancelBillingSwitch(Network $network): Network
+    {
+        app(ResourceBilling::class)->cancel($network);
+
+        return $network;
+    }
+
+    /** Makes the scheduled changes that are due; one that fails stays scheduled and is tried again. */
+    public function runBillingSwitches(): int
+    {
+        $done = 0;
+        foreach (Network::query()->whereNotNull('billing_switch_to')->where('billing_switch_at', '<=', now())->limit(200)->get() as $network) {
+            try {
+                $this->changeBilling($network, (string) $network->billing_switch_to, $network->billing_switch_paid_monthly, 'now', scheduled: true);
+                $done++;
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return $done;
     }
 
     public function delete(Network $network): Network
