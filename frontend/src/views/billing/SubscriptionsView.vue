@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { errorMessage } from '@/lib/api'
 import { billingApi, useBalance, type Subscription } from '@/lib/billing'
 import { computeApi, networkApi, storageApi } from '@/lib/compute'
-import { dateText, dateTimeText } from '@/lib/dates'
+import { dateText, dateTimeText, sinceText } from '@/lib/dates'
 import { addAmounts } from '@/lib/money'
 import { formatMoney } from '@/lib/onboarding'
 import { matches } from '@/lib/search'
@@ -128,11 +128,12 @@ async function setRenews(s: Subscription, renews: boolean): Promise<void> {
       <p v-if="!filtered.length" class="text-muted-foreground">{{ search ? 'Nothing matches your search.' : show === 'ended' ? 'Nothing has ended yet.' : 'Nothing here.' }}</p>
       <section v-else class="max-w-full min-w-0 overflow-hidden rounded-[22px] border bg-card">
         <div class="overflow-x-auto">
-          <table class="list-table min-w-[760px]">
+          <table class="list-table min-w-[900px]">
             <thead>
               <tr>
                 <th>Service</th>
                 <th>Billing</th>
+                <th>Created</th>
                 <th>{{ show === 'ended' ? 'Ended' : 'Next charge' }}</th>
                 <th class="text-right">Since last invoice</th>
                 <th class="relative w-12"><span class="sr-only">Details</span></th>
@@ -152,6 +153,7 @@ async function setRenews(s: Subscription, renews: boolean): Promise<void> {
                     </div>
                   </td>
                   <td><span class="rounded-full px-2.5 py-1 text-[12px] font-semibold whitespace-nowrap" :class="badge(s)">{{ s.paid_monthly ? 'Yearly · paid monthly' : billingText[s.billing ?? ''] ?? s.billing }}</span></td>
+                  <td class="whitespace-nowrap"><template v-if="s.created_at ?? s.since">{{ dateTimeText(s.created_at ?? s.since) }}<span class="sub">{{ sinceText(s.created_at ?? s.since) }}</span></template><span v-else class="text-muted-foreground">—</span></td>
                   <td>
                     <template v-if="s.ended_at"><p class="font-medium">{{ dateTimeText(s.ended_at) }}</p></template>
                     <template v-else-if="s.term?.switch"><p class="font-medium text-warning-foreground">Hourly from {{ dateText(s.term.commitment?.term?.end ?? s.term.period?.end ?? s.term.switch.at) }}</p><p class="text-[12.5px] text-muted-foreground">won't renew</p></template>
@@ -170,10 +172,10 @@ async function setRenews(s: Subscription, renews: boolean): Promise<void> {
                   </td>
                 </tr>
                 <tr v-if="open === s.key" class="bg-muted/30">
-                  <td colspan="5" class="sm:pl-[4.25rem]">
+                  <td colspan="6" class="sm:pl-[4.25rem]">
                     <div class="grid gap-4 text-[13px] sm:grid-cols-2 lg:grid-cols-4">
                       <div><p class="text-muted-foreground">What it is</p><p>{{ [boot(s) ? 'Boot disk' : kindText[s.kind], ...s.details.filter((d) => d !== 'Boot disk')].join(' · ') }}</p>
-                        <p v-if="s.since" class="text-muted-foreground">since {{ dateText(s.since) }}<template v-if="s.ended_at">, ended {{ dateTimeText(s.ended_at) }}</template></p></div>
+</div>
                       <div v-if="s.term?.commitment"><p class="text-muted-foreground">This year</p><p>Month {{ Math.max(1, s.term.commitment.installments.invoiced) }} of {{ s.term.commitment.installments.count }}</p>
                         <p v-if="s.term.commitment.term" class="text-muted-foreground">until {{ dateText(s.term.commitment.term.end) }}</p></div>
                       <div v-else-if="s.term?.period"><p class="text-muted-foreground">This term</p><p>{{ dateText(s.term.period.start) }} – {{ dateText(s.term.period.end) }}</p>

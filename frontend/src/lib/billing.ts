@@ -187,6 +187,8 @@ export interface Subscription {
   /** Yearly, in 12 monthly instalments. */
   paid_monthly: boolean
   since: string | null
+  /** When the resource was created (null: a plan CloudBill bills without a portal resource). */
+  created_at: string | null
   /** When it stopped being billed (the "Ended" filter). */
   ended_at: string | null
   details: string[]

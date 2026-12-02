@@ -60,11 +60,11 @@ final readonly class Subscriptions
         // Billed on a term but not one of the portal's resources: a plan, or a resource it no longer has.
         foreach ($terms as $key => $t) {
             $rows[] = ['key' => $key, 'kind' => 'other', 'id' => null, 'name' => $t['name'], 'project' => $t['project'], 'status' => 'active',
-                'billing' => $t['cycle'], 'paid_monthly' => $t['commitment'] !== null, 'since' => null, 'ended_at' => null, 'details' => [], 'term' => self::term($t), 'so_far' => $soFar[$key] ?? null];
+                'billing' => $t['cycle'], 'paid_monthly' => $t['commitment'] !== null, 'since' => null, 'created_at' => null, 'ended_at' => null, 'details' => [], 'term' => self::term($t), 'so_far' => $soFar[$key] ?? null];
         }
-        // Live first (by kind, then name); ended last, most recent first.
-        usort($rows, static fn (array $a, array $b): int => [$a['ended_at'] !== null, $b['ended_at'] ?? '', $a['kind'], mb_strtolower((string) $a['name'])]
-            <=> [$b['ended_at'] !== null, $a['ended_at'] ?? '', $b['kind'], mb_strtolower((string) $b['name'])]);
+        // Newest first (when created; plans CloudBill bills without a portal resource last), ended ones after the live ones.
+        usort($rows, static fn (array $a, array $b): int => [$a['ended_at'] !== null, $b['created_at'] ?? '', mb_strtolower((string) $a['name'])]
+            <=> [$b['ended_at'] !== null, $a['created_at'] ?? '', mb_strtolower((string) $b['name'])]);
 
         return $rows;
     }
@@ -78,7 +78,7 @@ final readonly class Subscriptions
         return ['key' => "{$kind}:{$r->id}", 'kind' => $kind, 'id' => (string) $r->id, 'name' => (string) $r->name,
             'project' => $r->project_id === null ? null : ['id' => (string) $r->project_id, 'name' => (string) $r->project_name],
             'status' => (string) $r->status, 'billing' => (string) $r->billing_cycle, 'paid_monthly' => (bool) $r->paid_monthly,
-            'since' => date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $r->billed_at)),
+            'since' => date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $r->billed_at)), 'created_at' => date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $r->created_at)),
             'ended_at' => $r->billing_ended_at === null ? null : date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $r->billing_ended_at)), 'details' => $details];
     }
 
