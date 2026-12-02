@@ -141,7 +141,7 @@ it('takes requests for more: one waiting at a time, above today\'s limit; staff 
 });
 
 it('tells the admins at 80 % and at the limit, once each, and again after falling back', function (): void {
-    $titles = fn () => $this->owner->notifications()->get()->pluck('data.title')->filter(fn ($t) => str_contains((string) $t, 'backup'))->values()->all();
+    $titles = fn () => $this->owner->notifications()->reorder('created_at')->get()->pluck('data.title')->filter(fn ($t) => str_contains((string) $t, 'backup'))->values()->all();
     $organization = Organization::query()->findOrFail($this->org);
     $alerts = app(QuotaAlerts::class);
 

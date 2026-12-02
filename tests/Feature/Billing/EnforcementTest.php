@@ -234,7 +234,7 @@ it('shows CloudBill\'s payment reminders in the inbox, linked to the invoice (Cl
     cloudBillEvent('evt_r1', 'dunning.reminder_sent', $case(0, 4))->assertOk();
     cloudBillEvent('evt_r2', 'dunning.reminder_sent', $case(3, 0))->assertOk();
 
-    $inbox = $this->owner->notifications()->oldest()->get()->map(fn ($n) => [$n->data['title'], $n->data['body'], $n->data['url'] ?? $n->data['link'] ?? null])->all();
+    $inbox = $this->owner->notifications()->reorder('created_at')->get()->map(fn ($n) => [$n->data['title'], $n->data['body'], $n->data['url'] ?? $n->data['link'] ?? null])->all();
     expect($inbox)->toBe([
         ['INV/26-27/00001 is due in 4 days', 'INR 4497.00 to pay by 2026-12-16.', '/billing/invoices/inv-uuid-1'],
         ['INV/26-27/00001 is overdue by 3 days', 'INR 4497.00 is still to pay. Pay it so your account is not restricted.', '/billing/invoices/inv-uuid-1'],
