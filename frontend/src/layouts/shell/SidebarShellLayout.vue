@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
+import AccountStatusBanner from '@/components/billing/AccountStatusBanner.vue'
 import BalanceChip from '@/components/billing/BalanceChip.vue'
 import NotificationBell from '@/components/notifications/NotificationBell.vue'
 import QuickCreate from '@/components/shell/QuickCreate.vue'
@@ -61,6 +62,7 @@ const projectScoped = computed(() => !['Billing', 'Organization', 'Account'].inc
           <span>Nothing new can be created until then.</span>
           <RouterLink v-if="auth.can('organization.transfer')" :to="{ name: 'organization-settings', params: { tab: 'close' } }" class="ml-auto font-semibold underline">Keep it open</RouterLink>
         </div>
+        <AccountStatusBanner />
         <slot />
       </div>
     </SidebarInset>

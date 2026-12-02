@@ -21,6 +21,7 @@ Route::post('/webhooks/cloudbill', CloudBillWebhookController::class)->name('api
 Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organization}/billing')->whereUuid('organization')->group(function (): void {
     Route::get('/requirements', [OnboardingController::class, 'requirements'])->name('api.v1.billing.requirements');
     Route::get('/onboarding', [OnboardingController::class, 'show'])->name('api.v1.billing.onboarding');
+    Route::get('/account-status', [OnboardingController::class, 'accountStatus'])->name('api.v1.billing.account-status');
     Route::post('/setup', [OnboardingController::class, 'setUp'])->middleware('throttle:10,1')->name('api.v1.billing.setup');
     Route::get('/balance', [OnboardingController::class, 'balance'])->name('api.v1.billing.balance');
     Route::put('/low-balance-alert', [OnboardingController::class, 'lowBalanceAlert'])->middleware('throttle:10,1')->name('api.v1.billing.low-balance-alert');

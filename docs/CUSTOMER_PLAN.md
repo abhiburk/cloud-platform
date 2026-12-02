@@ -321,3 +321,9 @@ the portal carries the request out and reports back (`Modules\Billing\Applicatio
 - Machines are reached through `Modules\Billing\Contracts\MachinePower`, implemented by Compute (`EnforcedPower`),
   because Compute already depends on Billing.
 - Customers are told by notification (restricted, suspended, being closed, active again), from the webhook.
+- **What the customer sees** (10b): `GET …/billing/account-status` (every member) gives `active`, `at_risk` (an open
+  CloudBill case with a restriction ahead), `restricted`, `suspended` or `closing`, the reason, and the next worse step
+  with its date (CloudBill's `next_restriction`, cached a minute and dropped whenever a request is carried out). A
+  banner on every page says why, what it means, what comes next and when, with the way to settle it (pay invoices or
+  add funds); create, start, resize and take-snapshot buttons are disabled; the Billing overview's Account box has a
+  Status line.

@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import { billingApi } from '@/lib/billing'
+import { billingApi, useAccountStatus } from '@/lib/billing'
 import { computeApi, type Machine } from '@/lib/compute'
 import { dateText } from '@/lib/dates'
 import { formatMoney } from '@/lib/onboarding'
@@ -27,6 +27,7 @@ const emit = defineEmits<{ updated: [Machine] }>()
 const queries = useQueryClient()
 
 const busy = ref(false)
+const { blocked } = useAccountStatus()   // restricted or suspended: starting is refused
 const can = computed(() => ({
   start: props.machine.status === 'stopped',
   stop: props.machine.status === 'running',
@@ -114,7 +115,7 @@ async function destroy(): Promise<void> {
 <template>
   <div v-if="anything || variant === 'buttons'" class="flex shrink-0 gap-2">
     <template v-if="variant === 'buttons'">
-      <Button v-if="can.start" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="busy || machine.busy" @click="act('start')"><Play class="size-4" aria-hidden="true" />Start</Button>
+      <Button v-if="can.start" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="busy || machine.busy || blocked" :title="blocked ? 'Not while your account is restricted or suspended: see the notice at the top' : undefined" @click="act('start')"><Play class="size-4" aria-hidden="true" />Start</Button>
       <Button v-if="can.reboot" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="busy || machine.busy" @click="ask('reboot')"><RotateCw class="size-4" aria-hidden="true" />Reboot</Button>
       <Button v-if="can.stop" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="busy || machine.busy" @click="ask('stop')"><Power class="size-4" aria-hidden="true" />Stop</Button>
       <slot name="buttons" />
@@ -140,7 +141,7 @@ async function destroy(): Promise<void> {
         <Button variant="ghost" size="icon" class="relative z-10 size-8" :aria-label="`Actions for ${machine.name}`" :disabled="busy || machine.busy"><MoreHorizontal class="size-4" aria-hidden="true" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-44">
-        <DropdownMenuItem v-if="can.start" @select="act('start')"><Play class="size-4" aria-hidden="true" />Start</DropdownMenuItem>
+        <DropdownMenuItem v-if="can.start" :disabled="blocked" @select="act('start')"><Play class="size-4" aria-hidden="true" />Start</DropdownMenuItem>
         <DropdownMenuItem v-if="can.reboot" @select="ask('reboot')"><RotateCw class="size-4" aria-hidden="true" />Reboot…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.stop" @select="ask('stop')"><Power class="size-4" aria-hidden="true" />Stop…</DropdownMenuItem>
         <template v-if="can.destroy">

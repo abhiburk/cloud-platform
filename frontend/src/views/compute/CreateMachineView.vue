@@ -23,6 +23,7 @@ import { Switch } from '@/components/ui/switch'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { ALL_LIVE, computeApi, networkApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
+import { useAccountStatus } from '@/lib/billing'
 import { useAuth } from '@/stores/auth'
 
 /**
@@ -37,6 +38,7 @@ const org = computed(() => auth.organization!.id)
 const { data: catalog, error: catalogError } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), staleTime: 5 * 60 * 1000 })
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
+const { blocked } = useAccountStatus()   // restricted or suspended: the banner says why
 
 const route = useRoute()
 const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle, paidMonthly: false, network: String(route.query.network ?? '') })
@@ -342,7 +344,7 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
         <Alert v-if="estimate?.wallet_covers === false" variant="destructive">
           <AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription>
         </Alert>
-        <Button class="h-11" :disabled="busy || !ready || !form.size || !form.image || estimate?.wallet_covers === false || (!!estimateError && form.paidMonthly)" @click="create">
+        <Button class="h-11" :disabled="busy || !ready || blocked || !form.size || !form.image || estimate?.wallet_covers === false || (!!estimateError && form.paidMonthly)" @click="create">
           <Check v-if="!busy" class="size-4" aria-hidden="true" />{{ busy ? 'Creating…' : 'Create machine' }}
         </Button>
         <p class="text-center text-[13px] text-muted-foreground">Ready in about a minute.</p>

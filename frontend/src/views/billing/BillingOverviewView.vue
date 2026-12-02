@@ -10,7 +10,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { billingApi, partText, walletTypeText, type CostKind, type Term } from '@/lib/billing'
+import { accountStatusCause, billingApi, partText, useAccountStatus, walletTypeText, type CostKind, type Term } from '@/lib/billing'
 import { dateText, dateTimeShort } from '@/lib/dates'
 import { fromPaise, paise } from '@/lib/money'
 import { formatMoney, type Money } from '@/lib/onboarding'
@@ -28,6 +28,8 @@ const allowed = computed(() => auth.can('billing.view'))
 // One request: the server gathers every part (and calls CloudBill one call after another).
 const { data, error } = useQuery({ queryKey: computed(() => ['billing-overview', org.value]), queryFn: () => billingApi.overview(org.value), enabled: allowed })
 const prepaid = computed(() => data.value?.balance.payment_model === 'prepaid')
+const { status: accountStatus } = useAccountStatus()
+const statusText = { active: 'Active', at_risk: 'Active · action needed', restricted: 'Restricted', suspended: 'Suspended', closing: 'Being closed' } as const
 const spend = computed(() => data.value?.spend)
 const terms = computed(() => data.value?.terms)
 const budget = computed(() => data.value?.budget)
@@ -245,6 +247,10 @@ const liveCredits = computed(() => (offers.value?.credits ?? []).filter((c) => c
 
           <section class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-[22px] border bg-card p-6 text-sm">
             <h2 class="col-span-2 mb-1 text-[17px] font-bold">Account</h2>
+            <span class="text-muted-foreground">Status</span>
+            <span class="text-right font-semibold" :class="!accountStatus || accountStatus.state === 'active' ? 'text-success-foreground' : accountStatus.state === 'at_risk' ? 'text-warning-foreground' : 'text-destructive'">
+              {{ statusText[accountStatus?.state ?? 'active'] }}<span v-if="accountStatus && accountStatus.state !== 'active'" class="block text-[12.5px] font-normal text-muted-foreground">{{ accountStatusCause(accountStatus.reason).text }}</span>
+            </span>
             <span class="text-muted-foreground">Billing</span><span class="text-right">{{ prepaid ? 'Prepaid wallet' : 'Pay later (invoice)' }} · {{ currency }}</span>
             <template v-if="prepaid">
               <span class="text-muted-foreground">To pay</span><span class="text-right font-semibold" :class="data.due.count ? 'text-warning-foreground' : 'text-success-foreground'">{{ data.due.count ? m(data.due.amount.amount) : 'Nothing due' }}</span>

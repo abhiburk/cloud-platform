@@ -20,12 +20,18 @@ beforeEach(function (): void {
     $this->acks = [];
     $this->open = [];           // CloudBill's open directives, for the catch-up
     $this->ackStatus = 200;
+    $this->cases = [];
+    $this->cloudBillDown = false;
     Http::fake(function (Request $request) {
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
         if (preg_match('#/enforcement-actions/([0-9a-f-]+)/acknowledge$#', $path, $m) === 1) {
             $this->acks[] = [$m[1], $request['result'], $request['message'] ?? null];
 
             return Http::response(['data' => ['id' => $m[1]]], $this->ackStatus);
+        }
+
+        if (str_ends_with($path, '/enforcement/accounts/ba_1')) {
+            return $this->cloudBillDown ? Http::response(['code' => 'unavailable'], 503) : Http::response(['data' => ['object' => 'enforcement_state', 'open_cases' => $this->cases]]);
         }
 
         return str_ends_with($path, '/enforcement-actions')
@@ -168,4 +174,28 @@ it('reports a request left half done (the process died) as failed, so CloudBill 
     $this->artisan('platform:billing:enforcement')->assertSuccessful();
 
     expect($this->acks)->toBe([[$id, 'failed', 'The portal stopped while carrying this out.']]);
+});
+
+it('tells every member where the account stands: at risk with the date, then restricted with what is next', function (): void {
+    $status = fn () => $this->getJson("/api/v1/organizations/{$this->org}/billing/account-status")->assertOk()->json('data');
+    expect($status())->toBe(['state' => 'active', 'reason' => null, 'since' => null, 'next' => null]);
+
+    $this->cases = [['trigger' => 'invoice_overdue', 'status' => 'open', 'condition_started_at' => '2026-12-16T18:30:00.000000Z',
+        'next_restriction' => ['action' => 'restrict', 'at' => '2026-12-23T18:30:00.000000Z']]];
+    $this->travel(2)->minutes();    // past the minute's cache
+    expect($status())->toBe(['state' => 'at_risk', 'reason' => 'invoice_overdue', 'since' => '2026-12-16T18:30:00.000000Z',
+        'next' => ['action' => 'restrict', 'at' => '2026-12-23T18:30:00.000000Z']]);
+
+    // The restriction carried out: shown at once (the cache is dropped), with the suspension ahead.
+    $this->cases[0]['next_restriction'] = ['action' => 'suspend', 'at' => '2026-12-30T18:30:00.000000Z'];
+    app(Enforcement::class)->receive(($this->directive)('restrict'));
+    expect($status())->toMatchArray(['state' => 'restricted', 'reason' => 'invoice_overdue', 'next' => ['action' => 'suspend', 'at' => '2026-12-30T18:30:00.000000Z']]);
+
+    // CloudBill unreachable: what is imposed still shows.
+    $this->cloudBillDown = true;
+    $this->travel(2)->minutes();
+    expect($status())->toMatchArray(['state' => 'restricted', 'reason' => 'invoice_overdue', 'next' => null]);
+
+    $outsider = User::factory()->create();
+    $this->actingAs($outsider)->getJson("/api/v1/organizations/{$this->org}/billing/account-status")->assertNotFound();   // not a member: the organization is not revealed
 });

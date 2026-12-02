@@ -23,7 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, cycleLabel, earlyTerminationText, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine } from '@/lib/compute'
 import { formatMoney, type Money } from '@/lib/onboarding'
-import { billingApi, useSpend } from '@/lib/billing'
+import { billingApi, useSpend, useAccountStatus } from '@/lib/billing'
 import { addAmounts } from '@/lib/money'
 import { useAuth } from '@/stores/auth'
 
@@ -239,6 +239,7 @@ async function copy(text: string): Promise<void> {
 const when = dateTimeShort
 const actionLabel: Record<string, string> = { create: 'Create', start: 'Start', stop: 'Stop', reboot: 'Reboot', destroy: 'Destroy', billing: 'Billing change', resize: 'Resize', reset_password: 'Password reset' }
 const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded: 'finished', failed: 'failed' }
+const { blocked } = useAccountStatus()   // restricted or suspended: resizing is refused
 </script>
 
 <template>
@@ -253,7 +254,7 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
         <Button variant="outline" class="mr-auto shrink-0 bg-card shadow-none" :disabled="refreshing" @click="refresh"><RefreshCw class="size-4" :class="refreshing ? 'animate-spin' : ''" aria-hidden="true" />Refresh</Button>
         <MachineActions v-if="canManage" :org="org" :machine="machine" variant="buttons" :attachments="volumes?.data.filter((v) => v.status === 'attached' && v.kind !== 'boot').length" @updated="updated">
           <template #buttons>
-            <Button v-if="resizable" variant="outline" class="shrink-0 bg-card shadow-none" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>
+            <Button v-if="resizable" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="blocked" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>
           </template>
           <template #more>
             <DropdownMenuItem v-if="canChangeBilling" @select="billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>

@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { computeApi, snapshotApi, storageApi, type Snapshot } from '@/lib/compute'
+import { useAccountStatus } from '@/lib/billing'
 
 /** Take a snapshot of a machine's disks or of one volume; `subject` preselects it. */
 const open = defineModel<boolean>('open', { required: true })
@@ -63,6 +64,7 @@ async function take(): Promise<void> {
     busy.value = false
   }
 }
+const { blocked } = useAccountStatus()   // restricted or suspended: the banner says why
 </script>
 
 <template>
@@ -87,7 +89,7 @@ async function take(): Promise<void> {
         </FormField>
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">Cancel</Button>
-          <Button type="submit" :disabled="busy || !chosen || !name.trim()">{{ busy ? 'Taking…' : 'Take snapshot' }}</Button>
+          <Button type="submit" :disabled="busy || blocked || !chosen || !name.trim()">{{ busy ? 'Taking…' : 'Take snapshot' }}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

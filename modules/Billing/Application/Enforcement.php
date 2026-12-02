@@ -100,6 +100,7 @@ final readonly class Enforcement
                 $profile->enforcement_reason = null;
             }
             $profile->save();
+            AccountStatus::forget((string) $profile->cloudbill_billing_account_id);
             $row->forceFill(['acted_at' => now()])->save();
             $this->settle($row);
         } catch (Throwable $exception) {

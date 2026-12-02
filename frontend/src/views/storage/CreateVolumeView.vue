@@ -20,6 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { ALL_LIVE, computeApi, storageApi, unitShort, type BillingCycle } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
+import { useAccountStatus } from '@/lib/billing'
 import { useAuth } from '@/stores/auth'
 
 /** Create a volume (optionally attached to a machine once it exists). Prices are CloudBill's quotes. */
@@ -38,6 +39,7 @@ const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
 const { data: volumes } = useQuery({ queryKey: computed(() => ['volumes', org.value, 'live']), queryFn: () => storageApi.volumes(org.value, { per_page: 1 }) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
+const { blocked } = useAccountStatus()   // restricted or suspended: the banner says why
 
 const preselected = typeof route.query.virtual_machine === 'string' ? route.query.virtual_machine : ''
 const form = ref({ name: 'data-01', region: '', size: 50, machine: preselected, cycle: 'hourly' as BillingCycle, paidMonthly: false })
@@ -151,7 +153,7 @@ async function create(): Promise<void> {
         <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="isFetching" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
         <p class="text-[13px] text-muted-foreground">Plus tax. Billed while the volume exists, attached or not.</p>
         <Alert v-if="estimate?.wallet_covers === false" variant="destructive"><AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription></Alert>
-        <Button class="h-11" :disabled="busy || !ready || !form.region || estimate?.wallet_covers === false || estimate?.offered === false" @click="create">{{ busy ? 'Creating…' : 'Create volume' }}</Button>
+        <Button class="h-11" :disabled="busy || !ready || blocked || !form.region || estimate?.wallet_covers === false || estimate?.offered === false" @click="create">{{ busy ? 'Creating…' : 'Create volume' }}</Button>
       </aside>
     </div>
   </div>

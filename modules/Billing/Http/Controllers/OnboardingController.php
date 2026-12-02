@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\AccountStatus;
 use Modules\Billing\Application\Balance;
 use Modules\Billing\Application\BillingDetails;
 use Modules\Billing\Application\BillingRequirements;
@@ -35,7 +36,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 final readonly class OnboardingController
 {
-    public function __construct(private BillingRequirements $requirements, private BillingSetup $setup, private Onboarding $onboarding,
+    public function __construct(private AccountStatus $status, private BillingRequirements $requirements, private BillingSetup $setup, private Onboarding $onboarding,
         private Verification $verification, private Funding $funding, private BillingDetails $details, private Balance $balance, private CloudBillClient $cloudBill) {}
 
     /** Countries, states, tax ID types, payment models, currencies and the relevant CloudBill settings. */
@@ -52,6 +53,19 @@ final readonly class OnboardingController
         Membership::of($request, $organization);
 
         return new JsonResponse(['data' => $this->onboarding->state($organization)]);
+    }
+
+    /**
+     * Whether the account is restricted, suspended or being closed by CloudBill's enforcement, or has a restriction
+     * ahead, and why. Every member sees it: it decides what they can create.
+     *
+     * @response array{data: array{state: 'active'|'at_risk'|'restricted'|'suspended'|'closing', reason: string|null, since: string|null, next: array{action: string, at: string}|null}}
+     */
+    public function accountStatus(Request $request, Organization $organization): JsonResponse
+    {
+        Membership::of($request, $organization);
+
+        return new JsonResponse(['data' => $this->status->of(BillingProfile::for($organization))]);
     }
 
     /** Creates the CloudBill customer and billing account in one step. */

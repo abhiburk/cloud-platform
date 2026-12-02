@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { computeApi, networkApi, serviceLabel, unitShort, type BillingCycle } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
+import { useAccountStatus } from '@/lib/billing'
 import { useAuth } from '@/stores/auth'
 
 /** Create a network: region, type (network offering), name and private range. Prices are CloudBill's quotes. */
@@ -30,6 +31,7 @@ const org = computed(() => auth.organization!.id)
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), staleTime: 5 * 60 * 1000 })
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
+const { blocked } = useAccountStatus()   // restricted or suspended: the banner says why
 
 const form = ref({ region: '', offering: '', name: '', cidr: '', cycle: 'hourly' as BillingCycle, paidMonthly: false })
 watch(catalog, (c) => {
@@ -159,7 +161,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
         </div>
         <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="isFetching" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
         <p class="text-[13px] text-muted-foreground">Plus tax. Billing starts with its first machine: an empty network costs nothing.</p>
-        <Button class="h-11" :disabled="busy || !ready || !form.name.trim() || !form.region || !form.offering" @click="create">{{ busy ? 'Creating…' : 'Create network' }}</Button>
+        <Button class="h-11" :disabled="busy || !ready || blocked || !form.name.trim() || !form.region || !form.offering" @click="create">{{ busy ? 'Creating…' : 'Create network' }}</Button>
       </aside>
     </div>
   </div>

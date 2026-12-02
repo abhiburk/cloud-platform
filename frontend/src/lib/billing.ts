@@ -3,6 +3,7 @@ import { computed, type Ref } from 'vue'
 
 import { api } from '@/lib/api'
 import type { Money } from '@/lib/onboarding'
+import { useAuth } from '@/stores/auth'
 
 /** What the organization can spend, as CloudBill reports it (GET …/billing/balance). */
 export interface Balance {
@@ -260,3 +261,45 @@ export function useSpend(org: Ref<string | undefined>, enabled: Ref<boolean>) {
     retry: false,
   })
 }
+
+/** CloudBill's enforcement as it touches the organization (GET …/billing/account-status). */
+export interface AccountStatus {
+  state: 'active' | 'at_risk' | 'restricted' | 'suspended' | 'closing'
+  /** CloudBill's trigger: invoice_overdue, wallet_negative_balance, wallet_low_balance, credit_limit_exceeded */
+  reason: string | null
+  since: string | null
+  /** The next, worse step and when it is due. */
+  next: { action: 'restrict' | 'suspend' | 'terminate'; at: string } | null
+}
+
+/** Shared by the banner on every page and the buttons it disables (one request a minute per organization). */
+export function useAccountStatus() {
+  const auth = useAuth()
+  const org = computed(() => auth.organization?.id)
+  const query = useQuery({
+    queryKey: computed(() => ['account-status', org.value]),
+    queryFn: async () => (await api.get<{ data: AccountStatus }>(`/api/v1/organizations/${org.value}/billing/account-status`)).data.data,
+    enabled: computed(() => !!org.value),
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    retry: false,
+  })
+  /** Restricted, suspended or closing: nothing can be created or started. */
+  const blocked = computed(() => ['restricted', 'suspended', 'closing'].includes(query.data.value?.state ?? ''))
+
+  return { status: query.data, blocked }
+}
+
+/** Why, said for the customer, and where to settle it. */
+export function accountStatusCause(reason: string | null): { text: string; action: string; to: string } {
+  switch (reason) {
+    case 'invoice_overdue': return { text: 'an invoice is overdue', action: 'Pay invoices', to: '/billing/invoices' }
+    case 'wallet_negative_balance': return { text: 'your wallet is below zero', action: 'Add funds', to: '/billing/add-funds' }
+    case 'wallet_low_balance': return { text: 'your wallet is low', action: 'Add funds', to: '/billing/add-funds' }
+    case 'credit_limit_exceeded': return { text: 'what you owe is over your credit limit', action: 'Pay invoices', to: '/billing/invoices' }
+    default: return { text: 'there is an unpaid balance', action: 'Go to billing', to: '/billing' }
+  }
+}
+
+/** What the next step does, for "… on 23 Dec, 00:00". */
+export const accountNextText = { restrict: 'Creating and starting resources will be paused', suspend: 'Your machines will be stopped', terminate: 'Your account will be closed' } as const
