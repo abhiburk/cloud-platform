@@ -15,4 +15,5 @@ this order, each its own commit.
 | 8 | Machines: ✓ reset the Windows password (8a); ✓ volume snapshots (8b) | |
 | 9 | ✓ Coupons and discounts in the portal: redeem a coupon, see active discounts and promotional credits | CloudBill has them (docs/DISCOUNTS.md); staff create them in CloudBill |
 | 10 | Enforcement and collections: ✓ carry out CloudBill's requests (10a); ✓ customer banner and disabled buttons (10b); ✓ reminders and overdue invoices (10c); ✓ staff view (10d) | CUSTOMER_PLAN "Enforcement" |
+| 11 | ✓ Collections seen end to end: debit notes listed, payable and counted as due; reminder wording by due day | CloudBill 07a6849 (debit-note pay link) |
 | — | Auto top-up | blocked on Razorpay |

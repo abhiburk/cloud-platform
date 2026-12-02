@@ -233,11 +233,13 @@ it('shows CloudBill\'s payment reminders in the inbox, linked to the invoice (Cl
         'reminder' => ['step_no' => 1, 'action' => 'reminder', 'amount_due' => ['amount' => '4497.00', 'currency' => 'INR'], 'days_overdue' => $late, 'days_until_due' => $in, 'payment_id' => null]];
     cloudBillEvent('evt_r1', 'dunning.reminder_sent', $case(0, 4))->assertOk();
     cloudBillEvent('evt_r2', 'dunning.reminder_sent', $case(3, 0))->assertOk();
+    cloudBillEvent('evt_r3', 'dunning.reminder_sent', $case(0, 1))->assertOk();     // on the due date itself
 
     $inbox = $this->owner->notifications()->reorder('created_at')->get()->map(fn ($n) => [$n->data['title'], $n->data['body'], $n->data['url'] ?? $n->data['link'] ?? null])->all();
     expect($inbox)->toBe([
-        ['INV/26-27/00001 is due in 4 days', 'INR 4497.00 to pay by 2026-12-16.', '/billing/invoices/inv-uuid-1'],
+        ['INV/26-27/00001 is due in 3 days', 'INR 4497.00 to pay by 2026-12-16.', '/billing/invoices/inv-uuid-1'],   // CloudBill's 4: until the 16th ends
         ['INV/26-27/00001 is overdue by 3 days', 'INR 4497.00 is still to pay. Pay it so your account is not restricted.', '/billing/invoices/inv-uuid-1'],
+        ['INV/26-27/00001 is due today', 'INR 4497.00 to pay by 2026-12-16.', '/billing/invoices/inv-uuid-1'],
     ]);
     Mail::assertNothingSent();
 });

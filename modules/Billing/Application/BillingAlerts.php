@@ -77,7 +77,11 @@ final readonly class BillingAlerts
 
                 return $late > 0
                     ? ["{$number} is overdue by {$late} ".($late === 1 ? 'day' : 'days'), trim("{$due} is still to pay. Pay it so your account is not restricted."), $link, 'danger', false]
-                    : ["{$number} is due ".($in <= 1 ? 'tomorrow' : "in {$in} days"), trim("{$due} to pay by ".($doc['due_date'] ?? 'its due date').'.'), $link, 'warning', false];
+                    // CloudBill counts days until the due date ends: 1 on the due date itself, 2 the day before.
+                    : ["{$number} is due ".match (true) {
+                        $in <= 1 => 'today', $in === 2 => 'tomorrow', default => 'in '.($in - 1).' days'
+                    },
+                        trim("{$due} to pay by ".($doc['due_date'] ?? 'its due date').'.'), $link, 'warning', false];
             })(),
             'enforcement.action_requested' => match ($o['action'] ?? null) {
                 'restrict' => ['Your account is restricted', 'Because '.EnsureReadyForService::because(self::reason($o)).'. Until then nothing new can be created or started; what runs keeps running.', '/billing', 'danger', true],
