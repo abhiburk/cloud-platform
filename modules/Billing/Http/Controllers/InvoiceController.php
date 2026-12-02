@@ -11,6 +11,7 @@ use Modules\Billing\Application\Accruals;
 use Modules\Billing\Application\Balance;
 use Modules\Billing\Application\Invoices;
 use Modules\Billing\Application\Spend;
+use Modules\Billing\Application\Terms;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -33,6 +34,14 @@ final readonly class InvoiceController
             'accruing' => $profile->payment_model === 'prepaid' ? $this->accruals->of($profile) : null,
             'unbilled' => $this->spend->of($profile)['total'],
             'due' => $this->invoices->due($profile), 'recent_invoices' => $this->invoices->list($profile, null, null, 5)['data']]]);
+    }
+
+    /** Fixed terms (monthly, yearly) by resource, soonest renewal first: what the term cost and the next one's price, before tax. */
+    public function terms(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+
+        return new JsonResponse(['data' => app(Terms::class)->of($this->profile($organization))]);
     }
 
     /** Since the last invoice, before tax, per machine (with its IPv4 and licence), volume and network: CloudBill's estimate. */

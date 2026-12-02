@@ -51,6 +51,8 @@ export interface Machine {
   network: { id: string; name: string; cidr: string } | null
   billing_cycle: BillingCycle
   billing_change_pending: boolean
+  /** A billing change scheduled for the end of the term */
+  billing_switch: { to: BillingCycle; at: string | null } | null
   licence_name: string | null
   public_ipv4: boolean
   public_ip: string | null
@@ -92,7 +94,8 @@ export const computeApi = {
   machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null } }>(`${base(org)}/virtual-machines`, body)).data.data,
   resize: async (org: string, id: string, sizeId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId })).data.data,
-  changeBilling: async (org: string, id: string, cycle: BillingCycle) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle })).data.data,
+  changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end' = 'now') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle, timing })).data.data,
+  cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing-switch`)).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
   estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string }) =>

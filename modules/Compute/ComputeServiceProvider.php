@@ -6,6 +6,7 @@ namespace Modules\Compute;
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Modules\Compute\Console\RunBillingSwitchesCommand;
 use Modules\Compute\Console\SampleMachineMetricsCommand;
 use Modules\Compute\Console\SyncMachinesCommand;
 
@@ -17,7 +18,7 @@ final class ComputeServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
         Route::middleware('api')->prefix('api/v1')->group(__DIR__.'/Http/routes.php');
         if ($this->app->runningInConsole()) {
-            $this->commands([SyncMachinesCommand::class, SampleMachineMetricsCommand::class]);
+            $this->commands([SyncMachinesCommand::class, SampleMachineMetricsCommand::class, RunBillingSwitchesCommand::class]);
         }
     }
 }

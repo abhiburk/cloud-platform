@@ -96,6 +96,7 @@ beforeEach(function (): void {
             str_ends_with($path, '/catalog/mappings') => Http::response(['data' => ['object' => 'catalog_mapping']], 201),
             str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
             str_ends_with($path, '/resource-events') => Http::response(['data' => ['object' => 'billable_resource', 'status' => 'terminated']]),
+            str_ends_with($path, '/terms') => Http::response(['data' => ['object' => 'list', 'data' => $this->terms ?? []]]),
             default => Http::response(['code' => 'not_found'], 404),
         };
     });
@@ -680,4 +681,29 @@ it('reads running machines\' metrics every few minutes, works out rates, charts 
     $this->travel(31)->days();
     $this->artisan('platform:machines:metrics')->assertSuccessful();
     expect(DB::table('machine_metrics')->count())->toBe(0);
+});
+
+it('switches a machine to hourly at the end of its term, not before, and lets the customer cancel that', function (): void {
+    $this->wallet = '20000.00';
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['billing_cycle' => 'monthly']))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
+    $renews = now()->addDays(20)->startOfSecond();
+    $this->terms = [['subscription_item_id' => 'si_1', 'resource' => ['type' => 'compute.instance', 'external_id' => $id, 'name' => 'web'], 'cycle' => ['code' => 'monthly'],
+        'period' => ['start' => now()->subDays(10)->toIso8601ZuluString(), 'end' => $renews->toIso8601ZuluString()], 'charged' => ['amount' => '999.00', 'currency' => 'INR'],
+        'renews_at' => $renews->toIso8601ZuluString(), 'ends_at' => null, 'next_amount' => ['amount' => '999.00', 'currency' => 'INR']]];
+
+    $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'hourly', 'timing' => 'term_end'])->assertOk()
+        ->assertJsonPath('data.billing_cycle', 'monthly')->assertJsonPath('data.billing_switch.to', 'hourly')
+        ->assertJsonPath('data.billing_switch.at', $renews->subMinutes(15)->toIso8601ZuluString());
+    expect(collect($this->getJson("/api/v1/organizations/{$this->org}/billing/terms")->assertOk()->json('data'))->firstWhere('id', $id)['switch']['to'])->toBe('hourly');
+    $this->deleteJson("{$this->base}/virtual-machines/{$id}/billing-switch")->assertOk()->assertJsonPath('data.billing_switch', null);
+    $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'hourly', 'timing' => 'term_end'])->assertOk();
+
+    $this->travel(19)->days();
+    $this->artisan('platform:machines:billing-switches')->assertSuccessful();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.billing_cycle', 'monthly');   // not yet
+    $this->travel(1)->days();
+    $this->artisan('platform:machines:billing-switches')->assertSuccessful();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.billing_cycle', 'hourly')->assertJsonPath('data.billing_switch', null);
 });

@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Application\CatalogSync;
+use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Domain\Organization;
 
@@ -140,8 +142,8 @@ it('groups spend since the last invoice per machine (with its IPv4), volume and 
 it('groups an invoice\'s lines by resource and project, with the portal\'s own names; lines of no resource under other', function (): void {
     $project = DB::table('projects')->where('organization_id', $this->org)->value('id');
     $volume = (string) Str::uuid();
-    app(Modules\Infrastructure\Simulated\SimulatedCatalog::class)->seed();
-    app(Modules\Catalog\Application\CatalogSync::class)->sync();
+    app(SimulatedCatalog::class)->seed();
+    app(CatalogSync::class)->sync();
     DB::table('volumes')->insert(['id' => $volume, 'organization_id' => $this->org, 'project_id' => $project, 'name' => 'db-data', 'region_id' => DB::table('catalog_regions')->value('id'),
         'size_gb' => 50, 'billing_cycle' => 'hourly', 'price_reference' => '{}', 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
     $line = fn (string $description, string $amount, ?array $resource) => ['description' => $description, 'line_type' => 'usage', 'quantity' => '1', 'unit_amount' => $amount,

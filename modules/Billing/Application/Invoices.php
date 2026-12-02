@@ -6,8 +6,6 @@ namespace Modules\Billing\Application;
 
 use App\Http\FilteredPage;
 use Illuminate\Contracts\Cache\Repository as Cache;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
@@ -91,16 +89,10 @@ final readonly class Invoices
             $lines[$n] = [...$line, 'part' => $part, 'group' => $key];
         }
         // The portal's own names and projects (resources it no longer has keep CloudBill's name).
-        // shortcut: reads the resource tables directly, as Spend does.
-        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks'] as $kind => $table) {
-            $ids = array_values(array_filter(array_map(static fn (array $g): string => (string) $g['id'], array_filter($groups, static fn (array $g): bool => $g['kind'] === $kind)), Str::isUuid(...)));
-            foreach ($ids === [] ? [] : DB::table($table)->whereIn("{$table}.id", $ids)->leftJoin('projects', 'projects.id', '=', "{$table}.project_id")
-                ->get(["{$table}.id", "{$table}.name", 'projects.id as project_id', 'projects.name as project_name']) as $row) {
-                $key = "{$kind}:{$row->id}";
-                if (isset($groups[$key])) {
-                    $groups[$key]['name'] = $row->name;
-                    $groups[$key]['project'] = $row->project_id === null ? null : ['id' => $row->project_id, 'name' => $row->project_name];
-                }
+        foreach (ResourceDirectory::describe(array_keys($groups)) as $key => $known) {
+            if (isset($groups[$key])) {
+                $groups[$key]['name'] = $known['name'];
+                $groups[$key]['project'] = $known['project'];
             }
         }
         $groups = array_values($groups);

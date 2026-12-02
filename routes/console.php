@@ -12,5 +12,7 @@ Artisan::command('inspire', function () {
 Schedule::command('platform:machines:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:machines:metrics')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('platform:organizations:close')->hourly()->withoutOverlapping();
+Schedule::command('platform:machines:billing-switches')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('platform:billing:renewal-reminders')->dailyAt('04:30')->withoutOverlapping();
 Schedule::command('platform:volumes:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:networks:sync')->everyMinute()->withoutOverlapping();

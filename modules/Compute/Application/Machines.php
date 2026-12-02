@@ -12,6 +12,7 @@ use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\BillableResources;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Application\Terms;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
@@ -54,6 +55,9 @@ use Throwable;
  */
 final readonly class Machines
 {
+    /** Scheduled billing changes happen this long before the term renews, so the next term is never charged. */
+    public const int SWITCH_LEAD_MINUTES = 15;
+
     public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks) {}
 
     /**
@@ -171,7 +175,7 @@ final readonly class Machines
     }
 
     /** Moves a running or stopped machine to another billing cycle, in CloudBill too (prorated; unused time credited). */
-    public function changeBillingCycle(Machine $machine, string $to, User $user): Machine
+    public function changeBillingCycle(Machine $machine, string $to, ?User $user): Machine
     {
         $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
         $machine = $this->refresh($machine);
@@ -198,6 +202,65 @@ final readonly class Machines
         }
 
         return $machine;
+    }
+
+    /**
+     * Schedules a change of billing for the end of the machine's fixed term (e.g. to hourly), so the term is used in full
+     * and the next one is never charged. Made `SWITCH_LEAD_MINUTES` before it renews by `platform:machines:billing-switches`;
+     * a later "now" change or cancelling clears it.
+     */
+    public function scheduleBillingSwitch(Machine $machine, string $to, User $user): Machine
+    {
+        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        if ($machine->billing_cycle === BillingCycle::Hourly->value) {
+            throw ValidationException::withMessages(['timing' => 'This machine is billed hourly: there is no term to wait for.']);
+        }
+        if ($cycle->value === $machine->billing_cycle) {
+            return $this->cancelBillingSwitch($machine, $user);
+        }
+        $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+        $term = collect(app(Terms::class)->of($profile))->firstWhere('key', "machine:{$machine->id}");
+        $renews = is_array($term) && is_string($term['renews_at'] ?? null) ? CarbonImmutable::parse($term['renews_at']) : null;
+        if ($renews === null) {
+            throw new ConflictHttpException('CloudBill has no term to renew for this machine. Change billing now instead.');
+        }
+        $at = $renews->subMinutes(self::SWITCH_LEAD_MINUTES);
+        $machine->forceFill(['billing_switch_to' => $cycle->value, 'billing_switch_at' => $at->isPast() ? now() : $at])->save();
+        $this->log($machine, 'billing', 'scheduled', "{$cycle->label()} from the end of the term ({$renews->toFormattedDayDateString()})", $user);
+
+        return $machine;
+    }
+
+    public function cancelBillingSwitch(Machine $machine, User $user): Machine
+    {
+        if ($machine->billing_switch_to !== null) {
+            $machine->forceFill(['billing_switch_to' => null, 'billing_switch_at' => null])->save();
+            $this->log($machine, 'billing', 'cancelled', 'The scheduled change of billing', $user);
+        }
+
+        return $machine;
+    }
+
+    /** Makes the scheduled changes that are due; one that fails stays scheduled and is tried again next time. */
+    public function runBillingSwitches(): int
+    {
+        $done = 0;
+        foreach (Machine::query()->whereNotNull('billing_switch_to')->where('billing_switch_at', '<=', now())->limit(200)->get() as $machine) {
+            if (! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true)) {
+                $machine->forceFill(['billing_switch_to' => null, 'billing_switch_at' => null])->save();
+
+                continue;
+            }
+            try {
+                $this->changeBillingCycle($machine, (string) $machine->billing_switch_to, null);
+                $machine->forceFill(['billing_switch_to' => null, 'billing_switch_at' => null])->save();
+                $done++;
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return $done;
     }
 
     /**

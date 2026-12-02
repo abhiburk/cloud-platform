@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Billing\Application;
+
+use Illuminate\Support\Facades\DB;
+use Modules\Billing\CloudBill\CloudBillClient;
+use Modules\Billing\Domain\BillingProfile;
+
+/**
+ * Fixed terms (monthly, yearly) of the organization, from CloudBill's `GET /billing-accounts/{id}/terms`, by resource as
+ * the portal knows them: a machine (its instance, IPv4 and licence share its term), a volume, a network. Soonest renewal
+ * first, each with what its current term cost and the next one's price, before tax.
+ */
+final readonly class Terms
+{
+    public function __construct(private CloudBillClient $cloudBill) {}
+
+    /** @return list<array<string, mixed>> */
+    public function of(BillingProfile $profile): array
+    {
+        $rows = $this->cloudBill->get("billing-accounts/{$profile->cloudbill_billing_account_id}/terms")['data']['data'] ?? [];
+        $groups = [];
+        foreach (is_array($rows) ? $rows : [] as $t) {
+            if (! is_array($t)) {
+                continue;
+            }
+            $resource = is_array($t['resource'] ?? null) ? $t['resource'] : [];
+            $external = is_string($resource['external_id'] ?? null) ? $resource['external_id'] : null;
+            [$kind, $part] = $external !== null && is_string($resource['type'] ?? null) ? Spend::kindOf($resource['type']) : ['other', null];
+            $key = $kind === 'other' || $external === null ? 'item:'.($t['subscription_item_id'] ?? '') : "{$kind}:{$external}";
+            $currency = (string) ($t['next_amount']['currency'] ?? $t['charged']['currency'] ?? $profile->currency);
+            $groups[$key] ??= ['key' => $key, 'kind' => $kind, 'id' => $kind === 'other' ? null : $external, 'name' => $resource['name'] ?? null, 'project' => null,
+                'cycle' => $t['cycle']['code'] ?? null, 'period' => $t['period'] ?? null, 'renews_at' => $t['renews_at'] ?? null, 'ends_at' => $t['ends_at'] ?? null,
+                'charged' => ['amount' => '0.00', 'currency' => $currency], 'next_amount' => ['amount' => '0.00', 'currency' => $currency], 'parts' => [], 'switch' => null];
+            $groups[$key]['charged']['amount'] = bcadd($groups[$key]['charged']['amount'], self::decimal($t['charged']['amount'] ?? null), 2);
+            $groups[$key]['next_amount']['amount'] = bcadd($groups[$key]['next_amount']['amount'], self::decimal($t['next_amount']['amount'] ?? null), 2);
+            // The group renews with its soonest part.
+            if (is_string($t['renews_at'] ?? null) && ($groups[$key]['renews_at'] === null || $t['renews_at'] < $groups[$key]['renews_at'])) {
+                $groups[$key]['renews_at'] = $t['renews_at'];
+            }
+            $groups[$key]['parts'][] = ['part' => $part, 'subscription_item_id' => $t['subscription_item_id'] ?? null, 'cycle' => $t['cycle']['code'] ?? null,
+                'renews_at' => $t['renews_at'] ?? null, 'ends_at' => $t['ends_at'] ?? null, 'period' => $t['period'] ?? null,
+                'charged' => $t['charged'] ?? null, 'next_amount' => $t['next_amount'] ?? null];
+        }
+        foreach (ResourceDirectory::describe(array_keys($groups)) as $key => $known) {
+            if (isset($groups[$key])) {
+                $groups[$key]['name'] = $known['name'];
+                $groups[$key]['project'] = $known['project'];
+            }
+        }
+        // A machine's billing change scheduled for the end of its term.
+        $machines = array_values(array_filter(array_map(static fn (array $g): ?string => $g['kind'] === 'machine' ? (string) $g['id'] : null, $groups)));
+        // shortcut: reads Compute's table directly, as the resource directory does.
+        foreach ($machines === [] ? [] : DB::table('machines')->whereIn('id', array_filter($machines, 'Illuminate\Support\Str::isUuid'))->whereNotNull('billing_switch_to')
+            ->get(['id', 'billing_switch_to', 'billing_switch_at']) as $m) {
+            if (isset($groups["machine:{$m->id}"])) {
+                $groups["machine:{$m->id}"]['switch'] = ['to' => $m->billing_switch_to, 'at' => $m->billing_switch_at === null ? null : date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $m->billing_switch_at))];
+            }
+        }
+        $groups = array_values($groups);
+        usort($groups, static fn (array $a, array $b): int => ($a['renews_at'] ?? $a['ends_at'] ?? "\u{FFFF}") <=> ($b['renews_at'] ?? $b['ends_at'] ?? "\u{FFFF}"));
+
+        return $groups;
+    }
+
+    /** @return numeric-string */
+    private static function decimal(mixed $value): string
+    {
+        return is_string($value) && is_numeric($value) ? $value : '0';
+    }
+}

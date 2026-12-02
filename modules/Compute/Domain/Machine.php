@@ -50,6 +50,8 @@ use Modules\Organizations\Domain\Project;
  * @property string|null $failure_message
  * @property string|null $created_by
  * @property CarbonImmutable|null $running_since
+ * @property string|null $billing_switch_to a billing cycle scheduled for the end of the term
+ * @property CarbonImmutable|null $billing_switch_at when it is made (shortly before the term renews)
  * @property CarbonImmutable|null $billed_at
  * @property CarbonImmutable|null $destroyed_at
  * @property CarbonImmutable|null $billing_ended_at
@@ -67,7 +69,7 @@ class Machine extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer',
+        return ['status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
             'running_since' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }

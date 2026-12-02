@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { dateTimeShort, dateTimeText } from '@/lib/dates'
+import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Copy, HardDrive, KeyRound, Maximize2, Receipt, RefreshCw } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -23,7 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, cycleLabel, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
-import { useSpend } from '@/lib/billing'
+import { billingApi, useSpend } from '@/lib/billing'
 import { addAmounts } from '@/lib/money'
 import { useAuth } from '@/stores/auth'
 
@@ -100,17 +100,28 @@ const spentOn = (kind: 'machine' | 'volume', rid: string) => spend.value?.resour
 const money = (amount: string) => formatMoney(amount, spend.value?.currency ?? machine.value?.price?.amount.currency ?? 'INR')
 const rateText = (p: { amount: { amount: string; currency: string }; unit: string } | null | undefined, suffix = '') => (p ? `${formatMoney(p.amount.amount, p.amount.currency)}/${unitShort[p.unit] ?? p.unit}${suffix}` : '—')
 const cyclePrice = (prices: CyclePrices | undefined) => prices?.[machine.value!.billing_cycle] ?? prices?.monthly ?? null
+// On a fixed term, CloudBill's terms hold the exact price of each part's next term (the catalog may no longer sell it).
+const { data: terms } = useQuery({
+  queryKey: computed(() => ['billing-terms', org.value]),
+  queryFn: () => billingApi.terms(org.value),
+  enabled: computed(() => auth.can('billing.view') && !!machine.value && machine.value.billing_cycle !== 'hourly' && tab.value === 'billing'),
+})
+const termPrice = (key: string, part: string, unit: string) => {
+  const p = terms.value?.find((t) => t.key === key)?.parts.find((x) => x.part === part)?.next_amount
+  return p ? `${formatMoney(p.amount, p.currency)}/${unit}` : null
+}
 const costRows = computed(() => {
   const m = machine.value
   if (!m) return []
+  const unit = m.billing_cycle === 'annual' ? 'yr' : 'mo'
   const own = spentOn('machine', m.id)
   const part = (name: string) => { const p = own?.parts.find((x) => x.part === name); return p ? money(p.amount) : (spend.value ? money('0.00') : null) }
   const licence = catalog.value?.images.find((i) => i.name === m.image.name)?.licence
   const rows: { key: string; item: string; note?: string; rate: string; spent: string | null; amount?: string }[] = [
     { key: 'machine', item: `Machine · ${m.size.name}`, note: `${m.size.cpu} vCPU · ${memory(m.size.memory_mb)}`, rate: rateText(m.price), spent: part('machine') },
   ]
-  if (m.public_ipv4) rows.push({ key: 'ip', item: 'Public IPv4', note: m.public_ip ?? undefined, rate: rateText(cyclePrice(catalog.value?.extras.find((e) => e.code === 'public_ipv4')?.prices)), spent: part('public_ipv4') })
-  if (m.licence_name) rows.push({ key: 'licence', item: m.licence_name, rate: rateText(cyclePrice(licence?.prices), licence?.per === 'vcpu' ? ` per vCPU × ${m.size.cpu}` : ''), spent: part('licence') })
+  if (m.public_ipv4) rows.push({ key: 'ip', item: 'Public IPv4', note: m.public_ip ?? undefined, rate: termPrice(`machine:${m.id}`, 'public_ipv4', unit) ?? rateText(cyclePrice(catalog.value?.extras.find((e) => e.code === 'public_ipv4')?.prices)), spent: part('public_ipv4') })
+  if (m.licence_name) rows.push({ key: 'licence', item: m.licence_name, rate: termPrice(`machine:${m.id}`, 'licence', unit) ?? rateText(cyclePrice(licence?.prices), licence?.per === 'vcpu' ? ` per vCPU × ${m.size.cpu}` : ''), spent: part('licence') })
   for (const v of [...(volumes.value?.data ?? [])].sort((a, b) => Number(b.kind === 'boot') - Number(a.kind === 'boot'))) {
     const s = spentOn('volume', v.id)
     rows.push({ key: v.id, item: v.kind === 'boot' ? 'Boot disk' : `Volume ${v.name}`, note: `${v.size_gb} GB`, rate: rateText(v.price), spent: s ? money(s.amount.amount) : (spend.value ? money('0.00') : null) })
@@ -137,14 +148,27 @@ const { data: billingEstimate } = useQuery({
   enabled: computed(() => billingOpen.value && !!machine.value && newCycle.value !== machine.value.billing_cycle),
 })
 const changing = ref(false)
+// On a term: change now (unused time credited) or when it ends (used in full, the next term not charged).
+const timing = ref<'now' | 'term_end'>('term_end')
+async function keepRenewing(): Promise<void> {
+  try {
+    updated(await computeApi.cancelBillingSwitch(org.value, id.value))
+    queries.invalidateQueries({ queryKey: ['billing-terms', org.value] })
+    toast.success('It keeps renewing')
+  } catch (e) {
+    toast.error(errorMessage(e))
+  }
+}
 async function changeBilling(): Promise<void> {
   changing.value = true
   billingError.value = ''
   try {
-    updated(await computeApi.changeBilling(org.value, id.value, newCycle.value))
+    const termEnd = timing.value === 'term_end' && machine.value?.billing_cycle !== 'hourly'
+    updated(await computeApi.changeBilling(org.value, id.value, newCycle.value, termEnd ? 'term_end' : 'now'))
     queries.invalidateQueries({ queryKey: ['billing-balance', org.value] })
+    queries.invalidateQueries({ queryKey: ['billing-terms', org.value] })
     billingOpen.value = false
-    toast.success(`Billing changed to ${cycleLabel[newCycle.value].toLowerCase()}`)
+    toast.success(termEnd ? `${cycleLabel[newCycle.value]} from the end of the term` : `Billing changed to ${cycleLabel[newCycle.value].toLowerCase()}`)
   } catch (e) {
     billingError.value = fieldErrors(e)?.billing_cycle ?? errorMessage(e)
   } finally {
@@ -322,6 +346,10 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
             </div>
             <p v-if="machine.price?.monthly && machine.billing_cycle === 'hourly'" class="text-[13px] text-muted-foreground">The machine alone is about {{ formatMoney(machine.price.monthly.amount, machine.price.monthly.currency) }} for a month of use.</p>
             <p v-if="machine.billing_change_pending" class="text-[13px] text-warning-foreground">A billing change is being finished.</p>
+            <p v-if="machine.billing_switch" class="flex flex-wrap items-center gap-2 rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
+              Switches to {{ cycleLabel[machine.billing_switch.to].toLowerCase() }} when this term ends{{ machine.billing_switch.at ? ` (${dateText(machine.billing_switch.at)})` : '' }}: the next term won't be charged.
+              <button v-if="canManage" type="button" class="font-semibold underline" @click="keepRenewing">Keep renewing</button>
+            </p>
             <p v-if="machine.running_since" class="text-[13px] text-muted-foreground">Billed since {{ when(machine.running_since) }}<template v-if="machine.destroyed_at"> until {{ when(machine.destroyed_at) }}</template>. Spend is CloudBill's estimate, updated hourly.</p>
             <Button v-if="canChangeBilling" variant="outline" class="h-9 self-start" @click="billingOpen = true">Change billing</Button>
           </section>
@@ -359,6 +387,13 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
               <span class="font-semibold">{{ cycleLabel[c] }}</span>
               <span v-if="c === machine.billing_cycle" class="text-[13px] text-muted-foreground">current</span>
               <span class="ml-auto font-mono">{{ formatMoney(sizePrices![c]!.amount.amount, sizePrices![c]!.amount.currency) }}/{{ unitShort[sizePrices![c]!.unit] }}</span>
+            </button>
+          </div>
+          <div v-if="machine.billing_cycle !== 'hourly' && newCycle !== machine.billing_cycle" role="radiogroup" aria-label="When" class="grid gap-2 sm:grid-cols-2">
+            <button v-for="w in (['term_end', 'now'] as const)" :key="w" type="button" role="radio" :aria-checked="timing === w" class="rounded-xl border p-3 text-left text-sm"
+              :class="timing === w ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="timing = w">
+              <span class="block font-semibold">{{ w === 'term_end' ? 'When this term ends' : 'Now' }}</span>
+              <span class="text-[12px] text-muted-foreground">{{ w === 'term_end' ? 'Use the term you paid for; the next one isn\'t charged.' : 'Unused time of this term is credited back.' }}</span>
             </button>
           </div>
           <p v-if="newCycle !== machine.billing_cycle && billingEstimate?.total" class="text-sm">

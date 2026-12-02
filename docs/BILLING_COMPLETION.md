@@ -6,7 +6,7 @@ slice says what CloudBill must add, if anything (additive, read-only where possi
 | Slice | Scope | CloudBill |
 |---|---|---|
 | **BC1 Low-balance alert** ✓ | Billing → Wallet: the customer chooses when they hear the wallet is low (default twice the minimum balance; never at or below it). CloudBill's `wallet.balance_low` reaches billing members through Notifications; the top bar turns amber below it | `PATCH …/wallet` with only `low_balance_threshold` accepted with `wallets:write` (freezing and overdraft still need `wallets:adjust`) — done |
-| **BC2 Fixed terms** | Billing → Terms: every machine, disk, network and IP on a monthly or yearly term: term start and end, what was paid, renews on, the price of the next term, and "switch to hourly at the end of the term" (today the switch is immediate). A notice 7 days before a term renews, saying whether the wallet covers it | A read of an account's term items (resource, cycle, current period, next renewal amount), e.g. `GET /billing-accounts/{id}/terms`; scheduled cycle changes (`timing: period_end`, exists for subscriptions) |
+| **BC2 Fixed terms** ✓ | Billing → Terms: every machine, disk, network and IP on a monthly or yearly term: term start and end, what was paid, renews on, the price of the next term, and "switch to hourly at the end of the term" (today the switch is immediate). A notice 7 days before a term renews, saying whether the wallet covers it | `GET /billing-accounts/{id}/terms` — done; the switch at term end is scheduled by the platform |
 | **BC3 Invoice detail by resource** ✓ | The invoice page groups lines by project and resource (machine with its IPv4, licence and disks), with period and quantity × rate; CSV download of the lines; invoices filterable by month | `resource` `{type, external_id, name}` on each line of `GET /invoices/{id}` — done (the platform knows the project) |
 | **BC4 TDS (India, pay-later businesses)** | On an invoice: "We deducted TDS" (section, amount, certificate later), recorded with CloudBill; the invoice shows what is still due | Exists: `POST /invoices/{id}/tax-withholdings` |
 | **BC5 Cost history** | Billing → Costs: the last 12 months by project and by kind (compute, storage, network, licences), from invoices; CSV export | Comes with BC3 |
@@ -32,3 +32,19 @@ organization or project (platform-side, from spend).
 - Invoice page: Charges "By resource" (default; machines and networks link to their pages) or "All lines"; CSV of the
   lines (project, resource, kind, part, description, period, quantity, rate, amount, discount, tax, total, currency — as
   written, never recomputed). Tax IDs read "GSTIN 27…"; an invoice without a period (a top-up) has no leading dash.
+
+## BC2 as built
+
+- CloudBill: `GET /billing-accounts/{id}/terms` (`SubscriptionBilling::terms`): items billed in advance at a recurring
+  price with their resource, cycle, period, charge, renewal and next price; soonest first (docs/SUBSCRIPTIONS.md).
+- Portal: `GET /organizations/{org}/billing/terms` (`Terms`): by resource (a machine's instance, IPv4 and licence as one),
+  the portal's names and projects, and any scheduled switch. Billing → **Renewals** (`/billing/renewals`): what renews in
+  the next 30 days and whether the wallet covers it; per resource the term, renewal date and next price.
+- **Switch at the end of the term** (machines): `POST /virtual-machines/{id}/billing {billing_cycle, timing: now|term_end}`,
+  `DELETE …/billing-switch`. Stored on the machine (`billing_switch_to`, `billing_switch_at` = renewal − 15 minutes) and made
+  by `platform:machines:billing-switches` (every five minutes; a failure is retried). The machine's Billing tab and its
+  Change billing dialog offer "When this term ends" or "Now"; term machines show each part's next-term price from CloudBill.
+- **Reminders**: `platform:billing:renewal-reminders` (daily 04:30): one message per organization to billing members
+  about terms renewing within 7 days, once per term and period (`term_reminders`), warning when the wallet is short.
+- Not yet: the boot disk (a volume) keeps its own term when its machine switches to hourly; volumes and networks can't
+  switch at term end yet.

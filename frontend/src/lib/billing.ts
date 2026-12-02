@@ -122,7 +122,26 @@ export const methodText: Record<string, string> = { gateway: 'Online', card: 'Ca
 
 const org$ = (org: string) => `/api/v1/organizations/${org}`
 
+/** A fixed term (monthly, yearly) by resource: a machine's instance, IPv4 and licence share one. Amounts before tax. */
+export interface Term {
+  key: string
+  kind: 'machine' | 'volume' | 'network' | 'other'
+  id: string | null
+  name: string | null
+  project: { id: string; name: string } | null
+  cycle: string | null
+  period: { start: string; end: string } | null
+  renews_at: string | null
+  ends_at: string | null
+  charged: Money
+  next_amount: Money
+  parts: { part: string | null; cycle: string | null; renews_at: string | null; next_amount: Money | null }[]
+  /** A billing change the customer scheduled for the end of the term (machines). */
+  switch: { to: string; at: string | null } | null
+}
+
 export const billingApi = {
+  terms: async (org: string) => (await api.get<{ data: Term[] }>(`${org$(org)}/billing/terms`)).data.data,
   balance: async (org: string) => (await api.get<{ data: Balance }>(`${org$(org)}/billing/balance`)).data.data,
   spend: async (org: string) => (await api.get<{ data: Spend }>(`${org$(org)}/billing/spend`)).data.data,
   overview: async (org: string) => (await api.get<{ data: BillingOverview }>(`${org$(org)}/billing/overview`)).data.data,

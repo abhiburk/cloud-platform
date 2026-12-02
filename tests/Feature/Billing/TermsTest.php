@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\User;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
+use Modules\Billing\CloudBill\CloudBillClient;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Notifications\Messages\PortalMessage;
+use Modules\Organizations\Domain\Member;
+
+/* Fixed terms (BC2): by resource from CloudBill, and renewal reminders. */
+
+beforeEach(function (): void {
+    config(['cloudbill.key' => 'cbk_test_key']);
+    app()->forgetInstance(CloudBillClient::class);
+    $this->wallet = '5000.00';
+    $term = fn (string $item, string $type, string $id, string $name, string $renews, string $next) => ['subscription_item_id' => $item, 'resource' => ['type' => $type, 'external_id' => $id, 'name' => $name],
+        'cycle' => ['code' => 'monthly'], 'period' => ['start' => '2026-11-20T00:00:00Z', 'end' => $renews], 'charged' => ['amount' => $next, 'currency' => 'INR'],
+        'renews_at' => $renews, 'ends_at' => null, 'next_amount' => ['amount' => $next, 'currency' => 'INR']];
+    $this->terms = [
+        $term('si_vm', 'compute.instance', 'vm_1', 'web-01', '2026-12-05T00:00:00Z', '679.00'),
+        $term('si_ip', 'network.ip_address', 'vm_1', 'web-01 public IPv4', '2026-12-05T00:00:00Z', '300.00'),
+        $term('si_vol', 'storage.volume', 'vol_1', 'data (100 GB)', '2027-01-10T00:00:00Z', '800.00'),
+    ];
+    Http::fake(function (Request $request) {
+        $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+        return match (true) {
+            str_ends_with($path, '/billing-accounts/ba_1/terms') => Http::response(['data' => ['object' => 'list', 'data' => $this->terms]]),
+            str_ends_with($path, '/credit') => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'wallet' => ['available' => ['amount' => $this->wallet, 'currency' => 'INR']]]]),
+            str_ends_with($path, '/wallet') => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
+            str_ends_with($path, '/settings') => Http::response(['data' => ['settings' => []]]),
+            str_ends_with($path, '/billing-setup/options') => Http::response(['data' => ['payment_models' => ['prepaid'], 'countries' => []]]),
+            str_ends_with($path, '/pricing/currencies') => Http::response(['data' => [['currency' => 'INR', 'status' => 'active']]]),
+            default => Http::response(['code' => 'not_found'], 404),
+        };
+    });
+    $this->owner = User::factory()->create()->fresh();
+    $this->org = $this->actingAs($this->owner)->postJson('/api/v1/organizations', ['name' => 'Globex'])->json('data.id');
+    BillingProfile::query()->create(['organization_id' => $this->org, 'setup_idempotency_key' => (string) Str::uuid(), 'currency' => 'INR', 'payment_model' => 'prepaid',
+        'cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1', 'ready_for_service' => true, 'readiness_version' => 1]);
+});
+
+it('lists terms by resource, a machine with its IPv4 as one, soonest renewal first', function (): void {
+    $terms = $this->getJson("/api/v1/organizations/{$this->org}/billing/terms")->assertOk()->json('data');
+    expect(array_map(fn (array $t) => [$t['kind'], $t['name'], $t['next_amount']['amount'], count($t['parts'])], $terms))->toBe([
+        ['machine', 'web-01', '979.00', 2], ['volume', 'data (100 GB)', '800.00', 1],
+    ])->and(array_column($terms[0]['parts'], 'part'))->toBe(['machine', 'public_ipv4']);
+
+    $member = User::factory()->create();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $this->actingAs($member)->getJson("/api/v1/organizations/{$this->org}/billing/terms")->assertForbidden();
+});
+
+it('reminds billing members once, a week before, and warns when the wallet doesn\'t cover it', function (): void {
+    Notification::fake();
+    $this->travelTo('2026-12-01T04:30:00Z');
+    $this->wallet = '500.00';
+    $this->artisan('platform:billing:renewal-reminders')->assertSuccessful();
+    Notification::assertSentToTimes($this->owner, PortalMessage::class, 1);
+    Notification::assertSentTo($this->owner, PortalMessage::class, fn (PortalMessage $n) => $n->title === 'A term renews soon'
+        && str_contains($n->body, 'web-01 (5 Dec) renews for INR 979.00') && str_contains($n->body, 'add funds') && $n->level === 'warning');
+
+    $this->artisan('platform:billing:renewal-reminders')->assertSuccessful();   // same terms, same period: not again
+    Notification::assertSentToTimes($this->owner, PortalMessage::class, 1);
+});

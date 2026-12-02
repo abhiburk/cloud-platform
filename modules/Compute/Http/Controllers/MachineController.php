@@ -144,8 +144,22 @@ final readonly class MachineController
     public function billing(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual']]);
-        $found = $this->machines->changeBillingCycle($this->find($organization, $virtualMachine), $request->string('billing_cycle')->toString(), $this->user($request))->load(['region', 'image', 'size']);
+        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual'], 'timing' => ['sometimes', 'in:now,term_end']]);
+        $machine = $this->find($organization, $virtualMachine);
+        $to = $request->string('billing_cycle')->toString();
+        // Now (prorated: unused time credited), or at the end of the current term (that term used in full, the next not charged).
+        $found = ($request->input('timing') === 'term_end'
+            ? $this->machines->scheduleBillingSwitch($machine, $to, $this->user($request))
+            : $this->machines->changeBillingCycle($this->machines->cancelBillingSwitch($machine, $this->user($request)), $to, $this->user($request)))->load(['region', 'image', 'size']);
+
+        return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
+    }
+
+    /** Cancels a change of billing scheduled for the end of the term. */
+    public function cancelBillingSwitch(Request $request, Organization $organization, string $virtualMachine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $found = $this->machines->cancelBillingSwitch($this->find($organization, $virtualMachine), $this->user($request))->load(['region', 'image', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }
