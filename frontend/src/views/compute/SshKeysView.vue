@@ -4,6 +4,7 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import { dateText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { KeyRound, Plus, Trash2 } from 'lucide-vue-next'
+import { useRoute } from 'vue-router'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -30,7 +31,8 @@ const { data: keys, error } = useQuery({ queryKey: computed(() => ['ssh-keys', o
 const search = ref('')
 const shown = computed(() => (keys.value ?? []).filter((k) => matches(search.value, k.name, k.type, k.fingerprint, k.project?.name ?? 'All projects')))
 
-const adding = ref(false)
+// Quick create opens the form at once (?add=1).
+const adding = ref(useRoute().query.add === '1')
 const removing = ref<SshKey | null>(null)
 const confirmOpen = ref(false)   // separate from `removing`: the dialog closes before its confirm handler runs
 

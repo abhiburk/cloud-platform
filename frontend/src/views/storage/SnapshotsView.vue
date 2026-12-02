@@ -67,7 +67,8 @@ const price = computed(() => data.value?.meta.per_gb?.monthly)
 const subjectLink = (s: Snapshot) => (s.of === null ? null : s.kind === 'machine' ? { name: 'virtual-machines.show', params: { virtualMachine: s.of.id } } : { name: 'volumes.index' })
 const refresh = () => queries.invalidateQueries({ queryKey: ['snapshots', org.value] })
 
-const taking = ref(false)
+// Quick create opens the form at once (?take=1).
+const taking = ref(route.query.take === '1')
 const taken = async () => { await refresh(); toast.success('Taking the snapshot', { description: 'It is billed from when it is ready until it is deleted.' }) }
 
 // Revert and delete ask first: a revert loses what was written since; a delete can't be undone.
