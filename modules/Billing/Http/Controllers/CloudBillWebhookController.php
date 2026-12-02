@@ -43,7 +43,7 @@ final readonly class CloudBillWebhookController
         if ($event['type'] === 'enforcement.action_requested' && is_array($object)) {
             $this->enforcement->receive($object);
         }
-        if (is_array($object)) {
+        if (is_array($object) && $event['type'] !== 'enforcement.action_requested') {   // announced when carried out
             $this->alerts->handle($event['type'], $object);
         }
         CloudBillEvent::query()->whereKey($event['id'])->update(['processed_at' => now()]);

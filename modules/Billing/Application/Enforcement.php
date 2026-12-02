@@ -35,7 +35,7 @@ final readonly class Enforcement
     /** How long stopping or starting machines may take before the request is reported as failed (CloudBill retries). */
     private const int SETTLE_HOURS = 2;
 
-    public function __construct(private CloudBillClient $cloudBill, private MachinePower $power, private ResourceTeardown $teardown) {}
+    public function __construct(private CloudBillClient $cloudBill, private MachinePower $power, private ResourceTeardown $teardown, private BillingAlerts $alerts) {}
 
     /** @param  array<string, mixed>  $directive  CloudBill's enforcement_action */
     public function receive(array $directive): void
@@ -50,7 +50,7 @@ final readonly class Enforcement
             'reason' => is_string($directive['reason_code'] ?? null) ? Str::limit($directive['reason_code'], 60, '') : null,
             'status' => 'received', 'received_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
         if (EnforcementDirective::query()->whereKey($id)->whereIn('status', ['received', 'failed'])->update(['status' => 'acting', 'updated_at' => now()]) === 1) {
-            $this->act(EnforcementDirective::query()->findOrFail($id), $profile, (string) ($directive['scope'] ?? ''));
+            $this->act(EnforcementDirective::query()->findOrFail($id), $profile, (string) ($directive['scope'] ?? ''), $directive);
         }
     }
 
@@ -137,7 +137,8 @@ final readonly class Enforcement
         }
     }
 
-    private function act(EnforcementDirective $row, ?BillingProfile $profile, string $scope): void
+    /** @param  array<string, mixed>  $directive  CloudBill's enforcement_action, for the members' notice */
+    private function act(EnforcementDirective $row, ?BillingProfile $profile, string $scope, array $directive): void
     {
         if ($profile === null || $scope !== 'billing_account' || ! in_array($row->action, self::ACTIONS, true)) {
             $this->report($row, 'rejected', $profile === null ? 'No organization in the portal has this billing account.'
@@ -160,6 +161,8 @@ final readonly class Enforcement
             $profile->save();
             AccountStatus::forget((string) $profile->cloudbill_billing_account_id);
             $row->forceFill(['acted_at' => now()])->save();
+            // Told when carried out (by webhook or the catch-up alike), once: never from a late or repeated webhook.
+            $this->alerts->handle('enforcement.action_requested', $directive);
             $this->settle($row);
         } catch (Throwable $exception) {
             report($exception);

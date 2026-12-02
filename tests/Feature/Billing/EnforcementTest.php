@@ -118,6 +118,8 @@ it('restricts creating and starting until CloudBill lifts it, and reports each r
 
     app(Enforcement::class)->receive(($this->directive)('lift_restriction'));
     expect(profile()->restricted_at)->toBeNull()->and(profile()->enforcement_reason)->toBeNull();
+    // Carried out without any webhook (the catch-up path): the members are told all the same.
+    expect($this->owner->notifications()->get()->map(fn ($n) => $n->data['title'])->all())->toContain('Your account is restricted', 'Your account is no longer restricted');
     $this->postJson("/api/v1/organizations/{$this->org}/virtual-machines", [])->assertStatus(422);   // past the gate: only the empty order is refused
 });
 
@@ -165,7 +167,7 @@ it('acts once, whether the request comes by webhook, again by webhook, or from t
     $this->artisan('platform:billing:enforcement')->assertSuccessful();
 
     expect($this->acks)->toBe([[$restrict['id'], 'accepted', null], [$restrict['id'], 'completed', null]])
-        ->and($this->owner->notifications()->get()->map(fn ($n) => $n->data['title'])->all())->toContain('Your account is restricted');
+        ->and($this->owner->notifications()->get()->map(fn ($n) => $n->data['title'])->all())->toBe(['Your account is restricted']);   // once
 });
 
 it('rejects requests for an unknown account or a single resource, and ignores cancelled ones', function (): void {
