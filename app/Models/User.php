@@ -11,12 +11,14 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
+use Modules\Notifications\Domain\InboxNotification;
 
 /**
  * A person who signs in to the portal. Emails are stored lower-cased; two-step sign-in (TOTP) and passkeys come from
@@ -52,5 +54,16 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'two_factor_confirmed_at' => 'immutable_datetime',
             'password' => 'hashed',
         ];
+    }
+
+    /**
+     * The inbox, newest first; written to the microsecond (InboxNotification) so entries of the same second keep
+     * their order.
+     *
+     * @return MorphMany<InboxNotification, $this>
+     */
+    public function notifications(): MorphMany
+    {
+        return $this->morphMany(InboxNotification::class, 'notifiable')->latest();
     }
 }

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
+use Modules\Notifications\Domain\InboxNotification;
 use Modules\Notifications\Http\Requests\InboxRequest;
 use Modules\Organizations\Domain\Member;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -48,7 +49,7 @@ final class InboxController
         return new JsonResponse(['data' => ['marked' => $count]]);
     }
 
-    /** @return Builder<DatabaseNotification> */
+    /** @return Builder<InboxNotification> */
     private function inbox(InboxRequest $request): Builder
     {
         $user = self::user($request);
@@ -58,7 +59,7 @@ final class InboxController
             $organization = null;
         }
 
-        return DatabaseNotification::query()->whereMorphedTo('notifiable', $user)->latest()
+        return InboxNotification::query()->whereMorphedTo('notifiable', $user)->latest()
             ->where(fn (Builder $q) => $q->whereNull('data->organization_id')->when(is_string($organization), fn (Builder $q) => $q->orWhere('data->organization_id', $organization)));
     }
 

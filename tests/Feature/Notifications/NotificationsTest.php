@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Modules\Billing\Domain\BillingProfile;
@@ -128,4 +130,16 @@ it('tells a member their role changed, and the admins someone joined', function 
     $this->patchJson("/api/v1/organizations/{$this->org}/members/{$memberId}", ['role' => 'billing'])->assertOk();
     Notification::assertSentTo($member, PortalMessage::class, fn (PortalMessage $n) => $n->category === Category::Team && str_contains($n->body, 'Billing'));
     Notification::assertNotSentTo($this->owner, PortalMessage::class);
+});
+
+it('keeps notices of the same second newest first (stored to the microsecond)', function (): void {
+    $notifier = app(Notifier::class);
+    foreach (['first', 'second', 'third'] as $i => $title) {
+        CarbonImmutable::setTestNow('2026-12-02 10:00:00.'.str_pad((string) (($i + 1) * 100000), 6, '0', STR_PAD_LEFT));
+        $notifier->toUser($this->owner, notice(Category::Billing, $title, $this->org));
+    }
+    CarbonImmutable::setTestNow();
+
+    expect(array_column($this->getJson("/api/v1/me/notifications?organization_id={$this->org}")->json('data'), 'title'))->toBe(['third', 'second', 'first'])
+        ->and(DB::table('notifications')->max('created_at'))->toContain('10:00:00.3');
 });
