@@ -82,7 +82,7 @@ final readonly class CustomerCatalog
             if ($needs === false || ($needs !== null && array_filter($needs['prices']) === [])) {
                 continue;   // its licence is not offered or not priced: it can't be billed
             }
-            $grouped[$image->name] ??= ['name' => $image->name, 'os_family' => $image->os_family, 'min_disk_gb' => $image->min_disk_gb, 'licence' => $needs, 'regions' => []];
+            $grouped[$image->name] ??= ['name' => $image->name, 'os_family' => $image->os_family, 'min_disk_gb' => $image->min_disk_gb, 'licence' => $needs, 'access' => $image->access(), 'regions' => []];
             $grouped[$image->name]['regions'][] = ['region_id' => $image->region_id, 'image_id' => $image->id];
         }
 

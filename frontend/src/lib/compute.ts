@@ -2,6 +2,20 @@ import { api } from '@/lib/api'
 import type { Money } from '@/lib/onboarding'
 
 /** A CloudBill price for one unit, plus CloudBill's monthly figure (730 hours for hourly prices). Excludes tax. */
+/** How one signs in to machines from an image: its template's settings (staff's, else its OS family's defaults). */
+export interface ImageAccess {
+  protocol: 'ssh' | 'rdp'
+  port: number
+  username: string
+  /** A password is set at creation and shown once. */
+  password: boolean
+  password_reset: boolean
+  /** An SSH key can be given (the cloud's key pair or the startup script). */
+  ssh_key: boolean
+  startup_script: boolean
+  os_version: string | null
+}
+
 export interface Price { unit: string; amount: Money; monthly: Money | null; excludes_tax: boolean }
 
 export type BillingCycle = 'hourly' | 'monthly' | 'annual'
@@ -19,7 +33,7 @@ export interface Catalog {
   billing_cycles: { code: BillingCycle; label: string; unit: string }[]
   regions: { id: string; code: string; name: string; location: string | null; country_code: string | null }[]
   /** `per`: the price is per machine, or per vCPU (billed × the machine's vCPUs). Prices per cycle of the machine. */
-  images: { name: string; os_family: string; min_disk_gb: number; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
+  images: { name: string; os_family: string; min_disk_gb: number; access: ImageAccess; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
   /** `paid_monthly`: CloudBill's rules for paying its yearly price monthly (null: not offered). */
   sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; prices: CyclePrices; price: Price; paid_monthly: PaidMonthlyRules | null }[]
   extras: { code: string; name: string; description: string | null; per: 'machine' | 'vcpu'; prices: CyclePrices }[]
@@ -71,7 +85,7 @@ export interface Machine {
   pending_operation: string | null
   failure_message: string | null
   region: { id: string; code: string; name: string; location: string | null; country_code: string | null }
-  image: { id: string; name: string; os_family: string; icon_url: string | null }
+  image: { id: string; name: string; os_family: string; icon_url: string | null; access: ImageAccess }
   size: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number }
   network: { id: string; name: string; cidr: string } | null
   billing_cycle: BillingCycle

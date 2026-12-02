@@ -240,6 +240,9 @@ const when = dateTimeShort
 const actionLabel: Record<string, string> = { create: 'Create', start: 'Start', stop: 'Stop', reboot: 'Reboot', destroy: 'Destroy', billing: 'Billing change', resize: 'Resize', reset_password: 'Password reset' }
 const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded: 'finished', failed: 'failed' }
 const { blocked } = useAccountStatus()   // restricted or suspended: resizing is refused
+// Sign-in details from the image's template: user, port (only shown when not the usual one).
+const sshCommand = computed(() => machine.value ? `ssh ${machine.value.image.access.port === 22 ? '' : `-p ${machine.value.image.access.port} `}${machine.value.image.access.username}@${machine.value.public_ip}` : '')
+const rdpAddress = computed(() => machine.value ? `${machine.value.public_ip}${machine.value.image.access.port === 3389 ? '' : `:${machine.value.image.access.port}`}` : '')
 </script>
 
 <template>
@@ -265,7 +268,7 @@ const { blocked } = useAccountStatus()   // restricted or suspended: resizing is
       </div>
 
       <section v-if="initialPassword" class="flex flex-col gap-3 rounded-[22px] border border-warning bg-card p-6">
-        <SectionHeader title="Administrator password" hint="Shown this once. We don't keep it, so copy it somewhere safe now." />
+        <SectionHeader :title="`Password for ${machine.image.access.username}`" hint="Shown this once. We don't keep it, so copy it somewhere safe now." />
         <div class="flex flex-wrap items-center gap-3 rounded-xl bg-muted p-3">
           <KeyRound class="size-5 text-primary" aria-hidden="true" />
           <code class="font-mono text-lg tracking-wide">{{ initialPassword }}</code>
@@ -295,8 +298,11 @@ const { blocked } = useAccountStatus()   // restricted or suspended: resizing is
             <section v-if="!['destroyed', 'failed'].includes(machine.status)" aria-labelledby="connect" class="flex flex-col gap-3">
               <h2 id="connect" class="text-[12px] font-bold tracking-wider text-muted-foreground uppercase">Connect</h2>
               <dl class="flex flex-col gap-3">
-                <div v-if="machine.public_ip && machine.ssh_key_name"><dt class="text-[12px] text-muted-foreground">SSH, with your key {{ machine.ssh_key_name }}</dt>
-                  <dd class="flex items-center gap-2"><code class="min-w-0 truncate font-mono font-medium">ssh root@{{ machine.public_ip }}</code><CopyButton :text="`ssh root@${machine.public_ip}`" label="Copy SSH command" @copy="copy" /></dd></div>
+                <div v-if="machine.public_ip && machine.image.access.protocol === 'ssh' && (machine.ssh_key_name || machine.image.access.password)">
+                  <dt class="text-[12px] text-muted-foreground">SSH, {{ machine.ssh_key_name ? `with your key ${machine.ssh_key_name}` : 'with the password' }}</dt>
+                  <dd class="flex items-center gap-2"><code class="min-w-0 truncate font-mono font-medium">{{ sshCommand }}</code><CopyButton :text="sshCommand" label="Copy SSH command" @copy="copy" /></dd></div>
+                <div v-if="machine.public_ip && machine.image.access.protocol === 'rdp'"><dt class="text-[12px] text-muted-foreground">Remote Desktop, as {{ machine.image.access.username }}</dt>
+                  <dd class="flex items-center gap-2"><code class="min-w-0 truncate font-mono font-medium">{{ rdpAddress }}</code><CopyButton :text="rdpAddress" label="Copy address" @copy="copy" /></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Public IPv4</dt>
                   <dd class="flex items-center gap-2"><span class="font-mono font-medium" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</span><CopyButton v-if="machine.public_ip" :text="machine.public_ip" label="Copy public IP" @copy="copy" /></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Private IP</dt><dd class="font-mono font-medium">{{ machine.private_ip ?? '—' }}</dd></div>

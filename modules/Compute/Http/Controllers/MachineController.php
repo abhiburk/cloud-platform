@@ -70,7 +70,7 @@ final readonly class MachineController
             fn (): array => $this->machines->create($organization, $this->user($request), [...$request->machine(), 'project_id' => $this->project($request, $organization)]));
         $machine->load(['region', 'image', 'size']);
 
-        // A Windows machine's Administrator password: in this answer only, never stored or shown again.
+        // The password, for templates that set one (Windows by default): in this answer only, never stored or shown again.
         return new JsonResponse(['data' => [...MachineJson::of($machine, $this->priced($organization, [$machine])[$machine->id] ?? null, events: true), 'initial_password' => $password, 'coupon' => $coupon]], 201);
     }
 

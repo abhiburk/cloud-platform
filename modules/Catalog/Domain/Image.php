@@ -25,6 +25,14 @@ use Illuminate\Support\Facades\Storage;
  * @property int $sort
  * @property string|null $licence_extra_id
  * @property CarbonImmutable|null $missing_at
+ * @property string|null $login_protocol ssh | rdp; null: by OS family (loginProtocol())
+ * @property int|null $login_port
+ * @property string|null $default_username
+ * @property bool|null $password_enabled a password is set at creation and shown once
+ * @property bool|null $password_reset the password can be reset later
+ * @property string|null $ssh_key_method provider (the cloud's key pair) | user_data (the startup script) | none
+ * @property bool|null $user_data_supported runs a startup script on first boot (cloud-init / cloudbase-init)
+ * @property string|null $os_version
  * @property-read Region $region
  */
 class Image extends Model
@@ -38,7 +46,59 @@ class Image extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['is_enabled' => 'boolean', 'min_disk_gb' => 'integer', 'missing_at' => 'immutable_datetime'];
+        return ['is_enabled' => 'boolean', 'min_disk_gb' => 'integer', 'missing_at' => 'immutable_datetime', 'login_port' => 'integer', 'password_enabled' => 'boolean',
+            'password_reset' => 'boolean', 'user_data_supported' => 'boolean'];
+    }
+
+    // What the template supports: staff's setting, else the default for its OS family (Windows: RDP and a password; others: SSH keys).
+
+    public function windows(): bool
+    {
+        return $this->os_family === 'windows';
+    }
+
+    /** @return 'ssh'|'rdp' */
+    public function loginProtocol(): string
+    {
+        return $this->login_protocol === 'rdp' || ($this->login_protocol === null && $this->windows()) ? 'rdp' : 'ssh';
+    }
+
+    public function loginPort(): int
+    {
+        return $this->login_port ?? ($this->loginProtocol() === 'rdp' ? 3389 : 22);
+    }
+
+    public function defaultUsername(): string
+    {
+        return $this->default_username ?? ($this->windows() ? 'Administrator' : 'root');
+    }
+
+    public function passwordEnabled(): bool
+    {
+        return $this->password_enabled ?? $this->windows();
+    }
+
+    public function passwordReset(): bool
+    {
+        return $this->password_reset ?? $this->passwordEnabled();
+    }
+
+    /** @return 'provider'|'user_data'|'none' */
+    public function sshKeyMethod(): string
+    {
+        return in_array($this->ssh_key_method, ['provider', 'user_data', 'none'], true) ? $this->ssh_key_method : ($this->windows() ? 'none' : 'provider');
+    }
+
+    public function userDataSupported(): bool
+    {
+        return $this->user_data_supported ?? true;
+    }
+
+    /** @return array{protocol: 'ssh'|'rdp', port: int, username: string, password: bool, password_reset: bool, ssh_key: bool, startup_script: bool, os_version: string|null} for customers */
+    public function access(): array
+    {
+        return ['protocol' => $this->loginProtocol(), 'port' => $this->loginPort(), 'username' => $this->defaultUsername(), 'password' => $this->passwordEnabled(),
+            'password_reset' => $this->passwordReset(), 'ssh_key' => $this->sshKeyMethod() !== 'none', 'startup_script' => $this->userDataSupported(), 'os_version' => $this->os_version];
     }
 
     /** @return BelongsTo<Region, $this> */

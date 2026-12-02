@@ -22,7 +22,7 @@ final class MachineJson
             'object' => 'machine', 'id' => $m->id, 'name' => $m->name, 'status' => $m->status->value, 'busy' => $m->status->isBusy(),
             'pending_operation' => $m->pending_operation, 'failure_message' => $m->failure_message,
             'region' => ['id' => $m->region->id, 'code' => $m->region->code, 'name' => $m->region->name, 'location' => $m->region->location, 'country_code' => $m->region->country_code],
-            'image' => ['id' => $m->image->id, 'name' => $m->image->name, 'os_family' => $m->image->os_family, 'icon_url' => $m->image->iconUrl()],
+            'image' => ['id' => $m->image->id, 'name' => $m->image->name, 'os_family' => $m->image->os_family, 'icon_url' => $m->image->iconUrl(), 'access' => $m->image->access()],
             'size' => ['id' => $m->size->id, 'code' => $m->size->code, 'name' => $m->size->name, 'cpu' => $m->size->cpu, 'memory_mb' => $m->size->memory_mb, 'disk_gb' => $m->size->disk_gb],
             // The boot disk: chosen with the machine (billed as a volume), or included in an older size.
             'boot_disk_gb' => $m->boot_disk_gb ?? $m->size->disk_gb, 'boot_disk_separate' => $m->boot_disk_gb !== null,

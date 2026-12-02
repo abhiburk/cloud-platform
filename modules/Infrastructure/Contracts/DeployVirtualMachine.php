@@ -18,5 +18,7 @@ final readonly class DeployVirtualMachine
         public ?string $networkId = null,
         /** The boot disk's size (CloudStack `rootdisksize`), for compute offerings without a disk; at least the template's minimum. */
         public ?int $rootDiskGb = null,
+        /** Run once on first boot (cloud-init / cloudbase-init): plain text; drivers encode it as their API wants (CloudStack: base64 `userdata`). */
+        #[\SensitiveParameter] public ?string $userData = null,
     ) {}
 }

@@ -73,6 +73,10 @@ final readonly class SimulatedCloudStack implements CloudProvider
             if ($rootGb !== null && $rootGb < (int) $template->min_disk_gb) {
                 throw new ProviderError("The boot disk must be at least {$template->min_disk_gb} GB for this template.");
             }
+            // CloudStack takes user data base64-encoded, at most 32 KB of it.
+            if ($request->userData !== null && strlen(base64_encode($request->userData)) > 32768) {
+                throw new ProviderError('The startup script is too large (at most 32 KB once encoded).');
+            }
             $privateIp = $this->nextPrivateIp();
             if ($request->networkId !== null) {
                 $network = $this->db->table('sim_networks')->where('id', $request->networkId)->lockForUpdate()->first();
@@ -88,7 +92,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
             $id = (string) Str::uuid7();
             $this->db->table('sim_virtual_machines')->insert([
                 'id' => $id, 'name' => $request->name, 'state' => 'Starting', 'zone_id' => $request->zoneId, 'template_id' => $request->templateId,
-                'compute_offering_id' => $request->computeOfferingId, 'ssh_public_key' => $request->sshPublicKey, 'network_id' => $request->networkId,
+                'compute_offering_id' => $request->computeOfferingId, 'ssh_public_key' => $request->sshPublicKey, 'network_id' => $request->networkId, 'user_data' => $request->userData,
                 'public_ip' => $request->publicIp ? $this->freePublicIp($request->zoneId) : null, 'private_ip' => $privateIp,
                 'created_at' => $this->now(), 'updated_at' => $this->now(),
             ]);

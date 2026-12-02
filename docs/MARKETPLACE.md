@@ -23,6 +23,24 @@ An **app**:
 Scripts are staff-written and run as root on customers' machines, so only staff with the admin's catalogue
 permission can edit them. Every change is kept (a version per save) and each machine records the version it got.
 
+## 1a. Template settings (on every catalogue image, built first)
+
+What each template supports, set by staff in admin → Images → Template. Empty fields fall back to the defaults for its
+OS family, so existing images behave as before:
+
+| Setting | Default | Used for |
+|---|---|---|
+| OS version | — | Shown to customers |
+| Default username | root / Administrator | Sign-in details, the SSH key's user, password notices |
+| Sign in with, port | SSH 22 / RDP 3389 | The machine's Connect panel (`ssh -p …`, the RDP address) |
+| Password set at creation | no / yes (Windows) | A password is generated, shown once and never kept; no SSH key is then asked for |
+| Password can be reset | as above | The machine's "Reset password" action |
+| SSH key | the cloud's key pair / not supported (Windows) | Key pair (CloudStack "SSH key enabled"), **through the startup script** (cloud-init `users` entry), or none |
+| Runs a startup script | yes | Needed for apps and for keys through the script |
+
+The startup script is built by `Compute\Application\UserData`. One part is sent as it is; several parts (the key, an
+app's script) become a MIME multipart document, which both cloud-init and cloudbase-init read part by part.
+
 ## 2. What customers see
 
 - **Marketplace** in the menu: categories, search, app cards (logo, one line, requirements).

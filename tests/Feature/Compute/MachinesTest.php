@@ -18,6 +18,7 @@ use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Compute\Application\UserData;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
@@ -682,6 +683,7 @@ it('keeps projects to the organization and their changes to the right roles', fu
 });
 
 it('reads running machines\' metrics every few minutes, works out rates, charts them per range and keeps 30 days', function (): void {
+    $this->travelTo(now()->startOfDay()->addHour());   // well inside a 6-hour bucket, whatever the time the tests run at
     $id = runningMachine();
     $metrics = fn (string $range = '1h') => $this->getJson("{$this->base}/virtual-machines/{$id}/metrics?range={$range}")->assertOk()->json('data');
 
@@ -1144,4 +1146,38 @@ it('limits snapshots by count and by GB', function (): void {
     $this->postJson("{$this->base}/snapshots", ['volume_id' => $volume, 'name' => 'one'])->assertCreated();
     $this->postJson("{$this->base}/snapshots", ['volume_id' => $volume, 'name' => 'two'])->assertUnprocessable()
         ->assertJsonValidationErrors(['name' => "This would use 100 of your organization's 60 GB of snapshots."]);
+});
+
+it('follows the template: the SSH key by startup script, or a password set and resettable, and the right sign-in', function (): void {
+    $image = Image::query()->where('region_id', Region::query()->where('code', 'in-mum-1')->value('id'))->where('name', 'Ubuntu 24.04 LTS')->sole();
+    $image->forceFill(['ssh_key_method' => 'user_data', 'default_username' => 'ubuntu', 'login_port' => 2222])->save();
+
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'by-script', 'public_ipv4' => false]))->assertCreated()
+        ->assertJsonPath('data.image.access', ['protocol' => 'ssh', 'port' => 2222, 'username' => 'ubuntu', 'password' => false, 'password_reset' => false, 'ssh_key' => true,
+            'startup_script' => true, 'os_version' => null])->json('data.id');
+    $vm = DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($id)->provider_vm_id)->first();
+    expect($vm->ssh_public_key)->toBeNull()                       // not the cloud's key pair…
+        ->and($vm->user_data)->toStartWith("#cloud-config\nusers:\n  - default\n  - name: \"ubuntu\"")->toContain(ED25519);   // …the startup script
+
+    // A Linux template set to sign in with a password: no key needed, one shown once, and it can be reset.
+    $image->forceFill(['ssh_key_method' => 'none', 'password_enabled' => true])->save();
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'with-key', 'public_ipv4' => false]))->assertUnprocessable()
+        ->assertJsonValidationErrors(['ssh_key_id' => 'signs in with a password']);
+    $made = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'by-password', 'public_ipv4' => false, 'ssh_key_id' => null]))->assertCreated();
+    expect($made->json('data.initial_password'))->toBeString()->toHaveLength(20);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$made->json('data.id')}");
+    $this->postJson("{$this->base}/virtual-machines/{$made->json('data.id')}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$made->json('data.id')}");
+    $this->postJson("{$this->base}/virtual-machines/{$made->json('data.id')}/reset-password")->assertOk();
+});
+
+it('combines startup parts into one multipart document when there are several', function (): void {
+    expect(UserData::combine([null, '']))->toBeNull()
+        ->and(UserData::combine(["#!/bin/sh\necho hi"]))->toBe("#!/bin/sh\necho hi");
+    $both = UserData::combine([UserData::sshKey('root', ED25519), "#!/bin/bash\ncurl -o latest -L https://example.test/install.sh"]);
+    expect($both)->toStartWith('Content-Type: multipart/mixed; boundary=')
+        ->toContain('Content-Type: text/cloud-config; charset="utf-8"')->toContain('Content-Type: text/x-shellscript; charset="utf-8"')
+        ->toContain('disable_root: false')->toContain(ED25519)->toEndWith("--\n");
 });

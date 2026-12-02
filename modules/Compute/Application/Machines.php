@@ -93,9 +93,12 @@ final readonly class Machines
         $key = $input['ssh_key_id'] === null ? null : (SshKey::query()->where('organization_id', $organization->id)
             ->where(fn ($q) => $q->whereNull('project_id')->orWhere('project_id', $input['project_id']))->find($input['ssh_key_id'])
             ?? throw ValidationException::withMessages(['ssh_key_id' => 'Choose one of the SSH keys of this project or the whole organization.']));
-        $windows = $image->os_family === 'windows';
-        if ($key === null && ! $windows) {
-            throw ValidationException::withMessages(['ssh_key_id' => 'Choose an SSH key: it is how you sign in to a Linux machine.']);
+        // How one signs in is the template's (staff's settings, else its OS family's): a password set now, or an SSH key.
+        if ($key === null && ! $image->passwordEnabled()) {
+            throw ValidationException::withMessages(['ssh_key_id' => "Choose an SSH key: it is how you sign in as {$image->defaultUsername()}."]);
+        }
+        if ($key !== null && $image->sshKeyMethod() === 'none') {
+            throw ValidationException::withMessages(['ssh_key_id' => 'This image signs in with a password, not an SSH key.']);
         }
         // A network this machine will implement (new, or never used) starts billing with it: part of the order.
         $networkPrice = $network === null ? $this->networks->defaultPrice($organization, $region, $cycle, $input['project_id'])
@@ -130,10 +133,13 @@ final readonly class Machines
             return $machine;
         });
 
-        $password = $windows ? Str::password(20, symbols: false) : null;
+        $password = $image->passwordEnabled() ? Str::password(20, symbols: false) : null;
+        // The key goes as the cloud's key pair, or in the startup script for templates that take it that way.
+        $byScript = $key !== null && $image->sshKeyMethod() === 'user_data';
+        $userData = UserData::combine([$byScript ? UserData::sshKey($image->defaultUsername(), $key->public_key) : null]);
         try {
             $job = $this->provider->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $image->provider_template_id,
-                $size->provider_offering_id, $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb));
+                $size->provider_offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData));
             $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
             $machine->forceFill(['status' => MachineStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
@@ -327,14 +333,14 @@ final readonly class Machines
 
     /** start | stop | reboot | destroy, from the states that allow it. */
     /**
-     * Sets a new Administrator password on a stopped Windows machine; it applies when the machine next starts. Returns
-     * the password, shown once and never stored (as at create).
+     * Sets a new password for the default user on a stopped machine whose template supports it; it applies when the
+     * machine next starts. Returns the password, shown once and never stored (as at create).
      */
     public function resetPassword(Machine $machine, User $user): string
     {
         $machine = $this->refresh($machine)->loadMissing('image');
-        if ($machine->image->os_family !== 'windows') {
-            throw new ConflictHttpException('Only Windows machines have a password; Linux machines use SSH keys.');
+        if (! $machine->image->passwordReset()) {
+            throw new ConflictHttpException('This machine\'s image can\'t reset its password; sign in with your SSH key.');
         }
         if ($machine->status !== MachineStatus::Stopped || $machine->pending_operation !== null || $machine->provider_vm_id === null) {
             throw new ConflictHttpException('Stop the machine first: the new password applies when it next starts.');

@@ -66,7 +66,9 @@ const region = computed(() => catalog.value?.regions.find((r) => r.id === form.v
 const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image))
 const size = computed(() => catalog.value?.sizes.find((s) => s.id === form.value.size))
 const ipv4 = computed(() => catalog.value?.extras.find((e) => e.code === 'public_ipv4'))
-const windows = computed(() => image.value?.os_family === 'windows')
+// How one signs in: a password set now and shown once, or an SSH key (the template's settings).
+const passwordLogin = computed(() => image.value?.access.password === true)
+const loginUser = computed(() => image.value?.access.username ?? 'root')
 const regionImageId = computed(() => image.value?.regions.find((r) => r.region_id === form.value.region)?.image_id)
 /** The billing options of the chosen size (CloudBill has a price for each). */
 const cycles = computed(() => (catalog.value?.billing_cycles ?? []).filter((c) => size.value?.prices[c.code]))
@@ -134,7 +136,7 @@ async function create(): Promise<void> {
   try {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
-      ssh_key_id: windows.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
+      ssh_key_id: passwordLogin.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
       network_id: form.value.network || null, project_id: projectId.value || null, ...diskOrder.value, coupon: coupon.value || undefined,
     })
     if (machine.coupon && !machine.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: machine.coupon.message })
@@ -287,8 +289,8 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
             </span>
             <Switch v-model="form.ipv4" aria-label="Public IPv4 address" />
           </label>
-          <p v-if="windows" class="rounded-2xl bg-muted p-4 text-sm">You sign in to Windows as Administrator. We show the password <strong>once</strong>, right after you create the machine, so keep it somewhere safe.</p>
-          <FormField v-else id="ssh-key" label="SSH key" :error="errors.ssh_key_id" hint="You sign in as root with this key. No password is set.">
+          <p v-if="passwordLogin" class="rounded-2xl bg-muted p-4 text-sm">You sign in as {{ loginUser }}<template v-if="image?.access.protocol === 'rdp'"> with Remote Desktop</template>. We show the password <strong>once</strong>, right after you create the machine, so keep it somewhere safe.</p>
+          <FormField v-else id="ssh-key" label="SSH key" :error="errors.ssh_key_id" :hint="`You sign in as ${loginUser} with this key. No password is set.`">
             <div class="flex flex-wrap gap-2">
               <Select v-model="form.key">
                 <SelectTrigger id="ssh-key" class="h-10 min-w-64 flex-1" :aria-invalid="!!errors.ssh_key_id"><SelectValue placeholder="Add a key first" /></SelectTrigger>

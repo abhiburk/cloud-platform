@@ -60,8 +60,8 @@ const confirmText = computed(() => confirming.value === 'stop'
   ? { title: `Stop ${props.machine.name}?`, description: 'The machine shuts down: anything running on it stops and unsaved work is lost. It is still charged while stopped (its disk and address stay reserved); start it again any time.', label: 'Stop machine' }
   : { title: `Reboot ${props.machine.name}?`, description: 'The machine restarts: anything running on it is interrupted for a minute or two. Nothing is deleted and billing does not change.', label: 'Reboot machine' })
 
-// Windows: a new Administrator password, set while stopped and shown once (we never keep it).
-const windows = computed(() => props.machine.image.os_family === 'windows')
+// Templates that support it: a new password for the default user, set while stopped and shown once (we never keep it).
+const canResetPassword = computed(() => props.machine.image.access.password_reset)
 const resetOpen = ref(false)
 const newPassword = ref<string | null>(null)
 async function resetPassword(): Promise<void> {
@@ -126,7 +126,7 @@ async function destroy(): Promise<void> {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" class="w-56">
           <slot name="more" />
-          <DropdownMenuItem v-if="windows && can.destroy" :disabled="!can.start" @select="resetOpen = true">
+          <DropdownMenuItem v-if="canResetPassword && can.destroy" :disabled="!can.start" @select="resetOpen = true">
             <KeyRound class="size-4" aria-hidden="true" /><span>Reset password…<span v-if="!can.start" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
           </DropdownMenuItem>
           <template v-if="can.destroy">
@@ -152,11 +152,11 @@ async function destroy(): Promise<void> {
     </DropdownMenu>
 
     <ConfirmDialog v-model:open="resetOpen" :title="`Reset the password of ${machine.name}?`" confirm="Reset password" :destructive="false"
-      description="We set a new Administrator password and show it to you once. The old one stops working when the machine next starts." @confirmed="resetPassword" />
+      :description="`We set a new password for ${machine.image.access.username} and show it to you once. The old one stops working when the machine next starts.`" @confirmed="resetPassword" />
     <Dialog :open="newPassword !== null" @update:open="(o) => { if (!o) newPassword = null }">
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>New Administrator password</DialogTitle>
+          <DialogTitle>New password for {{ machine.image.access.username }}</DialogTitle>
           <DialogDescription>Shown this once. We don't keep it, so copy it somewhere safe now. It works once you start the machine.</DialogDescription>
         </DialogHeader>
         <code class="rounded-xl bg-muted px-4 py-3 font-mono text-lg tracking-wide break-all">{{ newPassword }}</code>
