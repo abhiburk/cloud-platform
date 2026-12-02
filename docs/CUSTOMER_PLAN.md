@@ -253,8 +253,9 @@ wallet balance are a matching pair (same height, border and corners).
   is told. API: `GET /me/deletion` (what blocks it), `DELETE /me`.
 - **Portal**: Organization → **Settings** (`/organization/settings/<tab>`: General — the name; Close organization) and
   Account settings → **Delete account**.
-- Not yet: an email link to cancel closing (the owner cancels in the portal), and statements for closed organizations
-  (support provides invoices).
+- The owner's "will close" email has a **Cancel closing** button: a signed link (path only), valid until the closing
+  date, that cancels and opens Organization settings (the inbox item opens settings, never the link). Not yet:
+  statements for closed organizations (support provides invoices).
 
 **Phones (2026-12-02):** every page is checked at 390 px and 360 px wide: nothing may stick out past the screen or make
 the page scroll sideways (wide tables scroll inside their own box, or become stacked lists on phones, as Team does).

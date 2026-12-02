@@ -6,6 +6,7 @@ namespace Modules\Billing\Http\Controllers;
 
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\OrganizationClosure;
@@ -43,6 +44,20 @@ final readonly class OrganizationClosureController
         $this->closure->cancel($organization, $this->owner($request, $organization));
 
         return $this->answer($organization->refresh());
+    }
+
+    /**
+     * From the link in the owner's email (signed; valid until the closing date): cancels closing for the owner who asked,
+     * whoever opens it, then opens the organization's settings. A link for a closing already cancelled or done changes nothing.
+     */
+    public function cancelFromEmail(Organization $organization): RedirectResponse
+    {
+        $owner = $organization->close_requested_by === null ? null : User::query()->find($organization->close_requested_by);
+        if ($owner !== null && $organization->isClosing()) {
+            $this->closure->cancel($organization, $owner);
+        }
+
+        return redirect('/organization/settings/close?'.http_build_query(['closing' => $organization->refresh()->isClosing() ? 'still' : 'cancelled']));
     }
 
     private function answer(Organization $organization): JsonResponse

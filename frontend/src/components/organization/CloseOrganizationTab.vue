@@ -2,6 +2,7 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { CircleCheck, CircleX } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import FormField from '@/components/forms/FormField.vue'
@@ -60,11 +61,15 @@ const checks = computed(() => closure.value ? [
   { ok: closure.value.resources === 0, text: closure.value.resources === 0 ? 'No machines, volumes or networks left' : `${closure.value.resources} ${closure.value.resources === 1 ? 'resource' : 'resources'} left: destroy or delete them` },
   { ok: !closure.value.due?.count, text: closure.value.due?.count ? `${formatMoney(closure.value.due.amount.amount, closure.value.due.amount.currency)} due: pay it first` : 'Nothing due' },
 ] : [])
+// Arrived from the "Cancel closing" button in the owner's email.
+const route = useRoute()
+const fromEmail = computed(() => route.query.closing as string | undefined)
 </script>
 
 <template>
   <section class="flex flex-col gap-5 rounded-[22px] border border-destructive/30 bg-card p-6">
     <SectionHeader title="Close organization" :hint="`Everyone loses access to ${org.name}. Invoices stay available from support for as long as the law requires.`" />
+    <Alert v-if="fromEmail === 'cancelled'"><AlertDescription>Closing was cancelled: {{ org.name }} stays open, and everyone keeps their access.</AlertDescription></Alert>
     <Alert v-if="!auth.can('organization.transfer')"><AlertDescription>Only the owner can close the organization.</AlertDescription></Alert>
     <p v-else-if="error" class="text-sm text-destructive">{{ errorMessage(error) }}</p>
     <Skeleton v-else-if="!closure" class="h-40 rounded-2xl" />

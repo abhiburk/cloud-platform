@@ -134,3 +134,26 @@ it('lets people delete their account unless they own an open organization', func
     $this->flushSession();
     $this->postJson('/auth/login', ['email' => $old, 'password' => 'password'])->assertUnprocessable();   // the old address no longer signs in
 });
+
+it('emails the owner a one-click link that cancels closing, only signed and only until the closing date', function (): void {
+    Notification::fake();
+    $this->postJson($this->closure, ['confirm_name' => 'Globex'])->assertOk();
+    $link = null;
+    Notification::assertSentTo($this->owner, PortalMessage::class, function (PortalMessage $n) use (&$link): bool {
+        $link = $n->emailAction[1] ?? null;
+
+        return $n->emailAction !== null && $n->emailAction[0] === 'Cancel closing' && $n->link === '/organization/settings/close';   // the inbox opens settings
+    });
+    Notification::assertSentTo($this->member, PortalMessage::class, fn (PortalMessage $n) => $n->emailAction === null);
+    expect($link)->toStartWith("/organizations/{$this->org}/closure/cancel?");
+
+    $this->app["auth"]->forgetGuards();   // opened from the email: no session needed
+    $this->get("/organizations/{$this->org}/closure/cancel?expires=9999999999&signature=forged")->assertForbidden();
+    $this->get((string) $link)->assertRedirect('/organization/settings/close?closing=cancelled');
+    expect(Organization::query()->findOrFail($this->org)->isClosing())->toBeFalse();
+
+    // An old link, after closing again: expired at that closing date.
+    $this->actingAs($this->owner)->postJson($this->closure, ['confirm_name' => 'Globex'])->assertOk();
+    $this->travel(8)->days();
+    $this->get((string) $link)->assertForbidden();
+});

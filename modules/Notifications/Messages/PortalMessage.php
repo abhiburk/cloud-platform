@@ -22,6 +22,8 @@ final class PortalMessage extends Notification
      * @param  string|null  $link  a portal path, e.g. /virtual-machines/{id}
      * @param  'info'|'success'|'warning'|'danger'  $level
      * @param  bool  $email  false when someone else already emails it (CloudBill sends invoices and receipts)
+     * @param  array{0: string, 1: string}|null  $emailAction  [label, portal path] of the email's button instead of opening `link`
+     *                                                         (e.g. a one-click signed link that must not sit in the inbox)
      */
     public function __construct(
         public readonly Category $category,
@@ -31,6 +33,7 @@ final class PortalMessage extends Notification
         public readonly string $level = 'info',
         public readonly ?string $organizationId = null,
         public readonly bool $email = true,
+        public readonly ?array $emailAction = null,
     ) {}
 
     /** @return list<string> */
@@ -50,7 +53,9 @@ final class PortalMessage extends Notification
     {
         $portal = rtrim((string) config('app.frontend_url'), '/');
         $mail = (new MailMessage)->subject($this->title)->line($this->body);
-        if ($this->link !== null) {
+        if ($this->emailAction !== null) {
+            $mail->action($this->emailAction[0], $portal.$this->emailAction[1]);
+        } elseif ($this->link !== null) {
             $mail->action('Open in '.Brand::current()->name, $portal.$this->link);
         }
 

@@ -10,7 +10,7 @@ this order, each its own commit.
 | 3 | ✓ Search invoices and payments (server-side) | done: CloudBill `q` |
 | 4 | ✓ Monthly budget alert | done: CloudBill budgets, Costs page card |
 | 5 | ✓ Notices when volumes and networks finish or fail | done: to the creator |
-| 6 | Email link to cancel closing an organization | C5 follow-up |
+| 6 | ✓ Email link to cancel closing an organization | done |
 | 7 | Projects: SSH keys per project, moving resources, project members and roles, per-project limits | C2 follow-up |
 | 8 | Machines: reset the Windows password; volume snapshots | |
 | 9 | Coupons and discounts in the portal: redeem a coupon, see active discounts and promotional credits | CloudBill has them (docs/DISCOUNTS.md); staff create them in CloudBill |
