@@ -56,7 +56,12 @@ return [
         /*
          * Description rendered on the home page of the API documentation (`/docs/api`).
          */
-        'description' => 'Jeev Cloud portal API. The portal authenticates with Sanctum session cookies (sign-in under /auth); customer API tokens come later.',
+        'description' => "The API behind the portal, for your own scripts and tools.\n\n"
+            .'**Authentication:** make an API token in the portal under Organization → Developers and send it as `Authorization: Bearer <token>`. '
+            .'A token works for one organization (`/organizations/{organization}/…`, plus `GET /me`), with the access chosen when it was made '
+            ."(resources and/or billing, read or read and write), and never beyond its owner's role. Members, organization settings and tokens "
+            ."are managed in the portal only. Up to 120 requests a minute per token.\n\n"
+            .'**Errors:** JSON with a `message` (and `errors` per field on 422). 401: missing, wrong or expired token; 403: not allowed; 404: not found or not yours; 429: too many requests (see `Retry-After`).',
     ],
 
     'ui' => [

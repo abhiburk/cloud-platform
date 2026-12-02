@@ -47,8 +47,15 @@ class Member extends Model
         return $this->belongsTo(Organization::class);
     }
 
+    /**
+     * Set when the request came with an API token: its abilities narrow what the role allows.
+     *
+     * @var list<string>|null
+     */
+    public ?array $tokenAbilities = null;
+
     public function can(Permission $permission): bool
     {
-        return $this->role->can($permission);
+        return $this->role->can($permission) && ($this->tokenAbilities === null || TokenAbility::allow($this->tokenAbilities, $permission));
     }
 }

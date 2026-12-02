@@ -1,4 +1,4 @@
-# Customer and account — plan (approved 2026-12-01; C1, C2 and C3 built)
+# Customer and account — plan (approved 2026-12-01; C1–C4 built)
 
 Goal: finish everything a customer and their people need around their account before more infrastructure. Billing
 completion (subscriptions, richer invoice pages, …) follows as its own plan.
@@ -104,7 +104,7 @@ CloudStack projects group resources inside an account, with their own members an
 | C1 Profile ✓ | account number, time zone (+ one date helper), profile photo, mobile, sessions and devices, passkeys |
 | C2 Projects ✓ | projects (default one, icons), switcher, every resource in a project, project page with its resources and spend |
 | C3 Notifications ✓ | C3a preferences, in-portal inbox, the platform's emails by category; C3b billing contacts |
-| C4 API | tokens (abilities, expiry, revoke), Bearer auth on the API, customer API docs, Developers page |
+| C4 API ✓ | tokens (abilities, expiry, revoke), Bearer auth on the API, customer API docs, Developers page |
 | C5 Leaving | delete my account, close organization (resources, dues, CloudBill close, final refund, grace period) |
 
 Then the billing completion plan (subscriptions / fixed terms, invoice page, statements, …).
@@ -218,3 +218,19 @@ set through `PATCH /api/v1/me`, so it follows the user to every device).
 the old paths redirect), laid out like Account settings: Overview (account number, customer type, country, currency,
 how you pay, name on invoices), Name and address, the tax ID (businesses), Billing contacts. The top bar's bell and
 wallet balance are a matching pair (same height, border and corners).
+
+## 16. C4 as built: API tokens and docs (2026-12-02)
+
+- **Tokens** (Sanctum personal access tokens, `cpt_` prefix): each for one organization (`personal_access_tokens.organization_id`),
+  with abilities `resources:read|write`, `billing:read|write` (write includes read) and an expiry (7, 30, 90, 365 days or
+  never). Shown once. `apiResource('api-tokens')` (index, store, destroy) under the organization: everyone sees and revokes
+  their own; owners and admins everyone's. A token can only be given what its owner's role allows.
+- **Enforcement**: `Membership::of` narrows the member's permissions to the token's abilities (`TokenAbility::allow`) and
+  answers 404 for any other organization; `RestrictApiTokens` lets a token reach only `/organizations/{its org}/…` and
+  `GET /me`, never members, invitations, notification settings, the current project or tokens. A role change narrows
+  tokens at once; leaving the organization deletes the member's tokens there. 120 requests a minute per token
+  (`throttle:api-tokens`).
+- **Docs**: `/docs/api` (Scramble) is public, lists customer endpoints only (not CloudBill's webhook), documents Bearer
+  authentication and the error format.
+- **Portal**: Organization → **Developers** (`/developers`): tokens (access, last used, expiry, revoke), New token (name,
+  access per area, expiry; the token shown once), base URL, organization ID and a curl example, link to the API reference.

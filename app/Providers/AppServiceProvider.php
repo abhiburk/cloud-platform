@@ -5,12 +5,21 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Models\Passkey;
+use App\Models\PersonalAccessToken;
+use Dedoc\Scramble\Scramble;
+use Dedoc\Scramble\Support\Generator\OpenApi;
+use Dedoc\Scramble\Support\Generator\SecurityScheme;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passkeys\Passkeys;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -21,8 +30,24 @@ class AppServiceProvider extends ServiceProvider
         Model::shouldBeStrict(! $this->app->isProduction());
         Passkeys::usePasskeyModel(Passkey::class);
 
-        // API docs (/docs/api) everywhere except production.
-        Gate::define('viewApiDocs', fn (?object $user = null): bool => ! $this->app->isProduction());
+        Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+        RateLimiter::for('api-tokens', static function (Request $request): Limit {
+            $token = $request->bearerToken() === null ? null : $request->user('sanctum')?->currentAccessToken();
+
+            return $token instanceof PersonalAccessToken ? Limit::perMinute(120)->by('token:'.$token->id) : Limit::none();
+        });
+
+        // The customer API docs (/docs/api): public, customer endpoints only (not CloudBill's webhook), Bearer tokens.
+        Gate::define('viewApiDocs', static fn (?object $user = null): bool => true);
+        Scramble::configure()
+            ->routes(static fn (Route $route): bool => str_starts_with($route->uri(), 'api/v1/') && $route->getName() !== 'api.v1.webhooks.cloudbill')
+            ->afterOpenApiGenerated(static function (OpenApi $openApi): void {
+                $scheme = SecurityScheme::http('bearer');
+                if ($scheme instanceof SecurityScheme) {
+                    $scheme->setDescription('An API token from Developers in the portal. It works for one organization, with the access chosen when it was made.');
+                    $openApi->secure($scheme);
+                }
+            });
 
         // The reset form lives in the single-page app, not in a Laravel view.
         ResetPassword::createUrlUsing(static fn (CanResetPassword $user, string $token): string => rtrim((string) config('app.frontend_url'), '/')

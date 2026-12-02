@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\RestrictApiTokens;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,6 +18,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // The single-page app on the same domain authenticates with Sanctum's session cookie.
         $middleware->statefulApi();
+        // API tokens: only their organization's resources and billing, at most 120 requests a minute per token.
+        $middleware->api(append: [RestrictApiTokens::class, 'throttle:api-tokens']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

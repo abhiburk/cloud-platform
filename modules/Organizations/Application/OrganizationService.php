@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Organizations\Application;
 
+use App\Models\PersonalAccessToken;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -84,6 +85,8 @@ final class OrganizationService
         DB::transaction(function () use ($target): void {
             $user = $target->user;
             $target->delete();
+            // Their API tokens for this organization stop working with the membership.
+            PersonalAccessToken::query()->where('organization_id', $target->organization_id)->where('tokenable_id', $user->id)->delete();
             if ($user->current_organization_id === $target->organization_id) {
                 $next = Member::query()->where('user_id', $user->id)->orderBy('created_at')->value('organization_id');
                 $user->forceFill(['current_organization_id' => $next])->save();

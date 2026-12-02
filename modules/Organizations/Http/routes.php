@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Modules\Organizations\Http\Controllers\ApiTokenController;
 use Modules\Organizations\Http\Controllers\InvitationController;
 use Modules\Organizations\Http\Controllers\MemberController;
 use Modules\Organizations\Http\Controllers\OrganizationController;
@@ -23,6 +24,8 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function (): void {
         Route::patch('/', [OrganizationController::class, 'update'])->name('api.v1.organizations.update');
         Route::post('/switch', [OrganizationController::class, 'switch'])->name('api.v1.organizations.switch');
 
+        Route::apiResource('api-tokens', ApiTokenController::class)->only(['index', 'store', 'destroy'])->names('api.v1.api-tokens')
+            ->where(['api_token' => '[0-9a-f-]{36}'])->middlewareFor(['store', 'destroy'], 'throttle:20,1');
         Route::get('/members', [MemberController::class, 'index'])->name('api.v1.members.index');
         Route::patch('/members/{member}', [MemberController::class, 'update'])->whereUuid('member')->name('api.v1.members.update');
         Route::delete('/members/{member}', [MemberController::class, 'destroy'])->whereUuid('member')->name('api.v1.members.destroy');
