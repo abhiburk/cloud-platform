@@ -97,3 +97,21 @@ it('lists everything billed now as subscriptions: hourly ones too, terms joined,
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
     $this->actingAs($member)->getJson("/api/v1/organizations/{$this->org}/subscriptions")->assertForbidden();
 });
+
+it('counts a part paid monthly for a year by its instalments, not in what renews', function (): void {
+    $this->terms[0]['commitment'] = ['term' => ['start' => '2026-11-20T00:00:00Z', 'end' => '2027-11-20T00:00:00Z'], 'total' => ['amount' => '7990.00', 'currency' => 'INR'],
+        'installments' => ['count' => 12, 'invoiced' => 1, 'next' => ['due_at' => '2026-12-20T00:00:00Z', 'amount' => ['amount' => '665.83', 'currency' => 'INR']]],
+        'auto_renew' => true, 'downgrade' => 'keep_commitment', 'early_termination' => 'remaining_installments', 'early_termination_fee_now' => ['amount' => '6658.30', 'currency' => 'INR']];
+    $this->terms[0]['renews_at'] = '2027-11-20T00:00:00Z';
+    $terms = collect($this->getJson("/api/v1/organizations/{$this->org}/billing/terms")->assertOk()->json('data'))->keyBy('kind');
+
+    // The machine: its IPv4 (monthly) renews on 5 Dec for 300; the committed instance is collected by instalments.
+    expect($terms['machine']['renews_at'])->toBe('2026-12-05T00:00:00Z')->and($terms['machine']['next_amount']['amount'])->toBe('300.00')
+        ->and($terms['machine']['commitment']['installments']['next']['amount']['amount'])->toBe('665.83');
+
+    // Only committed: it renews at the year's end, for another committed year.
+    $this->terms[1]['commitment'] = $this->terms[0]['commitment'];
+    $this->terms[1]['renews_at'] = '2027-11-20T00:00:00Z';
+    $machine = collect($this->getJson("/api/v1/organizations/{$this->org}/billing/terms")->json('data'))->firstWhere('kind', 'machine');
+    expect($machine['renews_at'])->toBe('2027-11-20T00:00:00Z')->and($machine['next_amount']['amount'])->toBe('15980.00');
+});

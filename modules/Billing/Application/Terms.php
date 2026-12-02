@@ -22,6 +22,8 @@ final readonly class Terms
     {
         $rows = $this->cloudBill->get("billing-accounts/{$profile->cloudbill_billing_account_id}/terms")['data']['data'] ?? [];
         $groups = [];
+        /** @var array{open: array<string, string>, committed: array<string, string>} $renews */
+        $renews = ['open' => [], 'committed' => []];
         foreach (is_array($rows) ? $rows : [] as $t) {
             if (! is_array($t)) {
                 continue;
@@ -35,16 +37,27 @@ final readonly class Terms
                 'cycle' => $t['cycle']['code'] ?? null, 'period' => $t['period'] ?? null, 'renews_at' => $t['renews_at'] ?? null, 'ends_at' => $t['ends_at'] ?? null,
                 'charged' => ['amount' => '0.00', 'currency' => $currency], 'next_amount' => ['amount' => '0.00', 'currency' => $currency], 'parts' => [], 'switch' => null, 'commitment' => null];
             $groups[$key]['charged']['amount'] = bcadd($groups[$key]['charged']['amount'], self::decimal($t['charged']['amount'] ?? null), 2);
-            $groups[$key]['next_amount']['amount'] = bcadd($groups[$key]['next_amount']['amount'], self::decimal($t['next_amount']['amount'] ?? null), 2);
-            // The group renews with its soonest part.
-            if (is_string($t['renews_at'] ?? null) && ($groups[$key]['renews_at'] === null || $t['renews_at'] < $groups[$key]['renews_at'])) {
-                $groups[$key]['renews_at'] = $t['renews_at'];
+            // A part paid monthly for a year is collected by its instalments: what renews (and when) is the other parts.
+            $committed = is_array($t['commitment'] ?? null);
+            if (! $committed) {
+                $groups[$key]['next_amount']['amount'] = bcadd($groups[$key]['next_amount']['amount'], self::decimal($t['next_amount']['amount'] ?? null), 2);
+            }
+            // The group renews with its soonest part; a committed part's year end only when nothing else renews.
+            $soonest = $committed ? 'committed' : 'open';
+            if (is_string($t['renews_at'] ?? null) && (! isset($renews[$soonest][$key]) || $t['renews_at'] < $renews[$soonest][$key])) {
+                $renews[$soonest][$key] = $t['renews_at'];
             }
             $groups[$key]['parts'][] = ['part' => $part, 'subscription_item_id' => $t['subscription_item_id'] ?? null, 'cycle' => $t['cycle']['code'] ?? null,
                 'renews_at' => $t['renews_at'] ?? null, 'ends_at' => $t['ends_at'] ?? null, 'period' => $t['period'] ?? null,
                 'charged' => $t['charged'] ?? null, 'next_amount' => $t['next_amount'] ?? null];
             if (is_array($t['commitment'] ?? null)) {
                 $groups[$key]['commitment'] = self::addCommitment($groups[$key]['commitment'], $t['commitment']);
+            }
+        }
+        foreach ($groups as $key => $g) {
+            $groups[$key]['renews_at'] = $renews['open'][$key] ?? $renews['committed'][$key] ?? null;
+            if (! isset($renews['open'][$key]) && is_array($g['commitment']['total'] ?? null)) {
+                $groups[$key]['next_amount'] = $g['commitment']['total'];   // the next year, committed again
             }
         }
         foreach (ResourceDirectory::describe(array_keys($groups)) as $key => $known) {

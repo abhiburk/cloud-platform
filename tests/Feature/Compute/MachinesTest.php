@@ -742,13 +742,14 @@ it('bills a year paid monthly: each yearly part committed, the first instalment 
 
     // During the year it changes billing only when the year ends.
     $this->terms = [['subscription_item_id' => 'si_1', 'resource' => ['type' => 'compute.instance', 'external_id' => $id, 'name' => 'web-prod-01'], 'cycle' => ['code' => 'annual'],
-        'period' => ['start' => now()->toIso8601ZuluString(), 'end' => now()->addYear()->toIso8601ZuluString()], 'charged' => null, 'renews_at' => now()->addYear()->toIso8601ZuluString(),
+        'period' => ['start' => now()->toIso8601ZuluString(), 'end' => now()->addYear()->toIso8601ZuluString()], 'charged' => null, 'renews_at' => now()->addMonth()->toIso8601ZuluString(),
         'ends_at' => null, 'next_amount' => ['amount' => '10990.00', 'currency' => 'INR'], 'commitment' => ['term' => ['start' => now()->toIso8601ZuluString(), 'end' => now()->addYear()->toIso8601ZuluString()],
             'total' => ['amount' => '10990.00', 'currency' => 'INR'], 'installments' => ['count' => 12, 'invoiced' => 1, 'next' => null], 'downgrade' => 'keep_commitment',
             'early_termination' => 'remaining_installments', 'early_termination_fee_now' => ['amount' => '10074.17', 'currency' => 'INR'], 'auto_renew' => true]]];
     $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'hourly'])->assertStatus(409)->assertJsonPath('message', fn (string $m) => str_contains($m, 'paid monthly for a year'));
     $this->getJson("{$this->base}/billing/terms")->assertJsonPath('data.0.commitment.early_termination_fee_now.amount', '10074.17');
     $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'hourly', 'timing' => 'term_end'])->assertOk();
+    expect(Machine::query()->find($id)->billing_switch_at->isAfter(now()->addMonths(11)))->toBeTrue();   // the year's end, not a monthly renewal
     $this->travelTo(now()->addYear()->subMinutes(10));
     $this->artisan('platform:machines:billing-switches')->assertSuccessful();
     $switched = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_type'] === 'compute.instance')->last();

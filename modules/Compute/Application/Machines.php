@@ -237,7 +237,9 @@ final readonly class Machines
         }
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         $term = collect(app(Terms::class)->of($profile))->firstWhere('key', "machine:{$machine->id}");
-        $renews = is_array($term) && is_string($term['renews_at'] ?? null) ? CarbonImmutable::parse($term['renews_at']) : null;
+        // Paid monthly for a year: the switch waits for the year's end (not a monthly part's renewal).
+        $end = is_array($term) ? ($term['commitment']['term']['end'] ?? $term['renews_at'] ?? null) : null;
+        $renews = is_string($end) ? CarbonImmutable::parse($end) : null;
         if ($renews === null) {
             throw new ConflictHttpException('CloudBill has no term to renew for this machine. Change billing now instead.');
         }

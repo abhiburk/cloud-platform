@@ -110,8 +110,10 @@ const { data: terms } = useQuery({
 const commitment = computed(() => terms.value?.find((t) => t.key === `machine:${id.value}`)?.commitment ?? null)
 const billingLabel = (m: Machine) => (m.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[m.billing_cycle])
 const termPrice = (key: string, part: string, unit: string) => {
-  const p = terms.value?.find((t) => t.key === key)?.parts.find((x) => x.part === part)?.next_amount
-  return p ? `${formatMoney(p.amount, p.currency)}/${unit}` : null
+  const found = terms.value?.find((t) => t.key === key)?.parts.find((x) => x.part === part)
+  const p = found?.next_amount
+  // Each part's own cycle: an IPv4 without a yearly price renews monthly on a yearly machine.
+  return p ? `${formatMoney(p.amount, p.currency)}/${found?.cycle === 'annual' ? 'yr' : found?.cycle === 'monthly' ? 'mo' : unit}` : null
 }
 const costRows = computed(() => {
   const m = machine.value
