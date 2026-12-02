@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { dateText, dateTimeShort } from '@/lib/dates'
+import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Copy, FolderInput, Network as NetworkIcon } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
@@ -150,7 +150,7 @@ async function copy(text: string): Promise<void> {
           </p>
           <p v-if="commitment" class="text-[13px] text-muted-foreground">Month {{ Math.max(1, commitment.installments.invoiced) }} of {{ commitment.installments.count }}<template v-if="commitment.term">, until {{ dateText(commitment.term.end) }}</template>.</p>
           <p v-if="network.billing_switch" class="flex flex-wrap items-center gap-2 rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
-            {{ network.billing_switch.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[network.billing_switch.to] }} when this term ends{{ network.billing_switch.at ? ` (${dateText(network.billing_switch.at)})` : '' }}.
+            {{ network.billing_switch.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[network.billing_switch.to] }} when this term ends{{ network.billing_switch.at ? ` (${dateTimeText(network.billing_switch.at)})` : '' }}.
             <button v-if="canChangeBilling" type="button" class="font-semibold underline" @click="keepBilling">Keep current billing</button>
           </p>
           <SpendSoFar kind="network" :id="network.id" />

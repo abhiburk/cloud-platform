@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorMessage, fieldErrors } from '@/lib/api'
-import { dateText } from '@/lib/dates'
+import { dateTimeText } from '@/lib/dates'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -69,10 +69,10 @@ function what(d: Discount): string {
   return `${off} ${t.duration === 'once' ? 'on one invoice' : t.duration === 'forever' ? 'on every invoice' : `for ${t.duration_periods} invoices`}`
 }
 function left(d: Discount): string | null {
-  if (d.status !== 'active') return d.ends_at ? `Ended ${dateText(d.ends_at)}` : null
+  if (d.status !== 'active') return d.ends_at ? `Ended ${dateTimeText(d.ends_at)}` : null
   if (d.discount?.duration === 'repeating' && d.periods_remaining !== null) return `${d.periods_remaining} invoice${d.periods_remaining === 1 ? '' : 's'} left`
   if (d.discount?.duration === 'once') return d.times_applied ? 'Used' : 'On your next invoice'
-  return d.ends_at ? `Until ${dateText(d.ends_at)}` : 'No end date'
+  return d.ends_at ? `Until ${dateTimeText(d.ends_at)}` : 'No end date'
 }
 const active = computed(() => (data.value?.discounts ?? []).filter((d) => d.status === 'active'))
 const past = computed(() => (data.value?.discounts ?? []).filter((d) => d.status !== 'active'))
@@ -105,7 +105,7 @@ const used = (c: Credit) => Math.max(0, Math.min(100, 100 - (Number(c.remaining)
             <span class="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-4">
               <span class="min-w-0 flex-1">
                 <span class="block font-semibold">{{ d.discount?.name ?? 'Discount' }}</span>
-                <span class="block text-[13px] text-muted-foreground">{{ what(d) }}<template v-if="d.coupon_code"> · code <span class="font-mono">{{ d.coupon_code }}</span></template> · from {{ dateText(d.starts_at) }}</span>
+                <span class="block text-[13px] text-muted-foreground">{{ what(d) }}<template v-if="d.coupon_code"> · code <span class="font-mono">{{ d.coupon_code }}</span></template> · from {{ dateTimeText(d.starts_at) }}</span>
               </span>
               <span class="flex items-center gap-3">
                 <span class="text-[13px] text-muted-foreground">{{ left(d) }}</span>
@@ -124,7 +124,7 @@ const used = (c: Credit) => Math.max(0, Math.min(100, 100 - (Number(c.remaining)
               <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><Gift class="size-5" aria-hidden="true" /></span>
               <span class="min-w-0">
                 <span class="block font-semibold">{{ c.reason }}</span>
-                <span class="block text-[13px] text-muted-foreground">{{ formatMoney(c.amount, c.currency) }} given<template v-if="c.expires_at"> · {{ c.status === 'expired' ? 'expired' : 'expires' }} {{ dateText(c.expires_at) }}</template></span>
+                <span class="block text-[13px] text-muted-foreground">{{ formatMoney(c.amount, c.currency) }} given<template v-if="c.expires_at"> · {{ c.status === 'expired' ? 'expired' : 'expires' }} {{ dateTimeText(c.expires_at) }}</template></span>
               </span>
             </span>
             <span class="flex flex-col gap-1 sm:w-56">

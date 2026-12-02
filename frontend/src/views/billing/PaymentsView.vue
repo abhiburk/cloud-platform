@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateTimeText } from '@/lib/dates'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import SearchBox from '@/components/compute/SearchBox.vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
@@ -11,7 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { billingApi, dateText, methodText } from '@/lib/billing'
+import { billingApi, methodText } from '@/lib/billing'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -50,7 +51,7 @@ const money = (m: { amount: string; currency: string }) => formatMoney(m.amount,
           </thead>
           <tbody class="divide-y">
             <tr v-for="p in payments" :key="p.id">
-              <td class="px-5 py-3 whitespace-nowrap">{{ dateText(p.paid_at) }}<p v-if="p.reference" class="font-mono text-[12px] text-muted-foreground">{{ p.reference }}</p></td>
+              <td class="px-5 py-3 whitespace-nowrap">{{ dateTimeText(p.paid_at) }}<p v-if="p.reference" class="font-mono text-[12px] text-muted-foreground">{{ p.reference }}</p></td>
               <td class="px-3 py-3">
                 <template v-for="(a, n) in p.applied_to" :key="n">
                   <p v-if="a.kind === 'invoice' && a.invoice_id"><RouterLink :to="{ name: 'invoices.show', params: { invoice: a.invoice_id } }" class="font-mono text-primary hover:underline">{{ a.invoice_number ?? 'Invoice' }}</RouterLink>

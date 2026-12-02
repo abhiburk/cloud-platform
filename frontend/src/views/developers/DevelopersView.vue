@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { agoText, dateText } from '@/lib/dates'
+import { agoText, dateTimeText } from '@/lib/dates'
 import { accessIn, tokensApi, type ApiToken, type TokenAbility } from '@/lib/developers'
 import { useAuth } from '@/stores/auth'
 
@@ -109,7 +109,7 @@ const expired = (t: ApiToken) => !!t.expires_at && new Date(t.expires_at) < new 
           </div>
           <div class="text-[13px] text-muted-foreground">
             <p>Last used {{ t.last_used_at ? agoText(t.last_used_at) : 'never' }}</p>
-            <p>{{ t.expires_at ? (expired(t) ? 'Expired' : 'Expires') + ' ' + dateText(t.expires_at) : 'Never expires' }}</p>
+            <p>{{ t.expires_at ? (expired(t) ? 'Expired' : 'Expires') + ' ' + dateTimeText(t.expires_at) : 'Never expires' }}</p>
           </div>
           <Button variant="outline" size="sm" class="text-destructive hover:text-destructive" @click="askRevoke(t)">Revoke</Button>
         </li>

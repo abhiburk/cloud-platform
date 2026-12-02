@@ -407,11 +407,11 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
             <p v-if="machine.price?.monthly && machine.billing_cycle === 'hourly'" class="text-[13px] text-muted-foreground">The machine alone is about {{ formatMoney(machine.price.monthly.amount, machine.price.monthly.currency) }} for a month of use.</p>
             <p v-if="machine.billing_change_pending" class="text-[13px] text-warning-foreground">A billing change is being finished.</p>
             <p v-if="machine.billing_switch" class="flex flex-wrap items-center gap-2 rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
-              Switches to {{ cycleLabel[machine.billing_switch.to].toLowerCase() }} when this term ends{{ machine.billing_switch.at ? ` (${dateText(machine.billing_switch.at)})` : '' }}: the next term won't be charged.
+              Switches to {{ cycleLabel[machine.billing_switch.to].toLowerCase() }} when this term ends{{ machine.billing_switch.at ? ` (${dateTimeText(machine.billing_switch.at)})` : '' }}: the next term won't be charged.
               <button v-if="canManage" type="button" class="font-semibold underline" @click="keepRenewing">Keep renewing</button>
             </p>
             <p v-if="machine.scheduled_resize" class="flex flex-wrap items-center gap-2 rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
-              Resizes to {{ machine.scheduled_resize.size.name }} when the year ends<template v-if="machine.scheduled_resize.at"> ({{ dateText(machine.scheduled_resize.at) }})</template>: stopped, resized and started again.
+              Resizes to {{ machine.scheduled_resize.size.name }} when the year ends<template v-if="machine.scheduled_resize.at"> ({{ dateTimeText(machine.scheduled_resize.at) }})</template>: stopped, resized and started again.
               <button v-if="canManage" type="button" class="font-semibold underline" @click="cancelResize">Keep this size</button>
             </p>
             <p v-if="machine.running_since" class="text-[13px] text-muted-foreground">Billed since {{ when(machine.running_since) }}<template v-if="machine.destroyed_at"> until {{ when(machine.destroyed_at) }}</template>. Spend is CloudBill's estimate, updated hourly.</p>

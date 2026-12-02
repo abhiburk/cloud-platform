@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorMessage, fieldErrors } from '@/lib/api'
-import { dateText } from '@/lib/dates'
+import { dateTimeText } from '@/lib/dates'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -40,7 +40,7 @@ async function close(): Promise<void> {
   failure.value = ''
   try {
     const next = (await api.post<{ data: Closure }>(url.value, { confirm_name: confirmName.value.trim() })).data.data
-    await done(next, `${org.value.name} closes on ${dateText(next.closes_at)}`)
+    await done(next, `${org.value.name} closes on ${dateTimeText(next.closes_at)}`)
   } catch (e) {
     failure.value = fieldErrors(e)?.confirm_name ?? errorMessage(e)
   } finally {
@@ -75,7 +75,7 @@ const fromEmail = computed(() => route.query.closing as string | undefined)
     <Skeleton v-else-if="!closure" class="h-40 rounded-2xl" />
 
     <template v-else-if="closure.closes_at">
-      <Alert variant="destructive"><AlertDescription>{{ org.name }} closes on <strong>{{ dateText(closure.closes_at) }}</strong>. Until then it works as usual, except that nothing new can be created.</AlertDescription></Alert>
+      <Alert variant="destructive"><AlertDescription>{{ org.name }} closes on <strong>{{ dateTimeText(closure.closes_at) }}</strong>. Until then it works as usual, except that nothing new can be created.</AlertDescription></Alert>
       <Button variant="outline" class="self-start" :disabled="busy" @click="cancel">Keep {{ org.name }} open</Button>
     </template>
 

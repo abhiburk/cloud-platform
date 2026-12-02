@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import SearchBox from '@/components/compute/SearchBox.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
-import { dateText } from '@/lib/dates'
+import { dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { KeyRound, Plus, Trash2 } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
@@ -83,7 +83,7 @@ async function remove(): Promise<void> {
               <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold" :class="key.project ? 'bg-secondary text-secondary-foreground' : 'bg-muted text-muted-foreground'">{{ key.project?.name ?? 'All projects' }}</span></p>
             <p class="truncate font-mono text-xs text-muted-foreground">{{ key.fingerprint }}</p>
           </div>
-          <span class="text-[13px] text-muted-foreground">Added {{ dateText(key.created_at) }}</span>
+          <span class="text-[13px] text-muted-foreground">Added {{ dateTimeText(key.created_at) }}</span>
           <Button v-if="canManage" variant="ghost" size="icon" :aria-label="`Remove ${key.name}`" @click="removing = key; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" /></Button>
         </li>
       </ul>

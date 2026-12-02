@@ -16,7 +16,7 @@ import FormField from '@/components/forms/FormField.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { useSpend } from '@/lib/billing'
-import { dateText } from '@/lib/dates'
+import { dateTimeText } from '@/lib/dates'
 import { formatMoney } from '@/lib/onboarding'
 import { PROJECT_PURPOSES, projectsApi, useProjects, type ProjectLimits } from '@/lib/projects'
 import { useAuth } from '@/stores/auth'
@@ -122,7 +122,7 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
         </div>
         <div class="text-right text-sm sm:border-l sm:pl-5">
           <p class="text-[12px] text-muted-foreground uppercase">Created</p>
-          <p class="font-medium">{{ dateText(project.created_at) }}</p>
+          <p class="font-medium">{{ dateTimeText(project.created_at) }}</p>
         </div>
       </section>
 

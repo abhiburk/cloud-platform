@@ -12,7 +12,7 @@ import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, errorMessage } from '@/lib/api'
-import { dateText } from '@/lib/dates'
+import { dateText, dateTimeText } from '@/lib/dates'
 import { addPasskey, type Passkey, passkeysApi, passkeysSupported } from '@/lib/passkeys'
 
 /** Passkeys: sign in with the device's lock (fingerprint, face, PIN) instead of a password. Adding or removing one asks for the password first. */
@@ -77,7 +77,7 @@ const remove = () => guarded(async () => {
       <li v-for="p in passkeys" :key="p.id" class="flex flex-wrap items-center gap-3 py-2.5">
         <Fingerprint class="size-5 text-primary" aria-hidden="true" />
         <span class="min-w-40 flex-1"><span class="block font-medium">{{ p.name }}</span>
-          <span class="block text-[13px] text-muted-foreground">Added {{ dateText(p.created_at) }} · {{ p.last_used_at ? `last used ${dateText(p.last_used_at)}` : 'not used yet' }}</span></span>
+          <span class="block text-[13px] text-muted-foreground">Added {{ dateText(p.created_at) }} · {{ p.last_used_at ? `last used ${dateTimeText(p.last_used_at)}` : 'not used yet' }}</span></span>
         <Button variant="ghost" size="sm" class="text-destructive hover:text-destructive" :aria-label="`Remove ${p.name}`" :disabled="busy" @click="removing = p; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" />Remove</Button>
       </li>
     </ul>

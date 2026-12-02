@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { errorMessage } from '@/lib/api'
 import { billingApi, useBalance, type Subscription } from '@/lib/billing'
 import { computeApi, networkApi, storageApi } from '@/lib/compute'
-import { dateText } from '@/lib/dates'
+import { dateText, dateTimeText } from '@/lib/dates'
 import { addAmounts } from '@/lib/money'
 import { formatMoney } from '@/lib/onboarding'
 import { matches } from '@/lib/search'
@@ -153,13 +153,13 @@ async function setRenews(s: Subscription, renews: boolean): Promise<void> {
                   </td>
                   <td class="px-3 py-3"><span class="rounded-full px-2.5 py-1 text-[12px] font-semibold whitespace-nowrap" :class="badge(s)">{{ s.paid_monthly ? 'Yearly · paid monthly' : billingText[s.billing ?? ''] ?? s.billing }}</span></td>
                   <td class="px-3 py-3">
-                    <template v-if="s.ended_at"><p class="font-medium">{{ dateText(s.ended_at) }}</p></template>
+                    <template v-if="s.ended_at"><p class="font-medium">{{ dateTimeText(s.ended_at) }}</p></template>
                     <template v-else-if="s.term?.switch"><p class="font-medium text-warning-foreground">Hourly from {{ dateText(s.term.commitment?.term?.end ?? s.term.period?.end ?? s.term.switch.at) }}</p><p class="text-[12.5px] text-muted-foreground">won't renew</p></template>
                     <template v-else-if="s.term?.commitment?.installments.next?.amount">
                       <p class="font-mono font-medium">{{ formatMoney(s.term.commitment.installments.next.amount.amount, s.term.commitment.installments.next.amount.currency) }}</p>
                       <p class="text-[12.5px] text-muted-foreground"><template v-if="s.term.commitment.installments.next.due_at">{{ dateText(s.term.commitment.installments.next.due_at) }} · </template>instalment {{ Math.min(s.term.commitment.installments.count, s.term.commitment.installments.invoiced + 1) }} of {{ s.term.commitment.installments.count }}</p>
                     </template>
-                    <template v-else-if="s.term?.renews_at"><p class="font-mono font-medium">{{ formatMoney(s.term.next_amount.amount, s.term.next_amount.currency) }}</p><p class="text-[12.5px] text-muted-foreground">Renews {{ dateText(s.term.renews_at) }} · in {{ days(s.term.renews_at) }} {{ days(s.term.renews_at) === 1 ? 'day' : 'days' }}</p></template>
+                    <template v-else-if="s.term?.renews_at"><p class="font-mono font-medium">{{ formatMoney(s.term.next_amount.amount, s.term.next_amount.currency) }}</p><p class="text-[12.5px] text-muted-foreground">Renews {{ dateTimeText(s.term.renews_at) }} · in {{ days(s.term.renews_at) }} {{ days(s.term.renews_at) === 1 ? 'day' : 'days' }}</p></template>
                     <template v-else><p class="text-muted-foreground">—</p><p class="text-[12.5px] text-muted-foreground">charged as it runs</p></template>
                   </td>
                   <td class="px-3 py-3 text-right font-mono">{{ s.so_far ? formatMoney(s.so_far.amount, s.so_far.currency) : '—' }}</td>
@@ -173,7 +173,7 @@ async function setRenews(s: Subscription, renews: boolean): Promise<void> {
                   <td colspan="5" class="px-5 pt-1 pb-4 sm:pl-[4.25rem]">
                     <div class="grid gap-4 text-[13px] sm:grid-cols-2 lg:grid-cols-4">
                       <div><p class="text-muted-foreground">What it is</p><p>{{ [boot(s) ? 'Boot disk' : kindText[s.kind], ...s.details.filter((d) => d !== 'Boot disk')].join(' · ') }}</p>
-                        <p v-if="s.since" class="text-muted-foreground">since {{ dateText(s.since) }}<template v-if="s.ended_at">, ended {{ dateText(s.ended_at) }}</template></p></div>
+                        <p v-if="s.since" class="text-muted-foreground">since {{ dateText(s.since) }}<template v-if="s.ended_at">, ended {{ dateTimeText(s.ended_at) }}</template></p></div>
                       <div v-if="s.term?.commitment"><p class="text-muted-foreground">This year</p><p>Month {{ Math.max(1, s.term.commitment.installments.invoiced) }} of {{ s.term.commitment.installments.count }}</p>
                         <p v-if="s.term.commitment.term" class="text-muted-foreground">until {{ dateText(s.term.commitment.term.end) }}</p></div>
                       <div v-else-if="s.term?.period"><p class="text-muted-foreground">This term</p><p>{{ dateText(s.term.period.start) }} – {{ dateText(s.term.period.end) }}</p>

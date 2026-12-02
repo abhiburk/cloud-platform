@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateTimeText } from '@/lib/dates'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { CreditCard, Smartphone } from 'lucide-vue-next'
@@ -11,7 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { billingApi, dateText, useBalance, type PaymentMethod } from '@/lib/billing'
+import { billingApi, useBalance, type PaymentMethod } from '@/lib/billing'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -111,7 +112,7 @@ const postpaid = computed(() => balance.value?.payment_model === 'postpaid')
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><component :is="m.type === 'card' ? CreditCard : Smartphone" class="size-5" aria-hidden="true" /></span>
             <div class="min-w-0 flex-1">
               <p class="font-mono text-[15px] font-semibold">{{ label(m) }}</p>
-              <p class="text-[13px] text-muted-foreground">{{ expiry(m) ?? (m.mandate ? `up to ${formatMoney(m.mandate.max_amount.amount, m.mandate.max_amount.currency)} a payment` : `added ${dateText(m.added_at)}`) }}</p>
+              <p class="text-[13px] text-muted-foreground">{{ expiry(m) ?? (m.mandate ? `up to ${formatMoney(m.mandate.max_amount.amount, m.mandate.max_amount.currency)} a payment` : `added ${dateTimeText(m.added_at)}`) }}</p>
             </div>
             <span v-if="m.is_default" class="rounded-full bg-secondary px-2.5 py-1 text-[12px] font-semibold text-secondary-foreground">Default</span>
           </div>
