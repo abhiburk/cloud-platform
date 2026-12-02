@@ -298,3 +298,26 @@ Invoices and payments load a page at a time, so they need a server-side search f
   full price.
 - CloudBill keeps and applies them (before tax). Staff create discounts, coupons and credits in CloudBill. The portal's
   key has only `coupons:redeem` and `account_discounts:read`: it can't create discounts or credits, or list coupon codes.
+
+## Enforcement (OPEN_ITEMS #10)
+
+CloudBill decides when an account is restricted, suspended or terminated (its policies, CloudBill docs/ENFORCEMENT.md);
+the portal carries the request out and reports back (`Modules\Billing\Application\Enforcement`).
+
+- **How requests arrive:** the `enforcement.action_requested` webhook, and every minute `platform:billing:enforcement`
+  reads CloudBill's open requests (a missed webhook is caught up). Each is stored in `enforcement_directives` under
+  CloudBill's id and claimed with a conditional update, so it is acted on once. A request CloudBill retries after a
+  reported failure is acted on again.
+- **Restrict / lift_restriction:** `billing_profiles.restricted_at`. The `billing.ready` gate refuses creating, starting,
+  resizing and billing changes (`409 account_restricted`, saying why). Running services keep running.
+- **Suspend / resume:** `billing_profiles.suspended_at`; the same gate (`account_suspended`), and every running machine
+  is stopped and marked `machines.stopped_for_enforcement`. Disks, addresses and data stay. The request is
+  `in_progress` until nothing runs, then `completed`. A resume starts exactly the marked machines; the ones their owner
+  had stopped stay stopped. Not settled within 2 hours: reported `failed`, and CloudBill retries or escalates it.
+- **Terminate** (CloudBill only sends it after a staff approval): stopped like a suspension, `terminate_requested_at`
+  set, reported `in_progress` and left `awaiting_staff`. **The portal never deletes anything on its own**; staff do.
+- **Rejected:** a billing account no organization has, or a request for a single resource.
+- **Crash safety:** a request claimed but left unfinished for 15 minutes is reported `failed`, so CloudBill retries it.
+- Machines are reached through `Modules\Billing\Contracts\MachinePower`, implemented by Compute (`EnforcedPower`),
+  because Compute already depends on Billing.
+- Customers are told by notification (restricted, suspended, being closed, active again), from the webhook.

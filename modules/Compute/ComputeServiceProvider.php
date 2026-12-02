@@ -6,6 +6,8 @@ namespace Modules\Compute;
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Modules\Billing\Contracts\MachinePower;
+use Modules\Compute\Application\EnforcedPower;
 use Modules\Compute\Console\RunBillingSwitchesCommand;
 use Modules\Compute\Console\SampleMachineMetricsCommand;
 use Modules\Compute\Console\SyncMachinesCommand;
@@ -13,6 +15,11 @@ use Modules\Compute\Console\SyncMachinesCommand;
 /** Compute: machines and SSH keys. Talks to the cloud through Infrastructure and to CloudBill through Billing. */
 final class ComputeServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        $this->app->bind(MachinePower::class, EnforcedPower::class);
+    }
+
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');

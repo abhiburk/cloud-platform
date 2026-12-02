@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\Billing\Application\Enforcement;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Application\CatalogSync;
@@ -120,6 +121,8 @@ beforeEach(function (): void {
             str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
             str_ends_with($path, '/resource-events') => Http::response(['data' => ['object' => 'billable_resource', 'status' => 'terminated']]),
             str_ends_with($path, '/terms') => Http::response(['data' => ['object' => 'list', 'data' => $this->terms ?? []]]),
+            str_ends_with($path, '/acknowledge') => Http::response(['data' => ['object' => 'enforcement_action']]),
+            str_ends_with($path, '/enforcement-actions') => Http::response(['data' => [], 'meta' => ['has_more' => false]]),
             default => Http::response(['code' => 'not_found'], 404),
         };
     });
@@ -1039,4 +1042,31 @@ it('sums the dashboard from the portal: machines, vCPUs against the limit, volum
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $dev->id, 'role' => 'billing']);
     $this->actingAs($dev)->getJson("{$this->base}/dashboard")->assertOk();
     $this->actingAs(User::factory()->create()->fresh())->getJson("{$this->base}/dashboard")->assertNotFound();
+});
+
+it('a suspension stops running machines and a resume starts exactly those again', function (): void {
+    $web = $this->postJson("{$this->base}/virtual-machines", order())->assertCreated()->json('data.id');
+    $idle = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'idle-01']))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    $this->postJson("{$this->base}/virtual-machines/{$idle}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    $directive = fn (string $action) => ['id' => (string) Str::uuid(), 'action' => $action, 'scope' => 'billing_account', 'status' => 'requested', 'reason_code' => 'invoice_overdue',
+        'billing_account' => ['id' => 'ba_1']];
+    $acks = fn () => array_values(array_map(fn (Request $r) => $r['result'], array_filter($this->sent, fn (Request $r) => str_ends_with($r->url(), '/acknowledge'))));
+
+    app(Enforcement::class)->receive($directive('suspend'));
+    expect(Machine::query()->findOrFail($web)->status)->toBe(MachineStatus::Stopping)->and(Machine::query()->findOrFail($web)->stopped_for_enforcement)->toBeTrue()
+        ->and(Machine::query()->findOrFail($idle)->stopped_for_enforcement)->toBeFalse()->and($acks())->toBe(['accepted', 'in_progress']);
+    $this->travel(9)->seconds();
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    $this->artisan('platform:billing:enforcement')->assertSuccessful();
+    expect($acks())->toBe(['accepted', 'in_progress', 'completed']);
+    $this->postJson("{$this->base}/virtual-machines/{$web}/start")->assertStatus(409)->assertJsonPath('code', 'account_suspended');
+
+    app(Enforcement::class)->receive($directive('resume'));
+    expect(Machine::query()->findOrFail($web)->status)->toBe(MachineStatus::Starting)->and(Machine::query()->findOrFail($web)->stopped_for_enforcement)->toBeFalse()
+        ->and(Machine::query()->findOrFail($idle)->status)->toBe(MachineStatus::Stopped)    // the one stopped by its owner stays stopped
+        ->and(array_slice($acks(), 3))->toBe(['accepted', 'completed']);
 });

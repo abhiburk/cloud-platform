@@ -28,6 +28,10 @@ use Modules\Organizations\Domain\Organization;
  * @property string|null $readiness_reason
  * @property int $readiness_version
  * @property CarbonImmutable|null $readiness_changed_at
+ * @property CarbonImmutable|null $restricted_at CloudBill restricted the account: nothing new is created or started
+ * @property CarbonImmutable|null $suspended_at CloudBill suspended the account: machines stopped, nothing created or started
+ * @property CarbonImmutable|null $terminate_requested_at CloudBill asked to terminate; staff delete, never the portal on its own
+ * @property string|null $enforcement_reason CloudBill's trigger (invoice_overdue, wallet_negative_balance, …)
  */
 class BillingProfile extends Model
 {
@@ -38,7 +42,7 @@ class BillingProfile extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['ready_for_service' => 'boolean', 'readiness_version' => 'integer', 'readiness_changed_at' => 'immutable_datetime'];
+        return ['ready_for_service' => 'boolean', 'readiness_version' => 'integer', 'readiness_changed_at' => 'immutable_datetime', 'restricted_at' => 'immutable_datetime', 'suspended_at' => 'immutable_datetime', 'terminate_requested_at' => 'immutable_datetime'];
     }
 
     public static function for(Organization $organization): self

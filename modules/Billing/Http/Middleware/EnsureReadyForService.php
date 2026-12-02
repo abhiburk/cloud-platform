@@ -43,6 +43,16 @@ final readonly class EnsureReadyForService
         }
 
         $profile = BillingProfile::for($organization);
+        if ($profile->suspended_at !== null || $profile->restricted_at !== null) {
+            $suspended = $profile->suspended_at !== null;
+
+            return new JsonResponse([
+                'message' => ($suspended ? 'Your account is suspended' : 'Your account is restricted').' because '.self::because($profile->enforcement_reason)
+                    .', so nothing new can be created or started. It is lifted on its own once that is settled.',
+                'code' => $suspended ? 'account_suspended' : 'account_restricted',
+                'reason' => $profile->enforcement_reason,
+            ], 409);
+        }
         if (! $profile->ready_for_service && $profile->isSetUp()) {
             try {
                 $profile = $this->readiness->refresh($profile);
@@ -61,5 +71,17 @@ final readonly class EnsureReadyForService
             'code' => 'billing_not_ready',
             'reason' => $profile->readiness_reason,
         ], 409);
+    }
+
+    /** CloudBill's trigger, said for the customer. */
+    public static function because(?string $reason): string
+    {
+        return match ($reason) {
+            'invoice_overdue' => 'an invoice is overdue: pay it',
+            'wallet_negative_balance' => 'your wallet is below zero: add funds',
+            'wallet_low_balance' => 'your wallet is low: add funds',
+            'credit_limit_exceeded' => 'what you owe is over your credit limit: pay what is due',
+            default => 'of an unpaid balance: pay what is due',
+        };
     }
 }

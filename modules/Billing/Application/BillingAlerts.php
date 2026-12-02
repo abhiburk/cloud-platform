@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Billing\Application;
 
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Billing\Http\Middleware\EnsureReadyForService;
 use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
 use Modules\Notifications\Messages\PortalMessage;
@@ -27,7 +28,8 @@ final readonly class BillingAlerts
     /** @param  array<string, mixed>  $object  the event's data.object */
     public function handle(string $type, array $object): void
     {
-        $account = $object['billing_account_id'] ?? (($object['object'] ?? null) === 'billing_account' ? ($object['id'] ?? null) : null);
+        $account = $object['billing_account_id'] ?? (($object['object'] ?? null) === 'billing_account' ? ($object['id'] ?? null)
+            : (is_array($object['billing_account'] ?? null) ? ($object['billing_account']['id'] ?? null) : null));   // an enforcement_action
         if (! is_string($account)) {
             return;
         }
@@ -44,6 +46,12 @@ final readonly class BillingAlerts
         }
     }
 
+    /** @param  array<string, mixed>  $o */
+    private static function reason(array $o): ?string
+    {
+        return is_string($o['reason_code'] ?? null) ? $o['reason_code'] : null;
+    }
+
     /**
      * @param  array<string, mixed>  $o
      * @return array{0: string, 1: string, 2: string, 3: 'info'|'success'|'warning'|'danger', 4: bool}|null title, body, link, level, email
@@ -57,7 +65,14 @@ final readonly class BillingAlerts
             'wallet.exhausted' => ['Your wallet is empty', trim('The latest charges could not be covered'.(($u = $amount($o['unfunded_amount'] ?? null)) === '' ? '' : " ({$u} short)").'. Add funds now: if it stays unpaid, your resources will be stopped.'), '/billing/add-funds', 'danger', true],
             'payment.failed' => ['A payment failed', trim('A payment '.(($p = $amount($o['amount'] ?? null)) === '' ? '' : "of {$p} ").'did not go through. Try again or use another card.'), '/billing/payments', 'danger', true],
             'billing_account.suspended' => ['Your account is suspended', 'Billing is suspended, so new resources cannot be created. Pay what is due or add funds to continue.', '/billing', 'danger', true],
-            'enforcement.action_requested' => ['Your resources are about to be stopped', 'Your account is overdue. Pay what is due or add funds to keep them running.', '/billing', 'danger', true],
+            'enforcement.action_requested' => match ($o['action'] ?? null) {
+                'restrict' => ['Your account is restricted', 'Because '.EnsureReadyForService::because(self::reason($o)).'. Until then nothing new can be created or started; what runs keeps running.', '/billing', 'danger', true],
+                'suspend' => ['Your account is suspended', 'Because '.EnsureReadyForService::because(self::reason($o)).'. Your machines are being stopped; disks, addresses and data are kept.', '/billing', 'danger', true],
+                'terminate' => ['Your account is being closed', 'Your machines are stopped. Pay what is due now: staff will contact you before anything is deleted.', '/billing', 'danger', true],
+                'resume' => ['Your account is active again', 'The machines stopped by the suspension are starting again.', '/', 'success', true],
+                'lift_restriction' => ['Your account is no longer restricted', 'You can create and start resources again.', '/', 'success', false],
+                default => null,
+            },
             'billing_account.budget_threshold_reached' => (function () use ($o, $amount): array {
                 $share = is_string($o['threshold'] ?? null) && is_numeric($o['threshold']) ? (int) round((float) $o['threshold'] * 100) : 0;
                 $over = $share >= 100;
