@@ -10,6 +10,7 @@ use Modules\Billing\Http\Controllers\OnboardingController;
 use Modules\Billing\Http\Controllers\OrganizationClosureController;
 use Modules\Billing\Http\Controllers\PaymentController;
 use Modules\Billing\Http\Controllers\PaymentMethodController;
+use Modules\Billing\Http\Controllers\SubscriptionController;
 
 // Mounted under /api/v1 with the API middleware (BillingServiceProvider).
 
@@ -36,6 +37,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
 
 // Invoices (Laravel resource routes): list, show, and actions on one invoice.
 Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {
+    Route::apiResource('subscriptions', SubscriptionController::class)->only(['index'])->names('api.v1.subscriptions');
     Route::apiResource('invoices', InvoiceController::class)->only(['index', 'show'])->names('api.v1.invoices')->where(['invoice' => '[0-9a-f-]{36}']);
     Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->whereUuid('invoice')->middleware('throttle:30,1')->name('api.v1.invoices.pdf');
     Route::apiResource('payment-methods', PaymentMethodController::class)->only(['index', 'store', 'destroy'])->names('api.v1.payment-methods')

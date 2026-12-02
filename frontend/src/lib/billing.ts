@@ -143,6 +143,23 @@ export interface Term {
   switch: { to: string; at: string | null } | null
 }
 
+/** Something the organization has bought and is billed for now: a machine (with its IPv4 and licence), volume, network or plan. Before tax. */
+export interface Subscription {
+  key: string
+  kind: 'machine' | 'volume' | 'network' | 'other'
+  id: string | null
+  name: string | null
+  project: { id: string; name: string } | null
+  status: string
+  /** hourly, monthly or annual */
+  billing: string | null
+  since: string | null
+  details: string[]
+  term: Pick<Term, 'cycle' | 'period' | 'renews_at' | 'ends_at' | 'charged' | 'next_amount' | 'switch'> | null
+  /** Run up since the last invoice (CloudBill's estimate). */
+  so_far: Money | null
+}
+
 /** A month's costs before tax, by kind and project; the current month is CloudBill's estimate so far. */
 export type CostKind = 'compute' | 'storage' | 'network' | 'licences' | 'other'
 export interface CostMonth { month: string; estimate: boolean; total: string; kinds: Record<CostKind, string>; projects: { id: string | null; name: string | null; amount: string }[] }
@@ -150,6 +167,7 @@ export interface CostHistory { currency: string; timezone: string; months: CostM
 
 export const billingApi = {
   costs: async (org: string) => (await api.get<{ data: CostHistory }>(`${org$(org)}/billing/costs`)).data.data,
+  subscriptions: async (org: string) => (await api.get<{ data: Subscription[] }>(`${org$(org)}/subscriptions`)).data.data,
   terms: async (org: string) => (await api.get<{ data: Term[] }>(`${org$(org)}/billing/terms`)).data.data,
   balance: async (org: string) => (await api.get<{ data: Balance }>(`${org$(org)}/billing/balance`)).data.data,
   spend: async (org: string) => (await api.get<{ data: Spend }>(`${org$(org)}/billing/spend`)).data.data,

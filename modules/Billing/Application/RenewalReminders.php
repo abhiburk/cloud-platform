@@ -77,7 +77,7 @@ final readonly class RenewalReminders
             $body .= " Your wallet has {$currency} {$wallet}: add funds so they renew.";
         }
         $this->notifier->toMembers($organization, new PortalMessage(Category::Billing, count($due) === 1 ? 'A term renews soon' : count($due).' terms renew soon',
-            $body, '/billing/renewals', $short ? 'warning' : 'info', $organization->id), Permission::ViewBilling);
+            $body, '/billing/subscriptions?show=renewing', $short ? 'warning' : 'info', $organization->id), Permission::ViewBilling);
         foreach ($due as [, $items]) {
             foreach ($items as $i) {
                 DB::table('term_reminders')->insertOrIgnore([...$i, 'organization_id' => $organization->id, 'sent_at' => now()]);

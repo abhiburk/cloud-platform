@@ -70,3 +70,16 @@ organization or project (platform-side, from spend).
   current month faded and starred; the month picked, by project; a table of every figure; CSV. Colours: the theme's
   `--series-1…4` and `--series-other` (the dataviz reference palette, validated for colour-blind and normal vision in
   light and dark; three light hues are below 3:1 contrast, so every figure is also in the table).
+
+## BC6a as built — Subscriptions
+
+- `GET /organizations/{org}/subscriptions` (`Subscriptions`, `billing.view`): everything billed now, in one list — each
+  machine (size, public IPv4, licence), volume (boot or data disk) and network the portal registered with CloudBill and
+  has not ended (`billed_at` set, `billing_ended_at` empty), plus anything else CloudBill bills on a term (kind `other`:
+  plans from BC6b, or a resource the portal no longer has). Each with how it is billed (hourly, monthly, yearly), its
+  current term and renewal (CloudBill's terms) and what it has run up since the last invoice (CloudBill's estimate).
+  No CloudBill change.
+- Billing → **Subscriptions** (`/billing/subscriptions`) replaces Renewals: the 30-day renewal total and wallet warning,
+  filters (all, renewing soon, hourly, monthly, yearly; kind; project), each row with its term or charges so far, and
+  "Hourly at term end" / "Keep renewing" for machines. `/billing/renewals` and the renewal reminders open
+  `?show=renewing`.

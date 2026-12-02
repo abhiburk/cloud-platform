@@ -196,8 +196,8 @@ it('sums costs per month by kind and project from invoices (never top-ups), with
     $this->travelTo('2026-12-15T10:00:00Z');
     $project = DB::table('projects')->where('organization_id', $this->org)->value('id');
     $volume = (string) Str::uuid();
-    app(Modules\Infrastructure\Simulated\SimulatedCatalog::class)->seed();
-    app(Modules\Catalog\Application\CatalogSync::class)->sync();
+    app(SimulatedCatalog::class)->seed();
+    app(CatalogSync::class)->sync();
     DB::table('volumes')->insert(['id' => $volume, 'organization_id' => $this->org, 'project_id' => $project, 'name' => 'db-data', 'region_id' => DB::table('catalog_regions')->value('id'),
         'size_gb' => 50, 'billing_cycle' => 'hourly', 'price_reference' => '{}', 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
     $line = fn (string $amount, ?array $resource, string $discount = '0.00') => ['description' => 'x', 'line_type' => 'usage', 'quantity' => '1', 'unit_amount' => $amount,

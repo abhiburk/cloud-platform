@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Application\CatalogSync;
+use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Member;
 
@@ -30,6 +33,8 @@ beforeEach(function (): void {
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
 
         return match (true) {
+            str_ends_with($path, '/billing-accounts/ba_1/unbilled-charges') => Http::response(['data' => ['currency' => 'INR', 'as_of' => '2026-12-02T00:00:00Z',
+                'total' => ['amount' => '12.50', 'currency' => 'INR'], 'other' => ['amount' => '0.00', 'currency' => 'INR'], 'resources' => $this->unbilled ?? []]]),
             str_ends_with($path, '/billing-accounts/ba_1/terms') => Http::response(['data' => ['object' => 'list', 'data' => $this->terms]]),
             str_ends_with($path, '/credit') => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'wallet' => ['available' => ['amount' => $this->wallet, 'currency' => 'INR']]]]),
             str_ends_with($path, '/wallet') => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
@@ -67,4 +72,28 @@ it('reminds billing members once, a week before, and warns when the wallet doesn
 
     $this->artisan('platform:billing:renewal-reminders')->assertSuccessful();   // same terms, same period: not again
     Notification::assertSentToTimes($this->owner, PortalMessage::class, 1);
+});
+
+it('lists everything billed now as subscriptions: hourly ones too, terms joined, ended ones left out', function (): void {
+    app(SimulatedCatalog::class)->seed();
+    app(CatalogSync::class)->sync();
+    $project = DB::table('projects')->where('organization_id', $this->org)->value('id');
+    $machine = fn (string $name, string $cycle, ?string $ended) => DB::table('machines')->insertGetId(['id' => $id = (string) Str::uuid7(), 'organization_id' => $this->org, 'project_id' => $project,
+        'name' => $name, 'region_id' => DB::table('catalog_regions')->value('id'), 'image_id' => DB::table('catalog_images')->value('id'), 'size_id' => DB::table('catalog_sizes')->value('id'),
+        'public_ipv4' => true, 'price_reference' => '{}', 'status' => 'running', 'billing_cycle' => $cycle, 'billed_at' => now(), 'billing_ended_at' => $ended, 'created_at' => now(), 'updated_at' => now()]) ?: $id;
+    $web = $machine('web-01', 'monthly', null);
+    $machine('batch', 'hourly', null);
+    $machine('gone', 'hourly', now()->toDateTimeString());
+    $this->terms[0]['resource']['external_id'] = $this->terms[1]['resource']['external_id'] = $web;
+    $this->unbilled = [['external_resource_type' => 'compute.instance', 'external_resource_id' => $web, 'display_name' => 'web-01', 'amount' => ['amount' => '12.50', 'currency' => 'INR']]];
+
+    $rows = $this->getJson("/api/v1/organizations/{$this->org}/subscriptions")->assertOk()->json('data');
+    expect(array_map(fn (array $r) => [$r['kind'], $r['name'], $r['billing'], $r['term']['next_amount']['amount'] ?? null], $rows))->toBe([
+        ['machine', 'batch', 'hourly', null], ['machine', 'web-01', 'monthly', '979.00'],
+        ['other', 'data (100 GB)', 'monthly', '800.00'],   // billed on a term, not a resource the portal has
+    ])->and($rows[1]['details'])->toContain('Public IPv4')->and($rows[1]['so_far']['amount'])->toBe('12.50')->and($rows[0]['so_far'])->toBeNull()->and($rows[1]['project']['id'])->toBe($project);
+
+    $member = User::factory()->create();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $this->actingAs($member)->getJson("/api/v1/organizations/{$this->org}/subscriptions")->assertForbidden();
 });
