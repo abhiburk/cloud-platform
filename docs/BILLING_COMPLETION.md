@@ -8,7 +8,7 @@ slice says what CloudBill must add, if anything (additive, read-only where possi
 | **BC1 Low-balance alert** ✓ | Billing → Wallet: the customer chooses when they hear the wallet is low (default twice the minimum balance; never at or below it). CloudBill's `wallet.balance_low` reaches billing members through Notifications; the top bar turns amber below it | `PATCH …/wallet` with only `low_balance_threshold` accepted with `wallets:write` (freezing and overdraft still need `wallets:adjust`) — done |
 | **BC2 Fixed terms** ✓ | Billing → Terms: every machine, disk, network and IP on a monthly or yearly term: term start and end, what was paid, renews on, the price of the next term, and "switch to hourly at the end of the term" (today the switch is immediate). A notice 7 days before a term renews, saying whether the wallet covers it | `GET /billing-accounts/{id}/terms` — done; the switch at term end is scheduled by the platform |
 | **BC3 Invoice detail by resource** ✓ | The invoice page groups lines by project and resource (machine with its IPv4, licence and disks), with period and quantity × rate; CSV download of the lines; invoices filterable by month | `resource` `{type, external_id, name}` on each line of `GET /invoices/{id}` — done (the platform knows the project) |
-| **BC4 TDS (India, pay-later businesses)** | On an invoice: "We deducted TDS" (section, amount, certificate later), recorded with CloudBill; the invoice shows what is still due | Exists: `POST /invoices/{id}/tax-withholdings` |
+| **BC4 TDS (India, pay-later businesses)** ✓ | On an invoice: "We deducted TDS" (section, amount, certificate later), recorded with CloudBill; the invoice shows what is still due | Exists: `POST /invoices/{id}/tax-withholdings` |
 | **BC5 Cost history** | Billing → Costs: the last 12 months by project and by kind (compute, storage, network, licences), from invoices; CSV export | Comes with BC3 |
 
 Later, when ready: auto top-up (needs Razorpay recurring debits verified, CloudBill Q88); a monthly budget alert per
@@ -48,3 +48,13 @@ organization or project (platform-side, from spend).
   about terms renewing within 7 days, once per term and period (`term_reminders`), warning when the wallet is short.
 - Not yet: the boot disk (a volume) keeps its own term when its machine switches to hourly; volumes and networks can't
   switch at term end yet.
+
+## BC4 as built
+
+- `POST /organizations/{org}/invoices/{invoice}/tax-withholdings {amount, section?, deducted_on?, note?}` (`billing.manage`):
+  an open invoice of this account, never more than is due → CloudBill `POST /invoices/{id}/tax-withholdings` (ADR-0051),
+  which counts it toward the invoice. `POST /organizations/{org}/tax-withholdings/{id}/certificate {certificate_number,
+  received_on}` for the Form 16A. The invoice answer carries `tax_withholdings` and `tds_available` (India, business, open,
+  something due). Reversing (the tax was never deposited) stays with staff in CloudBill.
+- Invoice page: "Tax deducted at source (TDS)" — Record TDS (suggested 2 % of the amount before GST, section 194J; the
+  customer's rate decides), the recorded amounts with their status, and Add Form 16A.

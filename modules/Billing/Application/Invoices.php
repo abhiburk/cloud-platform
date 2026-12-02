@@ -6,6 +6,7 @@ namespace Modules\Billing\Application;
 
 use App\Http\FilteredPage;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
@@ -59,6 +60,10 @@ final readonly class Invoices
 
         $detail = self::detail($invoice);
         [$detail['lines'], $detail['groups']] = self::groups($detail['lines']);
+        // TDS (India, businesses): what was recorded, and whether more can be.
+        $detail['tax_withholdings'] = $this->withholdings($profile, (string) $invoice['id']);
+        $detail['tds_available'] = $profile->country_code === 'IN' && $profile->customer_type === 'business' && ($invoice['status'] ?? null) === 'open'
+            && bccomp(self::decimal($invoice['amount_due'] ?? null), '0', 2) > 0;
 
         return [...self::summary($invoice), 'timezone' => $this->timezone($profile), ...$detail, 'credit_notes' => array_values(array_map(static fn (array $n): array => [
             'id' => $n['id'], 'number' => $n['number'] ?? null, 'reason' => $n['reason'] ?? null, 'total' => $n['total'] ?? null, 'issued_at' => $n['issued_at'] ?? $n['issue_date'] ?? null,
@@ -101,6 +106,57 @@ final readonly class Invoices
             ?: bccomp($b['total'], $a['total'], 2));
 
         return [$lines, $groups];
+    }
+
+    /** @return list<array<string, mixed>> tax withheld by the customer on this invoice (TDS, ADR-0051), newest first */
+    public function withholdings(BillingProfile $profile, string $invoiceId): array
+    {
+        $rows = $this->cloudBill->get('tax-withholdings', ['billing_account_id' => $this->account($profile), 'invoice_id' => $invoiceId, 'limit' => 50])['data'] ?? [];
+
+        return array_values(array_map(static fn (array $w): array => array_intersect_key($w, array_flip(['id', 'amount', 'section', 'deducted_on', 'status', 'certificate_number', 'certificate_received_on', 'note'])),
+            array_filter(is_array($rows) ? $rows : [], fn (mixed $w): bool => is_array($w) && ($w['billing_account_id'] ?? null) === $this->account($profile) && ($w['invoice_id'] ?? null) === $invoiceId)));
+    }
+
+    /**
+     * The customer deducted tax at source (TDS) when paying this open invoice: recorded with CloudBill, which counts it
+     * toward the invoice (never more than is due). The rest is paid as usual.
+     *
+     * @param  array{amount: string, section?: string|null, deducted_on?: string|null, note?: string|null}  $input
+     * @return array<string, mixed>
+     */
+    public function recordWithholding(BillingProfile $profile, string $invoiceId, array $input): array
+    {
+        $invoice = $this->find($profile, $invoiceId);
+        if (($invoice['status'] ?? null) !== 'open') {
+            throw new ConflictHttpException('TDS can be recorded on an invoice that is still due.');
+        }
+        if (bccomp(self::decimal($input['amount']), self::decimal($invoice['amount_due'] ?? null), 2) > 0) {
+            throw new ConflictHttpException("That is more than is due on this invoice ({$invoice['amount_due']}).");
+        }
+        try {
+            return $this->cloudBill->post("invoices/{$invoice['id']}/tax-withholdings", array_filter($input, static fn ($v) => $v !== null && $v !== ''), (string) Str::uuid())['data'] ?? [];
+        } catch (CloudBillException $exception) {
+            throw in_array($exception->status, [409, 422], true) ? new ConflictHttpException($exception->getMessage()) : $exception;
+        }
+    }
+
+    /**
+     * Form 16A arrived: its number and date, on a withholding of this account.
+     *
+     * @return array<string, mixed>
+     */
+    public function withholdingCertificate(BillingProfile $profile, string $id, string $number, string $receivedOn): array
+    {
+        $rows = $this->cloudBill->get('tax-withholdings', ['billing_account_id' => $this->account($profile), 'limit' => 100])['data'] ?? [];
+        $mine = collect(is_array($rows) ? $rows : [])->first(fn (mixed $w): bool => is_array($w) && ($w['id'] ?? null) === $id && ($w['billing_account_id'] ?? null) === $this->account($profile));
+        if ($mine === null) {
+            throw new NotFoundHttpException;
+        }
+        try {
+            return $this->cloudBill->post("tax-withholdings/{$id}/certificate", ['certificate_number' => $number, 'received_on' => $receivedOn])['data'] ?? [];
+        } catch (CloudBillException $exception) {
+            throw in_array($exception->status, [409, 422], true) ? new ConflictHttpException($exception->getMessage()) : $exception;
+        }
     }
 
     /** The invoice's PDF, or a credit note's when `$creditNoteId` is given (it must belong to this invoice). */

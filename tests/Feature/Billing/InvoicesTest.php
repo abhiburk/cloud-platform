@@ -53,6 +53,16 @@ beforeEach(function (): void {
             preg_match('#/credit-notes/([^/]+)/pdf$#', $path) === 1 => Http::response('%PDF-1.7 credit note', 200, ['Content-Type' => 'application/pdf']),
             preg_match('#/invoices/([0-9a-f-]{36})/payment-link$#', $path, $m) === 1 => Http::response(['data' => ['url' => "https://cloud-bill.test/pay/{$m[1]}", 'expires_at' => '2026-12-15T00:00:00Z']], 201),
             preg_match('#/invoices/([0-9a-f-]{36})$#', $path, $m) === 1 => $byId->has($m[1]) ? Http::response(['data' => $byId[$m[1]]]) : Http::response(['code' => 'not_found'], 404),
+            str_ends_with($path, '/tax-withholdings') && $request->method() === 'GET' => Http::response(['data' => $this->withholdings ?? []]),
+            preg_match('#/invoices/([0-9a-f-]{36})/tax-withholdings$#', $path, $m) === 1 => (function () use ($request, $m) {
+                $w = ['id' => '00000000-0000-7000-8000-0000000000d1', 'billing_account_id' => 'ba_1', 'invoice_id' => $m[1], 'amount' => ['amount' => $request['amount'], 'currency' => 'INR'],
+                    'section' => $request['section'] ?? null, 'deducted_on' => $request['deducted_on'] ?? '2026-12-02', 'status' => 'claimed', 'certificate_number' => null, 'certificate_received_on' => null, 'note' => null];
+                $this->withholdings = [...($this->withholdings ?? []), $w];
+
+                return Http::response(['data' => $w], 201);
+            })(),
+            preg_match('#/tax-withholdings/([0-9a-f-]{36})/certificate$#', $path) === 1 => Http::response(['data' => [...($this->withholdings[0] ?? []), 'status' => 'certificate_received',
+                'certificate_number' => $request['certificate_number']]]),
             str_ends_with($path, '/credit-notes/cn_1') => Http::response(['data' => ['id' => 'cn_1', 'invoice_id' => '00000000-0000-7000-8000-000000000003', 'billing_account_id' => 'ba_1']]),
             str_ends_with($path, '/credit-notes') => Http::response(['data' => [['id' => 'cn_1', 'number' => 'CN/26-27/0001', 'reason' => 'usage_correction', 'total' => '118.00', 'billing_account_id' => 'ba_1'],
                 ['id' => 'cn_x', 'number' => 'CN-OTHER', 'billing_account_id' => 'ba_other']]]),
@@ -161,4 +171,23 @@ it('groups an invoice\'s lines by resource and project, with the portal\'s own n
         ['machine', 'gone-vm', null, '325.00', [0, 2]],             // a machine (with its IPv4) the portal no longer has: CloudBill's name
         ['other', null, null, '5.00', [3]],
     ])->and(array_column($invoice['lines'], 'part'))->toBe(['machine', 'volume', 'public_ipv4', null]);
+});
+
+it('records TDS on an open invoice of an Indian business, never more than is due, and its Form 16A', function (): void {
+    BillingProfile::query()->where('organization_id', $this->org)->update(['country_code' => 'IN', 'customer_type' => 'business']);
+    $invoice = "{$this->base}/invoices/00000000-0000-7000-8000-000000000003";
+    $this->getJson($invoice)->assertJsonPath('data.tds_available', true)->assertJsonPath('data.tax_withholdings', []);
+
+    $this->postJson("{$invoice}/tax-withholdings", ['amount' => '2000.00'])->assertConflict();   // more than the 1,180.00 due
+    $this->postJson("{$invoice}/tax-withholdings", ['amount' => '20', 'deducted_on' => '2099-01-01'])->assertUnprocessable()->assertJsonValidationErrors('deducted_on');
+    $this->postJson("{$invoice}/tax-withholdings", ['amount' => '20.00', 'section' => '194J', 'deducted_on' => '2026-12-01'])->assertCreated()->assertJsonPath('data.status', 'claimed');
+    $sent = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/tax-withholdings') && $r->method() === 'POST');
+    expect($sent->data())->toBe(['amount' => '20.00', 'section' => '194J', 'deducted_on' => '2026-12-01'])->and($sent->hasHeader('Idempotency-Key'))->toBeTrue();
+    $this->getJson($invoice)->assertJsonPath('data.tax_withholdings.0.amount.amount', '20.00');
+
+    $this->postJson("{$this->base}/tax-withholdings/00000000-0000-7000-8000-0000000000d1/certificate", ['certificate_number' => 'ABCD1234X', 'received_on' => '2026-12-02'])
+        ->assertOk()->assertJsonPath('data.status', 'certificate_received');
+    $this->postJson("{$this->base}/tax-withholdings/00000000-0000-7000-8000-0000000000ff/certificate", ['certificate_number' => 'X', 'received_on' => '2026-12-02'])->assertNotFound();
+    // Paid invoices take none.
+    $this->postJson("{$this->base}/invoices/00000000-0000-7000-8000-000000000001/tax-withholdings", ['amount' => '10.00'])->assertConflict();
 });

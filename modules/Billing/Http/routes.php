@@ -48,5 +48,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::apiResource('billing-contacts', BillingContactController::class)->only(['index', 'store', 'update', 'destroy'])->names('api.v1.billing-contacts')
         ->where(['billing_contact' => '[0-9a-f-]{36}'])->middlewareFor(['store', 'update', 'destroy'], 'throttle:30,1');
     Route::get('/wallet-transactions', [PaymentController::class, 'walletTransactions'])->name('api.v1.wallet-transactions.index');
+    Route::post('/invoices/{invoice}/tax-withholdings', [InvoiceController::class, 'recordWithholding'])->whereUuid('invoice')->middleware('throttle:10,1')->name('api.v1.invoices.tax-withholdings.store');
+    Route::post('/tax-withholdings/{tax_withholding}/certificate', [InvoiceController::class, 'withholdingCertificate'])->whereUuid('tax_withholding')->middleware('throttle:10,1')->name('api.v1.tax-withholdings.certificate');
     Route::post('/invoices/{invoice}/payment-link', [InvoiceController::class, 'paymentLink'])->whereUuid('invoice')->middleware('throttle:10,1')->name('api.v1.invoices.payment-link');
 });

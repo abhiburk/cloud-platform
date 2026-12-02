@@ -13,6 +13,8 @@ use Modules\Billing\Application\Invoices;
 use Modules\Billing\Application\Spend;
 use Modules\Billing\Application\Terms;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Billing\Http\Requests\TaxCertificateRequest;
+use Modules\Billing\Http\Requests\TaxWithholdingRequest;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -87,6 +89,25 @@ final readonly class InvoiceController
         $this->authorize($request, $organization, Permission::ManageBilling);
 
         return new JsonResponse(['data' => ['object' => 'invoice_payment_link', ...$this->invoices->paymentLink($this->profile($organization), $invoice)]], 201);
+    }
+
+    /** TDS deducted when paying an open invoice (India, businesses): CloudBill counts it toward the invoice. */
+    public function recordWithholding(TaxWithholdingRequest $request, Organization $organization, string $invoice): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBilling);
+        /** @var array{amount: string, section?: string|null, deducted_on?: string|null, note?: string|null} $input */
+        $input = $request->validated();
+
+        return new JsonResponse(['data' => $this->invoices->recordWithholding($this->profile($organization), $invoice, $input)], 201);
+    }
+
+    /** The Form 16A for a recorded TDS amount. */
+    public function withholdingCertificate(TaxCertificateRequest $request, Organization $organization, string $taxWithholding): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBilling);
+
+        return new JsonResponse(['data' => $this->invoices->withholdingCertificate($this->profile($organization), $taxWithholding,
+            $request->string('certificate_number')->trim()->toString(), $request->string('received_on')->toString())]);
     }
 
     private function profile(Organization $organization): BillingProfile

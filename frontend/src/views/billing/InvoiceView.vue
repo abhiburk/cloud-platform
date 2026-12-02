@@ -6,6 +6,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import InvoiceLineCells from '@/components/billing/InvoiceLineCells.vue'
+import TaxWithholdingSection from '@/components/billing/TaxWithholdingSection.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -156,6 +157,8 @@ async function pay(): Promise<void> {
           <div class="flex border-t pt-2 font-semibold"><dt>Amount due</dt><dd class="ml-auto font-mono">{{ m(invoice.amount_due.amount) }}</dd></div>
         </dl>
       </section>
+
+      <TaxWithholdingSection :invoice="invoice" />
 
       <section v-if="invoice.credit_notes.length" class="flex flex-col gap-2 rounded-[22px] border bg-card p-6">
         <SectionHeader title="Credit notes" hint="Corrections to this invoice." />

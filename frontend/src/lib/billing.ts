@@ -44,6 +44,9 @@ export interface InvoiceDetail extends Invoice {
     /** What part of its resource the line bills (machine, public_ipv4, licence, volume, network), and its group's key */
     part: string | null; group: string
   }[]
+  /** TDS the customer deducted on this invoice (India), and whether more can be recorded (an open invoice of a business). */
+  tax_withholdings: { id: string; amount: Money; section: string | null; deducted_on: string; status: 'claimed' | 'certificate_received' | 'reversed'; certificate_number: string | null; certificate_received_on: string | null }[]
+  tds_available: boolean
   /** The lines by resource (a machine with its IPv4 and licence, a volume, a network) with its project; "other" last. */
   groups: { key: string; kind: 'machine' | 'volume' | 'network' | 'other'; id: string | null; name: string | null; project: { id: string; name: string } | null; amount: string; total: string; lines: number[] }[]
   taxes: { name: string; taxable: string; amount: string }[]
