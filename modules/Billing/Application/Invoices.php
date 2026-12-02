@@ -191,7 +191,61 @@ final readonly class Invoices
     }
 
     /**
-     * Open invoices: how many and how much is due (one currency per account).
+     * The account's debit notes (extra charges added to an invoice after it was issued), newest first: a payable
+     * document with its own due date, like an invoice.
+     *
+     * @return list<array{id: string, number: string|null, invoice_id: string|null, invoice_number: string|null, status: string, reason: string|null,
+     *     issue_date: string|null, due_date: string|null, total: array{amount: string, currency: string}, amount_due: array{amount: string, currency: string},
+     *     paid_at: string|null, timezone: string}>
+     */
+    public function debitNotes(BillingProfile $profile): array
+    {
+        $timezone = $this->timezone($profile);
+        $notes = array_values(array_filter($this->cloudBill->get('debit-notes', ['billing_account_id' => $this->account($profile), 'sort' => '-id', 'limit' => 50])['data'] ?? [],
+            fn (mixed $n): bool => is_array($n) && ($n['billing_account_id'] ?? null) === $this->account($profile) && ($n['status'] ?? 'draft') !== 'draft'));
+        $numbers = [];
+        foreach (array_unique(array_filter(array_column($notes, 'invoice_id'), 'is_string')) as $invoiceId) {
+            try {
+                $numbers[$invoiceId] = $this->get("invoices/{$invoiceId}")['number'] ?? null;
+            } catch (NotFoundHttpException) {
+                $numbers[$invoiceId] = null;
+            }
+        }
+        $money = fn (mixed $v, array $n): array => ['amount' => self::decimal($v), 'currency' => (string) ($n['currency'] ?? $profile->currency)];
+
+        return array_map(fn (array $n): array => ['id' => (string) $n['id'], 'number' => $n['number'] ?? null, 'invoice_id' => $n['invoice_id'] ?? null,
+            'invoice_number' => $numbers[$n['invoice_id'] ?? ''] ?? null, 'status' => (string) $n['status'], 'reason' => $n['reason_note'] ?? $n['reason'] ?? null,
+            'issue_date' => $n['issue_date'] ?? null, 'due_date' => $n['due_date'] ?? null, 'total' => $money($n['total'] ?? null, $n),
+            'amount_due' => $money($n['amount_due'] ?? null, $n), 'paid_at' => $n['paid_at'] ?? null, 'timezone' => $timezone], $notes);
+    }
+
+    public function debitNotePdf(BillingProfile $profile, string $id): string
+    {
+        return $this->cloudBill->download('debit-notes/'.$this->debitNote($profile, $id)['id'].'/pdf');
+    }
+
+    /** @return array{url: string, expires_at: string|null} CloudBill's hosted page to pay a debit note */
+    public function debitNotePaymentLink(BillingProfile $profile, string $id): array
+    {
+        $note = $this->debitNote($profile, $id);
+        if (($note['status'] ?? null) !== 'open' || bccomp(self::decimal($note['amount_due'] ?? null), '0', 2) <= 0) {
+            throw new ConflictHttpException('Nothing is due on this debit note.');
+        }
+        $link = $this->cloudBill->post("debit-notes/{$note['id']}/payment-link", [], "pay-link:{$note['id']}:".now()->format('YmdH'))['data'] ?? [];
+
+        return ['url' => (string) ($link['url'] ?? ''), 'expires_at' => is_string($link['expires_at'] ?? null) ? $link['expires_at'] : null];
+    }
+
+    /** @return array<string, mixed> a debit note of this account */
+    private function debitNote(BillingProfile $profile, string $id): array
+    {
+        $note = $this->get("debit-notes/{$id}");
+
+        return $this->visible($profile, $note) ? $note : throw new NotFoundHttpException;
+    }
+
+    /**
+     * Open invoices and debit notes: how many and how much is due (one currency per account).
      *
      * @return array{count: int, amount: array{amount: string, currency: string}}
      */
@@ -201,6 +255,12 @@ final readonly class Invoices
         $total = '0.00';
         foreach ($open as $i) {
             $total = bcadd($total, self::decimal($i['amount_due']['amount']), 2);
+        }
+        foreach ($this->cloudBill->get('debit-notes', ['billing_account_id' => $this->account($profile), 'status' => 'open', 'limit' => 100])['data'] ?? [] as $n) {
+            if (is_array($n) && ($n['billing_account_id'] ?? null) === $this->account($profile) && bccomp(self::decimal($n['amount_due'] ?? null), '0', 2) > 0) {
+                $total = bcadd($total, self::decimal($n['amount_due']), 2);
+                $open[] = $n;
+            }
         }
 
         return ['count' => count($open), 'amount' => ['amount' => $total, 'currency' => (string) ($open[0]['currency'] ?? $profile->currency)]];

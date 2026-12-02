@@ -62,5 +62,8 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/wallet-transactions', [PaymentController::class, 'walletTransactions'])->name('api.v1.wallet-transactions.index');
     Route::post('/invoices/{invoice}/tax-withholdings', [InvoiceController::class, 'recordWithholding'])->whereUuid('invoice')->middleware('throttle:10,1')->name('api.v1.invoices.tax-withholdings.store');
     Route::post('/tax-withholdings/{tax_withholding}/certificate', [InvoiceController::class, 'withholdingCertificate'])->whereUuid('tax_withholding')->middleware('throttle:10,1')->name('api.v1.tax-withholdings.certificate');
+    Route::get('/debit-notes', [InvoiceController::class, 'debitNotes'])->name('api.v1.debit-notes.index');
+    Route::get('/debit-notes/{debitNote}/pdf', [InvoiceController::class, 'debitNotePdf'])->whereUuid('debitNote')->middleware('throttle:30,1')->name('api.v1.debit-notes.pdf');
+    Route::post('/debit-notes/{debitNote}/payment-link', [InvoiceController::class, 'debitNotePaymentLink'])->whereUuid('debitNote')->middleware('throttle:10,1')->name('api.v1.debit-notes.payment-link');
     Route::post('/invoices/{invoice}/payment-link', [InvoiceController::class, 'paymentLink'])->whereUuid('invoice')->middleware('throttle:10,1')->name('api.v1.invoices.payment-link');
 });

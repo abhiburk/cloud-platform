@@ -152,6 +152,34 @@ final readonly class InvoiceController
             'Content-Disposition' => 'attachment; filename="'.($note === null ? 'invoice' : 'credit-note').'-'.substr($note ?? $invoice, 0, 8).'.pdf"']);
     }
 
+    /**
+     * Debit notes: extra charges added to an issued invoice, each payable by its own due date.
+     *
+     * @response array{data: list<array{id: string, number: string|null, invoice_id: string|null, invoice_number: string|null, status: string, reason: string|null, issue_date: string|null, due_date: string|null, total: array{amount: string, currency: string}, amount_due: array{amount: string, currency: string}, paid_at: string|null, timezone: string}>}
+     */
+    public function debitNotes(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+
+        return new JsonResponse(['data' => $this->invoices->debitNotes($this->profile($organization))]);
+    }
+
+    public function debitNotePdf(Request $request, Organization $organization, string $debitNote): Response
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+
+        return new Response($this->invoices->debitNotePdf($this->profile($organization), $debitNote), 200, ['Content-Type' => 'application/pdf', 'Cache-Control' => 'private, no-store',
+            'Content-Disposition' => 'attachment; filename="debit-note-'.substr($debitNote, 0, 8).'.pdf"']);
+    }
+
+    /** A CloudBill hosted page to pay what is due on a debit note. */
+    public function debitNotePaymentLink(Request $request, Organization $organization, string $debitNote): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBilling);
+
+        return new JsonResponse(['data' => ['object' => 'debit_note_payment_link', ...$this->invoices->debitNotePaymentLink($this->profile($organization), $debitNote)]], 201);
+    }
+
     /** A CloudBill hosted page to pay what is due on an open invoice. */
     public function paymentLink(Request $request, Organization $organization, string $invoice): JsonResponse
     {

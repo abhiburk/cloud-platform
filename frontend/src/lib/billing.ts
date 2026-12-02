@@ -226,12 +226,36 @@ export const billingApi = {
   payLink: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${org$(org)}/invoices/${id}/payment-link`)).data.data,
   /** Saves the PDF (fetched with the session, so it never needs a token in a URL). */
   downloadPdf: async (org: string, id: string, filename: string, creditNote?: string) => {
-    const blob = (await api.get<Blob>(`${org$(org)}/invoices/${id}/pdf`, { params: { credit_note: creditNote }, responseType: 'blob' })).data
-    const url = URL.createObjectURL(blob)
-    const a = Object.assign(document.createElement('a'), { href: url, download: `${filename.replace(/[^\w.-]+/g, '-')}.pdf` })
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    saveBlob((await api.get<Blob>(`${org$(org)}/invoices/${id}/pdf`, { params: { credit_note: creditNote }, responseType: 'blob' })).data, filename)
   },
+  debitNotes: async (org: string) => (await api.get<{ data: DebitNote[] }>(`${org$(org)}/debit-notes`)).data.data,
+  debitNotePayLink: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${org$(org)}/debit-notes/${id}/payment-link`)).data.data,
+  downloadDebitNotePdf: async (org: string, id: string, filename: string) => {
+    saveBlob((await api.get<Blob>(`${org$(org)}/debit-notes/${id}/pdf`, { responseType: 'blob' })).data, filename)
+  },
+}
+
+function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const a = Object.assign(document.createElement('a'), { href: url, download: `${filename.replace(/[^\w.-]+/g, '-')}.pdf` })
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** An extra charge added to an issued invoice, payable by its own due date (GET …/debit-notes). */
+export interface DebitNote {
+  id: string
+  number: string | null
+  invoice_id: string | null
+  invoice_number: string | null
+  status: string
+  reason: string | null
+  issue_date: string | null
+  due_date: string | null
+  total: Money
+  amount_due: Money
+  paid_at: string | null
+  timezone: string
 }
 
 export { billingDate, dateText, periodText } from '@/lib/dates'

@@ -5,6 +5,7 @@ import { refDebounced } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import DebitNotesSection from '@/components/billing/DebitNotesSection.vue'
 import InvoiceTable from '@/components/billing/InvoiceTable.vue'
 import SearchBox from '@/components/compute/SearchBox.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
@@ -62,6 +63,7 @@ const types = [{ value: 'tax' as const, label: 'Tax invoices' }, { value: 'state
         <FilterTabs v-if="docType === 'tax'" v-model="filter" :options="tabs" label="Filter by status" class="min-w-0 flex-[1_1_100%] sm:flex-1" />
         <SearchBox v-model="search" label="Search by number" placeholder="Search by number" class="md:ml-auto" />
       </div>
+      <DebitNotesSection v-if="docType === 'tax' && !query" :org="org" />
       <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
       <Skeleton v-else-if="!data" class="h-64 rounded-[22px]" />
       <section v-else-if="!invoices.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ query ? 'Nothing matches your search.' : filter !== 'all' ? 'Nothing here.' : docType === 'statements' ? 'No usage statements yet: the first one comes after your first month of prepaid usage.' : 'No tax invoices yet.' }}</section>

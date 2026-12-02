@@ -7,6 +7,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Modules\Billing\Application\Invoices;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Application\CatalogSync;
@@ -46,7 +47,14 @@ beforeEach(function (): void {
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
         $byId = collect($this->invoices)->keyBy('id');
 
+        $notes = collect($this->debitNotes ?? [])->keyBy('id');
+
         return match (true) {
+            str_ends_with($path, '/api/v1/debit-notes') => Http::response(['data' => array_values(array_filter($this->debitNotes ?? [],
+                fn (array $n) => ! isset($request['status']) || $n['status'] === $request['status'])), 'meta' => ['has_more' => false]]),
+            preg_match('#/debit-notes/([0-9a-f-]{36})/pdf$#', $path) === 1 => Http::response('%PDF-1.7 debit note', 200, ['Content-Type' => 'application/pdf']),
+            preg_match('#/debit-notes/([0-9a-f-]{36})/payment-link$#', $path, $m) === 1 => Http::response(['data' => ['url' => "https://cloud-bill.test/pay/{$m[1]}?kind=debit_note", 'expires_at' => null]], 201),
+            preg_match('#/debit-notes/([0-9a-f-]{36})$#', $path, $m) === 1 => $notes->has($m[1]) ? Http::response(['data' => $notes[$m[1]]]) : Http::response(['code' => 'not_found'], 404),
             str_ends_with($path, '/api/v1/invoices') => Http::response(['data' => array_values(array_filter($this->invoices,
                 fn (array $i) => ! isset($request['status']) || $i['status'] === $request['status'])), 'meta' => ['has_more' => false, 'next_cursor' => null]]),
             preg_match('#/invoices/([0-9a-f-]{36})/pdf$#', $path, $m) === 1 => Http::response('%PDF-1.7 invoice '.$m[1], 200, ['Content-Type' => 'application/pdf']),
@@ -238,4 +246,25 @@ it('sums costs per month by kind and project from invoices (never top-ups), with
         ->and(array_map(fn ($p) => [$p['name'], $p['amount']], $months['2026-11']['projects']))->toBe([[null, '375.00'], ['Default', '40.00']])
         ->and($months['2026-12']['estimate'])->toBeTrue()->and($months['2026-12']['kinds']['compute'])->toBe('6.00')
         ->and($months['2026-12']['kinds']['network'])->toBe('1.86')->and($months['2026-10']['total'])->toBe('0.00');
+});
+
+it('lists debit notes, counts what they leave due, and opens a pay link only for an open one of this account', function (): void {
+    $note = fn (string $id, string $status, string $account = 'ba_1') => ['id' => $id, 'number' => 'DN/26-27/'.substr($id, -4), 'status' => $status, 'invoice_id' => '00000000-0000-7000-8000-000000000001',
+        'billing_account_id' => $account, 'currency' => 'INR', 'reason' => 'undercharge', 'reason_note' => 'Bandwidth over the plan', 'total' => '118.00',
+        'amount_due' => $status === 'open' ? '118.00' : '0.00', 'issue_date' => '2026-12-02', 'due_date' => '2026-12-09', 'paid_at' => null];
+    $this->debitNotes = [$note('00000000-0000-7000-8000-0000000000a1', 'open'), $note('00000000-0000-7000-8000-0000000000a2', 'paid'),
+        $note('00000000-0000-7000-8000-0000000000a9', 'open', 'ba_other')];
+
+    $rows = $this->getJson("/api/v1/organizations/{$this->org}/debit-notes")->assertOk()->json('data');
+    expect(array_column($rows, 'number'))->toBe(['DN/26-27/00a1', 'DN/26-27/00a2'])      // never another account's
+        ->and($rows[0])->toMatchArray(['invoice_number' => 'INV/26-27/0001', 'reason' => 'Bandwidth over the plan', 'amount_due' => ['amount' => '118.00', 'currency' => 'INR']]);
+    expect(app(Invoices::class)->due(BillingProfile::query()->where('organization_id', $this->org)->sole()))
+        ->toBe(['count' => 2, 'amount' => ['amount' => '1298.00', 'currency' => 'INR']]);   // the open invoice and the open debit note
+
+    $this->postJson("/api/v1/organizations/{$this->org}/debit-notes/00000000-0000-7000-8000-0000000000a1/payment-link")->assertCreated()
+        ->assertJsonPath('data.url', 'https://cloud-bill.test/pay/00000000-0000-7000-8000-0000000000a1?kind=debit_note');
+    $this->postJson("/api/v1/organizations/{$this->org}/debit-notes/00000000-0000-7000-8000-0000000000a2/payment-link")->assertStatus(409);
+    $this->postJson("/api/v1/organizations/{$this->org}/debit-notes/00000000-0000-7000-8000-0000000000a9/payment-link")->assertNotFound();
+    $this->get("/api/v1/organizations/{$this->org}/debit-notes/00000000-0000-7000-8000-0000000000a1/pdf")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    $this->get("/api/v1/organizations/{$this->org}/debit-notes/00000000-0000-7000-8000-0000000000a9/pdf")->assertNotFound();
 });

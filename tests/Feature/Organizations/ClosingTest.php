@@ -31,6 +31,7 @@ beforeEach(function (): void {
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
 
         return match (true) {
+            str_ends_with($path, '/api/v1/debit-notes') => Http::response(['data' => $this->debitNotes ?? []]),
             str_ends_with($path, '/credit') => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'wallet' => ['available' => ['amount' => $this->wallet, 'currency' => 'INR']]]]),
             str_ends_with($path, '/wallet') => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
             str_ends_with($path, '/settings') => Http::response(['data' => ['settings' => []]]),
@@ -61,6 +62,10 @@ it('closes an organization after the grace period, cancellable until then, only 
     $this->open = [['id' => 'inv_1', 'billing_account_id' => 'ba_1', 'status' => 'open', 'currency' => 'INR', 'amount_due' => ['amount' => '118.00', 'currency' => 'INR']]];
     $this->postJson($this->closure, ['confirm_name' => 'Globex'])->assertConflict()->assertJsonPath('message', 'Pay what is due first.');
     $this->open = [];
+    // An unpaid debit note is due too.
+    $this->debitNotes = [['id' => 'dn_1', 'billing_account_id' => 'ba_1', 'status' => 'open', 'currency' => 'INR', 'amount_due' => '59.00']];
+    $this->postJson($this->closure, ['confirm_name' => 'Globex'])->assertConflict()->assertJsonPath('message', 'Pay what is due first.');
+    $this->debitNotes = [];
     $this->postJson($this->closure, ['confirm_name' => 'globex'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->actingAs($this->member)->postJson($this->closure, ['confirm_name' => 'Globex'])->assertForbidden();
 
