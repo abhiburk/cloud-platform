@@ -83,7 +83,7 @@ export interface Step { key: string; title: string; hint: string }
 
 /** The steps this customer will see, from the choices made so far (the server's `next` decides where they are). */
 export function stepsFor(requirements: Requirements | undefined, type: string | null, model: string | null, settings: Record<string, unknown> = {}): Step[] {
-  const steps: Step[] = [{ key: 'billing_details', title: 'Billing details', hint: 'for your invoices' }]
+  const steps: Step[] = [{ key: 'billing_details', title: 'Billing profile', hint: 'for your invoices' }]
   if (verificationApplies(requirements?.settings['customers.verification_required'] ?? settings['customers.verification_required'], type, model)) {
     steps.push({ key: 'verification', title: 'Verify identity', hint: 'a quick check' })
   }

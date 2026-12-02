@@ -14,5 +14,5 @@ export const navigation: NavSection[] = [
   { title: 'Compute', icon: Server, items: [{ title: 'Virtual machines', to: '/virtual-machines' }, { title: 'Volumes', to: '/volumes' }, { title: 'SSH keys', to: '/ssh-keys' }] },
   { title: 'Networking', icon: Network, items: [{ title: 'Networks', to: '/networks' }] },
   { title: 'Billing', icon: CreditCard, items: [{ title: 'Overview', to: '/billing' }, { title: 'Invoices', to: '/billing/invoices' }, { title: 'Payments', to: '/billing/payments' }, { title: 'Wallet', to: '/billing/wallet', model: 'prepaid' }, { title: 'Add funds', to: '/billing/add-funds', model: 'prepaid' }, { title: 'Payment methods', to: '/billing/payment-methods', model: 'postpaid' }] },
-  { title: 'Organization', icon: Users, items: [{ title: 'Projects', to: '/projects' }, { title: 'Team', to: '/team' }, { title: 'Billing details', to: '/organization/billing-details' }, { title: 'Settings' }] },
+  { title: 'Organization', icon: Users, items: [{ title: 'Projects', to: '/projects' }, { title: 'Team', to: '/team' }, { title: 'Billing profile', to: '/organization/billing-profile' }, { title: 'Settings' }] },
 ]

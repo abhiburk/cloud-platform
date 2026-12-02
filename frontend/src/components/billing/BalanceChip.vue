@@ -14,7 +14,7 @@ const { data: balance } = useBalance(org, computed(() => auth.can('billing.view'
 const tone = computed(() => ({
   critical: 'border-destructive/40 bg-destructive/10 text-destructive',
   low: 'border-warning bg-warning text-warning-foreground',
-  ok: 'bg-muted text-foreground',
+  ok: 'bg-card text-foreground',
 })[balance.value?.level ?? 'ok'])
 </script>
 

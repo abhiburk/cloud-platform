@@ -50,7 +50,7 @@ async function submit(): Promise<void> {
         </p>
       </div>
       <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
-      <FormField id="org-name" label="Organization name" :error="error" hint="You can rename it later. Billing details come next.">
+      <FormField id="org-name" label="Organization name" :error="error" hint="You can rename it later. The billing profile comes next.">
         <Input id="org-name" v-model="name" autocomplete="organization" placeholder="Globex Technologies" :aria-invalid="!!error" class="h-10" />
       </FormField>
       <Button type="submit" class="mt-1 h-11" :disabled="busy || name.trim().length < 2">{{ busy ? 'Creating…' : 'Continue' }}</Button>

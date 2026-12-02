@@ -158,7 +158,7 @@ async function signOut(): Promise<void> {
             @choices="(t, m) => (choices = { type: t, model: m })"
             @done="update"
           />
-          <Alert v-else><AlertDescription>Billing details are entered by the organization's owner or a billing member. Ask them to finish setting up.</AlertDescription></Alert>
+          <Alert v-else><AlertDescription>The billing profile is entered by the organization's owner or a billing member. Ask them to finish setting up.</AlertDescription></Alert>
         </template>
 
         <template v-else-if="state.next === 'verification' || state.next === 'verification_pending'">

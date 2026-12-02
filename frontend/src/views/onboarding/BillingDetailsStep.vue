@@ -121,7 +121,7 @@ async function submit(): Promise<void> {
 <template>
   <form class="flex flex-col gap-7" novalidate @submit.prevent="submit">
     <div>
-      <h1 class="text-2xl font-bold">Billing details</h1>
+      <h1 class="text-2xl font-bold">Billing profile</h1>
       <p class="mt-1.5 text-muted-foreground">These appear on your invoices.<template v-if="india"> Business customers in India add a GSTIN to claim input tax credit.</template></p>
     </div>
     <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>

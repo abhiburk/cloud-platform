@@ -30,7 +30,8 @@ function notice(Category $category, string $title, ?string $org = null): PortalM
 
 it('lists an organization\'s notifications with the person\'s own, ten a page, and marks them read', function (): void {
     $notifier = app(Notifier::class);
-    $other = (new Organization)->forceFill(['name' => 'Elsewhere', 'account_number' => 'AC-000001']); $other->save();
+    $other = (new Organization)->forceFill(['name' => 'Elsewhere', 'account_number' => 'AC-000001']);
+    $other->save();
     $notifier->toUser($this->owner, notice(Category::Security, 'New sign-in'));
     $notifier->toUser($this->owner, notice(Category::Billing, 'Wallet low', $this->org));
     $notifier->toUser($this->owner, notice(Category::Billing, 'Not yours', $other->id));   // not a member there: not sent

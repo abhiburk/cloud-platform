@@ -38,9 +38,10 @@ const badge = computed(() => (unread.value ?? 0) > 9 ? '9+' : String(unread.valu
 <template>
   <DropdownMenu v-model:open="open">
     <DropdownMenuTrigger as-child>
-      <Button variant="ghost" size="icon" class="relative size-10" :aria-label="unread ? `Notifications, ${unread} unread` : 'Notifications'">
-        <Bell class="size-5" aria-hidden="true" />
-        <span v-if="unread" class="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-bold text-white" aria-hidden="true">{{ badge }}</span>
+      <!-- Same height, border and corners as the wallet chip beside it. -->
+      <Button variant="outline" size="icon" class="relative size-9 rounded-lg bg-card shadow-none" :aria-label="unread ? `Notifications, ${unread} unread` : 'Notifications'">
+        <Bell class="size-4" aria-hidden="true" />
+        <span v-if="unread" class="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive ring-2 ring-background px-1 text-[10px] leading-none font-bold text-white" aria-hidden="true">{{ badge }}</span>
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" class="w-[min(380px,calc(100vw-24px))] p-0">

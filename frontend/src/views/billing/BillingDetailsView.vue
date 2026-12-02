@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { Building2, Mail, MapPin, ReceiptText } from 'lucide-vue-next'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import BillingContactsCard from '@/components/billing/BillingContactsCard.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -16,8 +19,9 @@ import { useAuth } from '@/stores/auth'
 import { useSite } from '@/stores/site'
 
 /**
- * Billing details after setup, read from and saved to CloudBill: name, invoice email, address and tax ID. Customer type,
- * country, currency and payment model were fixed at setup ("contact support to change"). Owners and billing members
+ * The billing profile after setup, read from and saved to CloudBill, as tabs like Account settings
+ * (/organization/billing-profile/<tab>): Overview (customer type, country, currency, payment model: fixed at setup,
+ * "contact support to change"), Name and address, the tax ID (businesses), Billing contacts. Owners and billing members
  * edit; others with billing access read.
  */
 const auth = useAuth()
@@ -69,10 +73,14 @@ async function save(): Promise<void> {
       tax_id: business.value && form.tax_value.trim() ? { type: taxType.value?.type ?? form.tax_type, value: form.tax_value.replace(/\s/g, '').toUpperCase() } : null,
     })
     queries.setQueryData(['billing-details', org.value.id], saved)
-    toast.success('Billing details saved', { description: 'New invoices use them. Invoices already issued keep the old details.' })
+    toast.success('Billing profile saved', { description: 'New invoices use them. Invoices already issued keep the old details.' })
   } catch (error) {
     errors.value = fieldErrors(error) ?? {}
     if (!Object.keys(errors.value).length) failure.value = errorMessage(error)
+    // A field on the other form tab: show that tab first.
+    const keys = Object.keys(errors.value)
+    if (keys.some((k) => k.startsWith('tax_id')) && !keys.some((k) => !k.startsWith('tax_id'))) await router.replace({ params: { tab: 'tax' } })
+    else if (keys.length && !keys.some((k) => k.startsWith('tax_id'))) await router.replace({ params: { tab: 'address' } })
     await nextTick()
     scrollToTop()
     document.getElementById(Object.keys(errors.value).map((k) => fieldIds[k]).find(Boolean) ?? '')?.focus({ preventScroll: true })
@@ -81,48 +89,70 @@ async function save(): Promise<void> {
   }
 }
 
+const route = useRoute()
+const router = useRouter()
+const tabs = computed(() => [
+  { key: 'overview', label: 'Overview', icon: Building2 },
+  { key: 'address', label: 'Name and address', icon: MapPin },
+  ...(business.value && taxType.value ? [{ key: 'tax', label: taxType.value.label, icon: ReceiptText }] : []),
+  { key: 'contacts', label: 'Billing contacts', icon: Mail },
+])
+const tab = computed(() => tabs.value.find((t) => t.key === route.params.tab)?.key ?? 'overview')
+
 const label = (model: string | null) => (model === 'prepaid' ? 'Prepaid wallet' : model === 'postpaid' ? 'Pay later by invoice' : '—')
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-3xl flex-col gap-5">
+  <div class="flex flex-col gap-6">
     <div>
-      <h1 class="text-2xl font-bold">Billing details</h1>
-      <p class="mt-1 text-muted-foreground">Printed on your invoices. Changes apply to new invoices; ones already issued stay as they are.</p>
-      <p v-if="org.account_number" class="mt-2 text-sm">Account number <span class="font-mono font-semibold">{{ org.account_number }}</span> <span class="text-muted-foreground">· quote it when you contact us</span></p>
+      <h1 class="text-[26px] font-bold tracking-tight">Billing profile</h1>
+      <p class="mt-1 text-muted-foreground">Who you are on invoices and who gets them. Changes apply to new invoices; ones already issued stay as they are.</p>
     </div>
 
-    <Alert v-if="loadError" variant="destructive">
-      <AlertDescription>{{ errorMessage(loadError) }}</AlertDescription>
-    </Alert>
+    <Alert v-if="loadError" variant="destructive"><AlertDescription>{{ errorMessage(loadError) }}</AlertDescription></Alert>
     <div v-else-if="!details || !requirements" class="flex flex-col gap-4" aria-busy="true"><Skeleton class="h-24 w-full" /><Skeleton class="h-72 w-full" /></div>
 
-    <template v-else>
-      <section class="grid gap-4 rounded-3xl border bg-card p-5 sm:grid-cols-4">
-        <div><p class="text-[13px] text-muted-foreground">Customer type</p><p class="font-semibold capitalize">{{ details.customer_type ?? '—' }}</p></div>
-        <div><p class="text-[13px] text-muted-foreground">Country</p><p class="font-semibold">{{ country?.name ?? details.country_code }}</p></div>
-        <div><p class="text-[13px] text-muted-foreground">Currency</p><p class="font-mono font-semibold">{{ details.currency }}</p></div>
-        <div><p class="text-[13px] text-muted-foreground">How you pay</p><p class="font-semibold">{{ label(details.payment_model) }}</p></div>
-        <p class="text-[13px] text-muted-foreground sm:col-span-4">
-          These were set when billing was created.
+    <div v-else class="grid items-start gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
+      <nav aria-label="Billing profile" class="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 md:sticky md:top-6 md:flex-col md:overflow-visible md:pb-0">
+        <RouterLink v-for="t in tabs" :key="t.key" :to="{ name: 'billing-profile', params: { tab: t.key === 'overview' ? undefined : t.key } }" :aria-current="tab === t.key ? 'page' : undefined"
+          class="flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium whitespace-nowrap"
+          :class="tab === t.key ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'">
+          <component :is="t.icon" class="size-4" aria-hidden="true" />{{ t.label }}
+        </RouterLink>
+      </nav>
+
+      <section v-if="tab === 'overview'" class="flex flex-col gap-5 rounded-[22px] border bg-card p-6">
+        <SectionHeader title="Overview" hint="Set when billing was created." />
+        <dl class="grid gap-4 sm:grid-cols-2">
+          <div><dt class="text-[13px] text-muted-foreground">Account number</dt><dd class="font-mono font-semibold">{{ org.account_number ?? '—' }}</dd></div>
+          <div><dt class="text-[13px] text-muted-foreground">Customer type</dt><dd class="font-semibold capitalize">{{ details.customer_type ?? '—' }}</dd></div>
+          <div><dt class="text-[13px] text-muted-foreground">Country</dt><dd class="font-semibold">{{ country?.name ?? details.country_code }}</dd></div>
+          <div><dt class="text-[13px] text-muted-foreground">Currency</dt><dd class="font-mono font-semibold">{{ details.currency }}</dd></div>
+          <div><dt class="text-[13px] text-muted-foreground">How you pay</dt><dd class="font-semibold">{{ label(details.payment_model) }}</dd></div>
+          <div><dt class="text-[13px] text-muted-foreground">Name on invoices</dt><dd class="font-semibold">{{ details.customer.legal_name ?? '—' }}</dd></div>
+        </dl>
+        <p class="text-[13px] text-muted-foreground">
+          Quote the account number when you contact us. Customer type, country, currency and how you pay can't be changed here.
           <template v-if="site.brand.support_email">To change them, contact <a :href="`mailto:${site.brand.support_email}`" class="font-semibold text-primary hover:underline">{{ site.brand.support_email }}</a>.</template>
           <template v-else>To change them, contact support.</template>
         </p>
       </section>
 
-      <form class="flex flex-col gap-7 rounded-3xl border bg-card p-5 sm:p-8" novalidate @submit.prevent="save">
-        <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
-        <Alert v-if="Object.keys(errors).length" variant="destructive"><AlertDescription>Please check the highlighted fields. Nothing below them was changed.</AlertDescription></Alert>
-        <Alert v-if="!canEdit"><AlertDescription>Only the organization's owner or a billing member can change billing details.</AlertDescription></Alert>
+      <BillingContactsCard v-else-if="tab === 'contacts'" :fallback-email="details.customer.email" />
 
-        <fieldset :disabled="!canEdit || busy" class="flex flex-col gap-7">
-          <section class="flex flex-col gap-3.5">
-            <SectionHeader title="Name and address" :hint="india ? 'Your state decides CGST + SGST or IGST.' : 'Printed on every invoice.'" />
+      <form v-else class="flex flex-col gap-6 rounded-[22px] border bg-card p-6" novalidate @submit.prevent="save">
+        <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
+        <Alert v-if="Object.keys(errors).length" variant="destructive"><AlertDescription>Please check the highlighted fields. Nothing was changed.</AlertDescription></Alert>
+        <Alert v-if="!canEdit"><AlertDescription>Only the organization's owner or a billing member can change the billing profile.</AlertDescription></Alert>
+
+        <fieldset :disabled="!canEdit || busy" class="flex flex-col gap-6">
+          <section v-if="tab === 'address'" class="flex flex-col gap-3.5">
+            <SectionHeader title="Name and address" :hint="india ? 'Printed on every invoice. Your state decides CGST + SGST or IGST.' : 'Printed on every invoice.'" />
             <div class="grid gap-3.5 sm:grid-cols-2">
               <FormField id="legal-name" :label="business ? 'Legal name' : 'Full name'" :error="err('customer.legal_name')" class="sm:col-span-2">
                 <Input id="legal-name" v-model="form.legal_name" autocomplete="organization" class="h-10" :aria-invalid="!!err('customer.legal_name')" />
               </FormField>
-              <FormField id="billing-email" label="Send invoices to" :error="err('customer.email')" hint="Invoices and receipts are emailed here." class="sm:col-span-2">
+              <FormField id="billing-email" label="Billing email" :error="err('customer.email')" hint="The organization's email on invoices. Billing emails go to the billing contacts (to this address only when there are none)." class="sm:col-span-2">
                 <Input id="billing-email" v-model="form.email" type="email" class="h-10" :aria-invalid="!!err('customer.email')" />
               </FormField>
               <FormField id="line1" label="Address" :error="err('address.line1')" class="sm:col-span-2">
@@ -149,7 +179,7 @@ const label = (model: string | null) => (model === 'prepaid' ? 'Prepaid wallet' 
             </div>
           </section>
 
-          <section v-if="business && taxType" class="flex flex-col gap-3.5">
+          <section v-else-if="taxType" class="flex flex-col gap-3.5">
             <SectionHeader :title="taxType.label" :hint="taxRequired ? 'Required for business customers here.' : 'Optional. Add it to claim input tax credit.'" />
             <div class="grid gap-3.5" :class="taxTypes.length > 1 ? 'sm:grid-cols-[180px_minmax(0,1fr)]' : ''">
               <FormField v-if="taxTypes.length > 1" id="tax-type" label="Type">
@@ -166,10 +196,10 @@ const label = (model: string | null) => (model === 'prepaid' ? 'Prepaid wallet' 
         </fieldset>
 
         <div v-if="canEdit" class="flex justify-end gap-3 border-t pt-5">
-          <Button type="button" variant="outline" class="h-11" :disabled="busy" @click="details && fill(details)">Undo changes</Button>
-          <Button type="submit" class="h-11 px-6" :disabled="busy">{{ busy ? 'Saving…' : 'Save changes' }}</Button>
+          <Button type="button" variant="outline" class="h-10" :disabled="busy" @click="details && fill(details)">Undo changes</Button>
+          <Button type="submit" class="h-10 px-6" :disabled="busy">{{ busy ? 'Saving…' : 'Save changes' }}</Button>
         </div>
       </form>
-    </template>
+    </div>
   </div>
 </template>

@@ -1,4 +1,4 @@
-# Customer and account — plan (approved 2026-12-01; C1, C2 and C3a built)
+# Customer and account — plan (approved 2026-12-01; C1, C2 and C3 built)
 
 Goal: finish everything a customer and their people need around their account before more infrastructure. Billing
 completion (subscriptions, richer invoice pages, …) follows as its own plan.
@@ -21,7 +21,7 @@ billing account); a **project** groups an organization's resources (new, §7).
 - CloudBill numbers customers (`CUS-000001`) and billing accounts (`BA-000001`) — but only once billing is set up, and
   per CloudBill tenant.
 - Proposal: the organization gets its own **account number** at creation (e.g. `JC-482913`: an operator prefix from
-  Branding + 6 random digits, unique, never reused), shown in the organization menu, Billing details, emails and support
+  Branding + 6 random digits, unique, never reused), shown in the organization menu, Billing profile, emails and support
   forms. It is also sent to CloudBill as the customer's reference, so CloudBill's records and invoices carry it.
 - Users get no public number (their email identifies them); staff see internal ids.
 
@@ -43,7 +43,7 @@ Add:
 
 Two kinds of messages:
 - **Sent by CloudBill** (billing): invoices, receipts, payment failures, low or empty wallet. They go to the billing
-  contacts of the organization (exists in Billing details). Preferences there: which contacts get invoices / payment
+  contacts of the organization (exists in Billing profile). Preferences there: which contacts get invoices / payment
   notices.
 - **Sent by the platform**:
 
@@ -103,7 +103,7 @@ CloudStack projects group resources inside an account, with their own members an
 |---|---|
 | C1 Profile ✓ | account number, time zone (+ one date helper), profile photo, mobile, sessions and devices, passkeys |
 | C2 Projects ✓ | projects (default one, icons), switcher, every resource in a project, project page with its resources and spend |
-| C3 Notifications | C3a ✓ preferences, in-portal inbox, the platform's emails by category; C3b billing contacts preferences |
+| C3 Notifications ✓ | C3a preferences, in-portal inbox, the platform's emails by category; C3b billing contacts |
 | C4 API | tokens (abilities, expiry, revoke), Bearer auth on the API, customer API docs, Developers page |
 | C5 Leaving | delete my account, close organization (resources, dues, CloudBill close, final refund, grace period) |
 
@@ -120,7 +120,7 @@ Then the billing completion plan (subscriptions / fixed terms, invoice page, sta
 
 - **Account number**: `organizations.account_number`, `AccountNumbers` (Branding prefix `account_number_prefix`, default
   `AC`; Jeev's set to `JC` locally — the four earlier test organizations kept their `AC-…` numbers, as numbers never
-  change). Shown in the organization menu and Billing details; put on the CloudBill customer as
+  change). Shown in the organization menu and Billing profile; put on the CloudBill customer as
   `metadata.account_number` after billing setup (`BillingSetup::recordAccountNumber`, best effort).
 - **Time zone**: `users.timezone` (null = the browser's), proposed from the browser at sign-up. The portal formats every
   date through `frontend/src/lib/dates.ts`; invoices carry the billing account's time zone (`timezone`, from CloudBill,
@@ -161,7 +161,7 @@ Then the billing completion plan (subscriptions / fixed terms, invoice page, sta
 
 `/account/<tab>`: Profile (photo, name, email, country, mobile), Time zone, Password, Two-step sign-in, Passkeys, Devices, Appearance — tabs down the
 side on wide screens, across the top on phones; the chosen one fills the rest of the width. `/security` redirects to the
-two-step tab. Single-column organization forms (Billing details, Add funds, New project) are centred.
+two-step tab. Single-column organization forms (Billing profile, Add funds, New project) are centred.
 
 Dashboard: "Get started" is first, with a close button that hides it for good (`users.preferences.hide_getting_started`,
 set through `PATCH /api/v1/me`, so it follows the user to every device).
@@ -202,4 +202,19 @@ set through `PATCH /api/v1/me`, so it follows the user to every device).
 - **Portal**: a bell in the top bar (unread count checked every minute, the latest six, mark all as read, See all and
   Settings), `/notifications` (all or unread, ten a page), and Account settings → Notifications (switches per
   category and channel for the organization you're in).
-- Later: volumes and networks finishing or failing, product news sending (admin), billing contacts (C3b).
+- Later: volumes and networks finishing or failing, product news sending (admin).
+
+## 15. C3b as built: billing contacts
+
+- CloudBill emails invoices, receipts and payment notices to the customer's **primary contact** and every contact with
+  the `billing` role (with none, to the customer's email). Billing profile → **Billing contacts** manages CloudBill's
+  customer contacts: add (name, email, optional phone; the first one becomes primary), edit, "Billing emails" on or off
+  (the `billing` role; other roles a contact has are kept), make primary, remove (never the primary: make another one
+  primary first). The "Billing email" field above is the customer's own email, used only when there are no contacts.
+- API: `apiResource('billing-contacts')` (index, store, update, destroy) under the organization; seeing needs
+  `billing.view`, changing needs `billing.details` (owner and billing role).
+
+**Billing profile (2026-12-02):** "Billing details" is now **Billing profile** (`/organization/billing-profile/<tab>`;
+the old paths redirect), laid out like Account settings: Overview (account number, customer type, country, currency,
+how you pay, name on invoices), Name and address, the tax ID (businesses), Billing contacts. The top bar's bell and
+wallet balance are a matching pair (same height, border and corners).

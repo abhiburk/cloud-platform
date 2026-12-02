@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Modules\Billing\Http\Controllers\BillingContactController;
 use Modules\Billing\Http\Controllers\CloudBillWebhookController;
 use Modules\Billing\Http\Controllers\InvoiceController;
 use Modules\Billing\Http\Controllers\OnboardingController;
@@ -38,6 +39,8 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::post('/payment-methods/{payment_method}/make-default', [PaymentMethodController::class, 'makeDefault'])->whereUuid('payment_method')
         ->middleware('throttle:10,1')->name('api.v1.payment-methods.make-default');
     Route::get('/payments', [PaymentController::class, 'index'])->name('api.v1.payments.index');
+    Route::apiResource('billing-contacts', BillingContactController::class)->only(['index', 'store', 'update', 'destroy'])->names('api.v1.billing-contacts')
+        ->where(['billing_contact' => '[0-9a-f-]{36}'])->middlewareFor(['store', 'update', 'destroy'], 'throttle:30,1');
     Route::get('/wallet-transactions', [PaymentController::class, 'walletTransactions'])->name('api.v1.wallet-transactions.index');
     Route::post('/invoices/{invoice}/payment-link', [InvoiceController::class, 'paymentLink'])->whereUuid('invoice')->middleware('throttle:10,1')->name('api.v1.invoices.payment-link');
 });

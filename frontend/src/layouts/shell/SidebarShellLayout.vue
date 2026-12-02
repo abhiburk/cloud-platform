@@ -39,7 +39,7 @@ const title = computed(() => route.meta.title ?? '')
               <BreadcrumbItem class="hidden sm:inline-flex"><BreadcrumbPage>{{ title }}</BreadcrumbPage></BreadcrumbItem>
             </BreadcrumbList>
           </Breadcrumb>
-          <div class="ml-auto flex shrink-0 items-center gap-1"><NotificationBell /><BalanceChip /></div>
+          <div class="ml-auto flex shrink-0 items-center gap-2"><NotificationBell /><BalanceChip /></div>
         </div>
       </header>
       <div class="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-4 p-6">

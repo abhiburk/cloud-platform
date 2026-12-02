@@ -34,7 +34,7 @@ const active = computed(() => tabs.find((t) => t.key === route.params.tab) ?? ta
   <div class="flex flex-col gap-6">
     <div>
       <h1 class="text-[26px] font-bold tracking-tight">Account settings</h1>
-      <p class="mt-1 text-muted-foreground">Your own details and how you sign in. Organization and billing details are under Organization.</p>
+      <p class="mt-1 text-muted-foreground">Your own details and how you sign in. The organization and its billing profile are under Organization.</p>
     </div>
     <div class="grid items-start gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
       <nav aria-label="Account settings" class="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 md:sticky md:top-6 md:flex-col md:overflow-visible md:pb-0">
@@ -44,7 +44,7 @@ const active = computed(() => tabs.find((t) => t.key === route.params.tab) ?? ta
           <component :is="t.icon" class="size-4" aria-hidden="true" />{{ t.label }}
         </RouterLink>
       </nav>
-      <component :is="active.component" :key="active.key" />
+      <div class="min-w-0"><component :is="active.component" :key="active.key" /></div>
     </div>
   </div>
 </template>

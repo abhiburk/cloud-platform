@@ -48,5 +48,5 @@ with a CA (ADR-0043): "receipt voucher" wording (CGST Rule 50) and reversing GST
 ## Menu
 
 Billing in the sidebar (no tabs: every page is linkable and the sidebar already groups them): Overview, Invoices, Payments,
-then by payment model — prepaid: Wallet, Add funds; pay later: Payment methods. Billing details (the organization's
+then by payment model — prepaid: Wallet, Add funds; pay later: Payment methods. Billing profile (the organization's
 legal name, address and tax ID) sit under Organization; `/billing/details` redirects there.
