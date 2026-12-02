@@ -26,10 +26,10 @@ type Filter = 'all' | 'open' | 'paid' | 'void'
 type DocType = 'tax' | 'statements'
 const docType = computed<DocType>({
   get: () => (route.query.type === 'statements' ? 'statements' : 'tax'),
-  set: (v) => router.replace({ query: v === 'tax' ? {} : { type: v } }),
+  set: (v) => router.replace({ query: v === 'tax' ? {} : { type: v } }),   // the status filter is for tax invoices only
 })
 const filter = computed<Filter>({
-  get: () => (['open', 'paid', 'void'].includes(String(route.query.status)) ? (String(route.query.status) as Filter) : 'all'),
+  get: () => (docType.value === 'tax' && ['open', 'paid', 'void'].includes(String(route.query.status)) ? (String(route.query.status) as Filter) : 'all'),
   set: (v) => router.replace({ query: { ...(docType.value === 'tax' ? {} : { type: docType.value }), ...(v === 'all' ? {} : { status: v }) } }),
 })
 const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
@@ -51,8 +51,11 @@ const types = [{ value: 'tax' as const, label: 'Tax invoices' }, { value: 'state
     </PageHeader>
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>
     <template v-else>
-      <SectionTabs v-model="docType" :options="types" label="Document type" />
-      <FilterTabs v-model="filter" :options="tabs" label="Filter by status" />
+      <!-- Status chips only for tax invoices: a usage statement is settled from the wallet when it is issued. -->
+      <div class="flex flex-wrap items-center gap-3">
+        <SectionTabs v-model="docType" :options="types" label="Document type" />
+        <FilterTabs v-if="docType === 'tax'" v-model="filter" :options="tabs" label="Filter by status" class="min-w-0 flex-[1_1_100%] sm:flex-1" />
+      </div>
       <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
       <Skeleton v-else-if="!data" class="h-64 rounded-[22px]" />
       <section v-else-if="!invoices.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ filter !== 'all' ? 'Nothing here.' : docType === 'statements' ? 'No usage statements yet: the first one comes after your first month of prepaid usage.' : 'No tax invoices yet.' }}</section>
