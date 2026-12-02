@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Catalog\Application;
 
+use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
@@ -85,6 +86,9 @@ final readonly class CustomerCatalog
             $grouped[$image->name]['regions'][] = ['region_id' => $image->region_id, 'image_id' => $image->id];
         }
 
+        // Yearly, paid monthly, per item: the rules of CloudBill's commitment for its yearly offering (null: not offered).
+        $commitments = app(Commitments::class);
+        $paidMonthly = static fn (?string $termOffering, array $prices): ?array => ($prices['annual'] ?? null) === null ? null : $commitments->rulesFor($termOffering);
         $sizeList = [];
         foreach ($sizes as $s) {
             $prices = $at($s->id, BillingCycle::cases());
@@ -92,7 +96,7 @@ final readonly class CustomerCatalog
                 continue;
             }
             $sizeList[] = ['id' => $s->id, 'code' => $s->code, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb,
-                'prices' => $prices, 'price' => array_values(array_filter($prices))[0]];
+                'prices' => $prices, 'price' => array_values(array_filter($prices))[0], 'paid_monthly' => $paidMonthly($s->term_offering, $prices)];
         }
 
         return [
@@ -104,14 +108,15 @@ final readonly class CustomerCatalog
             'regions' => array_values($regions->map(static fn (Region $r): array => ['id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'location' => $r->location])->all()),
             'images' => array_values($grouped),
             'sizes' => $sizeList,
-            'network_offerings' => array_values(array_filter(array_map(static function (NetworkOffering $o) use ($at): ?array {
+            'network_offerings' => array_values(array_filter(array_map(static function (NetworkOffering $o) use ($at, $paidMonthly): ?array {
                 $prices = $at($o->id, BillingCycle::cases());
 
                 return array_filter($prices) === [] ? null : ['id' => $o->id, 'code' => $o->code, 'name' => $o->name, 'description' => $o->description,
-                    'services' => $o->services, 'egress_default_allow' => $o->egress_default_allow, 'prices' => $prices];
+                    'services' => $o->services, 'egress_default_allow' => $o->egress_default_allow, 'prices' => $prices, 'paid_monthly' => $paidMonthly($o->term_offering, $prices)];
             }, $networkOfferings->all()))),
             // Disks (boot disks of sizes without one, and volumes): price per GB for each cycle, and the bounds.
             'disk' => ($storage = $extras->firstWhere('kind', 'volume')) === null ? null : ['name' => $storage->name, 'prices' => $option($storage),
+                'paid_monthly' => $paidMonthly($storage->term_offering, $option($storage)),
                 'min_boot_gb' => config()->integer('platform.compute.min_boot_disk_gb'), 'min_gb' => 10, 'max_gb' => 2000,
                 'max_volumes_with_machine' => config()->integer('platform.compute.max_volumes_with_machine')],
             'extras' => array_values($extras->where('kind', 'public_ipv4')->map(static fn (Extra $e): array => [

@@ -18,6 +18,8 @@ final class NetworkRequest extends FormRequest
             'offering_id' => ['required', 'uuid'],
             'cidr' => ['nullable', 'string', 'max:18'],
             'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            /** Yearly billing collected in 12 monthly instalments (a one-year commitment). */
+            'paid_monthly' => ['sometimes', 'boolean'],
             'project_id' => ['nullable', 'uuid'],
         ];
     }
@@ -28,10 +30,10 @@ final class NetworkRequest extends FormRequest
         return ['name.regex' => 'Use lowercase letters, numbers and hyphens (not at the start or end), like backend-prod.'];
     }
 
-    /** @return array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string} */
+    /** @return array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string, paid_monthly: bool} */
     public function network(): array
     {
         return ['name' => $this->string('name')->toString(), 'region_id' => $this->string('region_id')->toString(), 'offering_id' => $this->string('offering_id')->toString(),
-            'cidr' => $this->filled('cidr') ? $this->string('cidr')->trim()->toString() : null, 'billing_cycle' => $this->string('billing_cycle', 'hourly')->toString()];
+            'cidr' => $this->filled('cidr') ? $this->string('cidr')->trim()->toString() : null, 'billing_cycle' => $this->string('billing_cycle', 'hourly')->toString(), 'paid_monthly' => $this->boolean('paid_monthly')];
     }
 }

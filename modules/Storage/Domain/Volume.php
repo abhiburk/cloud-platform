@@ -25,6 +25,7 @@ use Modules\Organizations\Domain\Project;
  * @property string $region_id
  * @property int $size_gb
  * @property string $billing_cycle
+ * @property bool $paid_monthly
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
  * @property VolumeStatus $status
  * @property string|null $pending_operation
@@ -52,7 +53,7 @@ class Volume extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['status' => VolumeStatus::class, 'price_reference' => 'array', 'size_gb' => 'integer', 'device_id' => 'integer',
+        return ['paid_monthly' => 'boolean', 'status' => VolumeStatus::class, 'price_reference' => 'array', 'size_gb' => 'integer', 'device_id' => 'integer',
             'ready_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'removed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }

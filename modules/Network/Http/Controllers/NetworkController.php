@@ -8,6 +8,7 @@ use App\Http\FilteredPage;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
@@ -91,7 +92,7 @@ final readonly class NetworkController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['offering_id' => ['required', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'project_id' => ['nullable', 'uuid']]);
+        $request->validate(['offering_id' => ['required', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'project_id' => ['nullable', 'uuid']]);
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $offering = NetworkOffering::query()->offered()->find($request->string('offering_id')->toString()) ?? throw new NotFoundHttpException;
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
@@ -100,9 +101,15 @@ final readonly class NetworkController
         $taken = Network::query()->where('organization_id', $organization->id)->where('project_id', $this->project($request, $organization))->where('status', '!=', 'deleted')
             ->when($request->filled('region_id'), fn ($q) => $q->where('region_id', $request->string('region_id')->toString()))->pluck('cidr')->all();
 
+        // Yearly, paid monthly: what is charged now is the first instalment.
+        $instalments = $cycle === BillingCycle::Annual && $request->boolean('paid_monthly') && $profile?->isSetUp() && $price !== null ? $this->ordering->paidMonthly($profile, [$price]) : null;
+
         return new JsonResponse(['data' => ['object' => 'network_estimate', 'billing_cycle' => $cycle->value, 'offered' => $price !== null,
             'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(), 'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null,
-            'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total),
+            'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
+            // Yearly, paid monthly (when offered): the first instalment, the year's total and how many.
+            'paid_monthly' => app(Commitments::class)->rulesFor($offering->term_offering),
+            'instalments' => $instalments,
             'suggested_cidr' => Networks::suggestCidr(array_values(array_map(strval(...), $taken))), 'excludes_tax' => true]]);
     }
 
@@ -117,7 +124,7 @@ final readonly class NetworkController
             'region' => ['id' => $n->region->id, 'code' => $n->region->code, 'name' => $n->region->name],
             'offering' => ['id' => $n->offering->id, 'name' => $n->offering->name, 'services' => $n->offering->services, 'egress_default_allow' => $n->offering->egress_default_allow],
             'cidr' => $n->cidr, 'gateway' => $n->gateway, 'dns' => $n->gateway, 'source_nat_ip' => $n->source_nat_ip,
-            'billing_cycle' => $n->billing_cycle, 'price' => $price, 'machine_count' => $machines,
+            'billing_cycle' => $n->billing_cycle, 'paid_monthly' => $n->paid_monthly, 'price' => $price, 'machine_count' => $machines,
             'created_at' => $n->created_at->toIso8601ZuluString(), 'implemented_at' => $n->implemented_at?->toIso8601ZuluString(),
         ];
     }

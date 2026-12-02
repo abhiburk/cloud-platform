@@ -100,7 +100,7 @@ const tabs = computed(() => [
             <div><p class="text-[11px] text-muted-foreground uppercase">Disk</p><p class="font-mono font-semibold">{{ m.boot_disk_gb }} GB</p></div>
           </div>
           <p v-if="m.price" class="text-sm text-muted-foreground">
-            <span class="font-mono font-semibold text-foreground">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}</span>/{{ m.price.unit }} · {{ cycleLabel[m.billing_cycle] }}
+            <span class="font-mono font-semibold text-foreground">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}</span>/{{ m.price.unit }} · {{ (m.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[m.billing_cycle]) }}
           </p>
           <p v-else-if="m.failure_message" class="text-sm text-destructive">{{ m.failure_message }}</p>
         </article>
@@ -117,7 +117,7 @@ const tabs = computed(() => [
               <td class="px-3 py-3 font-mono">{{ m.size.cpu }} vCPU · {{ memory(m.size.memory_mb) }}</td>
               <td class="px-3 py-3 font-mono">{{ m.public_ip ?? '—' }}<p class="text-[13px] text-muted-foreground">{{ m.private_ip ?? '' }}</p></td>
               <td class="px-3 py-3"><RouterLink v-if="m.network" :to="{ name: 'networks.show', params: { network: m.network.id } }" class="font-mono hover:underline">{{ m.network.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
-              <td class="px-3 py-3"><template v-if="m.price"><span class="font-mono">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}/{{ m.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ cycleLabel[m.billing_cycle] }}</span></template>
+              <td class="px-3 py-3"><template v-if="m.price"><span class="font-mono">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}/{{ m.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ (m.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[m.billing_cycle]) }}</span></template>
                 <p><SpendSoFar kind="machine" :id="m.id" compact /></p></td>
               <td class="px-5 py-3 text-right"><MachineActions v-if="auth.can('resources.manage')" :org="org" :machine="m" variant="menu" /></td>
             </tr>

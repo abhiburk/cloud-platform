@@ -21,7 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import { computeApi, cycleLabel, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine } from '@/lib/compute'
+import { computeApi, cycleLabel, earlyTerminationText, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 import { billingApi, useSpend } from '@/lib/billing'
 import { addAmounts } from '@/lib/money'
@@ -104,8 +104,11 @@ const cyclePrice = (prices: CyclePrices | undefined) => prices?.[machine.value!.
 const { data: terms } = useQuery({
   queryKey: computed(() => ['billing-terms', org.value]),
   queryFn: () => billingApi.terms(org.value),
-  enabled: computed(() => auth.can('billing.view') && !!machine.value && machine.value.billing_cycle !== 'hourly' && tab.value === 'billing'),
+  enabled: computed(() => auth.can('billing.view') && !!machine.value && machine.value.billing_cycle !== 'hourly'),
 })
+// A year paid monthly while it runs (CloudBill's commitment): instalments, the rules, what leaving now costs.
+const commitment = computed(() => terms.value?.find((t) => t.key === `machine:${id.value}`)?.commitment ?? null)
+const billingLabel = (m: Machine) => (m.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[m.billing_cycle])
 const termPrice = (key: string, part: string, unit: string) => {
   const p = terms.value?.find((t) => t.key === key)?.parts.find((x) => x.part === part)?.next_amount
   return p ? `${formatMoney(p.amount, p.currency)}/${unit}` : null
@@ -139,13 +142,25 @@ const grandTotal = computed(() => {
 const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
 const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
-const newCycle = ref<BillingCycle>('hourly')
+// The billing choices: the cycles, and a year paid monthly (when offered and the size has a yearly price).
+type Choice = BillingCycle | 'annual_monthly'
+const choice = ref<Choice>('hourly')
+const currentChoice = computed<Choice>(() => (machine.value?.paid_monthly ? 'annual_monthly' : machine.value?.billing_cycle ?? 'hourly'))
+const newCycle = computed<BillingCycle>(() => (choice.value === 'annual_monthly' ? 'annual' : choice.value))
+const newPaid = computed(() => choice.value === 'annual_monthly')
+const choices = computed(() => {
+  const list: Choice[] = (['hourly', 'monthly', 'annual'] as const).filter((x) => sizePrices.value?.[x])
+  if (sizePrices.value?.annual && catalog.value?.sizes.find((x) => x.id === machine.value?.size.id)?.paid_monthly) list.push('annual_monthly')
+  // During a year paid monthly the change waits for the year's end, and yearly upfront can't be scheduled from it.
+  return commitment.value ? list.filter((c) => c !== 'annual') : list
+})
+const choiceLabel = (c: Choice) => (c === 'annual_monthly' ? 'Yearly, paid monthly' : cycleLabel[c])
 const billingError = ref('')
-watch(billingOpen, (open) => { if (open && machine.value) { newCycle.value = machine.value.billing_cycle; billingError.value = '' } })
+watch(billingOpen, (open) => { if (open && machine.value) { choice.value = currentChoice.value; billingError.value = '' } })
 const { data: billingEstimate } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, machine.value?.size.id, machine.value?.public_ipv4, newCycle.value, machine.value?.image.id]),
-  queryFn: () => computeApi.estimate(org.value, { size_id: machine.value!.size.id, image_id: machine.value!.image.id, public_ipv4: machine.value!.public_ipv4, billing_cycle: newCycle.value }),
-  enabled: computed(() => billingOpen.value && !!machine.value && newCycle.value !== machine.value.billing_cycle),
+  queryKey: computed(() => ['machine-estimate', org.value, machine.value?.size.id, machine.value?.public_ipv4, newCycle.value, newPaid.value, machine.value?.image.id]),
+  queryFn: () => computeApi.estimate(org.value, { size_id: machine.value!.size.id, image_id: machine.value!.image.id, public_ipv4: machine.value!.public_ipv4, billing_cycle: newCycle.value, paid_monthly: newPaid.value }),
+  enabled: computed(() => billingOpen.value && !!machine.value && choice.value !== currentChoice.value),
 })
 const changing = ref(false)
 // On a term: change now (unused time credited) or when it ends (used in full, the next term not charged).
@@ -163,12 +178,13 @@ async function changeBilling(): Promise<void> {
   changing.value = true
   billingError.value = ''
   try {
-    const termEnd = timing.value === 'term_end' && machine.value?.billing_cycle !== 'hourly'
-    updated(await computeApi.changeBilling(org.value, id.value, newCycle.value, termEnd ? 'term_end' : 'now'))
+    // Starting to pay monthly happens now; leaving a year paid monthly only when it ends.
+    const termEnd = !!commitment.value || (timing.value === 'term_end' && machine.value?.billing_cycle !== 'hourly' && !newPaid.value)
+    updated(await computeApi.changeBilling(org.value, id.value, newCycle.value, termEnd ? 'term_end' : 'now', newPaid.value))
     queries.invalidateQueries({ queryKey: ['billing-balance', org.value] })
     queries.invalidateQueries({ queryKey: ['billing-terms', org.value] })
     billingOpen.value = false
-    toast.success(termEnd ? `${cycleLabel[newCycle.value]} from the end of the term` : `Billing changed to ${cycleLabel[newCycle.value].toLowerCase()}`)
+    toast.success(termEnd ? `${choiceLabel(choice.value)} from the end of the term` : `Billing changed to ${choiceLabel(choice.value).toLowerCase()}`)
   } catch (e) {
     billingError.value = fieldErrors(e)?.billing_cycle ?? errorMessage(e)
   } finally {
@@ -278,7 +294,7 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
             <section aria-labelledby="cost" class="flex flex-col gap-3 border-t pt-4">
               <h2 id="cost" class="text-[12px] font-bold tracking-wider text-muted-foreground uppercase">Cost</h2>
               <dl class="flex flex-col gap-3">
-                <div><dt class="text-[12px] text-muted-foreground">Machine, {{ cycleLabel[machine.billing_cycle].toLowerCase() }}</dt><dd class="font-mono font-medium">{{ rateText(machine.price) }}</dd></div>
+                <div><dt class="text-[12px] text-muted-foreground">Machine, {{ billingLabel(machine).toLowerCase() }}</dt><dd class="font-mono font-medium">{{ rateText(machine.price) }}</dd></div>
                 <div v-if="spend"><dt class="text-[12px] text-muted-foreground">All parts, since last invoice</dt><dd class="font-mono font-medium">{{ grandTotal }}</dd></div>
               </dl>
               <p class="text-[12px] text-muted-foreground">Before tax, with its address, licence and disks. Each part: <RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: machine.id, tab: 'billing' } }" class="font-semibold text-primary hover:underline">Billing</RouterLink>.</p>
@@ -328,8 +344,18 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
 
           <section v-else-if="tab === 'billing'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Billing" hint="What this machine and its disks cost: CloudBill's prices for your account, before tax.">
-              <span class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">{{ cycleLabel[machine.billing_cycle] }}</span>
+              <span class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">{{ billingLabel(machine) }}</span>
             </SectionHeader>
+            <div v-if="commitment" class="grid gap-3 rounded-2xl bg-muted p-4 text-sm sm:grid-cols-3">
+              <div><p class="text-[12px] text-muted-foreground">This year</p><p class="font-semibold">Month {{ Math.max(1, commitment.installments.invoiced) }} of {{ commitment.installments.count }}</p>
+                <p v-if="commitment.term" class="text-[12px] text-muted-foreground">Until {{ dateText(commitment.term.end) }}{{ commitment.auto_renew ? ', then renews' : '' }}</p></div>
+              <div><p class="text-[12px] text-muted-foreground">Next instalment</p>
+                <p class="font-mono font-semibold">{{ commitment.installments.next?.amount ? formatMoney(commitment.installments.next.amount.amount, commitment.installments.next.amount.currency) : '—' }}</p>
+                <p v-if="commitment.installments.next?.due_at" class="text-[12px] text-muted-foreground">{{ dateText(commitment.installments.next.due_at) }}</p></div>
+              <div><p class="text-[12px] text-muted-foreground">Leaving now would cost</p>
+                <p class="font-mono font-semibold">{{ commitment.early_termination_fee_now ? formatMoney(commitment.early_termination_fee_now.amount, commitment.early_termination_fee_now.currency) : '—' }}</p>
+                <p class="text-[12px] text-muted-foreground">plus tax</p></div>
+            </div>
             <p v-if="!machine.price && ['destroyed', 'failed'].includes(machine.status)" class="text-sm text-muted-foreground">No longer charged.</p>
             <div class="overflow-x-auto">
               <table class="w-full min-w-[480px] text-sm">
@@ -375,28 +401,37 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
           </DialogHeader>
           <div role="radiogroup" aria-label="Billing" class="grid gap-2">
             <button
-              v-for="c in (['hourly', 'monthly', 'annual'] as const).filter((x) => sizePrices?.[x])"
+              v-for="c in choices"
               :key="c"
               type="button"
               role="radio"
-              :aria-checked="newCycle === c"
+              :aria-checked="choice === c"
               class="flex items-center gap-3 rounded-xl border p-3 text-left"
-              :class="newCycle === c ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'"
-              @click="newCycle = c"
+              :class="choice === c ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'"
+              @click="choice = c"
             >
-              <span class="font-semibold">{{ cycleLabel[c] }}</span>
-              <span v-if="c === machine.billing_cycle" class="text-[13px] text-muted-foreground">current</span>
-              <span class="ml-auto font-mono">{{ formatMoney(sizePrices![c]!.amount.amount, sizePrices![c]!.amount.currency) }}/{{ unitShort[sizePrices![c]!.unit] }}</span>
+              <span class="font-semibold">{{ choiceLabel(c) }}</span>
+              <span v-if="c === currentChoice" class="text-[13px] text-muted-foreground">current</span>
+              <span class="ml-auto text-right font-mono">{{ formatMoney(sizePrices![c === 'annual_monthly' ? 'annual' : c]!.amount.amount, sizePrices![c === 'annual_monthly' ? 'annual' : c]!.amount.currency) }}/{{ unitShort[sizePrices![c === 'annual_monthly' ? 'annual' : c]!.unit] }}
+                <span v-if="c === 'annual_monthly'" class="block font-sans text-[12px] text-muted-foreground">in 12 instalments</span></span>
             </button>
           </div>
-          <div v-if="machine.billing_cycle !== 'hourly' && newCycle !== machine.billing_cycle" role="radiogroup" aria-label="When" class="grid gap-2 sm:grid-cols-2">
+          <p v-if="newPaid && choice !== currentChoice" class="text-[13px] text-muted-foreground">You commit to a year. {{ earlyTerminationText(catalog?.sizes.find((x) => x.id === machine.size.id)?.paid_monthly) }}</p>
+          <p v-if="commitment && choice !== currentChoice" class="text-[13px] text-muted-foreground">
+            Paid monthly for a year<template v-if="commitment.term"> until {{ dateText(commitment.term.end) }}</template>: the change happens when that year ends, and the year's instalments stay due.
+          </p>
+          <div v-else-if="machine.billing_cycle !== 'hourly' && choice !== currentChoice && !newPaid" role="radiogroup" aria-label="When" class="grid gap-2 sm:grid-cols-2">
             <button v-for="w in (['term_end', 'now'] as const)" :key="w" type="button" role="radio" :aria-checked="timing === w" class="rounded-xl border p-3 text-left text-sm"
               :class="timing === w ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="timing = w">
               <span class="block font-semibold">{{ w === 'term_end' ? 'When this term ends' : 'Now' }}</span>
               <span class="text-[12px] text-muted-foreground">{{ w === 'term_end' ? 'Use the term you paid for; the next one isn\'t charged.' : 'Unused time of this term is credited back.' }}</span>
             </button>
           </div>
-          <p v-if="newCycle !== machine.billing_cycle && billingEstimate?.total" class="text-sm">
+          <p v-if="newPaid && choice !== currentChoice && billingEstimate?.instalments" class="text-sm">
+            Charged now: <span class="font-mono font-semibold">{{ formatMoney((billingEstimate.instalments.now ?? billingEstimate.instalments.first).amount, billingEstimate.instalments.first.currency) }}</span> plus tax,
+            then monthly; {{ formatMoney(billingEstimate.instalments.total.amount, billingEstimate.instalments.total.currency) }} for the year.
+          </p>
+          <p v-else-if="choice !== currentChoice && !commitment && billingEstimate?.total" class="text-sm">
             {{ newCycle === 'hourly' ? 'About a month' : newCycle === 'monthly' ? 'First month, charged now' : 'First year, charged now' }}:
             <span class="font-mono font-semibold">{{ formatMoney(billingEstimate.total.amount, billingEstimate.total.currency) }}</span> plus tax.
           </p>
@@ -404,7 +439,7 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
           <p v-if="billingError" class="text-sm font-medium text-destructive">{{ billingError }}</p>
           <DialogFooter>
             <Button type="button" variant="outline" @click="billingOpen = false">Cancel</Button>
-            <Button :disabled="changing || newCycle === machine.billing_cycle || billingEstimate?.wallet_covers === false" @click="changeBilling">Change billing</Button>
+            <Button :disabled="changing || choice === currentChoice || billingEstimate?.wallet_covers === false" @click="changeBilling">Change billing</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -415,6 +450,10 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
             <DialogDescription>Change its CPU and memory, bigger or smaller. Its disks stay as they are. Billing moves to the new size's price.</DialogDescription>
           </DialogHeader>
           <Alert v-if="machine.status !== 'stopped'"><AlertDescription>Stop the machine first: its size changes while it is stopped.</AlertDescription></Alert>
+          <p v-if="commitment" class="rounded-xl bg-muted p-3 text-[13px] text-muted-foreground">
+            Paid monthly for a year<template v-if="commitment.term"> until {{ dateText(commitment.term.end) }}</template>. A bigger size adds the difference for the rest of the year to the remaining instalments.
+            {{ commitment.downgrade === 'term_end' ? 'A smaller size can be chosen when the year ends.' : commitment.downgrade === 'reduce' ? 'A smaller size starts now and lowers the remaining instalments.' : 'A smaller size starts now; the instalments stay the same until the year ends.' }}
+          </p>
           <div role="radiogroup" aria-label="New size" class="grid gap-2">
             <button v-for="s in resizeChoices" :key="s.id" type="button" role="radio" :aria-checked="resizeTo === s.id" :disabled="s.id === machine.size.id"
               class="flex items-center gap-3 rounded-xl border p-3 text-left text-sm disabled:opacity-50" :class="resizeTo === s.id ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="resizeTo = s.id">

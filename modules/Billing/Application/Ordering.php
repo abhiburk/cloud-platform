@@ -15,7 +15,7 @@ use Modules\Billing\Domain\BillingProfile;
  */
 final readonly class Ordering
 {
-    public function __construct(private Prices $prices, private Balance $balance) {}
+    public function __construct(private Prices $prices, private Balance $balance, private Commitments $commitments) {}
 
     /**
      * CloudBill's total for one period of the order (hourly prices: about a month, 730 h), or a validation error on
@@ -48,6 +48,57 @@ final readonly class Ordering
         if ($upfront !== null && $profile->payment_model === 'prepaid' && ! $this->covers($profile, $total)) {
             throw ValidationException::withMessages(['billing_cycle' => "This is charged upfront: {$total['currency']} {$total['amount']} plus tax for the first {$upfront}. Add funds to your wallet, or choose hourly billing."]);
         }
+    }
+
+    /**
+     * "Yearly, paid monthly": the yearly prices CloudBill has a commitment for are collected monthly, so what is charged
+     * now is their first instalment plus any other part's own period. Refused when the item ordered (the first
+     * reference) can't be paid monthly, or a prepaid wallet doesn't cover that first charge.
+     *
+     * @param  list<PriceReference>  $references
+     * @return array{first: array{amount: string, currency: string}, total: array{amount: string, currency: string}, count: int, now: array{amount: string, currency: string}}
+     */
+    public function checkPaidMonthly(BillingProfile $profile, array $references): array
+    {
+        $quote = $this->paidMonthly($profile, $references);
+        if ($profile->payment_model === 'prepaid' && ! $this->covers($profile, $quote['now'])) {
+            throw ValidationException::withMessages(['billing_cycle' => "The first monthly instalment is charged now: {$quote['now']['currency']} {$quote['now']['amount']} plus tax. Add funds to your wallet, or choose hourly billing."]);
+        }
+
+        return $quote;
+    }
+
+    /**
+     * CloudBill's instalments for paying these prices monthly over a year, and what is charged now (`now`: the first
+     * instalments plus a month of any part only priced monthly).
+     *
+     * @param  list<PriceReference>  $references
+     * @return array{first: array{amount: string, currency: string}, total: array{amount: string, currency: string}, count: int, now: array{amount: string, currency: string}}
+     */
+    public function paidMonthly(BillingProfile $profile, array $references): array
+    {
+        // The first reference is what is ordered (the machine, volume or network): CloudBill must offer it paid monthly.
+        $main = $references[0] ?? null;
+        if ($main === null || $main->billingCycle !== 'annual' || $this->commitments->definitionFor($main->offering) === null) {
+            throw ValidationException::withMessages(['paid_monthly' => 'This can\'t be paid monthly. Choose another billing option.']);
+        }
+        // Parts with a commitment are paid monthly; any other part is charged for its own period now (a month, or a year).
+        $committed = array_values(array_filter($references, fn (PriceReference $r): bool => $r->billingCycle === 'annual' && $this->commitments->definitionFor($r->offering) !== null));
+        $others = array_values(array_filter($references, fn (PriceReference $r): bool => ! in_array($r, $committed, true)));
+        try {
+            $quote = $this->commitments->quote((string) $profile->cloudbill_billing_account_id, $committed);
+        } catch (CloudBillException $exception) {
+            if (! $exception->isValidation()) {
+                throw $exception;
+            }
+            $quote = null;
+        }
+        if ($quote === null) {
+            throw ValidationException::withMessages(['paid_monthly' => 'This can\'t be paid monthly for your account. Choose another billing option.']);
+        }
+        $now = $others === [] ? $quote['first'] : ['amount' => bcadd(Commitments::number($quote['first']['amount']), Commitments::number($this->total($profile, $others)['amount']), 2), 'currency' => $quote['first']['currency']];
+
+        return [...$quote, 'now' => $now];
     }
 
     /**

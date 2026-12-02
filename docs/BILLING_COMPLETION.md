@@ -83,3 +83,28 @@ organization or project (platform-side, from spend).
   filters (all, renewing soon, hourly, monthly, yearly; kind; project), each row with its term or charges so far, and
   "Hourly at term end" / "Keep renewing" for machines. `/billing/renewals` and the renewal reminders open
   `?show=renewing`.
+
+## BC6b as built — Yearly, paid monthly (commitments)
+
+- **What customers get:** besides hourly, monthly and yearly paid upfront, yearly billing *paid monthly*: the yearly
+  price in 12 monthly instalments, a one-year commitment (CloudBill fixed-term commitments, ADR-0059 there). Offered on
+  create machine, volume and network (the "Pay upfront / Pay monthly" choice under Yearly) and in a machine's Change
+  billing. A machine's yearly parts (instance, licence) are committed; a part priced only monthly (an IPv4 without a
+  yearly price) stays monthly. Its boot disk, ordered volumes and new default network follow the machine.
+- **Charged now:** the first instalments (plus a month of any monthly part); that is what a prepaid wallet must cover
+  (`Ordering::checkPaidMonthly`, from CloudBill's quote). Estimates return `instalments {first, total, count, now}`.
+- **During the year:** a bigger size applies now and CloudBill adds the difference to the remaining instalments; a
+  smaller one follows staff's rule (keep the instalments, lower them, or only at the year's end — refused now). Changing
+  billing waits for the year's end ("When this term ends"; the portal's switch 15 minutes before the end works because
+  every instalment is then invoiced). Deleting a resource ends its year early: CloudBill bills the early-termination
+  fee; the destroy dialog shows it (`early_termination_fee_now` from the terms).
+- **Configured in CloudBill, not the portal:** staff create the commitment in CloudBill's admin (Catalog & pricing →
+  *Instalment schedules*, then *Commitments*: offering, its annual price, collected in instalments, the downgrade rule
+  and what leaving early costs) and activate it. The portal offers "Pay monthly" for exactly the yearly offerings
+  that have an active one-year instalment commitment, with its rules (`Commitments`, CloudBill's list cached 10
+  minutes; the catalog and estimates carry `paid_monthly` rules per size, network type and disk). To change the rules,
+  staff archive it and create a new one; existing commitments keep theirs. All billing configuration stays in CloudBill.
+- **Shown:** machine Billing tab (month n of 12, next instalment, what leaving now costs), Subscriptions (the label and
+  the same line), the machines list label.
+- Not yet: a scheduled resize at the year's end (rule "only when the year ends" refuses it now with the date); the exact
+  new instalment before a resize (CloudBill applies it; the dialog explains the rule).

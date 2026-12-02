@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\BillableResources;
+use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Domain\BillingProfile;
@@ -37,7 +38,7 @@ final readonly class Volumes
 
     public const int MAX_GB = 2000;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments) {}
 
     /** The block storage option, and its price for a size and cycle on this account (null: not offered). */
     public function price(BillingProfile $profile, int $sizeGb, BillingCycle $cycle): ?PriceReference
@@ -48,20 +49,21 @@ final readonly class Volumes
     }
 
     /**
-     * @param  array{name: string, region_id: string, size_gb: int, billing_cycle: string, virtual_machine_id: string|null, project_id: string}  $input
+     * @param  array{name: string, region_id: string, size_gb: int, billing_cycle: string, paid_monthly?: bool, virtual_machine_id: string|null, project_id: string}  $input
      */
     public function create(Organization $organization, User $user, array $input, bool $prechecked = false): Volume
     {
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $machine = $input['virtual_machine_id'] === null ? null : $this->attachable($organization->id, $input['virtual_machine_id'], $region->id, $input['project_id']);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $price = $this->price($profile, $input['size_gb'], $cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "Volumes are not offered {$cycle->label()} right now."]);
         if (! $prechecked) {   // ordered with a machine: the wallet and the limit were checked with that order
-            $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+            $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
         }
 
-        $volume = DB::transaction(function () use ($organization, $user, $input, $region, $machine, $price, $cycle, $prechecked): Volume {
+        $volume = DB::transaction(function () use ($organization, $user, $input, $region, $machine, $price, $cycle, $paidMonthly, $prechecked): Volume {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $live = Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', ['deleted', 'failed'])->get();
             $limit = ComputeLimit::for($organization->id)['max_volume_gb'];
@@ -75,7 +77,7 @@ final readonly class Volumes
 
             return Volume::query()->create([
                 'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'size_gb' => $input['size_gb'],
-                'billing_cycle' => $cycle->value, 'price_reference' => $price->toArray(), 'status' => VolumeStatus::Creating, 'pending_operation' => 'create',
+                'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(), 'status' => VolumeStatus::Creating, 'pending_operation' => 'create',
                 'attach_to_machine_id' => $machine?->id, 'created_by' => $user->id,
             ]);
         });
@@ -275,7 +277,8 @@ final readonly class Volumes
                 $profile = BillingProfile::query()->where('organization_id', $volume->organization_id)->firstOrFail();
                 $reference = $volume->price_reference;
                 $this->billing->register($profile, 'storage.volume', $volume->id, $reference['offering'], "{$volume->name} ({$volume->size_gb} GB)", $readyAt,
-                    ['project_id' => $volume->project_id, 'project' => (string) $volume->project->name], $reference['billing_cycle'], $reference['quantity'] ?? (string) $volume->size_gb);
+                    ['project_id' => $volume->project_id, 'project' => (string) $volume->project->name], $reference['billing_cycle'], $reference['quantity'] ?? (string) $volume->size_gb,
+                    $this->commitments->forReference($volume->paid_monthly, $reference));
                 $volume->forceFill(['billed_at' => now(), 'billed_size_gb' => $volume->size_gb])->save();
             }
             if ($grew) {

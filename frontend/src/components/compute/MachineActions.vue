@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useQueryClient } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ChevronDown, MoreHorizontal, Play, Power, RotateCw, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
@@ -10,7 +10,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { errorMessage, fieldErrors } from '@/lib/api'
+import { billingApi } from '@/lib/billing'
 import { computeApi, type Machine } from '@/lib/compute'
+import { dateText } from '@/lib/dates'
+import { formatMoney } from '@/lib/onboarding'
+import { useAuth } from '@/stores/auth'
 
 /**
  * A machine's actions, as a toolbar (detail page: power buttons, the page's own buttons, then "More" with the page's
@@ -57,6 +61,14 @@ const confirmText = computed(() => confirming.value === 'stop'
 
 // Destroy: type the name.
 const destroyOpen = ref(false)
+// A year paid monthly ends early when the machine goes: CloudBill's exact fee for leaving now.
+const auth = useAuth()
+const { data: terms } = useQuery({
+  queryKey: computed(() => ['billing-terms', props.org]),
+  queryFn: () => billingApi.terms(props.org),
+  enabled: computed(() => destroyOpen.value && props.machine.paid_monthly && auth.can('billing.view')),
+})
+const commitment = computed(() => terms.value?.find((t) => t.key === `machine:${props.machine.id}`)?.commitment ?? null)
 const confirmName = ref('')
 const destroyError = ref('')
 function askDestroy(): void {
@@ -126,6 +138,10 @@ async function destroy(): Promise<void> {
             Charges stop once it is gone.<template v-if="attachments"> Its {{ attachments === 1 ? 'volume is' : `${attachments} volumes are` }} kept, detached, and stay billed until you delete {{ attachments === 1 ? 'it' : 'them' }}.</template>
           </DialogDescription>
         </DialogHeader>
+        <p v-if="machine.paid_monthly" class="rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
+          It is paid monthly for a year<template v-if="commitment?.term"> until {{ dateText(commitment.term.end) }}</template>. Destroying it now ends that year early<template v-if="commitment?.early_termination_fee_now && Number(commitment.early_termination_fee_now.amount) > 0">:
+            <span class="font-mono font-semibold">{{ formatMoney(commitment.early_termination_fee_now.amount, commitment.early_termination_fee_now.currency) }}</span> plus tax goes on your next invoice</template>.
+        </p>
         <form class="flex flex-col gap-3" @submit.prevent="destroy">
           <label :for="`confirm-name-${machine.id}`" class="text-sm">Type <span class="font-mono font-semibold">{{ machine.name }}</span> to confirm</label>
           <Input :id="`confirm-name-${machine.id}`" v-model="confirmName" class="h-10 font-mono" autocomplete="off" spellcheck="false" :aria-invalid="!!destroyError" />

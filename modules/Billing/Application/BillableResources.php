@@ -47,8 +47,9 @@ final readonly class BillableResources
 
     /**
      * @param  array<string, string>  $metadata
+     * @param  string|null  $commitment  a commitment definition for a yearly price ("Yearly, paid monthly", Commitments)
      */
-    public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = [], ?string $billingCycle = null, string $quantity = '1'): void
+    public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = [], ?string $billingCycle = null, string $quantity = '1', ?string $commitment = null): void
     {
         if (! Cache::get('cloudbill.resource-setup.v4')) {
             $this->setUp();
@@ -58,7 +59,7 @@ final readonly class BillableResources
             'event_id' => "registered:{$type}:{$id}", 'external_resource_type' => $type, 'external_resource_id' => $id,
             'customer_reference' => $profile->organization_id, 'offering_reference' => $offering, 'display_name' => $displayName,
             'quantity' => $quantity, 'metadata' => $metadata, 'started_at' => $startedAt->format(DATE_RFC3339_EXTENDED),
-            ...($billingCycle === null ? [] : ['billing_cycle' => $billingCycle]),
+            ...($billingCycle === null ? [] : ['billing_cycle' => $billingCycle]), ...($commitment === null ? [] : ['commitment' => $commitment]),
         ], "registered:{$type}:{$id}"), 'resource_already_registered');
     }
 
@@ -73,15 +74,16 @@ final readonly class BillableResources
     /**
      * Bills a resource differently from `$at` on: another offering (hourly ↔ fixed term) and/or another billing cycle
      * (ADR-0049 §6 in CloudBill). The event id names the change, so a retry replays instead of switching twice.
+     * `$commitment`: null leaves it as it is, '' ends paying monthly, a code starts it (ADR-0059 in CloudBill).
      */
-    public function change(string $type, string $id, string $eventId, DateTimeInterface $at, ?string $offering, ?string $billingCycle, ?string $quantity = null): void
+    public function change(string $type, string $id, string $eventId, DateTimeInterface $at, ?string $offering, ?string $billingCycle, ?string $quantity = null, ?string $commitment = null): void
     {
         $changes = array_filter(['offering_reference' => $offering, 'quantity' => $quantity], static fn (?string $v): bool => $v !== null);
-        $this->cloudBill->post('resource-events', array_filter([
+        $this->cloudBill->post('resource-events', [...array_filter([
             'event_id' => $eventId, 'type' => 'updated', 'external_resource_type' => $type, 'external_resource_id' => $id,
             'occurred_at' => $at->format(DATE_RFC3339_EXTENDED), 'changes' => $changes === [] ? null : $changes,
             'billing_cycle' => $billingCycle,
-        ], static fn (mixed $v): bool => $v !== null), $eventId);
+        ], static fn (mixed $v): bool => $v !== null), ...($commitment === null ? [] : ['commitment' => $commitment === '' ? null : $commitment])], $eventId);
     }
 
     /** The organization's subscription resources attach to, created once (same idempotency key every time). */

@@ -8,11 +8,13 @@ use App\Http\FilteredPage;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
+use Modules\Catalog\Domain\Extra;
 use Modules\Compute\Domain\ComputeLimit;
 use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
@@ -109,16 +111,22 @@ final readonly class VolumeController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual']]);
+        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean']]);
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         $price = $profile?->isSetUp() ? $this->volumes->price($profile, $request->integer('size_gb'), $cycle) : null;
         $total = $profile !== null && $price !== null ? $this->ordering->total($profile, [$price]) : null;
 
+        // Yearly, paid monthly: what is charged now is the first instalment.
+        $instalments = $cycle === BillingCycle::Annual && $request->boolean('paid_monthly') && $profile?->isSetUp() && $price !== null ? $this->ordering->paidMonthly($profile, [$price]) : null;
+
         return new JsonResponse(['data' => ['object' => 'volume_estimate', 'billing_cycle' => $cycle->value, 'offered' => $price !== null,
             'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(), 'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null,
             'unit_price' => $price === null ? null : ($this->prices->quote($profile, ['u' => $price->times(1)])['u'] ?? null),
-            'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total),
+            'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
+            // Yearly, paid monthly (when offered): the first instalment, the year's total and how many.
+            'paid_monthly' => app(Commitments::class)->rulesFor(Extra::query()->where('kind', 'volume')->where('is_enabled', true)->value('term_offering')),
+            'instalments' => $instalments,
             'excludes_tax' => true]]);
     }
 
@@ -130,7 +138,7 @@ final readonly class VolumeController
     {
         return [
             'object' => 'volume', 'id' => $v->id, 'name' => $v->name, 'size_gb' => $v->size_gb, 'status' => $v->status->value, 'busy' => $v->status->isBusy(),
-            'billing_cycle' => $v->billing_cycle, 'failure_message' => $v->failure_message,
+            'billing_cycle' => $v->billing_cycle, 'paid_monthly' => $v->paid_monthly, 'failure_message' => $v->failure_message,
             'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name],
             'kind' => $v->kind, 'project' => ['id' => $v->project_id, 'name' => $v->project->name], 'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
             'price' => $price, 'created_at' => $v->created_at->toIso8601ZuluString(), 'ready_at' => $v->ready_at?->toIso8601ZuluString(),

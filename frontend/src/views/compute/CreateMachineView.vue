@@ -9,6 +9,7 @@ import { toast } from 'vue-sonner'
 
 import AddSshKeyDialog from '@/components/compute/AddSshKeyDialog.vue'
 import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
+import InstalmentsBox from '@/components/compute/InstalmentsBox.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -37,7 +38,7 @@ const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', 
 const ready = computed(() => onboarding.value?.ready_for_service === true)
 
 const route = useRoute()
-const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle, network: String(route.query.network ?? '') })
+const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle, paidMonthly: false, network: String(route.query.network ?? '') })
 // The machine joins one of the region's networks, or (empty choice) the region's default network, made for it.
 // It goes into the project you work in (the default one under "All projects"): that project's networks are offered.
 const { target } = useProjects(org)
@@ -92,9 +93,9 @@ const volumes = ref<number[]>([])
 const diskPrice = computed(() => (disk.value ? optionPrice(disk.value.prices) : null))
 const diskOrder = computed(() => ({ boot_disk_gb: separateDisk.value ? bootGb.value : null, volumes: volumes.value }))
 
-const { data: estimate, isFetching: estimating } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, regionImageId.value, form.value.network, form.value.region, diskOrder.value]),
-  queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle,
+const { data: estimate, isFetching: estimating, error: estimateError } = useQuery({
+  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, diskOrder.value]),
+  queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
     network_id: form.value.network || null, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value }),
   enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
@@ -116,7 +117,7 @@ async function create(): Promise<void> {
   try {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
-      ssh_key_id: windows.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle,
+      ssh_key_id: windows.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
       network_id: form.value.network || null, project_id: projectId.value || null, ...diskOrder.value,
     })
     queries.invalidateQueries({ queryKey: ['machines', org.value] })
@@ -289,7 +290,7 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
 
       <aside class="flex flex-col gap-4 rounded-[22px] border bg-card p-6 lg:sticky lg:top-6" aria-label="Summary">
         <h2 class="text-[17px] font-bold">Summary</h2>
-        <BillingCycleSwitch v-model="form.cycle" :cycles="cycles" />
+        <BillingCycleSwitch v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="size?.paid_monthly" />
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto text-right">{{ region?.name ?? '—' }}</dd></div>
@@ -312,7 +313,8 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
             <span v-if="(!network || network.status === 'allocated') && (network ? network.price : defaultOffering?.prices[form.cycle])" class="block font-sans text-[12px] text-muted-foreground">starts billing with this machine</span></dd></div>
           <div v-if="ipv4 && form.ipv4" class="flex gap-3"><dt class="text-muted-foreground">Public IPv4</dt><dd class="ml-auto font-mono">{{ optionPrice(ipv4.prices) ? per(optionPrice(ipv4.prices)!) : '—' }}</dd></div>
         </dl>
-        <div class="rounded-2xl bg-muted p-4">
+        <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="estimating" />
+        <div v-else class="rounded-2xl bg-muted p-4">
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
           <p class="font-mono text-2xl font-bold" :class="estimating ? 'opacity-60' : ''">{{ estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
           <p v-if="form.cycle === 'annual' && ipv4 && form.ipv4 && ipv4.prices.annual?.unit === 'month'" class="mt-1 text-[13px] text-muted-foreground">Includes the IPv4's first month: it is billed monthly.</p>
@@ -322,10 +324,11 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
           <template v-if="form.cycle === 'hourly'">{{ onboarding?.payment_model === 'postpaid' ? 'Billed on your monthly invoice.' : 'Charged hourly from your wallet.' }} Stopped machines are still charged; destroy a machine to stop its charges.</template>
           <template v-else>{{ onboarding?.payment_model === 'postpaid' ? 'On your next invoice, in advance.' : 'Charged from your wallet when the machine is ready.' }}</template>
         </p>
+        <Alert v-if="estimateError && !estimating" variant="destructive"><AlertDescription>{{ form.paidMonthly ? 'Paying monthly can\'t be priced right now. Pay upfront or try again later.' : errorMessage(estimateError) }}</AlertDescription></Alert>
         <Alert v-if="estimate?.wallet_covers === false" variant="destructive">
-          <AlertDescription>Your wallet doesn't cover the first {{ form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription>
+          <AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription>
         </Alert>
-        <Button class="h-11" :disabled="busy || !ready || !form.size || !form.image || estimate?.wallet_covers === false" @click="create">
+        <Button class="h-11" :disabled="busy || !ready || !form.size || !form.image || estimate?.wallet_covers === false || (!!estimateError && form.paidMonthly)" @click="create">
           <Check v-if="!busy" class="size-4" aria-hidden="true" />{{ busy ? 'Creating…' : 'Create machine' }}
         </Button>
         <p class="text-center text-[13px] text-muted-foreground">Ready in about a minute.</p>

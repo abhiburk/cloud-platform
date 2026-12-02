@@ -141,6 +141,19 @@ export interface Term {
   parts: { part: string | null; cycle: string | null; renews_at: string | null; next_amount: Money | null }[]
   /** A billing change the customer scheduled for the end of the term (machines). */
   switch: { to: string; at: string | null } | null
+  /** Yearly, paid monthly: the year's commitment (a machine's parts added up). */
+  commitment: Commitment | null
+}
+
+/** A year paid monthly (CloudBill's commitment): instalments so far, the next one, the rules, and what leaving now costs. Before tax. */
+export interface Commitment {
+  term: { start: string; end: string } | null
+  total: Money | null
+  installments: { count: number; invoiced: number; next: { due_at: string | null; amount: Money | null } | null }
+  auto_renew: boolean
+  downgrade: 'keep_commitment' | 'term_end' | 'reduce' | null
+  early_termination: string | null
+  early_termination_fee_now: Money | null
 }
 
 /** Something the organization has bought and is billed for now: a machine (with its IPv4 and licence), volume, network or plan. Before tax. */
@@ -153,9 +166,11 @@ export interface Subscription {
   status: string
   /** hourly, monthly or annual */
   billing: string | null
+  /** Yearly, in 12 monthly instalments. */
+  paid_monthly: boolean
   since: string | null
   details: string[]
-  term: Pick<Term, 'cycle' | 'period' | 'renews_at' | 'ends_at' | 'charged' | 'next_amount' | 'switch'> | null
+  term: Pick<Term, 'cycle' | 'period' | 'renews_at' | 'ends_at' | 'charged' | 'next_amount' | 'switch' | 'commitment'> | null
   /** Run up since the last invoice (CloudBill's estimate). */
   so_far: Money | null
 }

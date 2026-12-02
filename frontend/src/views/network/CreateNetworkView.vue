@@ -7,6 +7,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
+import InstalmentsBox from '@/components/compute/InstalmentsBox.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -28,7 +29,7 @@ const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.va
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
 
-const form = ref({ region: '', offering: '', name: '', cidr: '', cycle: 'hourly' as BillingCycle })
+const form = ref({ region: '', offering: '', name: '', cidr: '', cycle: 'hourly' as BillingCycle, paidMonthly: false })
 watch(catalog, (c) => {
   form.value.region ||= c?.regions[0]?.id ?? ''
   form.value.offering ||= c?.network_offerings[0]?.id ?? ''
@@ -42,8 +43,8 @@ watch(cycles, (list) => { if (list.length && !list.some((c) => c.code === form.v
 const { target } = useProjects(org)
 const projectId = computed(() => target.value?.id ?? '')
 const { data: estimate, isFetching } = useQuery({
-  queryKey: computed(() => ['network-estimate', org.value, projectId.value, form.value.offering, form.value.region, form.value.cycle]),
-  queryFn: () => networkApi.estimate(org.value, form.value.offering, form.value.region, form.value.cycle, projectId.value),
+  queryKey: computed(() => ['network-estimate', org.value, projectId.value, form.value.offering, form.value.region, form.value.cycle, form.value.paidMonthly]),
+  queryFn: () => networkApi.estimate(org.value, form.value.offering, form.value.region, form.value.cycle, projectId.value, form.value.paidMonthly),
   enabled: computed(() => !!form.value.offering && !!form.value.region),
 })
 // A free range in the region, until the customer types their own.
@@ -62,7 +63,7 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: form.value.cidr.trim() || null, billing_cycle: form.value.cycle, project_id: projectId.value || null })
+    const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: form.value.cidr.trim() || null, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, project_id: projectId.value || null })
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
     toast.success(`Created ${n.name}`, { description: 'Billing starts with its first machine.' })
     await router.push({ name: 'networks.show', params: { network: n.id } })
@@ -132,14 +133,15 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
 
       <aside class="flex flex-col gap-4 rounded-[22px] border bg-card p-6 lg:sticky lg:top-6" aria-label="Summary">
         <h2 class="text-[17px] font-bold">Summary</h2>
-        <BillingCycleSwitch v-model="form.cycle" :cycles="cycles" />
+        <BillingCycleSwitch v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="offering?.paid_monthly" />
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto">{{ region?.name ?? '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">{{ offering?.name ?? 'Type' }}</dt><dd class="ml-auto font-mono">{{ offering?.prices[form.cycle] ? `${formatMoney(offering.prices[form.cycle]!.amount.amount, offering.prices[form.cycle]!.amount.currency)}/${unitShort[offering.prices[form.cycle]!.unit]}` : '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Range</dt><dd class="ml-auto font-mono">{{ form.cidr || '—' }}</dd></div>
         </dl>
-        <div class="rounded-2xl bg-muted p-4">
+        <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching" />
+        <div v-else class="rounded-2xl bg-muted p-4">
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'A month' : 'A year' }}</p>
           <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
         </div>

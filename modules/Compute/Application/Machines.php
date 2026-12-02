@@ -10,8 +10,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\BillableResources;
+use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Application\Prices;
 use Modules\Billing\Application\Terms;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
@@ -58,15 +60,16 @@ final readonly class Machines
     /** Scheduled billing changes happen this long before the term renews, so the next term is never charged. */
     public const int SWITCH_LEAD_MINUTES = 15;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments) {}
 
     /**
-     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string}  $input
+     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string}  $input
      * @return array{0: Machine, 1: string|null} the machine, and the Windows Administrator password (shown once, never stored)
      */
     public function create(Organization $organization, User $user, array $input): array
     {
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $image = Image::query()->offered()->with('licence')->where('region_id', $region->id)->find($input['image_id'])
             ?? throw ValidationException::withMessages(['image_id' => 'This image is not offered in the chosen region.']);
@@ -93,10 +96,11 @@ final readonly class Machines
         // A network this machine will implement (new, or never used) starts billing with it: part of the order.
         $networkPrice = $network === null ? $this->networks->defaultPrice($organization, $region, $cycle, $input['project_id'])
             : ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null);
-        $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices])), $cycle === BillingCycle::Hourly ? null : $cycle->unit());
-        $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle, $input['project_id']);
+        $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices]));
+        $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle, $input['project_id'], $paidMonthly);
 
-        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $network, $bootGb, $bootPrice, $volumes): Machine {
+        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();
             $live = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', ['destroyed', 'failed'])->with('size')->get();
@@ -120,7 +124,7 @@ final readonly class Machines
             }
             $machine = Machine::query()->create([
                 'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
-                'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'public_ipv4' => $input['public_ipv4'], 'billing_cycle' => $cycle->value, 'network_id' => $network->id,
+                'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'public_ipv4' => $input['public_ipv4'], 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'network_id' => $network->id,
                 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
                 'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice), 'licence_name' => $image->licence?->name,
                 'boot_disk_gb' => $bootGb, 'boot_disk_price_reference' => $bootPrice === null ? null : Machine::store($bootPrice), 'extra_volumes' => $volumes ?: null,
@@ -150,10 +154,10 @@ final readonly class Machines
      * for a prepaid fixed term, whether the wallet covers it.
      *
      * @param  list<int>  $volumes  extra volumes' sizes
-     * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null}
+     * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null, instalments?: array{first: array{amount: string, currency: string}, total: array{amount: string, currency: string}, count: int, now: array{amount: string, currency: string}}|null}
      */
     public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, ?Network $network = null, ?Region $region = null,
-        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null): array
+        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null, bool $paidMonthly = false): array
     {
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         if ($profile === null || ! $profile->isSetUp()) {
@@ -170,14 +174,23 @@ final readonly class Machines
             $references[] = $networkPrice;
         }
         $total = $this->ordering->total($profile, $references);
+        if (Commitments::paidMonthly($cycle, $paidMonthly)) {
+            $instalments = $this->ordering->paidMonthly($profile, $references);
+
+            return ['total' => $total, 'wallet_covers' => $profile->payment_model === 'prepaid' ? $this->ordering->covers($profile, $instalments['now']) : null, 'instalments' => $instalments];
+        }
 
         return ['total' => $total, 'wallet_covers' => $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total)];
     }
 
-    /** Moves a running or stopped machine to another billing cycle, in CloudBill too (prorated; unused time credited). */
-    public function changeBillingCycle(Machine $machine, string $to, ?User $user): Machine
+    /**
+     * Moves a running or stopped machine to another billing cycle, in CloudBill too (prorated; unused time credited).
+     * A machine paid monthly for a year leaves it only when the year ends (`$termEnd`, the scheduled switch).
+     */
+    public function changeBillingCycle(Machine $machine, string $to, ?User $user, bool $paidMonthly = false, bool $termEnd = false): Machine
     {
         $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $paidMonthly = Commitments::paidMonthly($cycle, $paidMonthly);
         $machine = $this->refresh($machine);
         if ($machine->pending_billing_change !== null) {
             throw new ConflictHttpException('A change of billing is still being finished. Try again in a minute.');
@@ -185,18 +198,22 @@ final readonly class Machines
         if (! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true) || $machine->billed_at === null) {
             throw new ConflictHttpException('Billing can be changed once the machine is running or stopped.');
         }
-        if ($machine->billing_cycle === $cycle->value) {
+        if ($machine->billing_cycle === $cycle->value && $machine->paid_monthly === $paidMonthly) {
             return $machine;
         }
-        $machine->loadMissing(['size', 'image.licence']);
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+        if ($machine->paid_monthly && ! $termEnd && ($until = $this->committedUntil($machine, $profile)) !== null) {
+            throw new ConflictHttpException("This machine is paid monthly for a year, until {$until->toFormattedDayDateString()}: change its billing when that year ends.");
+        }
+        $machine->loadMissing(['size', 'image.licence']);
         [$price, $ipPrice, $licencePrice] = $this->references($machine->size, $machine->image, $machine->public_ipv4, $cycle, $profile);
-        $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice]));
+        $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle === BillingCycle::Hourly ? null : $cycle->unit());
 
-        $machine->forceFill(['pending_billing_change' => ['billing_cycle' => $cycle->value, 'version' => $machine->billing_version + 1, 'at' => now()->toIso8601ZuluString(),
+        $machine->forceFill(['pending_billing_change' => ['billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'version' => $machine->billing_version + 1, 'at' => now()->toIso8601ZuluString(),
             'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
             'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice)]])->save();
-        $this->log($machine, 'billing', 'requested', $cycle->label(), $user);
+        $this->log($machine, 'billing', 'requested', $paidMonthly ? 'Yearly, paid monthly' : $cycle->label(), $user);
         if (! $this->finishBillingChange($machine)) {
             throw new ConflictHttpException('CloudBill could not be reached. The change is saved and finishes automatically within a few minutes.');
         }
@@ -252,7 +269,7 @@ final readonly class Machines
                 continue;
             }
             try {
-                $this->changeBillingCycle($machine, (string) $machine->billing_switch_to, null);
+                $this->changeBillingCycle($machine, (string) $machine->billing_switch_to, null, termEnd: true);
                 $machine->forceFill(['billing_switch_to' => null, 'billing_switch_at' => null])->save();
                 $done++;
             } catch (Throwable $exception) {
@@ -296,7 +313,10 @@ final readonly class Machines
         $cycle = BillingCycle::from($machine->billing_cycle);
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         [$price, $ipPrice, $licencePrice] = $this->references($size, $machine->image, $machine->public_ipv4, $cycle, $profile);
-        if ($cycle !== BillingCycle::Hourly) {
+        if ($machine->paid_monthly) {
+            $this->checkCommittedResize($machine, $profile, $price);
+            $this->ordering->checkPaidMonthly($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])));
+        } elseif ($cycle !== BillingCycle::Hourly) {
             $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle->unit());
         }
         try {
@@ -488,7 +508,8 @@ final readonly class Machines
                 foreach (self::resources($machine) as [$type, $reference]) {
                     $this->billing->register($profile, $type, $machine->id, $reference['offering'], $names[$type], $runningSince,
                         [...($type === 'compute.instance' ? ['region' => $machine->region->code, 'size' => $machine->size->code] : []),
-                            'project_id' => $machine->project_id, 'project' => (string) $machine->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1');
+                            'project_id' => $machine->project_id, 'project' => (string) $machine->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1',
+                        $this->commitments->forReference($machine->paid_monthly, $reference));
                 }
                 $machine->forceFill(['billed_at' => now()])->save();
             }
@@ -519,7 +540,7 @@ final readonly class Machines
         $machine->loadMissing('image.licence');
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         [$price, $ipPrice, $licencePrice] = $this->references($to, $machine->image, $machine->public_ipv4, BillingCycle::from($machine->billing_cycle), $profile);
-        $machine->forceFill(['size_id' => $to->id, 'pending_billing_change' => ['billing_cycle' => $machine->billing_cycle, 'version' => $machine->billing_version + 1,
+        $machine->forceFill(['size_id' => $to->id, 'pending_billing_change' => ['billing_cycle' => $machine->billing_cycle, 'paid_monthly' => $machine->paid_monthly, 'version' => $machine->billing_version + 1,
             'at' => now()->toIso8601ZuluString(), 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
             'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice)]])->save();
         $machine->unsetRelation('size');
@@ -539,6 +560,7 @@ final readonly class Machines
         $at = CarbonImmutable::parse($change['at']);
         $old = ['compute.instance' => $machine->price_reference, 'network.ip_address' => $machine->ip_price_reference, 'license.os' => $machine->licence_price_reference];
         $new = ['compute.instance' => $change['price_reference'], 'network.ip_address' => $change['ip_price_reference'], 'license.os' => $change['licence_price_reference']];
+        $paid = (bool) ($change['paid_monthly'] ?? false);
         try {
             foreach ($new as $type => $reference) {
                 if ($reference === null || $old[$type] === null) {
@@ -548,9 +570,13 @@ final readonly class Machines
                 $cycle = $reference['billing_cycle'] !== $old[$type]['billing_cycle'] ? $reference['billing_cycle'] : null;
                 // A resize changes quantities too (a licence per vCPU).
                 $quantity = ($reference['quantity'] ?? '1') !== ($old[$type]['quantity'] ?? '1') ? ($reference['quantity'] ?? '1') : null;
-                if ($offering !== null || $cycle !== null || $quantity !== null) {
+                // Paying monthly starts or ends (a code, or ''); a resize leaves it (null): the commitment carries on in CloudBill.
+                $wasCommitted = $this->commitments->forReference($machine->paid_monthly, $old[$type]) !== null;
+                $committed = $this->commitments->forReference($paid, $reference);
+                $commitment = $wasCommitted === ($committed !== null) && ($committed === null || $cycle === null) ? null : ($committed ?? '');
+                if ($offering !== null || $cycle !== null || $quantity !== null || $commitment !== null) {
                     // An offering move into a fixed term names the cycle too (the term's price has several).
-                    $this->billing->change($type, $machine->id, "billing:{$type}:{$machine->id}:{$change['version']}", $at, $offering, $cycle ?? $reference['billing_cycle'], $quantity);
+                    $this->billing->change($type, $machine->id, "billing:{$type}:{$machine->id}:{$change['version']}", $at, $offering, $cycle ?? $reference['billing_cycle'], $quantity, $commitment);
                 }
             }
         } catch (CloudBillException $exception) {
@@ -567,12 +593,40 @@ final readonly class Machines
 
             return false;
         }
-        $label = BillingCycle::from($change['billing_cycle'])->label();
-        $machine->forceFill(['billing_cycle' => $change['billing_cycle'], 'billing_version' => $change['version'], 'pending_billing_change' => null,
+        $label = $paid ? 'Yearly, paid monthly' : BillingCycle::from($change['billing_cycle'])->label();
+        $machine->forceFill(['billing_cycle' => $change['billing_cycle'], 'paid_monthly' => $paid, 'billing_version' => $change['version'], 'pending_billing_change' => null,
             'price_reference' => $change['price_reference'], 'ip_price_reference' => $change['ip_price_reference'], 'licence_price_reference' => $change['licence_price_reference']])->save();
         $this->log($machine, 'billing', 'succeeded', $label);
 
         return true;
+    }
+
+    /** When the machine's year paid monthly ends, while one is running (CloudBill's terms). */
+    private function committedUntil(Machine $machine, BillingProfile $profile): ?CarbonImmutable
+    {
+        $term = collect(app(Terms::class)->of($profile))->firstWhere('key', "machine:{$machine->id}");
+        $end = is_array($term) ? ($term['commitment']['term']['end'] ?? null) : null;
+
+        return is_string($end) ? CarbonImmutable::parse($end) : null;
+    }
+
+    /**
+     * A smaller size during a year paid monthly follows the rule it was committed under (CloudBill keeps or lowers the
+     * instalments); only "when the year ends" refuses it now.
+     */
+    private function checkCommittedResize(Machine $machine, BillingProfile $profile, PriceReference $to): void
+    {
+        $term = collect(app(Terms::class)->of($profile))->firstWhere('key', "machine:{$machine->id}");
+        $commitment = is_array($term) ? ($term['commitment'] ?? null) : null;
+        if (! is_array($commitment) || ($commitment['downgrade'] ?? null) !== 'term_end') {
+            return;
+        }
+        $from = PriceReference::fromArray($machine->price_reference);
+        $prices = $from === null ? [] : app(Prices::class)->quote($profile, ['from' => $from, 'to' => $to]);
+        if (isset($prices['from'], $prices['to']) && bccomp(Commitments::number($prices['to']['amount']['amount']), Commitments::number($prices['from']['amount']['amount']), 4) < 0) {
+            $until = CarbonImmutable::parse((string) $commitment['term']['end'])->toFormattedDayDateString();
+            throw ValidationException::withMessages(['size_id' => "This machine is paid monthly for a year, until {$until}: a smaller size can be chosen when that year ends."]);
+        }
     }
 
     private function log(Machine $machine, string $action, string $outcome, ?string $message, ?User $user = null): void

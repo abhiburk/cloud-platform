@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
@@ -115,7 +116,7 @@ final readonly class MachineController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_id' => ['required', 'uuid'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+        $request->validate(['size_id' => ['required', 'uuid'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'],
             'network_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
             'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000']]);
         $size = Size::query()->offered()->find($request->string('size_id')->toString()) ?? throw new NotFoundHttpException;
@@ -124,10 +125,13 @@ final readonly class MachineController
         $network = $request->filled('network_id') ? Network::query()->where('organization_id', $organization->id)->find($request->string('network_id')->toString()) : null;
         $region = $request->filled('region_id') ? Region::query()->find($request->string('region_id')->toString()) : null;
         $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle, $network, $region,
-            $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))), $this->project($request, $organization));
+            $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))), $this->project($request, $organization),
+            $request->boolean('paid_monthly'));
 
         return new JsonResponse(['data' => ['object' => 'machine_estimate', 'billing_cycle' => $cycle->value, 'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(),
-            'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true]]);
+            'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true,
+            // Yearly, paid monthly: the first instalment (charged now), the year's total and the number of instalments.
+            'instalments' => $estimate['instalments'] ?? null, 'paid_monthly' => app(Commitments::class)->rulesFor($size->term_offering)]]);
     }
 
     /** Moves the machine to hourly, monthly or yearly billing (prorated in CloudBill; unused prepaid time credited). */
@@ -144,13 +148,13 @@ final readonly class MachineController
     public function billing(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual'], 'timing' => ['sometimes', 'in:now,term_end']]);
+        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'timing' => ['sometimes', 'in:now,term_end']]);
         $machine = $this->find($organization, $virtualMachine);
         $to = $request->string('billing_cycle')->toString();
         // Now (prorated: unused time credited), or at the end of the current term (that term used in full, the next not charged).
         $found = ($request->input('timing') === 'term_end'
             ? $this->machines->scheduleBillingSwitch($machine, $to, $this->user($request))
-            : $this->machines->changeBillingCycle($this->machines->cancelBillingSwitch($machine, $this->user($request)), $to, $this->user($request)))->load(['region', 'image', 'size']);
+            : $this->machines->changeBillingCycle($this->machines->cancelBillingSwitch($machine, $this->user($request)), $to, $this->user($request), $request->boolean('paid_monthly')))->load(['region', 'image', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }

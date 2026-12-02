@@ -66,7 +66,7 @@ const confirmOpen = ref(false)
 const ask = (action: 'detach' | 'delete') => { confirming.value = action; confirmOpen.value = true }
 const confirmText = computed(() => confirming.value === 'detach'
   ? { title: `Detach ${props.volume.name}?`, description: `${props.volume.virtual_machine?.name ?? 'The machine'} loses access to the disk: unmount it first so nothing is being written. The data stays on the volume, which is still billed.`, label: 'Detach volume', destructive: false }
-  : { title: `Delete ${props.volume.name}?`, description: 'The volume and all its data are deleted for good. Its charges stop once it is gone.', label: 'Delete volume', destructive: true })
+  : { title: `Delete ${props.volume.name}?`, description: `The volume and all its data are deleted for good. Its charges stop once it is gone.${props.volume.paid_monthly ? ' It is paid monthly for a year: deleting it now ends that year early, and leaving early may cost the remaining instalments.' : ''}`, label: 'Delete volume', destructive: true })
 async function confirmed(): Promise<void> {
   busy.value = true
   try {

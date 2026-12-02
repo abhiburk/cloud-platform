@@ -18,6 +18,8 @@ final class VolumeRequest extends FormRequest
             'region_id' => ['required', 'uuid'],
             'size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB],
             'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            /** Yearly billing collected in 12 monthly instalments (a one-year commitment). */
+            'paid_monthly' => ['sometimes', 'boolean'],
             'project_id' => ['nullable', 'uuid'],
             'virtual_machine_id' => ['nullable', 'uuid'],
         ];
@@ -29,11 +31,11 @@ final class VolumeRequest extends FormRequest
         return ['name.regex' => 'Use lowercase letters, numbers and hyphens (not at the start or end), like data-01.'];
     }
 
-    /** @return array{name: string, region_id: string, size_gb: int, billing_cycle: string, virtual_machine_id: string|null} */
+    /** @return array{name: string, region_id: string, size_gb: int, billing_cycle: string, paid_monthly: bool, virtual_machine_id: string|null} */
     public function volume(): array
     {
         return ['name' => $this->string('name')->toString(), 'region_id' => $this->string('region_id')->toString(), 'size_gb' => $this->integer('size_gb'),
-            'billing_cycle' => $this->string('billing_cycle', 'hourly')->toString(),
+            'billing_cycle' => $this->string('billing_cycle', 'hourly')->toString(), 'paid_monthly' => $this->boolean('paid_monthly'),
             'virtual_machine_id' => $this->filled('virtual_machine_id') ? $this->string('virtual_machine_id')->toString() : null];
     }
 }

@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\BillableResources;
+use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Domain\BillingProfile;
@@ -33,19 +34,20 @@ use Throwable;
  */
 final readonly class Networks
 {
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments) {}
 
-    /** @param  array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string, project_id: string}  $input */
+    /** @param  array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string, paid_monthly?: bool, project_id: string}  $input */
     public function create(Organization $organization, User $user, array $input): Network
     {
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $offering = NetworkOffering::query()->offered()->find($input['offering_id']) ?? throw ValidationException::withMessages(['offering_id' => 'Choose one of the offered network types.']);
         $price = $offering->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "{$offering->name} is not offered {$cycle->label()}."]);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
-        $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
 
-        return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $price, $cycle): Network {
+        return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $price, $cycle, $paidMonthly): Network {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $live = Network::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')->get();
             $limit = ComputeLimit::for($organization->id)['max_networks'];
@@ -72,7 +74,7 @@ final readonly class Networks
 
             return Network::query()->create([
                 'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'offering_id' => $offering->id,
-                'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => $cycle->value, 'price_reference' => $price->toArray(),
+                'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(),
                 'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
             ]);
         });
@@ -82,7 +84,7 @@ final readonly class Networks
      * A project's default network in a region, created when a first machine there needs one ("default-<region>",
      * the first offered network type, billed like the machine).
      */
-    public function defaultFor(Organization $organization, User $user, Region $region, BillingCycle $cycle, string $projectId): Network
+    public function defaultFor(Organization $organization, User $user, Region $region, BillingCycle $cycle, string $projectId, bool $paidMonthly = false): Network
     {
         $name = 'default-'.$region->code;
         $existing = Network::query()->where('project_id', $projectId)->where('region_id', $region->id)->where('name', $name)->where('status', '!=', 'deleted')->first();
@@ -92,7 +94,7 @@ final readonly class Networks
         $offering = NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get()->first(fn (NetworkOffering $o): bool => $o->reference($cycle) !== null)
             ?? throw ValidationException::withMessages(['network_id' => 'Networks are not offered right now.']);
 
-        return $this->create($organization, $user, ['name' => $name, 'region_id' => $region->id, 'offering_id' => $offering->id, 'cidr' => null, 'billing_cycle' => $cycle->value, 'project_id' => $projectId]);
+        return $this->create($organization, $user, ['name' => $name, 'region_id' => $region->id, 'offering_id' => $offering->id, 'cidr' => null, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'project_id' => $projectId]);
     }
 
     /**
@@ -181,7 +183,8 @@ final readonly class Networks
                 $profile = BillingProfile::query()->where('organization_id', $network->organization_id)->firstOrFail();
                 $reference = $network->price_reference;
                 $this->billing->register($profile, 'network.network', $network->id, $reference['offering'], "Network {$network->name}", $implementedAt,
-                    ['cidr' => $network->cidr, 'project_id' => $network->project_id, 'project' => (string) $network->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1');
+                    ['cidr' => $network->cidr, 'project_id' => $network->project_id, 'project' => (string) $network->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1',
+                    $this->commitments->forReference($network->paid_monthly, $reference));
                 $network->forceFill(['billed_at' => now()])->save();
             }
             if ($network->status === NetworkStatus::Deleted && $network->billed_at !== null && $network->billing_ended_at === null) {

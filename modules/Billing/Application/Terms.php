@@ -33,7 +33,7 @@ final readonly class Terms
             $currency = (string) ($t['next_amount']['currency'] ?? $t['charged']['currency'] ?? $profile->currency);
             $groups[$key] ??= ['key' => $key, 'kind' => $kind, 'id' => $kind === 'other' ? null : $external, 'name' => $resource['name'] ?? null, 'project' => null,
                 'cycle' => $t['cycle']['code'] ?? null, 'period' => $t['period'] ?? null, 'renews_at' => $t['renews_at'] ?? null, 'ends_at' => $t['ends_at'] ?? null,
-                'charged' => ['amount' => '0.00', 'currency' => $currency], 'next_amount' => ['amount' => '0.00', 'currency' => $currency], 'parts' => [], 'switch' => null];
+                'charged' => ['amount' => '0.00', 'currency' => $currency], 'next_amount' => ['amount' => '0.00', 'currency' => $currency], 'parts' => [], 'switch' => null, 'commitment' => null];
             $groups[$key]['charged']['amount'] = bcadd($groups[$key]['charged']['amount'], self::decimal($t['charged']['amount'] ?? null), 2);
             $groups[$key]['next_amount']['amount'] = bcadd($groups[$key]['next_amount']['amount'], self::decimal($t['next_amount']['amount'] ?? null), 2);
             // The group renews with its soonest part.
@@ -43,6 +43,9 @@ final readonly class Terms
             $groups[$key]['parts'][] = ['part' => $part, 'subscription_item_id' => $t['subscription_item_id'] ?? null, 'cycle' => $t['cycle']['code'] ?? null,
                 'renews_at' => $t['renews_at'] ?? null, 'ends_at' => $t['ends_at'] ?? null, 'period' => $t['period'] ?? null,
                 'charged' => $t['charged'] ?? null, 'next_amount' => $t['next_amount'] ?? null];
+            if (is_array($t['commitment'] ?? null)) {
+                $groups[$key]['commitment'] = self::addCommitment($groups[$key]['commitment'], $t['commitment']);
+            }
         }
         foreach (ResourceDirectory::describe(array_keys($groups)) as $key => $known) {
             if (isset($groups[$key])) {
@@ -63,6 +66,35 @@ final readonly class Terms
         usort($groups, static fn (array $a, array $b): int => ($a['renews_at'] ?? $a['ends_at'] ?? "\u{FFFF}") <=> ($b['renews_at'] ?? $b['ends_at'] ?? "\u{FFFF}"));
 
         return $groups;
+    }
+
+    /**
+     * A resource's commitments as one ("Yearly, paid monthly": a machine's instance, IPv4 and licence are each committed):
+     * amounts added up, the term, rules and instalment count of its first part.
+     *
+     * @param  array<string, mixed>|null  $sum
+     * @param  array<string, mixed>  $c
+     * @return array<string, mixed>
+     */
+    private static function addCommitment(?array $sum, array $c): array
+    {
+        $add = static fn (mixed $a, mixed $b): ?array => ! is_array($b) ? (is_array($a) ? $a : null)
+            : ['amount' => bcadd(self::decimal(is_array($a) ? ($a['amount'] ?? null) : null), self::decimal($b['amount'] ?? null), 2), 'currency' => (string) ($b['currency'] ?? '')];
+        $next = $c['installments']['next'] ?? null;
+        if ($sum === null) {
+            return ['term' => $c['term'] ?? null, 'collection' => $c['collection'] ?? null, 'auto_renew' => (bool) ($c['auto_renew'] ?? false),
+                'downgrade' => $c['downgrade'] ?? null, 'early_termination' => $c['early_termination'] ?? null,
+                'total' => $add(null, $c['total'] ?? null), 'early_termination_fee_now' => $add(null, $c['early_termination_fee_now'] ?? null),
+                'installments' => ['count' => (int) ($c['installments']['count'] ?? 0), 'invoiced' => (int) ($c['installments']['invoiced'] ?? 0),
+                    'next' => is_array($next) ? ['due_at' => $next['due_at'] ?? null, 'amount' => $add(null, $next['amount'] ?? null)] : null]];
+        }
+        $sum['total'] = $add($sum['total'], $c['total'] ?? null);
+        $sum['early_termination_fee_now'] = $add($sum['early_termination_fee_now'], $c['early_termination_fee_now'] ?? null);
+        if (is_array($next)) {
+            $sum['installments']['next'] = ['due_at' => $sum['installments']['next']['due_at'] ?? $next['due_at'] ?? null, 'amount' => $add($sum['installments']['next']['amount'] ?? null, $next['amount'] ?? null)];
+        }
+
+        return $sum;
     }
 
     /** @return numeric-string */

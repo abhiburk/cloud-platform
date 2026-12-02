@@ -47,7 +47,7 @@ async function remove(): Promise<void> {
     <ConfirmDialog
       v-model:open="confirmOpen"
       :title="`Delete ${network.name}?`"
-      :description="`Its router${network.source_nat_ip ? ` and outbound address ${network.source_nat_ip}` : ''} go with it, and its charges stop. A network with machines can't be deleted: destroy them first.`"
+      :description="`Its router${network.source_nat_ip ? ` and outbound address ${network.source_nat_ip}` : ''} go with it, and its charges stop. A network with machines can't be deleted: destroy them first.${network.paid_monthly ? ' It is paid monthly for a year: deleting it now ends that year early, and leaving early may cost the remaining instalments.' : ''}`"
       confirm="Delete network"
       destructive
       @confirmed="remove"

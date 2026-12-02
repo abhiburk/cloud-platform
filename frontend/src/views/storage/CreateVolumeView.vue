@@ -7,6 +7,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
+import InstalmentsBox from '@/components/compute/InstalmentsBox.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -37,7 +38,7 @@ const { data: volumes } = useQuery({ queryKey: computed(() => ['volumes', org.va
 const ready = computed(() => onboarding.value?.ready_for_service === true)
 
 const preselected = typeof route.query.virtual_machine === 'string' ? route.query.virtual_machine : ''
-const form = ref({ name: 'data-01', region: '', size: 50, machine: preselected, cycle: 'hourly' as BillingCycle })
+const form = ref({ name: 'data-01', region: '', size: 50, machine: preselected, cycle: 'hourly' as BillingCycle, paidMonthly: false })
 watch(machines, (m) => {
   const vm = m?.data.find((x) => x.id === preselected)
   if (vm) { form.value.region = vm.region.id; form.value.name = `${vm.name}-data` }
@@ -49,8 +50,8 @@ watch(machinesHere, (list) => { if (form.value.machine && !list.some((m) => m.id
 const cycles = computed(() => catalog.value?.billing_cycles ?? [])
 const size = computed(() => Math.round(Number(form.value.size) || 0))
 const { data: estimate, isFetching } = useQuery({
-  queryKey: computed(() => ['volume-estimate', org.value, size.value, form.value.cycle]),
-  queryFn: () => storageApi.estimate(org.value, size.value, form.value.cycle),
+  queryKey: computed(() => ['volume-estimate', org.value, size.value, form.value.cycle, form.value.paidMonthly]),
+  queryFn: () => storageApi.estimate(org.value, size.value, form.value.cycle, form.value.paidMonthly),
   enabled: computed(() => size.value >= (volumes.value?.limits.min_gb ?? 10) && size.value <= (volumes.value?.limits.max_gb ?? 2000)),
 })
 
@@ -62,7 +63,7 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, size_gb: size.value, billing_cycle: form.value.cycle, virtual_machine_id: form.value.machine || null, project_id: projectId.value || null })
+    const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, size_gb: size.value, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, virtual_machine_id: form.value.machine || null, project_id: projectId.value || null })
     queries.invalidateQueries({ queryKey: ['volumes', org.value] })
     toast.success(`Creating ${volume.name}`, { description: form.value.machine ? 'It is attached as soon as it exists.' : 'Ready in a few seconds.' })
     await router.push(preselected ? { name: 'virtual-machines.show', params: { virtualMachine: preselected } } : { name: 'volumes.index' })
@@ -124,18 +125,19 @@ async function create(): Promise<void> {
 
       <aside class="flex flex-col gap-4 rounded-[22px] border bg-card p-6 lg:sticky lg:top-6" aria-label="Summary">
         <h2 class="text-[17px] font-bold">Summary</h2>
-        <BillingCycleSwitch v-model="form.cycle" :cycles="cycles" />
+        <BillingCycleSwitch v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="catalog?.disk?.paid_monthly" />
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Size</dt><dd class="ml-auto font-mono">{{ size }} GB</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Per GB</dt><dd class="ml-auto font-mono">{{ estimate?.unit_price ? `${formatMoney(estimate.unit_price.amount.amount, estimate.unit_price.amount.currency)}/${unitShort[estimate.unit_price.unit]}` : '—' }}</dd></div>
         </dl>
-        <div class="rounded-2xl bg-muted p-4">
+        <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching" />
+        <div v-else class="rounded-2xl bg-muted p-4">
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
           <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
         </div>
         <p class="text-[13px] text-muted-foreground">Plus tax. Billed while the volume exists, attached or not.</p>
-        <Alert v-if="estimate?.wallet_covers === false" variant="destructive"><AlertDescription>Your wallet doesn't cover the first {{ form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription></Alert>
+        <Alert v-if="estimate?.wallet_covers === false" variant="destructive"><AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription></Alert>
         <Button class="h-11" :disabled="busy || !ready || !form.region || estimate?.wallet_covers === false || estimate?.offered === false" @click="create">{{ busy ? 'Creating…' : 'Create volume' }}</Button>
       </aside>
     </div>

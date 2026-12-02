@@ -20,14 +20,25 @@ export interface Catalog {
   regions: { id: string; code: string; name: string; location: string | null }[]
   /** `per`: the price is per machine, or per vCPU (billed × the machine's vCPUs). Prices per cycle of the machine. */
   images: { name: string; os_family: string; min_disk_gb: number; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
-  sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; prices: CyclePrices; price: Price }[]
+  /** `paid_monthly`: CloudBill's rules for paying its yearly price monthly (null: not offered). */
+  sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; prices: CyclePrices; price: Price; paid_monthly: PaidMonthlyRules | null }[]
   extras: { code: string; name: string; description: string | null; per: 'machine' | 'vcpu'; prices: CyclePrices }[]
-  network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices }[]
+  network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null }[]
   /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
-  disk: { name: string; prices: CyclePrices; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null
+  disk: { name: string; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null
 }
 
-export interface Estimate { billing_cycle: BillingCycle; period: string; hours: number | null; total: Money | null; wallet_covers: boolean | null }
+/** Staff's rules for "Yearly, paid monthly" (null: not offered). */
+export interface PaidMonthlyRules { downgrade: 'keep_commitment' | 'term_end' | 'reduce'; early_termination: 'none' | 'remaining_installments' | 'percent_of_remaining'; early_termination_percent: string | null }
+/** Yearly, paid monthly: the first instalment, the year's total, how many, and what is charged now (first instalments plus any monthly part). */
+export interface Instalments { first: Money; total: Money; count: number; now?: Money }
+export interface Estimate { billing_cycle: BillingCycle; period: string; hours: number | null; total: Money | null; wallet_covers: boolean | null; instalments?: Instalments | null; paid_monthly?: PaidMonthlyRules | null }
+
+/** What leaving a year paid monthly early costs, in words. */
+export function earlyTerminationText(rules: PaidMonthlyRules | null | undefined): string {
+  if (!rules || rules.early_termination === 'none') return 'Deleting before the year ends costs nothing more.'
+  return rules.early_termination === 'percent_of_remaining' ? `Deleting before the year ends costs ${rules.early_termination_percent}% of the remaining instalments.` : 'Deleting before the year ends costs the remaining instalments.'
+}
 
 export const cycleLabel: Record<BillingCycle, string> = { hourly: 'Hourly', monthly: 'Monthly', annual: 'Yearly' }
 export const unitShort: Record<string, string> = { hour: 'h', month: 'mo', year: 'yr' }
@@ -50,6 +61,8 @@ export interface Machine {
   size: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number }
   network: { id: string; name: string; cidr: string } | null
   billing_cycle: BillingCycle
+  /** Yearly, collected in 12 monthly instalments (a one-year commitment). */
+  paid_monthly: boolean
   billing_change_pending: boolean
   /** A billing change scheduled for the end of the term */
   billing_switch: { to: BillingCycle; at: string | null } | null
@@ -94,11 +107,11 @@ export const computeApi = {
   machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null } }>(`${base(org)}/virtual-machines`, body)).data.data,
   resize: async (org: string, id: string, sizeId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId })).data.data,
-  changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end' = 'now') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle, timing })).data.data,
+  changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end' = 'now', paidMonthly = false) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle, paid_monthly: paidMonthly, timing })).data.data,
   cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing-switch`)).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
-  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string }) =>
+  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; paid_monthly?: boolean; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string }) =>
     (await api.post<{ data: Estimate }>(`${base(org)}/virtual-machines/estimate`, body)).data.data,
   sshKeys: async (org: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`)).data.data,
   addSshKey: async (org: string, name: string, publicKey: string) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey })).data.data,
@@ -134,6 +147,8 @@ export interface Volume {
   status: 'creating' | 'available' | 'attaching' | 'attached' | 'detaching' | 'deleting' | 'deleted' | 'failed' | 'resizing'
   busy: boolean
   billing_cycle: BillingCycle
+  /** Yearly, collected in 12 monthly instalments (a one-year commitment). */
+  paid_monthly: boolean
   failure_message: string | null
   region: { id: string; code: string; name: string }
   virtual_machine: { id: string; name: string } | null
@@ -154,8 +169,8 @@ export const storageApi = {
   detach: async (org: string, id: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/detach`)).data.data,
   grow: async (org: string, id: string, sizeGb: number) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/resize`, { size_gb: sizeGb })).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}`)).data.data,
-  estimate: async (org: string, sizeGb: number, cycle: BillingCycle) =>
-    (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle })).data.data,
+  estimate: async (org: string, sizeGb: number, cycle: BillingCycle, paidMonthly = false) =>
+    (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle, paid_monthly: paidMonthly })).data.data,
 }
 
 /** An isolated guest network (Network). */
@@ -173,6 +188,8 @@ export interface Network {
   dns: string
   source_nat_ip: string | null
   billing_cycle: BillingCycle
+  /** Yearly, collected in 12 monthly instalments (a one-year commitment). */
+  paid_monthly: boolean
   price: Price | null
   machine_count: number | null
   created_at: string
@@ -186,8 +203,8 @@ export const networkApi = {
   network: async (org: string, id: string) => (await api.get<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Network }>(`${base(org)}/networks`, body)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
-  estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle, projectId?: string) =>
-    (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle, project_id: projectId || undefined })).data.data,
+  estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle, projectId?: string, paidMonthly = false) =>
+    (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle, project_id: projectId || undefined, paid_monthly: paidMonthly })).data.data,
 }
 
 /** Friendly names for CloudStack's network services. */

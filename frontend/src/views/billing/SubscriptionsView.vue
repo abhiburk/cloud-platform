@@ -116,13 +116,17 @@ async function switchAtEnd(s: Subscription, on: boolean): Promise<void> {
             <p class="flex flex-wrap items-center gap-2 font-semibold">
               <RouterLink v-if="link(s)" :to="link(s)!" class="min-w-0 truncate hover:underline">{{ s.name }}</RouterLink>
               <span v-else class="min-w-0 truncate">{{ s.name ?? 'A subscription' }}</span>
-              <span class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{{ billingText[s.billing ?? ''] ?? s.billing }}</span>
+              <span class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{{ s.paid_monthly ? 'Yearly, paid monthly' : billingText[s.billing ?? ''] ?? s.billing }}</span>
               <span v-if="s.project" class="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-secondary-foreground">{{ s.project.name }}</span>
             </p>
             <p class="text-[13px] text-muted-foreground">
               {{ [kindText[s.kind], ...s.details].join(' · ') }}<template v-if="s.since"> · since {{ dateText(s.since) }}</template>
             </p>
-            <p v-if="s.term?.period" class="text-[13px] text-muted-foreground">This term {{ dateText(s.term.period.start) }} – {{ dateText(s.term.period.end) }}, <span class="font-mono">{{ formatMoney(s.term.charged.amount, s.term.charged.currency) }}</span></p>
+            <p v-if="s.term?.commitment" class="text-[13px] text-muted-foreground">
+              Month {{ Math.max(1, s.term.commitment.installments.invoiced) }} of {{ s.term.commitment.installments.count }}<template v-if="s.term.commitment.term">, until {{ dateText(s.term.commitment.term.end) }}</template><template v-if="s.term.commitment.installments.next?.amount">
+                · next instalment <span class="font-mono">{{ formatMoney(s.term.commitment.installments.next.amount.amount, s.term.commitment.installments.next.amount.currency) }}</span><template v-if="s.term.commitment.installments.next.due_at"> on {{ dateText(s.term.commitment.installments.next.due_at) }}</template></template>
+            </p>
+            <p v-else-if="s.term?.period" class="text-[13px] text-muted-foreground">This term {{ dateText(s.term.period.start) }} – {{ dateText(s.term.period.end) }}, <span class="font-mono">{{ formatMoney(s.term.charged.amount, s.term.charged.currency) }}</span></p>
           </div>
           <div class="pl-[3.25rem] text-sm sm:pl-0 sm:text-right">
             <template v-if="s.term?.switch"><p class="font-semibold text-warning-foreground">Hourly from {{ dateText(s.term.period?.end ?? s.term.switch.at) }}</p><p class="text-[13px] text-muted-foreground">won't renew</p></template>

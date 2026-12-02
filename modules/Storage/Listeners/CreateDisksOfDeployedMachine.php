@@ -32,7 +32,7 @@ final readonly class CreateDisksOfDeployedMachine
             && ! Volume::query()->where('machine_id', $machine->id)->where('kind', 'boot')->exists()) {
             $boot = Volume::query()->create([
                 'organization_id' => $machine->organization_id, 'project_id' => $machine->project_id, 'name' => "{$machine->name}-boot", 'kind' => 'boot', 'region_id' => $machine->region_id,
-                'size_gb' => $machine->boot_disk_gb, 'billing_cycle' => $machine->billing_cycle, 'price_reference' => $machine->boot_disk_price_reference,
+                'size_gb' => $machine->boot_disk_gb, 'billing_cycle' => $machine->billing_cycle, 'paid_monthly' => $machine->paid_monthly, 'price_reference' => $machine->boot_disk_price_reference,
                 'status' => VolumeStatus::Attached, 'machine_id' => $machine->id, 'device_id' => 0, 'provider_volume_id' => $event->rootVolumeId,
                 'ready_at' => now(), 'created_by' => $machine->created_by,
             ]);
@@ -42,7 +42,7 @@ final readonly class CreateDisksOfDeployedMachine
         foreach ($machine->extra_volumes ?? [] as $n => $gb) {
             try {
                 $this->volumes->create($organization, $user ?? throw new \LogicException('No one ordered this machine.'), ['name' => "{$machine->name}-data-".($n + 1),
-                    'region_id' => $machine->region_id, 'size_gb' => (int) $gb, 'billing_cycle' => $machine->billing_cycle, 'virtual_machine_id' => $machine->id, 'project_id' => $machine->project_id], prechecked: true);
+                    'region_id' => $machine->region_id, 'size_gb' => (int) $gb, 'billing_cycle' => $machine->billing_cycle, 'paid_monthly' => $machine->paid_monthly, 'virtual_machine_id' => $machine->id, 'project_id' => $machine->project_id], prechecked: true);
             } catch (Throwable $exception) {
                 report($exception);
             }

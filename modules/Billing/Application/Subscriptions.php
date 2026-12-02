@@ -55,7 +55,7 @@ final readonly class Subscriptions
         // Billed on a term but not one of the portal's resources: a plan, or a resource it no longer has.
         foreach ($terms as $key => $t) {
             $rows[] = ['key' => $key, 'kind' => 'other', 'id' => null, 'name' => $t['name'], 'project' => $t['project'], 'status' => 'active',
-                'billing' => $t['cycle'], 'since' => null, 'details' => [], 'term' => self::term($t), 'so_far' => $soFar[$key] ?? null];
+                'billing' => $t['cycle'], 'paid_monthly' => $t['commitment'] !== null, 'since' => null, 'details' => [], 'term' => self::term($t), 'so_far' => $soFar[$key] ?? null];
         }
         usort($rows, static fn (array $a, array $b): int => [$a['kind'], mb_strtolower((string) $a['name'])] <=> [$b['kind'], mb_strtolower((string) $b['name'])]);
 
@@ -70,7 +70,7 @@ final readonly class Subscriptions
     {
         return ['key' => "{$kind}:{$r->id}", 'kind' => $kind, 'id' => (string) $r->id, 'name' => (string) $r->name,
             'project' => $r->project_id === null ? null : ['id' => (string) $r->project_id, 'name' => (string) $r->project_name],
-            'status' => (string) $r->status, 'billing' => (string) $r->billing_cycle,
+            'status' => (string) $r->status, 'billing' => (string) $r->billing_cycle, 'paid_monthly' => (bool) $r->paid_monthly,
             'since' => date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $r->billed_at)), 'details' => $details];
     }
 
@@ -81,6 +81,6 @@ final readonly class Subscriptions
     private static function term(array $t): array
     {
         return ['cycle' => $t['cycle'], 'period' => $t['period'], 'charged' => $t['charged'], 'renews_at' => $t['renews_at'],
-            'ends_at' => $t['ends_at'], 'next_amount' => $t['next_amount'], 'switch' => $t['switch']];
+            'ends_at' => $t['ends_at'], 'next_amount' => $t['next_amount'], 'switch' => $t['switch'], 'commitment' => $t['commitment']];
     }
 }
