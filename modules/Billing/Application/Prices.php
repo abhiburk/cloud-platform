@@ -90,6 +90,31 @@ final readonly class Prices
     }
 
     /**
+     * The same period as periodTotal, line by line (before tax): what each reference costs for its period (an hourly
+     * one for a month), for a coupon check.
+     *
+     * @param  list<PriceReference>  $references
+     * @return list<array{offering: string, charge_type: string, amount: string, currency: string}>
+     */
+    public function periodLines(BillingProfile $profile, array $references): array
+    {
+        if ($references === [] || ! $profile->isSetUp()) {
+            return [];
+        }
+        $items = array_map(static fn (PriceReference $r): array => $r->quoteItem($r->unit === 'hour' ? self::HOURS_PER_MONTH : '1'), $references);
+        $lines = $this->cloudBill->post('pricing/quotes', ['billing_account_id' => $profile->cloudbill_billing_account_id, 'items' => $items])['data']['lines'] ?? [];
+        $out = [];
+        foreach ($references as $i => $reference) {
+            $total = $lines[$i]['total'] ?? null;
+            if (is_array($total) && is_string($total['amount'] ?? null)) {
+                $out[] = ['offering' => $reference->offering, 'charge_type' => $reference->chargeType, 'amount' => $total['amount'], 'currency' => (string) $total['currency']];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Active prices in the default price book, for staff to choose what a catalog item is sold at.
      *
      * @return array<string, array{label: string, reference: PriceReference}> option value → label and reference

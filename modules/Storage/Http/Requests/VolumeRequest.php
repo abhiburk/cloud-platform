@@ -18,6 +18,7 @@ final class VolumeRequest extends FormRequest
             'region_id' => ['required', 'uuid'],
             'size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB],
             'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            'coupon' => ['nullable', 'string', 'max:50'],
             /** Yearly billing collected in 12 monthly instalments (a one-year commitment). */
             'paid_monthly' => ['sometimes', 'boolean'],
             'project_id' => ['nullable', 'uuid'],

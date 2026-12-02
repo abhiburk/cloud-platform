@@ -20,6 +20,7 @@ final class MachineRequest extends FormRequest
             'ssh_key_id' => ['nullable', 'uuid'],
             'public_ipv4' => ['boolean'],
             'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            'coupon' => ['nullable', 'string', 'max:50'],
             /** Yearly billing collected in 12 monthly instalments (a one-year commitment). */
             'paid_monthly' => ['sometimes', 'boolean'],
             'network_id' => ['nullable', 'uuid'],

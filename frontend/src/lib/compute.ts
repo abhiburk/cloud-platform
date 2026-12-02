@@ -42,7 +42,11 @@ export interface ResizePreview {
   before?: { instalment: Money | null; total: Money | null }
   after?: { instalment: Money | null; total: Money | null } | null
 }
-export interface Estimate { billing_cycle: BillingCycle; period: string; hours: number | null; total: Money | null; wallet_covers: boolean | null; instalments?: Instalments | null; paid_monthly?: PaidMonthlyRules | null }
+/** A coupon code checked against an order (CloudBill's engine): what it takes off now; `applies` false when its rules leave this order out. */
+export interface CouponPreview { code: string; name: string; kind: 'percentage' | 'fixed_amount'; percent_off: string | null; duration: 'once' | 'repeating' | 'forever'; duration_periods: number | null; discount: Money; applies: boolean }
+/** What redeeming the code at order time did (null without a code). */
+export type CouponOutcome = { applied: true; name: string } | { applied: false; message: string } | null
+export interface Estimate { billing_cycle: BillingCycle; period: string; hours: number | null; total: Money | null; wallet_covers: boolean | null; instalments?: Instalments | null; paid_monthly?: PaidMonthlyRules | null; coupon?: CouponPreview | null; total_after_coupon?: Money | null }
 
 /** What leaving a year paid monthly early costs, in words. */
 export function earlyTerminationText(rules: PaidMonthlyRules | null | undefined): string {
@@ -118,7 +122,7 @@ export const computeApi = {
   machines: async (org: string, query: ListQuery = {}) => (await api.get<{ data: Machine[]; meta: ListMeta; limits: Limits }>(`${base(org)}/virtual-machines`, { params: query })).data,
   metrics: async (org: string, id: string, range: MetricsRange) => (await api.get<{ data: MachineMetrics }>(`${base(org)}/virtual-machines/${id}/metrics`, { params: { range } })).data.data,
   machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,
-  create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null } }>(`${base(org)}/virtual-machines`, body)).data.data,
+  create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null; coupon: CouponOutcome } }>(`${base(org)}/virtual-machines`, body)).data.data,
   resize: async (org: string, id: string, sizeId: string, timing: 'now' | 'term_end' = 'now') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId, timing })).data.data,
   resizePreview: async (org: string, id: string, sizeId: string) => (await api.get<{ data: ResizePreview }>(`${base(org)}/virtual-machines/${id}/resize-preview`, { params: { size_id: sizeId } })).data.data,
   cancelScheduledResize: async (org: string, id: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/scheduled-resize`)).data.data,
@@ -127,7 +131,7 @@ export const computeApi = {
   resetPassword: async (org: string, id: string) => (await api.post<{ data: { password: string } }>(`${base(org)}/virtual-machines/${id}/reset-password`)).data.data.password,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
-  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; paid_monthly?: boolean; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string }) =>
+  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; paid_monthly?: boolean; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string; coupon?: string }) =>
     (await api.post<{ data: Estimate }>(`${base(org)}/virtual-machines/estimate`, body)).data.data,
   sshKeys: async (org: string, projectId?: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`, { params: { project_id: projectId || undefined } })).data.data,
   addSshKey: async (org: string, name: string, publicKey: string, projectId: string | null = null) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey, project_id: projectId })).data.data,
@@ -205,7 +209,7 @@ export const storageApi = {
   /** All volumes, or those of one machine (including ones on their way to it). */
   volumes: async (org: string, query: ListQuery & { virtual_machine_id?: string } = {}) =>
     (await api.get<{ data: Volume[]; meta: ListMeta; limits: { max_volume_gb: number; volume_gb: number; min_gb: number; max_gb: number } }>(`${base(org)}/volumes`, { params: query })).data,
-  create: async (org: string, body: unknown) => (await api.post<{ data: Volume }>(`${base(org)}/volumes`, body)).data.data,
+  create: async (org: string, body: unknown) => (await api.post<{ data: Volume & { coupon: CouponOutcome } }>(`${base(org)}/volumes`, body)).data.data,
   attach: async (org: string, id: string, machine: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/attach`, { virtual_machine_id: machine })).data.data,
   detach: async (org: string, id: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/detach`)).data.data,
   grow: async (org: string, id: string, sizeGb: number) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/resize`, { size_gb: sizeGb })).data.data,
@@ -214,8 +218,8 @@ export const storageApi = {
     (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/billing`, { billing_cycle: cycle, timing, paid_monthly: paidMonthly })).data.data,
   cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}/billing-switch`)).data.data,
   move: async (org: string, id: string, projectId: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/move`, { project_id: projectId })).data.data,
-  estimate: async (org: string, sizeGb: number, cycle: BillingCycle, paidMonthly = false) =>
-    (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle, paid_monthly: paidMonthly })).data.data,
+  estimate: async (org: string, sizeGb: number, cycle: BillingCycle, paidMonthly = false, coupon?: string) =>
+    (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle, paid_monthly: paidMonthly, coupon: coupon || undefined })).data.data,
 }
 
 /** An isolated guest network (Network). */
@@ -248,14 +252,14 @@ export const networkApi = {
   networks: async (org: string, query: ListQuery & { region_id?: string } = {}) =>
     (await api.get<{ data: Network[]; meta: ListMeta; limits: { max_networks: number; networks: number } }>(`${base(org)}/networks`, { params: query })).data,
   network: async (org: string, id: string) => (await api.get<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
-  create: async (org: string, body: unknown) => (await api.post<{ data: Network }>(`${base(org)}/networks`, body)).data.data,
+  create: async (org: string, body: unknown) => (await api.post<{ data: Network & { coupon: CouponOutcome } }>(`${base(org)}/networks`, body)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
   changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end', paidMonthly = false) =>
     (await api.post<{ data: Network }>(`${base(org)}/networks/${id}/billing`, { billing_cycle: cycle, timing, paid_monthly: paidMonthly })).data.data,
   cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}/billing-switch`)).data.data,
   move: async (org: string, id: string, projectId: string) => (await api.post<{ data: Network }>(`${base(org)}/networks/${id}/move`, { project_id: projectId })).data.data,
-  estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle, projectId?: string, paidMonthly = false) =>
-    (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle, project_id: projectId || undefined, paid_monthly: paidMonthly })).data.data,
+  estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle, projectId?: string, paidMonthly = false, coupon?: string) =>
+    (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle, project_id: projectId || undefined, paid_monthly: paidMonthly, coupon: coupon || undefined })).data.data,
 }
 
 /** Friendly names for CloudStack's network services. */

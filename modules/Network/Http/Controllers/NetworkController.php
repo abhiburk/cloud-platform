@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Billing\Application\Commitments;
+use Modules\Billing\Application\Coupons;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
@@ -63,9 +64,11 @@ final readonly class NetworkController
     {
         $this->authorize($request, $organization, Permission::ManageResources);
         $user = $request->user();
-        $network = $this->networks->create($organization, $user instanceof User ? $user : throw new \LogicException, [...$request->network(), 'project_id' => $this->project($request, $organization)])->load(['region', 'offering']);
+        [$network, $coupon] = app(Coupons::class)->atCheckout(BillingProfile::for($organization), $request->input('coupon'),
+            fn (): Network => $this->networks->create($organization, $user instanceof User ? $user : throw new \LogicException, [...$request->network(), 'project_id' => $this->project($request, $organization)]));
+        $network->load(['region', 'offering']);
 
-        return new JsonResponse(['data' => self::json($network, $this->priced($organization, [$network])[$network->id] ?? null, 0)], 201);
+        return new JsonResponse(['data' => [...self::json($network, $this->priced($organization, [$network])[$network->id] ?? null, 0), 'coupon' => $coupon]], 201);
     }
 
     public function show(Request $request, Organization $organization, string $network): JsonResponse
@@ -122,7 +125,7 @@ final readonly class NetworkController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['offering_id' => ['required', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'project_id' => ['nullable', 'uuid']]);
+        $request->validate(['offering_id' => ['required', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'project_id' => ['nullable', 'uuid'], 'coupon' => ['nullable', 'string', 'max:50']]);
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $offering = NetworkOffering::query()->offered()->find($request->string('offering_id')->toString()) ?? throw new NotFoundHttpException;
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
@@ -134,7 +137,10 @@ final readonly class NetworkController
         // Yearly, paid monthly: what is charged now is the first instalment.
         $instalments = $cycle === BillingCycle::Annual && $request->boolean('paid_monthly') && $profile?->isSetUp() && $price !== null ? $this->ordering->paidMonthly($profile, [$price]) : null;
 
+        $coupon = app(Coupons::class)->estimatePart($profile, $request->input('coupon'), $price === null ? [] : [$price], $total, $instalments);
+
         return new JsonResponse(['data' => ['object' => 'network_estimate', 'billing_cycle' => $cycle->value, 'offered' => $price !== null,
+            'coupon' => $coupon['coupon'] ?? null, 'total_after_coupon' => $coupon['total_after_coupon'] ?? null,
             'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(), 'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null,
             'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
             // Yearly, paid monthly (when offered): the first instalment, the year's total and how many.

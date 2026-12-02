@@ -75,6 +75,12 @@ beforeEach(function (): void {
 
         return match (true) {
             str_ends_with($path, '/readiness') => Http::response(['data' => ['billing_account_id' => 'ba_1', 'ready_for_service' => $this->ready, 'reason' => $this->ready ? null : 'awaiting_top_up', 'version' => $this->ready ? 10 : 11]]),
+            // Coupons: LAUNCH20 takes 20 % off recurring lines (CloudBill's engine, simplified); anything else is unknown.
+            str_ends_with($path, '/coupons/check') => strtoupper((string) $request['code']) === 'LAUNCH20'
+                ? Http::response(['data' => ['coupon_code' => 'LAUNCH20', 'currency' => 'INR', 'discount' => ['name' => 'Launch 20%', 'kind' => 'percentage', 'percent_off' => '0.2', 'duration' => 'once'],
+                    'total_discount' => ['amount' => number_format(array_sum(array_map(fn ($l) => $l['line_type'] === 'recurring' ? (float) $l['amount'] * 0.2 : 0, (array) ($request['lines'] ?? []))), 2, '.', ''), 'currency' => 'INR']]])
+                : Http::response(['code' => 'coupon_invalid', 'title' => 'Unknown'], 422),
+            str_ends_with($path, '/billing-accounts/ba_1/coupons') => Http::response(['data' => ['object' => 'discount_application', 'discount' => ['name' => 'Launch 20%']]], 201),
             str_ends_with($path, '/pricing/quotes') => (function () use ($request) {
                 $lines = [];
                 $total = '0';
@@ -998,4 +1004,23 @@ it('takes a snapshot of a machine\'s disks, reverts it while stopped, and ends i
     $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'destroyed');
     $this->getJson("{$this->base}/snapshots?kind=machine")->assertJsonPath('meta.total', 0);
     Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $snapshot && $r['type'] === 'terminated');
+});
+
+it('takes a coupon at checkout: the estimate shows it, the order redeems it, a bad code stops the order', function (): void {
+    $starter = Size::query()->where('code', 'starter')->value('id');
+    $monthly = $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => $starter, 'public_ipv4' => false, 'billing_cycle' => 'monthly', 'coupon' => 'launch20'])->assertOk()
+        ->assertJsonPath('data.coupon.name', 'Launch 20%')->json('data');
+    expect($monthly['coupon']['applies'])->toBeTrue()
+        ->and(bcsub($monthly['total']['amount'], $monthly['coupon']['discount']['amount'], 2))->toBe($monthly['total_after_coupon']['amount']);
+    $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => $starter, 'coupon' => 'NOPE'])->assertUnprocessable()
+        ->assertJsonValidationErrors(['coupon' => "That code isn't valid."]);
+
+    $before = Machine::query()->count();
+    $this->postJson("{$this->base}/virtual-machines", order(['coupon' => 'NOPE']))->assertUnprocessable()->assertJsonValidationErrors('coupon');
+    expect(Machine::query()->count())->toBe($before)
+        ->and(collect($this->sent)->contains(fn (Request $r): bool => str_ends_with($r->url(), '/billing-accounts/ba_1/coupons')))->toBeFalse();
+
+    $this->postJson("{$this->base}/virtual-machines", order(['coupon' => 'LAUNCH20']))->assertCreated()->assertJsonPath('data.coupon.applied', true);
+    Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/billing-accounts/ba_1/coupons') && $r['code'] === 'LAUNCH20' && $r->hasHeader('Idempotency-Key'));
+    $this->postJson("{$this->base}/volumes/estimate", ['size_gb' => 100, 'billing_cycle' => 'monthly', 'coupon' => 'LAUNCH20'])->assertOk()->assertJsonPath('data.coupon.code', 'LAUNCH20');
 });

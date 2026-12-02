@@ -290,5 +290,11 @@ Invoices and payments load a page at a time, so they need a server-side search f
 - **Billing → Discounts & credits**: redeem a coupon code (billing managers), see the account's discounts (what each
   gives, how many invoices are left, the code used) and promotional credits (given, left, expiry). Invoices show
   discounts and promotional credit used.
+- **At checkout**: the machine, volume and network order summaries have "Have a coupon code?". The code is checked
+  with CloudBill against the order (its rules and rounding) and the summary shows the price before and after; a refused
+  code says why and the order is priced without it. Placing the order checks the code again, then redeems it before
+  CloudBill bills the order, so the first invoice (a year paid monthly: the first instalment; hourly: the month's
+  usage statement) is discounted. The discount is the account's for its duration. The wallet check still uses the
+  full price.
 - CloudBill keeps and applies them (before tax). Staff create discounts, coupons and credits in CloudBill. The portal's
   key has only `coupons:redeem` and `account_discounts:read`: it can't create discounts or credits, or list coupon codes.

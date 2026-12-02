@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Billing\Application\Commitments;
+use Modules\Billing\Application\Coupons;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
@@ -62,9 +63,11 @@ final readonly class VolumeController
     public function store(VolumeRequest $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $volume = $this->volumes->create($organization, $this->user($request), [...$request->volume(), 'project_id' => $this->project($request, $organization)])->load(['region', 'machine']);
+        [$volume, $coupon] = app(Coupons::class)->atCheckout(BillingProfile::for($organization), $request->input('coupon'),
+            fn (): Volume => $this->volumes->create($organization, $this->user($request), [...$request->volume(), 'project_id' => $this->project($request, $organization)]));
+        $volume->load(['region', 'machine']);
 
-        return new JsonResponse(['data' => self::json($volume, $this->priced($organization, [$volume])[$volume->id] ?? null)], 201);
+        return new JsonResponse(['data' => [...self::json($volume, $this->priced($organization, [$volume])[$volume->id] ?? null), 'coupon' => $coupon]], 201);
     }
 
     public function show(Request $request, Organization $organization, string $volume): JsonResponse
@@ -141,7 +144,7 @@ final readonly class VolumeController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean']]);
+        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'coupon' => ['nullable', 'string', 'max:50']]);
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         $price = $profile?->isSetUp() ? $this->volumes->price($profile, $request->integer('size_gb'), $cycle) : null;
@@ -150,7 +153,10 @@ final readonly class VolumeController
         // Yearly, paid monthly: what is charged now is the first instalment.
         $instalments = $cycle === BillingCycle::Annual && $request->boolean('paid_monthly') && $profile?->isSetUp() && $price !== null ? $this->ordering->paidMonthly($profile, [$price]) : null;
 
+        $coupon = app(Coupons::class)->estimatePart($profile, $request->input('coupon'), $price === null ? [] : [$price], $total, $instalments);
+
         return new JsonResponse(['data' => ['object' => 'volume_estimate', 'billing_cycle' => $cycle->value, 'offered' => $price !== null,
+            'coupon' => $coupon['coupon'] ?? null, 'total_after_coupon' => $coupon['total_after_coupon'] ?? null,
             'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(), 'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null,
             'unit_price' => $price === null ? null : ($this->prices->quote($profile, ['u' => $price->times(1)])['u'] ?? null),
             'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),

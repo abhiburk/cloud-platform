@@ -11,6 +11,7 @@ import { toast } from 'vue-sonner'
 import AddSshKeyDialog from '@/components/compute/AddSshKeyDialog.vue'
 import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
 import InstalmentsBox from '@/components/compute/InstalmentsBox.vue'
+import CouponField from '@/components/billing/CouponField.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -95,18 +96,25 @@ const volumes = ref<number[]>([])
 const diskPrice = computed(() => (disk.value ? optionPrice(disk.value.prices) : null))
 const diskOrder = computed(() => ({ boot_disk_gb: separateDisk.value ? bootGb.value : null, volumes: volumes.value }))
 
+// A coupon code: checked with the estimate (CloudBill), redeemed with the order.
+const coupon = ref('')
+const couponError = ref('')
 const { data: estimate, isFetching: estimating, error: estimateError } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, diskOrder.value]),
+  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, diskOrder.value, coupon.value]),
   queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
-    network_id: form.value.network || null, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value }),
+    network_id: form.value.network || null, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value, coupon: coupon.value || undefined }),
   enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
+  // A refused coupon (or any validation answer) won't change on retry: show it at once.
+  retry: (count, e) => !fieldErrors(e) && count < 3,
 })
 
 const errors = ref<FieldErrors>({})
 const failure = ref('')
 const busy = ref(false)
 const adding = ref(false)
+// A refused code: say why and price the order without it.
+watch(estimateError, (e) => { const why = fieldErrors(e)?.coupon; if (why) { couponError.value = why; coupon.value = '' } })
 function keyAdded(key: SshKey): void {
   queries.setQueryData(['ssh-keys', org.value, projectId.value], [...(keys.value ?? []), key])
   form.value.key = key.id
@@ -120,8 +128,9 @@ async function create(): Promise<void> {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
       ssh_key_id: windows.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
-      network_id: form.value.network || null, project_id: projectId.value || null, ...diskOrder.value,
+      network_id: form.value.network || null, project_id: projectId.value || null, ...diskOrder.value, coupon: coupon.value || undefined,
     })
+    if (machine.coupon && !machine.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: machine.coupon.message })
     queries.invalidateQueries({ queryKey: ['machines', org.value] })
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
     queries.invalidateQueries({ queryKey: ['billing-balance', org.value] })
@@ -130,6 +139,7 @@ async function create(): Promise<void> {
     await router.push({ name: 'virtual-machines.show', params: { virtualMachine: machine.id }, state: machine.initial_password ? { initialPassword: machine.initial_password } : undefined })
   } catch (error) {
     errors.value = fieldErrors(error) ?? {}
+    if (errors.value.coupon) { couponError.value = errors.value.coupon; coupon.value = '' }
     failure.value = Object.keys(errors.value).length ? '' : errorMessage(error)
     await nextTick()
     scrollToTop()
@@ -318,15 +328,17 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
         <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="estimating" />
         <div v-else class="rounded-2xl bg-muted p-4">
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
-          <p class="font-mono text-2xl font-bold" :class="estimating ? 'opacity-60' : ''">{{ estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
+          <p v-if="estimate?.coupon?.applies && estimate.total && estimate.total_after_coupon" class="font-mono text-[13px] text-muted-foreground line-through">{{ formatMoney(estimate.total.amount, estimate.total.currency) }}</p>
+          <p class="font-mono text-2xl font-bold" :class="estimating ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
           <p v-if="form.cycle === 'annual' && ipv4 && form.ipv4 && ipv4.prices.annual?.unit === 'month'" class="mt-1 text-[13px] text-muted-foreground">Includes the IPv4's first month: it is billed monthly.</p>
         </div>
+        <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="estimating" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
         <p class="text-[13px] text-muted-foreground">
           Plus tax.
           <template v-if="form.cycle === 'hourly'">{{ onboarding?.payment_model === 'postpaid' ? 'Billed on your monthly invoice.' : 'Charged hourly from your wallet.' }} Stopped machines are still charged; destroy a machine to stop its charges.</template>
           <template v-else>{{ onboarding?.payment_model === 'postpaid' ? 'On your next invoice, in advance.' : 'Charged from your wallet when the machine is ready.' }}</template>
         </p>
-        <Alert v-if="estimateError && !estimating" variant="destructive"><AlertDescription>{{ form.paidMonthly ? 'Paying monthly can\'t be priced right now. Pay upfront or try again later.' : errorMessage(estimateError) }}</AlertDescription></Alert>
+        <Alert v-if="estimateError && !estimating && !fieldErrors(estimateError)?.coupon" variant="destructive"><AlertDescription>{{ form.paidMonthly ? 'Paying monthly can\'t be priced right now. Pay upfront or try again later.' : errorMessage(estimateError) }}</AlertDescription></Alert>
         <Alert v-if="estimate?.wallet_covers === false" variant="destructive">
           <AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription>
         </Alert>

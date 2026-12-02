@@ -11,6 +11,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\BillableResources;
 use Modules\Billing\Application\Commitments;
+use Modules\Billing\Application\Coupons;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
@@ -61,7 +62,7 @@ final readonly class Machines
     /** Scheduled billing changes happen this long before the term renews, so the next term is never charged. */
     public const int SWITCH_LEAD_MINUTES = 15;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons) {}
 
     /**
      * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string}  $input
@@ -158,10 +159,10 @@ final readonly class Machines
      * for a prepaid fixed term, whether the wallet covers it.
      *
      * @param  list<int>  $volumes  extra volumes' sizes
-     * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null, instalments?: array{first: array{amount: string, currency: string}, total: array{amount: string, currency: string}, count: int, now: array{amount: string, currency: string}}|null}
+     * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null, instalments?: array{first: array{amount: string, currency: string}, total: array{amount: string, currency: string}, count: int, now: array{amount: string, currency: string}}|null, coupon?: array<string, mixed>, total_after_coupon?: array{amount: string, currency: string}}
      */
     public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, ?Network $network = null, ?Region $region = null,
-        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null, bool $paidMonthly = false): array
+        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null, bool $paidMonthly = false, ?string $coupon = null): array
     {
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         if ($profile === null || ! $profile->isSetUp()) {
@@ -180,11 +181,13 @@ final readonly class Machines
         $total = $this->ordering->total($profile, $references);
         if (Commitments::paidMonthly($cycle, $paidMonthly)) {
             $instalments = $this->ordering->paidMonthly($profile, $references);
+            $withCoupon = $this->coupons->estimatePart($profile, $coupon, $references, $total, $instalments);
 
-            return ['total' => $total, 'wallet_covers' => $profile->payment_model === 'prepaid' ? $this->ordering->covers($profile, $instalments['now']) : null, 'instalments' => $instalments];
+            return ['total' => $total, 'wallet_covers' => $profile->payment_model === 'prepaid' ? $this->ordering->covers($profile, $instalments['now']) : null, 'instalments' => $instalments, ...$withCoupon];
         }
+        $withCoupon = $this->coupons->estimatePart($profile, $coupon, $references, $total);
 
-        return ['total' => $total, 'wallet_covers' => $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total)];
+        return ['total' => $total, 'wallet_covers' => $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total), ...$withCoupon];
     }
 
     /**

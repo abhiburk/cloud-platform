@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\Commitments;
+use Modules\Billing\Application\Coupons;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
@@ -65,11 +66,12 @@ final readonly class MachineController
     public function store(MachineRequest $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        [$machine, $password] = $this->machines->create($organization, $this->user($request), [...$request->machine(), 'project_id' => $this->project($request, $organization)]);
+        [[$machine, $password], $coupon] = app(Coupons::class)->atCheckout(BillingProfile::for($organization), $request->input('coupon'),
+            fn (): array => $this->machines->create($organization, $this->user($request), [...$request->machine(), 'project_id' => $this->project($request, $organization)]));
         $machine->load(['region', 'image', 'size']);
 
         // A Windows machine's Administrator password: in this answer only, never stored or shown again.
-        return new JsonResponse(['data' => [...MachineJson::of($machine, $this->priced($organization, [$machine])[$machine->id] ?? null, events: true), 'initial_password' => $password]], 201);
+        return new JsonResponse(['data' => [...MachineJson::of($machine, $this->priced($organization, [$machine])[$machine->id] ?? null, events: true), 'initial_password' => $password, 'coupon' => $coupon]], 201);
     }
 
     public function show(Request $request, Organization $organization, string $virtualMachine): JsonResponse
@@ -128,7 +130,7 @@ final readonly class MachineController
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['size_id' => ['required', 'uuid'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'],
             'network_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
-            'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000']]);
+            'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000'], 'coupon' => ['nullable', 'string', 'max:50']]);
         $size = Size::query()->offered()->find($request->string('size_id')->toString()) ?? throw new NotFoundHttpException;
         $image = $request->filled('image_id') ? Image::query()->with('licence')->find($request->string('image_id')->toString()) : null;
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
@@ -136,9 +138,9 @@ final readonly class MachineController
         $region = $request->filled('region_id') ? Region::query()->find($request->string('region_id')->toString()) : null;
         $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle, $network, $region,
             $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))), $this->project($request, $organization),
-            $request->boolean('paid_monthly'));
+            $request->boolean('paid_monthly'), $request->filled('coupon') ? trim($request->string('coupon')->toString()) : null);
 
-        return new JsonResponse(['data' => ['object' => 'machine_estimate', 'billing_cycle' => $cycle->value, 'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(),
+        return new JsonResponse(['data' => ['object' => 'machine_estimate', 'coupon' => $estimate['coupon'] ?? null, 'total_after_coupon' => $estimate['total_after_coupon'] ?? null, 'billing_cycle' => $cycle->value, 'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(),
             'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true,
             // Yearly, paid monthly: the first instalment (charged now), the year's total and the number of instalments.
             'instalments' => $estimate['instalments'] ?? null, 'paid_monthly' => app(Commitments::class)->rulesFor($size->term_offering)]]);

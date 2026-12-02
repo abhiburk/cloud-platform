@@ -9,6 +9,7 @@ import { toast } from 'vue-sonner'
 
 import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
 import InstalmentsBox from '@/components/compute/InstalmentsBox.vue'
+import CouponField from '@/components/billing/CouponField.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -43,11 +44,18 @@ watch(cycles, (list) => { if (list.length && !list.some((c) => c.code === form.v
 // It goes into the project you work in (the default one under "All projects"): names and free ranges are its own.
 const { target } = useProjects(org)
 const projectId = computed(() => target.value?.id ?? '')
-const { data: estimate, isFetching } = useQuery({
-  queryKey: computed(() => ['network-estimate', org.value, projectId.value, form.value.offering, form.value.region, form.value.cycle, form.value.paidMonthly]),
-  queryFn: () => networkApi.estimate(org.value, form.value.offering, form.value.region, form.value.cycle, projectId.value, form.value.paidMonthly),
+// A coupon code: checked with the estimate (CloudBill), redeemed with the order.
+const coupon = ref('')
+const couponError = ref('')
+const { data: estimate, isFetching, error: estimateError } = useQuery({
+  queryKey: computed(() => ['network-estimate', org.value, projectId.value, form.value.offering, form.value.region, form.value.cycle, form.value.paidMonthly, coupon.value]),
+  queryFn: () => networkApi.estimate(org.value, form.value.offering, form.value.region, form.value.cycle, projectId.value, form.value.paidMonthly, coupon.value || undefined),
   enabled: computed(() => !!form.value.offering && !!form.value.region),
+  // A refused coupon (or any validation answer) won't change on retry: show it at once.
+  retry: (count, e) => !fieldErrors(e) && count < 3,
 })
+// A refused code: say why and price the order without it.
+watch(estimateError, (e) => { const why = fieldErrors(e)?.coupon; if (why) { couponError.value = why; coupon.value = '' } })
 // A free range in the region, until the customer types their own.
 const cidrTouched = ref(false)
 watch(estimate, (e) => { if (e && !cidrTouched.value) form.value.cidr = e.suggested_cidr })
@@ -64,12 +72,14 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: form.value.cidr.trim() || null, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, project_id: projectId.value || null })
+    const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: form.value.cidr.trim() || null, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, project_id: projectId.value || null, coupon: coupon.value || undefined })
+    if (n.coupon && !n.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: n.coupon.message })
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
     toast.success(`Created ${n.name}`, { description: 'Billing starts with its first machine.' })
     await router.push({ name: 'networks.show', params: { network: n.id } })
   } catch (e) {
     errors.value = fieldErrors(e) ?? {}
+    if (errors.value.coupon) { couponError.value = errors.value.coupon; coupon.value = '' }
     failure.value = Object.keys(errors.value).length ? '' : errorMessage(e)
     await nextTick()
     scrollToTop()
@@ -144,8 +154,10 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
         <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching" />
         <div v-else class="rounded-2xl bg-muted p-4">
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'A month' : 'A year' }}</p>
-          <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
+          <p v-if="estimate?.coupon?.applies && estimate.total && estimate.total_after_coupon" class="font-mono text-[13px] text-muted-foreground line-through">{{ formatMoney(estimate.total.amount, estimate.total.currency) }}</p>
+          <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
         </div>
+        <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="isFetching" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
         <p class="text-[13px] text-muted-foreground">Plus tax. Billing starts with its first machine: an empty network costs nothing.</p>
         <Button class="h-11" :disabled="busy || !ready || !form.name.trim() || !form.region || !form.offering" @click="create">{{ busy ? 'Creating…' : 'Create network' }}</Button>
       </aside>

@@ -9,6 +9,7 @@ import { toast } from 'vue-sonner'
 
 import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
 import InstalmentsBox from '@/components/compute/InstalmentsBox.vue'
+import CouponField from '@/components/billing/CouponField.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -50,12 +51,19 @@ watch(machinesHere, (list) => { if (form.value.machine && !list.some((m) => m.id
 
 const cycles = computed(() => catalog.value?.billing_cycles ?? [])
 const size = computed(() => Math.round(Number(form.value.size) || 0))
-const { data: estimate, isFetching } = useQuery({
-  queryKey: computed(() => ['volume-estimate', org.value, size.value, form.value.cycle, form.value.paidMonthly]),
-  queryFn: () => storageApi.estimate(org.value, size.value, form.value.cycle, form.value.paidMonthly),
+// A coupon code: checked with the estimate (CloudBill), redeemed with the order.
+const coupon = ref('')
+const couponError = ref('')
+const { data: estimate, isFetching, error: estimateError } = useQuery({
+  queryKey: computed(() => ['volume-estimate', org.value, size.value, form.value.cycle, form.value.paidMonthly, coupon.value]),
+  queryFn: () => storageApi.estimate(org.value, size.value, form.value.cycle, form.value.paidMonthly, coupon.value || undefined),
   enabled: computed(() => size.value >= (volumes.value?.limits.min_gb ?? 10) && size.value <= (volumes.value?.limits.max_gb ?? 2000)),
+  // A refused coupon (or any validation answer) won't change on retry: show it at once.
+  retry: (count, e) => !fieldErrors(e) && count < 3,
 })
 
+// A refused code: say why and price the order without it.
+watch(estimateError, (e) => { const why = fieldErrors(e)?.coupon; if (why) { couponError.value = why; coupon.value = '' } })
 const errors = ref<FieldErrors>({})
 const failure = ref('')
 const busy = ref(false)
@@ -64,12 +72,14 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, size_gb: size.value, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, virtual_machine_id: form.value.machine || null, project_id: projectId.value || null })
+    const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, size_gb: size.value, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, virtual_machine_id: form.value.machine || null, project_id: projectId.value || null, coupon: coupon.value || undefined })
+    if (volume.coupon && !volume.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: volume.coupon.message })
     queries.invalidateQueries({ queryKey: ['volumes', org.value] })
     toast.success(`Creating ${volume.name}`, { description: form.value.machine ? 'It is attached as soon as it exists.' : 'Ready in a few seconds.' })
     await router.push(preselected ? { name: 'virtual-machines.show', params: { virtualMachine: preselected } } : { name: 'volumes.index' })
   } catch (e) {
     errors.value = fieldErrors(e) ?? {}
+    if (errors.value.coupon) { couponError.value = errors.value.coupon; coupon.value = '' }
     failure.value = Object.keys(errors.value).length ? '' : errorMessage(e)
     await nextTick()
     scrollToTop()
@@ -135,8 +145,10 @@ async function create(): Promise<void> {
         <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching" />
         <div v-else class="rounded-2xl bg-muted p-4">
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
-          <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
+          <p v-if="estimate?.coupon?.applies && estimate.total && estimate.total_after_coupon" class="font-mono text-[13px] text-muted-foreground line-through">{{ formatMoney(estimate.total.amount, estimate.total.currency) }}</p>
+          <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
         </div>
+        <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="isFetching" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
         <p class="text-[13px] text-muted-foreground">Plus tax. Billed while the volume exists, attached or not.</p>
         <Alert v-if="estimate?.wallet_covers === false" variant="destructive"><AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription></Alert>
         <Button class="h-11" :disabled="busy || !ready || !form.region || estimate?.wallet_covers === false || estimate?.offered === false" @click="create">{{ busy ? 'Creating…' : 'Create volume' }}</Button>
