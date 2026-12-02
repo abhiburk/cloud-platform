@@ -70,7 +70,7 @@ const tabs = computed(() => [
       <span class="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><Server class="size-6" aria-hidden="true" /></span>
       <h2 class="text-lg font-bold">No virtual machines yet</h2>
       <p class="max-w-md text-sm text-muted-foreground">Pick a region, an operating system and a size. Your machine is ready in about a minute.</p>
-      <Button v-if="auth.can('resources.manage')" as-child class="mt-1 h-11"><RouterLink :to="{ name: 'virtual-machines.create' }">Create your first virtual machine</RouterLink></Button>
+      <Button v-if="auth.can('resources.manage')" as-child class="mt-1"><RouterLink :to="{ name: 'virtual-machines.create' }">Create your first virtual machine</RouterLink></Button>
     </section>
 
     <template v-else>

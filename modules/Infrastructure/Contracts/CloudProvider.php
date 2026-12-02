@@ -73,6 +73,15 @@ interface CloudProvider
 
     public function snapshot(string $snapshotId): ?Snapshot;
 
+    /** CloudStack createVMSnapshot (disk-only): every disk of the machine at once, running or stopped. */
+    public function createVmSnapshot(string $virtualMachineId, string $name): AsyncJob;
+
+    /** CloudStack revertToVMSnapshot: the machine must be stopped and stays stopped. */
+    public function revertToVmSnapshot(string $vmSnapshotId): AsyncJob;
+
+    /** CloudStack deleteVMSnapshot. */
+    public function deleteVmSnapshot(string $vmSnapshotId): AsyncJob;
+
     /**
      * CloudStack resetPasswordForVirtualMachine: sets a new password on a stopped machine whose template takes one
      * (Windows); it applies at the next start. The password is ours, never stored by the platform.

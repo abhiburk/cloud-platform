@@ -953,12 +953,12 @@ it('takes, reverts and deletes volume snapshots, billed per GB-hour while they e
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'attached');
 
-    $this->getJson("{$this->base}/volumes/{$volume}/snapshots")->assertOk()->assertJsonPath('data', [])->assertJsonPath('meta.offered', true)
-        ->assertJsonPath('meta.hourly.amount.amount', '0.10');   // 50 GB × 0.002
-    $snapshot = $this->postJson("{$this->base}/volumes/{$volume}/snapshots", ['name' => 'before upgrade'])->assertCreated()->assertJsonPath('data.status', 'creating')->json('data.id');
-    $this->postJson("{$this->base}/volumes/{$volume}/snapshots", ['name' => 'before upgrade'])->assertUnprocessable()->assertJsonValidationErrors('name');
+    $this->getJson("{$this->base}/snapshots?kind=volume&volume_id={$volume}")->assertOk()->assertJsonPath('data', [])->assertJsonPath('meta.offered', true)
+        ->assertJsonPath('meta.per_gb.monthly.amount', '1.46');   // 0.002 × 730 hours
+    $snapshot = $this->postJson("{$this->base}/snapshots", ['volume_id' => $volume, 'name' => 'before upgrade'])->assertCreated()->assertJsonPath('data.status', 'creating')->json('data.id');
+    $this->postJson("{$this->base}/snapshots", ['volume_id' => $volume, 'name' => 'before upgrade'])->assertUnprocessable()->assertJsonValidationErrors('name');
     $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/volumes/{$volume}/snapshots")->assertJsonPath('data.0.status', 'ready');
+    $this->getJson("{$this->base}/snapshots?kind=volume&volume_id={$volume}")->assertJsonPath('data.0.status', 'ready');
     Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.snapshot' && $r['external_resource_id'] === $snapshot && $r['quantity'] === '50');
 
     $this->postJson("{$this->base}/snapshots/{$snapshot}/revert")->assertConflict();   // its machine is running
@@ -967,11 +967,35 @@ it('takes, reverts and deletes volume snapshots, billed per GB-hour while they e
     $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
     $this->postJson("{$this->base}/snapshots/{$snapshot}/revert")->assertOk()->assertJsonPath('data.status', 'reverting');
     $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/volumes/{$volume}/snapshots")->assertJsonPath('data.0.status', 'ready');
+    $this->getJson("{$this->base}/snapshots?kind=volume&volume_id={$volume}")->assertJsonPath('data.0.status', 'ready');
 
     $this->deleteJson("{$this->base}/snapshots/{$snapshot}")->assertOk()->assertJsonPath('data.status', 'deleting');
     $this->travel(9)->seconds();
     $this->artisan('platform:volumes:sync')->assertSuccessful();
-    $this->getJson("{$this->base}/volumes/{$volume}/snapshots")->assertJsonPath('data', []);
+    $this->getJson("{$this->base}/snapshots?kind=volume&volume_id={$volume}")->assertJsonPath('data', []);
+    Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $snapshot && $r['type'] === 'terminated');
+});
+
+it('takes a snapshot of a machine\'s disks, reverts it while stopped, and ends it with the machine', function (): void {
+    $machine = runningMachine();
+    $snapshot = $this->postJson("{$this->base}/snapshots", ['virtual_machine_id' => $machine, 'name' => 'base'])->assertCreated()
+        ->assertJsonPath('data.kind', 'machine')->assertJsonPath('data.of.id', $machine)->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/snapshots?kind=machine&q=base")->assertJsonPath('data.0.status', 'ready')->assertJsonPath('meta.total', 1);
+    $this->getJson("{$this->base}/snapshots?kind=volume")->assertJsonPath('meta.total', 0);
+    Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.snapshot' && $r['external_resource_id'] === $snapshot);
+
+    $this->postJson("{$this->base}/snapshots/{$snapshot}/revert")->assertConflict();   // running
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    $this->postJson("{$this->base}/snapshots/{$snapshot}/revert")->assertOk()->assertJsonPath('data.status', 'reverting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/snapshots?kind=machine")->assertJsonPath('data.0.status', 'ready');
+
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine}", ['confirm_name' => Machine::query()->find($machine)->name])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'destroyed');
+    $this->getJson("{$this->base}/snapshots?kind=machine")->assertJsonPath('meta.total', 0);
     Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $snapshot && $r['type'] === 'terminated');
 });

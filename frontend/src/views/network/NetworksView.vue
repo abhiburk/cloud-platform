@@ -69,7 +69,7 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
       <span class="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><NetworkIcon class="size-6" aria-hidden="true" /></span>
       <h2 class="text-lg font-bold">No networks yet</h2>
       <p class="max-w-md text-sm text-muted-foreground">Your first machine in a region gets a default network automatically. Create one yourself to choose its type and private range.</p>
-      <Button v-if="auth.can('resources.manage')" as-child class="mt-1 h-11"><RouterLink :to="{ name: 'networks.create' }">Create a network</RouterLink></Button>
+      <Button v-if="auth.can('resources.manage')" as-child class="mt-1"><RouterLink :to="{ name: 'networks.create' }">Create a network</RouterLink></Button>
     </section>
 
     <template v-else>

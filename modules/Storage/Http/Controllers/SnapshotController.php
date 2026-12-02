@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Modules\Storage\Http\Controllers;
 
+use App\Http\FilteredPage;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Compute\Domain\Machine;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -19,54 +22,82 @@ use Modules\Storage\Domain\Volume;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
-/** A volume's snapshots (docs/OPEN_ITEMS.md #8b): list and take them under the volume; revert to or delete one. */
+/**
+ * Snapshots of volumes and of machines (docs/OPEN_ITEMS.md #8b): one list per kind (`kind`, optionally of one volume or
+ * machine, `q` searching names), take one, revert to one, delete one.
+ */
 final readonly class SnapshotController
 {
     public function __construct(private Snapshots $snapshots, private Prices $prices) {}
 
-    /** The volume's snapshots, newest first, and what one costs per hour at the volume's size (before tax). */
-    public function index(Request $request, Organization $organization, string $volume): JsonResponse
+    public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $found = $this->volume($organization, $volume);
-        $list = Snapshot::query()->where('volume_id', $found->id)->where('status', '!=', 'deleted')->latest()->orderByDesc('id')->get()
-            ->map(fn (Snapshot $s): Snapshot => $s->pending_operation === null ? $s : $this->snapshots->refresh($s));
+        $request->validate(['kind' => ['required', 'in:volume,machine'], 'volume_id' => ['nullable', 'uuid'], 'virtual_machine_id' => ['nullable', 'uuid'],
+            'q' => ['nullable', 'string', 'max:60'], 'project_id' => ['nullable', 'uuid']]);
+        $q = $request->string('q')->trim()->toString();
+        $allowed = Membership::of($request, $organization)->projectIds();
+        $query = Snapshot::query()->where('organization_id', $organization->id)->where('kind', $request->string('kind')->toString())->where('status', '!=', 'deleted')
+            ->with(['volume', 'machine'])
+            ->when($allowed !== null, fn ($b) => $b->whereIn('project_id', $allowed ?? []))
+            ->when($request->filled('project_id'), fn ($b) => $b->where('project_id', $request->string('project_id')->toString()))
+            ->when($request->filled('volume_id'), fn ($b) => $b->where('volume_id', $request->string('volume_id')->toString()))
+            ->when($request->filled('virtual_machine_id'), fn ($b) => $b->where('machine_id', $request->string('virtual_machine_id')->toString()))
+            ->when($q !== '', fn ($b) => $b->where(fn ($w) => $w->where('name', 'ilike', '%'.addcslashes($q, '%_\\').'%')
+                ->orWhereHas('volume', fn ($v) => $v->where('name', 'ilike', '%'.addcslashes($q, '%_\\').'%'))
+                ->orWhereHas('machine', fn ($m) => $m->where('name', 'ilike', '%'.addcslashes($q, '%_\\').'%'))))
+            ->latest()->orderByDesc('id');
+        $page = FilteredPage::of($request, $query, [
+            'ready' => fn ($b) => $b->where('status', 'ready'),
+            'busy' => fn ($b) => $b->whereNotNull('pending_operation'),
+            'failed' => fn ($b) => $b->where('status', 'failed'),
+        ]);
+        $list = $page->items->map(fn (Snapshot $s): Snapshot => $s->pending_operation === null ? $s : $this->snapshots->refresh($s));
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
-        $price = $profile?->isSetUp() ? $this->snapshots->price($profile, $found->size_gb) : null;
+        $unit = $profile?->isSetUp() ? $this->snapshots->price($profile, 1) : null;
 
-        return new JsonResponse(['data' => array_values($list->map(self::json(...))->all()), 'meta' => ['max' => Snapshots::MAX_PER_VOLUME, 'offered' => $price !== null,
-            'hourly' => $price === null ? null : ($this->prices->quote($profile, ['s' => $price])['s'] ?? null)]]);
+        return new JsonResponse(['data' => array_values($list->map(self::json(...))->all()), 'meta' => [...$page->meta, 'max' => Snapshots::MAX_PER_VOLUME,
+            'offered' => $unit !== null, 'per_gb' => $unit === null ? null : ($this->prices->quote($profile, ['s' => $unit])['s'] ?? null)]]);
     }
 
-    public function store(Request $request, Organization $organization, string $volume): JsonResponse
+    /** Take a snapshot of a volume (`volume_id`) or of a machine's disks (`virtual_machine_id`). */
+    public function store(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $name = (string) $request->validate(['name' => ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/']])['name'];
-        $user = $request->user();
-        $snapshot = $this->snapshots->create($organization, $this->volume($organization, $volume), $user instanceof User ? $user : throw new \LogicException, trim($name));
+        $data = $request->validate(['name' => ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/'],
+            'volume_id' => ['required_without:virtual_machine_id', 'prohibits:virtual_machine_id', 'nullable', 'uuid'],
+            'virtual_machine_id' => ['required_without:volume_id', 'nullable', 'uuid', Rule::prohibitedIf($request->filled('volume_id'))]]);
+        $user = $request->user() instanceof User ? $request->user() : throw new \LogicException;
+        $name = trim((string) $data['name']);
+        $snapshot = $request->filled('volume_id')
+            ? $this->snapshots->create($organization, $this->volume($organization, $request->string('volume_id')->toString()), $user, $name)
+            : $this->snapshots->createForMachine($organization, $this->machine($organization, $request->string('virtual_machine_id')->toString()), $user, $name);
 
-        return new JsonResponse(['data' => self::json($snapshot)], 201);
+        return new JsonResponse(['data' => self::json($snapshot->load(['volume', 'machine']))], 201);
     }
 
-    /** Puts the volume back as it was when the snapshot was taken. */
+    /** Puts the volume, or the machine's disks, back as they were when the snapshot was taken. */
     public function revert(Request $request, Organization $organization, string $snapshot): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
 
-        return new JsonResponse(['data' => self::json($this->snapshots->revert($this->find($organization, $snapshot)))]);
+        return new JsonResponse(['data' => self::json($this->snapshots->revert($this->find($organization, $snapshot))->load(['volume', 'machine']))]);
     }
 
     public function destroy(Request $request, Organization $organization, string $snapshot): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
 
-        return new JsonResponse(['data' => self::json($this->snapshots->delete($this->find($organization, $snapshot)))]);
+        return new JsonResponse(['data' => self::json($this->snapshots->delete($this->find($organization, $snapshot))->load(['volume', 'machine']))]);
     }
 
     /** @return array<string, mixed> */
     private static function json(Snapshot $s): array
     {
-        return ['object' => 'snapshot', 'id' => $s->id, 'volume_id' => $s->volume_id, 'name' => $s->name, 'size_gb' => $s->size_gb, 'status' => $s->status,
+        $subject = $s->kind === 'machine' ? $s->machine : $s->volume;
+
+        return ['object' => 'snapshot', 'id' => $s->id, 'kind' => $s->kind, 'name' => $s->name, 'size_gb' => $s->size_gb, 'status' => $s->status,
+            'of' => $subject === null ? null : ['id' => $subject->id, 'name' => $subject->name, 'status' => $subject->status->value],
             'busy' => $s->pending_operation !== null, 'failure_message' => $s->failure_message, 'ready_at' => $s->ready_at?->toIso8601ZuluString(),
             'created_at' => $s->created_at->toIso8601ZuluString()];
     }
@@ -74,6 +105,14 @@ final readonly class SnapshotController
     private function volume(Organization $organization, string $id): Volume
     {
         $found = Volume::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        ProjectScope::check(request(), $organization, $found->project_id);
+
+        return $found;
+    }
+
+    private function machine(Organization $organization, string $id): Machine
+    {
+        $found = Machine::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
         ProjectScope::check(request(), $organization, $found->project_id);
 
         return $found;

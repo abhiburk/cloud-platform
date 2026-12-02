@@ -273,11 +273,14 @@ subscriptions) has the same search box (`SearchBox`, `lib/search.ts`: every word
 fields): beside the filter chips on wide screens, full width under them on phones. Search replaces filter dropdowns.
 Invoices and payments load a page at a time, so they need a server-side search first.
 
-## Volume snapshots (OPEN_ITEMS #8b)
+## Snapshots (OPEN_ITEMS #8b)
 
-- A volume's menu → **Snapshots…**: take one (a ready volume, attached or not), revert the volume to one (detached, or
-  its machine stopped; what was written since is lost), delete one. Up to 10 per volume; they outlive the volume, as
-  in CloudStack (createSnapshot, revertSnapshot, deleteSnapshot).
-- Billed per GB-hour with CloudBill (resource type `storage.snapshot`, quantity = the volume's GB when taken) from when
-  it is ready until deleted. The price is CloudBill's: staff create the offering, meter and price there, then link the
-  portal's "Volume snapshots" option to it (admin → Catalog → Options and licences); unlinked, snapshots aren't offered.
+- **Compute → Snapshots**, one tab each: **Machines** (CloudStack VM snapshots, disk-only: all the machine's disks at
+  once, running or stopped; revert while stopped, it stays stopped; deleted with the machine) and **Volumes** (one
+  volume, attached or not; revert with the volume detached or its machine stopped; kept after the volume is deleted).
+  Filters (ready, in progress, failed), name search, 10 a page. A machine's More menu and a volume's menu open the page
+  kept to that one (`?of=`). Up to 10 per machine or volume.
+- Billed per GB-hour with CloudBill (resource type `storage.snapshot`, quantity = the GB copied: the volume's size, or
+  all the machine's disks) from when it is ready until it is deleted. The price is CloudBill's: staff create the
+  offering, meter and price there, then link the portal's "Volume snapshots" option to it (admin → Catalog → Options
+  and licences); unlinked, snapshots aren't offered.

@@ -50,6 +50,7 @@ const router = createRouter({
         { path: 'networks', name: 'networks.index', component: () => import('@/views/network/NetworksView.vue'), meta: { section: 'Networking', title: 'Networks' } },
         { path: 'networks/create', name: 'networks.create', component: () => import('@/views/network/CreateNetworkView.vue'), meta: { section: 'Networking', title: 'New network' } },
         { path: 'networks/:network', name: 'networks.show', component: () => import('@/views/network/NetworkDetailView.vue'), meta: { section: 'Networking', title: 'Network' } },
+        { path: 'snapshots/:tab(machines|volumes)?', name: 'snapshots.index', component: () => import('@/views/storage/SnapshotsView.vue'), meta: { section: 'Compute', title: 'Snapshots' } },
         { path: 'ssh-keys', name: 'ssh-keys.index', component: () => import('@/views/compute/SshKeysView.vue'), meta: { section: 'Compute', title: 'SSH keys' } },
         { path: 'billing', name: 'billing', component: () => import('@/views/billing/BillingOverviewView.vue'), meta: { section: 'Billing', title: 'Overview' } },
         { path: 'billing/invoices', name: 'invoices.index', component: () => import('@/views/billing/InvoicesView.vue'), meta: { section: 'Billing', title: 'Invoices' } },

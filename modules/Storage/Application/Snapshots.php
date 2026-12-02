@@ -25,13 +25,14 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
 /**
- * Volume snapshots (docs/OPEN_ITEMS.md #8b), as in CloudStack: take one of a ready volume, revert the volume to it
- * (detached, or its machine stopped), delete it. Billed per GB-hour with CloudBill (storage.snapshot) from when it is
+ * Snapshots (docs/OPEN_ITEMS.md #8b), as in CloudStack. Of a volume: take one of a ready volume, revert the volume to it
+ * (detached, or its machine stopped), delete it. Of a machine (VM snapshot, disk-only): all its disks at once, running
+ * or stopped; revert while stopped; deleted with the machine. Billed per GB-hour with CloudBill (storage.snapshot) from when it is
  * ready until it is deleted; the price is the enabled "snapshot" extra's, set in CloudBill.
  */
 final class Snapshots
 {
-    /** Kept per volume at once, like CloudStack's per-volume snapshot limits. */
+    /** Kept per volume or machine at once, like CloudStack's snapshot limits. */
     public const int MAX_PER_VOLUME = 10;
 
     public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering) {}
@@ -55,33 +56,68 @@ final class Snapshots
 
         return DB::transaction(function () use ($organization, $volume, $user, $name, $price): Snapshot {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
-            $kept = Snapshot::query()->where('volume_id', $volume->id)->whereNotIn('status', ['deleted', 'failed'])->get(['name']);
-            if ($kept->count() >= self::MAX_PER_VOLUME) {
-                throw ValidationException::withMessages(['name' => 'A volume keeps up to '.self::MAX_PER_VOLUME.' snapshots. Delete an old one first.']);
-            }
-            if ($kept->contains('name', $name)) {
-                throw ValidationException::withMessages(['name' => 'This volume already has a snapshot with this name.']);
-            }
+            self::checkRoom('volume_id', $volume->id, 'volume', $name);
             try {
                 $job = $this->provider->createSnapshot((string) $volume->provider_volume_id, $name);
             } catch (ProviderError $error) {
                 throw new ConflictHttpException($error->getMessage());
             }
 
-            return Snapshot::query()->create(['organization_id' => $organization->id, 'project_id' => $volume->project_id, 'volume_id' => $volume->id, 'name' => $name,
+            return Snapshot::query()->create(['organization_id' => $organization->id, 'project_id' => $volume->project_id, 'kind' => 'volume', 'volume_id' => $volume->id, 'name' => $name,
                 'size_gb' => $volume->size_gb, 'status' => 'creating', 'pending_operation' => 'create', 'provider_snapshot_id' => $job->resourceId,
                 'provider_job_id' => $job->id, 'price_reference' => $price->toArray(), 'created_by' => $user->id]);
         });
     }
 
+    /** A machine snapshot: every disk of the machine at once (CloudStack VM snapshot, disk-only), running or stopped. */
+    public function createForMachine(Organization $organization, Machine $machine, User $user, string $name): Snapshot
+    {
+        if (! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true) || $machine->pending_operation !== null || $machine->provider_vm_id === null) {
+            throw new ConflictHttpException("This machine is {$machine->status->value}; take a snapshot once it is running or stopped.");
+        }
+        $sizeGb = (int) Volume::query()->where('machine_id', $machine->id)->whereNotIn('status', ['deleted', 'failed'])->sum('size_gb');
+        $sizeGb = max($sizeGb, (int) $machine->boot_disk_gb);   // a size with its own disk has no boot volume row
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
+        $price = $this->price($profile, $sizeGb) ?? throw ValidationException::withMessages(['name' => 'Snapshots are not offered right now.']);
+        $this->ordering->check($profile, [$price], null);
+
+        return DB::transaction(function () use ($organization, $machine, $user, $name, $price, $sizeGb): Snapshot {
+            Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
+            self::checkRoom('machine_id', $machine->id, 'machine', $name);
+            try {
+                $job = $this->provider->createVmSnapshot((string) $machine->provider_vm_id, $name);
+            } catch (ProviderError $error) {
+                throw new ConflictHttpException($error->getMessage());
+            }
+
+            return Snapshot::query()->create(['organization_id' => $organization->id, 'project_id' => $machine->project_id, 'kind' => 'machine', 'machine_id' => $machine->id,
+                'name' => $name, 'size_gb' => $sizeGb, 'status' => 'creating', 'pending_operation' => 'create', 'provider_snapshot_id' => $job->resourceId,
+                'provider_job_id' => $job->id, 'price_reference' => $price->toArray(), 'created_by' => $user->id]);
+        });
+    }
+
     /**
-     * Puts the volume back as it was when the snapshot was taken; everything written since is lost. The volume must be
-     * detached, or its machine stopped.
+     * Puts the volume (or every disk of the machine) back as it was when the snapshot was taken; everything written
+     * since is lost. A volume must be detached or its machine stopped; a machine must be stopped (and stays stopped).
      */
     public function revert(Snapshot $snapshot): Snapshot
     {
         $snapshot = $this->refresh($snapshot);
-        $volume = app(Volumes::class)->refresh($snapshot->volume);
+        if ($snapshot->kind === 'machine') {
+            $machine = $snapshot->machine;
+            if ($snapshot->status !== 'ready' || $machine === null) {
+                throw new ConflictHttpException('Only a ready snapshot can be reverted to.');
+            }
+            if ($machine->status !== MachineStatus::Stopped || $machine->pending_operation !== null) {
+                throw new ConflictHttpException("Stop {$machine->name} first: a machine is reverted while it is stopped.");
+            }
+            if (Snapshot::query()->where('machine_id', $machine->id)->where('status', 'reverting')->exists()) {
+                throw new ConflictHttpException('This machine is already being reverted.');
+            }
+
+            return $this->start($snapshot, 'revert', fn () => $this->provider->revertToVmSnapshot((string) $snapshot->provider_snapshot_id), 'reverting');
+        }
+        $volume = app(Volumes::class)->refresh($snapshot->volume ?? throw new ConflictHttpException('Its volume is gone.'));
         $machine = $volume->machine_id === null ? null : Machine::query()->find($volume->machine_id);
         if ($snapshot->status !== 'ready' || ! in_array($volume->status, [VolumeStatus::Available, VolumeStatus::Attached], true)) {
             throw new ConflictHttpException('Only a ready snapshot of an existing volume can be reverted to.');
@@ -104,7 +140,28 @@ final class Snapshots
             throw new ConflictHttpException("This snapshot is {$snapshot->status}; it can't be deleted now.");
         }
 
-        return $this->start($snapshot, 'delete', fn () => $this->provider->deleteSnapshot((string) $snapshot->provider_snapshot_id), 'deleting');
+        return $this->start($snapshot, 'delete', fn () => $snapshot->kind === 'machine' ? $this->provider->deleteVmSnapshot((string) $snapshot->provider_snapshot_id)
+            : $this->provider->deleteSnapshot((string) $snapshot->provider_snapshot_id), 'deleting');
+    }
+
+    /** A destroyed machine's snapshots went with it (CloudStack): ended here too, so their billing stops. */
+    public function machineDestroyed(string $machineId): void
+    {
+        foreach (Snapshot::query()->where('machine_id', $machineId)->where('status', '!=', 'deleted')->get() as $snapshot) {
+            $snapshot->forceFill(['status' => 'deleted', 'pending_operation' => null, 'removed_at' => now()])->save();
+            $this->syncBilling($snapshot);
+        }
+    }
+
+    private static function checkRoom(string $column, string $id, string $what, string $name): void
+    {
+        $kept = Snapshot::query()->where($column, $id)->whereNotIn('status', ['deleted', 'failed'])->get(['name']);
+        if ($kept->count() >= self::MAX_PER_VOLUME) {
+            throw ValidationException::withMessages(['name' => "A {$what} keeps up to ".self::MAX_PER_VOLUME.' snapshots. Delete an old one first.']);
+        }
+        if ($kept->contains('name', $name)) {
+            throw ValidationException::withMessages(['name' => "This {$what} already has a snapshot with this name."]);
+        }
     }
 
     /** Settles a finished provider job, then finishes any CloudBill call still open. Safe to call at any time. */
@@ -165,8 +222,8 @@ final class Snapshots
             if ($register) {
                 $profile = BillingProfile::query()->where('organization_id', $snapshot->organization_id)->firstOrFail();
                 $reference = $snapshot->price_reference;
-                $this->billing->register($profile, 'storage.snapshot', $snapshot->id, $reference['offering'], "{$snapshot->name} ({$snapshot->size_gb} GB snapshot)", $readyAt,
-                    ['project_id' => $snapshot->project_id, 'volume_id' => $snapshot->volume_id], $reference['billing_cycle'], $reference['quantity'] ?? (string) $snapshot->size_gb);
+                $this->billing->register($profile, 'storage.snapshot', $snapshot->id, $reference['offering'], "{$snapshot->name} ({$snapshot->size_gb} GB {$snapshot->kind} snapshot)", $readyAt,
+                    ['project_id' => $snapshot->project_id, 'kind' => $snapshot->kind, ...($snapshot->kind === 'machine' ? ['machine_id' => (string) $snapshot->machine_id] : ['volume_id' => (string) $snapshot->volume_id])], $reference['billing_cycle'], $reference['quantity'] ?? (string) $snapshot->size_gb);
                 $snapshot->forceFill(['billed_at' => now()])->save();
             }
             if ($snapshot->status === 'deleted' && $snapshot->billed_at !== null && $snapshot->billing_ended_at === null) {

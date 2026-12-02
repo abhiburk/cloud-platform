@@ -8,16 +8,20 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Modules\Compute\Domain\Machine;
 
 /**
- * A point-in-time copy of a volume, billed per GB-hour while it exists. It outlives its volume (as in CloudStack), but
- * can only be reverted onto it while the volume exists.
+ * A point-in-time copy of a volume, or of all a machine's disks (a CloudStack VM snapshot, disk-only), billed per GB-hour
+ * while it exists. A volume snapshot outlives its volume (as in CloudStack); a machine snapshot goes with its machine.
  *
  * @property string $id
  * @property string $organization_id
  * @property string $project_id
- * @property string $volume_id
- * @property-read Volume $volume
+ * @property string $kind volume | machine
+ * @property string|null $volume_id
+ * @property-read Volume|null $volume
+ * @property string|null $machine_id
+ * @property-read Machine|null $machine
  * @property string $name
  * @property int $size_gb
  * @property string $status creating | ready | reverting | deleting | deleted | failed
@@ -44,6 +48,12 @@ class Snapshot extends Model
     {
         return ['size_gb' => 'integer', 'price_reference' => 'array', 'ready_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime',
             'removed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+    }
+
+    /** @return BelongsTo<Machine, $this> */
+    public function machine(): BelongsTo
+    {
+        return $this->belongsTo(Machine::class);
     }
 
     /** @return BelongsTo<Volume, $this> */

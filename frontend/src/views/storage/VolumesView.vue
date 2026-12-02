@@ -69,7 +69,7 @@ const tabs = computed(() => [
       <span class="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><HardDrive class="size-6" aria-hidden="true" /></span>
       <h2 class="text-lg font-bold">No volumes yet</h2>
       <p class="max-w-md text-sm text-muted-foreground">Add storage that outlives a machine: attach it, detach it, move it to another machine in the same region.</p>
-      <Button v-if="auth.can('resources.manage')" as-child class="mt-1 h-11"><RouterLink :to="{ name: 'volumes.create' }">Create a volume</RouterLink></Button>
+      <Button v-if="auth.can('resources.manage')" as-child class="mt-1"><RouterLink :to="{ name: 'volumes.create' }">Create a volume</RouterLink></Button>
     </section>
 
     <template v-else>

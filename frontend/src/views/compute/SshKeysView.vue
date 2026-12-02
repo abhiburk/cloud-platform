@@ -66,7 +66,7 @@ async function remove(): Promise<void> {
       <span class="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><KeyRound class="size-6" aria-hidden="true" /></span>
       <h2 class="text-lg font-bold">No SSH keys yet</h2>
       <p class="max-w-md text-sm text-muted-foreground">Add the public key from your computer once, then choose it whenever you create a machine.</p>
-      <Button v-if="canManage" class="mt-1 h-11" @click="adding = true">Add your first key</Button>
+      <Button v-if="canManage" class="mt-1" @click="adding = true">Add your first key</Button>
     </section>
     <section v-else class="rounded-[22px] border bg-card p-6">
       <SectionHeader title="Keys" :hint="`${keys.length} ${keys.length === 1 ? 'key' : 'keys'} in ${auth.organization?.name}`">

@@ -140,13 +140,13 @@ export const memory = (mb: number) => `${Number.isInteger(mb / 1024) ? mb / 1024
 const statusWords: Record<string, string> = {
   provisioning: 'Creating', creating: 'Creating', running: 'Running', starting: 'Starting', stopping: 'Stopping', stopped: 'Stopped',
   rebooting: 'Rebooting', destroying: 'Destroying', destroyed: 'Destroyed', failed: 'Failed', available: 'Available', attaching: 'Attaching',
-  attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted', implemented: 'Active', allocated: 'Not in use', resizing: 'Resizing', open: 'Due', paid: 'Paid', succeeded: 'Succeeded', pending: 'Processing', requires_action: 'Not completed', canceled: 'Cancelled', refunded: 'Refunded', partially_refunded: 'Partly refunded', void: 'Void', uncollectible: 'Written off',
+  attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted', implemented: 'Active', allocated: 'Not in use', resizing: 'Resizing', ready: 'Ready', reverting: 'Reverting', open: 'Due', paid: 'Paid', succeeded: 'Succeeded', pending: 'Processing', requires_action: 'Not completed', canceled: 'Cancelled', refunded: 'Refunded', partially_refunded: 'Partly refunded', void: 'Void', uncollectible: 'Written off',
 }
 export const statusText = (status: string) => statusWords[status] ?? status
 
 /** Badge colours (theme tokens only): working, idle, gone, broken; anything in progress is amber. */
 export const statusTone = (status: string) => ({
-  paid: 'bg-success text-success-foreground', succeeded: 'bg-success text-success-foreground', running: 'bg-success text-success-foreground', attached: 'bg-success text-success-foreground', implemented: 'bg-success text-success-foreground',
+  paid: 'bg-success text-success-foreground', succeeded: 'bg-success text-success-foreground', running: 'bg-success text-success-foreground', attached: 'bg-success text-success-foreground', ready: 'bg-success text-success-foreground', implemented: 'bg-success text-success-foreground',
   stopped: 'bg-secondary text-secondary-foreground', available: 'bg-secondary text-secondary-foreground', allocated: 'bg-secondary text-secondary-foreground',
   destroyed: 'bg-muted text-muted-foreground', deleted: 'bg-muted text-muted-foreground', void: 'bg-muted text-muted-foreground', canceled: 'bg-muted text-muted-foreground', refunded: 'bg-muted text-muted-foreground', uncollectible: 'bg-muted text-muted-foreground',
   failed: 'bg-destructive/10 text-destructive',
@@ -178,14 +178,30 @@ export interface Volume {
 /** CloudBill's figures for one volume before ordering. */
 export interface OptionEstimate extends Omit<Estimate, 'total'> { offered: boolean; unit_price: Price | null; total: Money | null }
 
-/** A point-in-time copy of a volume, billed per GB-hour while kept. */
-export interface Snapshot { id: string; volume_id: string; name: string; size_gb: number; status: 'creating' | 'ready' | 'reverting' | 'deleting' | 'failed'; busy: boolean; failure_message: string | null; ready_at: string | null; created_at: string }
+/** A point-in-time copy of a volume, or of all a machine's disks; billed per GB-hour while kept. */
+export interface Snapshot {
+  id: string
+  kind: 'volume' | 'machine'
+  name: string
+  size_gb: number
+  status: 'creating' | 'ready' | 'reverting' | 'deleting' | 'failed'
+  of: { id: string; name: string; status: string } | null
+  busy: boolean
+  failure_message: string | null
+  ready_at: string | null
+  created_at: string
+}
+export interface SnapshotQuery { kind: 'volume' | 'machine'; status?: string; page?: number; q?: string; volume_id?: string; virtual_machine_id?: string; project_id?: string }
+
+export const snapshotApi = {
+  list: async (org: string, query: SnapshotQuery) =>
+    (await api.get<{ data: Snapshot[]; meta: ListMeta & { max: number; offered: boolean; per_gb: Price | null } }>(`${base(org)}/snapshots`, { params: query })).data,
+  take: async (org: string, body: { name: string; volume_id?: string; virtual_machine_id?: string }) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots`, body)).data.data,
+  revert: async (org: string, id: string) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots/${id}/revert`)).data.data,
+  remove: async (org: string, id: string) => (await api.delete<{ data: Snapshot }>(`${base(org)}/snapshots/${id}`)).data.data,
+}
 
 export const storageApi = {
-  snapshots: async (org: string, volume: string) => (await api.get<{ data: Snapshot[]; meta: { max: number; offered: boolean; hourly: Price | null } }>(`${base(org)}/volumes/${volume}/snapshots`)).data,
-  takeSnapshot: async (org: string, volume: string, name: string) => (await api.post<{ data: Snapshot }>(`${base(org)}/volumes/${volume}/snapshots`, { name })).data.data,
-  revertSnapshot: async (org: string, id: string) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots/${id}/revert`)).data.data,
-  deleteSnapshot: async (org: string, id: string) => (await api.delete<{ data: Snapshot }>(`${base(org)}/snapshots/${id}`)).data.data,
   /** All volumes, or those of one machine (including ones on their way to it). */
   volumes: async (org: string, query: ListQuery & { virtual_machine_id?: string } = {}) =>
     (await api.get<{ data: Volume[]; meta: ListMeta; limits: { max_volume_gb: number; volume_gb: number; min_gb: number; max_gb: number } }>(`${base(org)}/volumes`, { params: query })).data,

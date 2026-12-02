@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Copy, HardDrive, KeyRound, Maximize2, Receipt, RefreshCw } from 'lucide-vue-next'
+import { Camera, Copy, HardDrive, KeyRound, Maximize2, Receipt, RefreshCw } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -258,6 +258,7 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
           <template #more>
             <DropdownMenuItem v-if="canChangeBilling" @select="billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
             <DropdownMenuItem as-child><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }"><HardDrive class="size-4" aria-hidden="true" />Add a volume</RouterLink></DropdownMenuItem>
+            <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" as-child><RouterLink :to="{ name: 'snapshots.index', query: { of: machine.id, name: machine.name } }"><Camera class="size-4" aria-hidden="true" />Snapshots</RouterLink></DropdownMenuItem>
           </template>
         </MachineActions>
       </div>

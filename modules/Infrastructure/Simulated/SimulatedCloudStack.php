@@ -375,6 +375,57 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $s === null ? null : new Snapshot($s->id, $s->volume_id, $s->state, (int) $s->size_gb);
     }
 
+    public function createVmSnapshot(string $virtualMachineId, string $name): AsyncJob
+    {
+        return $this->db->transaction(function () use ($virtualMachineId, $name): AsyncJob {
+            $this->settle($this->pendingJobIds($virtualMachineId));
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown virtual machine.');
+            if (! in_array($vm->state, ['Running', 'Stopped'], true) || $this->pendingJobIds($virtualMachineId) !== []) {
+                throw new ProviderError('Take a snapshot when the machine is running or stopped.');
+            }
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_vm_snapshots')->insert(['id' => $id, 'virtual_machine_id' => $virtualMachineId, 'name' => $name, 'state' => 'Creating',
+                'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('create_vm_snapshot', null, $id);
+        });
+    }
+
+    public function revertToVmSnapshot(string $vmSnapshotId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($vmSnapshotId): AsyncJob {
+            $snapshot = $this->lockVmSnapshot($vmSnapshotId);
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $snapshot->virtual_machine_id)->first();
+            if ($snapshot->state !== 'Ready' || $vm?->state !== 'Stopped' || $this->pendingJobIds($snapshot->virtual_machine_id) !== []) {
+                throw new ProviderError('Stop the machine to revert it to a snapshot.');
+            }
+
+            return $this->startJob('revert_vm_snapshot', null, $vmSnapshotId);
+        });
+    }
+
+    public function deleteVmSnapshot(string $vmSnapshotId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($vmSnapshotId): AsyncJob {
+            $snapshot = $this->lockVmSnapshot($vmSnapshotId);
+            if (! in_array($snapshot->state, ['Ready', 'Error'], true)) {
+                throw new ProviderError('This snapshot is busy.');
+            }
+
+            return $this->startJob('delete_vm_snapshot', null, $vmSnapshotId);
+        });
+    }
+
+    private function lockVmSnapshot(string $id): stdClass
+    {
+        $this->settle($this->pendingJobIds($id, 'resource_id'));
+        if ($this->pendingJobIds($id, 'resource_id') !== []) {
+            throw new ProviderError('The snapshot is busy; try again when the current operation finishes.');
+        }
+
+        return $this->db->table('sim_vm_snapshots')->where('id', $id)->lockForUpdate()->first() ?? throw new ProviderError('Unknown VM snapshot.');
+    }
+
     private function lockSnapshot(string $snapshotId): stdClass
     {
         $this->settle($this->pendingJobIds($snapshotId, 'resource_id'));
@@ -468,6 +519,8 @@ final readonly class SimulatedCloudStack implements CloudProvider
                         ->update(['state' => $state, 'updated_at' => $this->now(), ...($state === 'Destroyed' ? ['public_ip' => null] : [])]);
                 }
                 if ($state === 'Destroyed') {
+                    // A destroyed machine's VM snapshots go with it (CloudStack).
+                    $this->db->table('sim_vm_snapshots')->where('virtual_machine_id', $job->virtual_machine_id)->update(['state' => 'Removed', 'updated_at' => $this->now()]);
                     // The boot disk goes with the machine; data disks are kept, detached (CloudStack).
                     $this->db->table('sim_volumes')->where('virtual_machine_id', $job->virtual_machine_id)->where('type', 'ROOT')
                         ->update(['state' => 'Destroy', 'virtual_machine_id' => null, 'device_id' => null, 'updated_at' => $this->now()]);
@@ -486,6 +539,16 @@ final readonly class SimulatedCloudStack implements CloudProvider
             if (! $failed) {
                 $this->db->table('sim_networks')->where('id', $job->resource_id)->update(['state' => 'Destroyed', 'source_nat_ip' => null, 'updated_at' => $now]);
             }
+
+            return;
+        }
+        if (str_ends_with($job->operation, '_vm_snapshot')) {
+            $snapshots = $this->db->table('sim_vm_snapshots')->where('id', $job->resource_id);
+            match ($job->operation) {
+                'create_vm_snapshot' => $snapshots->update(['state' => $failed ? 'Error' : 'Ready', 'updated_at' => $now]),
+                'delete_vm_snapshot' => $failed ? null : $snapshots->update(['state' => 'Removed', 'updated_at' => $now]),
+                default => null,   // revert: the machine's disks are as they were; it stays stopped
+            };
 
             return;
         }
