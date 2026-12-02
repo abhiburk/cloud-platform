@@ -7,6 +7,7 @@ namespace Modules\Billing\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\Balance;
 use Modules\Billing\Application\BillingDetails;
 use Modules\Billing\Application\BillingRequirements;
@@ -14,10 +15,12 @@ use Modules\Billing\Application\BillingSetup;
 use Modules\Billing\Application\Funding;
 use Modules\Billing\Application\Onboarding;
 use Modules\Billing\Application\Verification;
+use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Http\Requests\BillingDetailsRequest;
 use Modules\Billing\Http\Requests\BillingSetupRequest;
 use Modules\Billing\Http\Requests\FundingRequest;
+use Modules\Billing\Http\Requests\LowBalanceAlertRequest;
 use Modules\Billing\Http\Requests\VerificationRequest;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -33,7 +36,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 final readonly class OnboardingController
 {
     public function __construct(private BillingRequirements $requirements, private BillingSetup $setup, private Onboarding $onboarding,
-        private Verification $verification, private Funding $funding, private BillingDetails $details, private Balance $balance) {}
+        private Verification $verification, private Funding $funding, private BillingDetails $details, private Balance $balance, private CloudBillClient $cloudBill) {}
 
     /** Countries, states, tax ID types, payment models, currencies and the relevant CloudBill settings. */
     public function requirements(Request $request, Organization $organization): JsonResponse
@@ -82,6 +85,28 @@ final readonly class OnboardingController
         $this->authorize($request, $organization, Permission::ViewBilling);
 
         return new JsonResponse(['data' => $this->balance->of($this->profile($organization))]);
+    }
+
+    /**
+     * The prepaid wallet's low-balance alert: CloudBill tells billing members (inbox and email) when the wallet drops
+     * below it, and the top bar turns amber. Null puts it back to the default (twice the minimum balance). Never below
+     * the minimum balance, where service would already stop.
+     */
+    public function lowBalanceAlert(LowBalanceAlertRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBilling);
+        $profile = $this->profile($organization);
+        if ($profile->payment_model !== 'prepaid') {
+            throw ValidationException::withMessages(['amount' => 'Only prepaid wallets have a low-balance alert.']);
+        }
+        $amount = $request->validated('amount');
+        $minimum = $this->balance->of($profile)['wallet']['minimum_balance']['amount'] ?? null;
+        if (is_string($amount) && is_numeric($amount) && is_string($minimum) && is_numeric($minimum) && bccomp($amount, $minimum, 2) <= 0) {
+            throw ValidationException::withMessages(['amount' => "Choose more than the minimum balance ({$minimum}): below that, service already stops."]);
+        }
+        $this->cloudBill->patch("billing-accounts/{$profile->cloudbill_billing_account_id}/wallet", ['low_balance_threshold' => is_string($amount) ? $amount : null]);
+
+        return new JsonResponse(['data' => $this->balance->of($profile)]);
     }
 
     /** Runs an identity check and records only its result with CloudBill. */

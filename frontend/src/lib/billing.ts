@@ -10,7 +10,7 @@ export interface Balance {
   currency: string
   /** Compared with CloudBill's own thresholds on the server: ok, low, or critical (about to stop being ready). */
   level: 'ok' | 'low' | 'critical'
-  wallet: { available: Money; cash: Money; reserved: Money; minimum_balance: Money | null; low_balance_threshold: Money | null; minimum_top_up: Money } | null
+  wallet: { available: Money; cash: Money; reserved: Money; minimum_balance: Money | null; low_balance_threshold: Money | null; low_balance_threshold_custom?: boolean; minimum_top_up: Money } | null
   credit: { limit: Money | null; used: Money | null; available: Money | null; over_limit: boolean } | null
 }
 

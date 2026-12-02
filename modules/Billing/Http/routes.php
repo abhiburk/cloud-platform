@@ -20,6 +20,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/onboarding', [OnboardingController::class, 'show'])->name('api.v1.billing.onboarding');
     Route::post('/setup', [OnboardingController::class, 'setUp'])->middleware('throttle:10,1')->name('api.v1.billing.setup');
     Route::get('/balance', [OnboardingController::class, 'balance'])->name('api.v1.billing.balance');
+    Route::put('/low-balance-alert', [OnboardingController::class, 'lowBalanceAlert'])->middleware('throttle:10,1')->name('api.v1.billing.low-balance-alert');
     Route::get('/overview', [InvoiceController::class, 'overview'])->name('api.v1.billing.overview');
     Route::get('/spend', [InvoiceController::class, 'spend'])->name('api.v1.billing.spend');
     Route::get('/details', [OnboardingController::class, 'details'])->name('api.v1.billing.details');

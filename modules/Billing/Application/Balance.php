@@ -54,6 +54,8 @@ final readonly class Balance
             'wallet' => ['available' => $credit['wallet']['available'] ?? null, 'cash' => $credit['wallet']['cash'] ?? null, 'reserved' => $credit['wallet']['reserved'] ?? null,
                 'minimum_balance' => $minimum === null ? null : ['amount' => $minimum, 'currency' => $currency],
                 'low_balance_threshold' => $threshold !== null ? ['amount' => bcadd($threshold, '0', 2), 'currency' => $currency] : null,
+                // The customer chose it (else: twice the minimum balance).
+                'low_balance_threshold_custom' => self::amount($wallet['low_balance_threshold']['amount'] ?? null) !== null,
                 'minimum_top_up' => ['amount' => $this->funding->minimumTopUp($currency, first: ! $profile->ready_for_service), 'currency' => $currency]]];
     }
 
