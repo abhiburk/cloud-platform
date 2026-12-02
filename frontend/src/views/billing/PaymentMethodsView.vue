@@ -89,8 +89,8 @@ const postpaid = computed(() => balance.value?.payment_model === 'postpaid')
       <template #description><span>Saved securely with our payment partner. We never see your full card number.</span></template>
       <template #actions>
         <template v-if="auth.can('billing.manage')">
-        <Button variant="outline" class="h-10 sm:h-11" :disabled="!!busy" @click="add('upi_autopay')"><Smartphone class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Add UPI AutoPay</span><span class="sm:hidden">UPI</span></Button>
-        <Button class="h-10 sm:h-11" :disabled="!!busy" @click="add('card')"><CreditCard class="size-4" aria-hidden="true" /><span class="hidden sm:inline"><span class="hidden sm:inline">{{ busy === 'card' ? 'Opening…' : 'Add a card' }}</span><span class="sm:hidden">Card</span></span><span class="sm:hidden">Card</span></Button>
+        <Button variant="outline" :disabled="!!busy" @click="add('upi_autopay')"><Smartphone class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Add UPI AutoPay</span><span class="sm:hidden">UPI</span></Button>
+        <Button :disabled="!!busy" @click="add('card')"><CreditCard class="size-4" aria-hidden="true" /><span class="hidden sm:inline"><span class="hidden sm:inline">{{ busy === 'card' ? 'Opening…' : 'Add a card' }}</span><span class="sm:hidden">Card</span></span><span class="sm:hidden">Card</span></Button>
         </template>
       </template>
     </PageHeader>

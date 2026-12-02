@@ -278,7 +278,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
           </button>
           <p v-if="inviteErrors.role" class="text-sm font-medium text-destructive">{{ inviteErrors.role }}</p>
         </div>
-        <Button type="submit" class="h-10" :disabled="inviting || !invite.email">{{ inviting ? 'Sending…' : 'Send invitation' }}</Button>
+        <Button type="submit" :disabled="inviting || !invite.email">{{ inviting ? 'Sending…' : 'Send invitation' }}</Button>
         <p class="text-xs text-muted-foreground">Only the owner can hand over ownership or delete the organization.</p>
       </form>
     </div>

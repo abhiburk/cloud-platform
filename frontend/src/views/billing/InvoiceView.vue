@@ -90,8 +90,8 @@ async function pay(): Promise<void> {
         </div>
         <div class="text-right"><p class="text-[13px] text-muted-foreground">{{ invoice.status === 'open' ? 'Amount due' : 'Total' }}</p><p class="font-mono text-2xl font-bold">{{ m(invoice.status === 'open' ? invoice.amount_due.amount : invoice.total.amount) }}</p></div>
         <div class="flex gap-2">
-          <Button v-if="invoice.status === 'open' && nonZero(invoice.amount_due.amount) && auth.can('billing.manage')" class="h-10" :disabled="busy === 'pay'" @click="pay">Pay now</Button>
-          <Button variant="outline" class="h-10" :disabled="busy === 'pdf'" @click="pdf()"><Download class="size-4" aria-hidden="true" />PDF</Button>
+          <Button v-if="invoice.status === 'open' && nonZero(invoice.amount_due.amount) && auth.can('billing.manage')" :disabled="busy === 'pay'" @click="pay">Pay now</Button>
+          <Button variant="outline" :disabled="busy === 'pdf'" @click="pdf()"><Download class="size-4" aria-hidden="true" />PDF</Button>
         </div>
       </section>
 

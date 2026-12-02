@@ -113,7 +113,7 @@ const disable = () =>
       <ul class="grid grid-cols-2 gap-2 rounded-2xl bg-muted p-4 font-mono text-sm">
         <li v-for="c in recoveryCodes" :key="c">{{ c }}</li>
       </ul>
-      <Button variant="outline" class="h-10 self-start" @click="step = 'idle'">I've saved them</Button>
+      <Button variant="outline" class="self-start" @click="step = 'idle'">I've saved them</Button>
     </div>
 
     <div v-else class="flex flex-wrap items-center gap-3">
@@ -121,8 +121,8 @@ const disable = () =>
       <p class="flex-1 text-sm text-muted-foreground">
         {{ auth.user?.two_factor_enabled ? 'Your account asks for a code at every sign-in.' : 'Protect your account and organization from stolen passwords.' }}
       </p>
-      <Button v-if="!auth.user?.two_factor_enabled" class="h-10" :disabled="busy" @click="enable">Turn on</Button>
-      <Button v-else variant="outline" class="h-10" :disabled="busy" @click="disable">Turn off</Button>
+      <Button v-if="!auth.user?.two_factor_enabled" :disabled="busy" @click="enable">Turn on</Button>
+      <Button v-else variant="outline" :disabled="busy" @click="disable">Turn off</Button>
     </div>
   </section>
 </template>

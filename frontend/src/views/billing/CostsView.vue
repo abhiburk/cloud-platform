@@ -57,7 +57,7 @@ function csv(): void {
 <template>
   <div class="flex flex-col gap-5">
     <PageHeader title="Costs" :description="`What ${auth.organization?.name} spent each month before tax, all projects together; the breakdown shows each project's share. This month is an estimate so far.`">
-      <template #actions><Button v-if="data" variant="outline" class="h-10 px-3 sm:h-11 sm:px-5" @click="csv"><FileSpreadsheet class="size-4" aria-hidden="true" />CSV</Button></template>
+      <template #actions><Button v-if="data" variant="outline" @click="csv"><FileSpreadsheet class="size-4" aria-hidden="true" />CSV</Button></template>
     </PageHeader>
     <BudgetCard v-if="auth.can('billing.view')" />
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>

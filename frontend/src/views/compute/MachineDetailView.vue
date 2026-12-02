@@ -22,7 +22,7 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, cycleLabel, earlyTerminationText, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine } from '@/lib/compute'
-import { formatMoney } from '@/lib/onboarding'
+import { formatMoney, type Money } from '@/lib/onboarding'
 import { billingApi, useSpend } from '@/lib/billing'
 import { addAmounts } from '@/lib/money'
 import { useAuth } from '@/stores/auth'
@@ -70,6 +70,21 @@ const { data: resizePreview, isFetching: previewing } = useQuery({
   enabled: computed(() => resizeOpen.value && !!resizeTo.value && !!machine.value?.paid_monthly && resizeTo.value !== machine.value?.size.id),
 })
 const resizeLater = computed(() => resizePreview.value?.committed === true && resizePreview.value.allowed_now === false)
+// Now → after for the instalment and the year, with the change (exact: worked in paise, never floats).
+const cents = (amount: string) => { const [whole = '0', frac = ''] = amount.replace('-', '').split('.'); const v = BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2)); return amount.startsWith('-') ? -v : v }
+function change(before: Money, after: Money): string | null {
+  const d = cents(after.amount) - cents(before.amount)
+  if (d === 0n) return null
+  const abs = d < 0n ? -d : d
+  return `${d > 0n ? '+' : '−'}${formatMoney(`${abs / 100n}.${String(abs % 100n).padStart(2, '0')}`, after.currency)}`
+}
+const previewRows = computed(() => {
+  const p = resizePreview.value
+  if (!p?.before?.instalment || !p.after?.instalment) return []
+  const rows = [{ label: 'Monthly instalment', before: p.before.instalment, after: p.after.instalment }]
+  if (p.before.total && p.after.total) rows.push({ label: 'This year', before: p.before.total, after: p.after.total })
+  return rows.map((r) => ({ ...r, change: change(r.before, r.after) }))
+})
 async function resize(): Promise<void> {
   resizing.value = true
   resizeError.value = ''
@@ -235,10 +250,10 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
       <!-- One toolbar above the tabs: Refresh, then power buttons, Resize and "More" (billing, volumes, Destroy). One line,
            scrolled sideways on phones; always a button high, so nothing below moves while actions come and go. -->
       <div class="-mx-1 flex min-h-10 items-center gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <Button variant="outline" class="mr-auto h-10 shrink-0 bg-card shadow-none" :disabled="refreshing" @click="refresh"><RefreshCw class="size-4" :class="refreshing ? 'animate-spin' : ''" aria-hidden="true" />Refresh</Button>
+        <Button variant="outline" class="mr-auto shrink-0 bg-card shadow-none" :disabled="refreshing" @click="refresh"><RefreshCw class="size-4" :class="refreshing ? 'animate-spin' : ''" aria-hidden="true" />Refresh</Button>
         <MachineActions v-if="canManage" :org="org" :machine="machine" variant="buttons" :attachments="volumes?.data.filter((v) => v.status === 'attached' && v.kind !== 'boot').length" @updated="updated">
           <template #buttons>
-            <Button v-if="resizable" variant="outline" class="h-10 shrink-0 bg-card shadow-none" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>
+            <Button v-if="resizable" variant="outline" class="shrink-0 bg-card shadow-none" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>
           </template>
           <template #more>
             <DropdownMenuItem v-if="canChangeBilling" @select="billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
@@ -485,9 +500,19 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
               A smaller size can be chosen when the year ends<template v-if="resizePreview.until"> on {{ dateText(resizePreview.until) }}</template>. Schedule it now: just before then the machine is stopped, resized and started again.
             </template>
             <template v-else-if="resizePreview.after?.instalment && resizePreview.before?.instalment">
-              Monthly instalment <span class="font-mono">{{ formatMoney(resizePreview.before.instalment.amount, resizePreview.before.instalment.currency) }}</span> →
-              <span class="font-mono font-semibold">{{ formatMoney(resizePreview.after.instalment.amount, resizePreview.after.instalment.currency) }}</span> from the next one<template v-if="resizePreview.after.total && resizePreview.before.total">; this year
-              <span class="font-mono">{{ formatMoney(resizePreview.before.total.amount, resizePreview.before.total.currency) }}</span> → <span class="font-mono">{{ formatMoney(resizePreview.after.total.amount, resizePreview.after.total.currency) }}</span></template>. Plus tax.
+              <!-- Now and after, side by side, with the change; amounts are CloudBill's, before tax. -->
+              <div class="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 gap-y-2">
+                <span class="text-[12px] whitespace-nowrap text-muted-foreground uppercase">Before tax</span>
+                <span class="text-right text-[12px] text-muted-foreground uppercase">Now</span>
+                <span class="text-right text-[12px] text-muted-foreground uppercase">After</span>
+                <template v-for="row in previewRows" :key="row.label">
+                  <span class="font-medium">{{ row.label }}</span>
+                  <span class="text-right font-mono text-muted-foreground line-through decoration-muted-foreground/40">{{ formatMoney(row.before.amount, row.before.currency) }}</span>
+                  <span class="text-right font-mono font-semibold">{{ formatMoney(row.after.amount, row.after.currency) }}
+                    <span v-if="row.change" class="ml-1 rounded-full px-1.5 py-0.5 font-sans text-[11px] font-semibold whitespace-nowrap max-sm:mt-0.5 max-sm:ml-auto max-sm:block max-sm:w-fit" :class="row.change.startsWith('+') ? 'bg-warning text-warning-foreground' : 'bg-success text-success-foreground'">{{ row.change }}</span></span>
+                </template>
+              </div>
+              <p class="mt-2 text-[12px] text-muted-foreground">From the next instalment. Tax is added on each invoice.</p>
             </template>
             <template v-else-if="resizePreview.direction === 'down'">A smaller size starts now; {{ resizePreview.rule === 'reduce' ? 'the remaining instalments are lowered' : 'the instalments stay the same until the year ends' }}.</template>
           </div>

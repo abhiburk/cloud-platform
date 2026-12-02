@@ -85,13 +85,13 @@ const remove = () => guarded(async () => {
       <FormField id="passkey-password" label="Confirm your password" hint="Needed once before changing how you sign in.">
         <PasswordInput id="passkey-password" v-model="password" autocomplete="current-password" class="h-10" />
       </FormField>
-      <Button type="submit" class="h-10 self-start" :disabled="busy || !password">Continue</Button>
+      <Button type="submit" class="self-start" :disabled="busy || !password">Continue</Button>
     </form>
     <form v-else-if="supported" class="flex flex-col gap-1.5" @submit.prevent="add">
       <label for="passkey-name" class="text-sm font-medium">Name it</label>
       <div class="flex flex-wrap gap-3 sm:flex-nowrap">
         <Input id="passkey-name" v-model="name" class="h-10 min-w-0 flex-1" maxlength="60" placeholder="My laptop" aria-describedby="passkey-name-hint" />
-        <Button type="submit" class="h-10" :disabled="busy"><Fingerprint class="size-4" aria-hidden="true" />{{ busy ? 'Waiting for your device…' : 'Add a passkey' }}</Button>
+        <Button type="submit" :disabled="busy"><Fingerprint class="size-4" aria-hidden="true" />{{ busy ? 'Waiting for your device…' : 'Add a passkey' }}</Button>
       </div>
       <p id="passkey-name-hint" class="text-[13px] text-muted-foreground">So you know which device it is, e.g. MacBook Touch ID.</p>
     </form>

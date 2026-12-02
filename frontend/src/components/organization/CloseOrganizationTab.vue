@@ -76,7 +76,7 @@ const fromEmail = computed(() => route.query.closing as string | undefined)
 
     <template v-else-if="closure.closes_at">
       <Alert variant="destructive"><AlertDescription>{{ org.name }} closes on <strong>{{ dateText(closure.closes_at) }}</strong>. Until then it works as usual, except that nothing new can be created.</AlertDescription></Alert>
-      <Button variant="outline" class="h-10 self-start" :disabled="busy" @click="cancel">Keep {{ org.name }} open</Button>
+      <Button variant="outline" class="self-start" :disabled="busy" @click="cancel">Keep {{ org.name }} open</Button>
     </template>
 
     <template v-else>
@@ -90,7 +90,7 @@ const fromEmail = computed(() => route.query.closing as string | undefined)
       </ol>
       <form v-if="!closure.blockers.length" class="flex flex-col gap-3 border-t pt-5" @submit.prevent="close">
         <FormField id="confirm-close" :label="`Type ${org.name} to confirm`" :error="failure"><Input id="confirm-close" v-model="confirmName" class="h-10" autocomplete="off" /></FormField>
-        <Button type="submit" class="h-10 self-start bg-destructive text-white hover:bg-destructive/90" :disabled="busy || confirmName.trim() !== org.name">Close {{ org.name }}</Button>
+        <Button type="submit" class="self-start bg-destructive text-white hover:bg-destructive/90" :disabled="busy || confirmName.trim() !== org.name">Close {{ org.name }}</Button>
       </form>
     </template>
   </section>

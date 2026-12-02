@@ -58,7 +58,7 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
     <PageHeader title="Networks">
       <template #description><span>Private networks for your machines. Each has a router for outbound internet{{ data ? ` · ${data.limits.networks} of ${data.limits.max_networks} networks` : '' }}.</span></template>
       <template #actions>
-        <Button v-if="auth.can('resources.manage')" as-child class="h-10 px-3 sm:h-11 sm:px-5"><RouterLink :to="{ name: 'networks.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New network</span><span class="sm:hidden">New</span></RouterLink></Button>
+        <Button v-if="auth.can('resources.manage')" as-child ><RouterLink :to="{ name: 'networks.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New network</span><span class="sm:hidden">New</span></RouterLink></Button>
       </template>
     </PageHeader>
 

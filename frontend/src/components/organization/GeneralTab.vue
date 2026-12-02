@@ -41,7 +41,7 @@ async function save(): Promise<void> {
       <div><dt class="text-[12px] text-muted-foreground">Organization ID</dt><dd class="font-mono font-medium break-all">{{ auth.organization?.id }}</dd></div>
     </dl>
     <div v-if="auth.can('organization.update')" class="flex justify-end border-t pt-5">
-      <Button type="submit" class="h-10 px-6" :disabled="busy || !name.trim() || name.trim() === auth.organization?.name">{{ busy ? 'Saving…' : 'Save' }}</Button>
+      <Button type="submit" class="px-6" :disabled="busy || !name.trim() || name.trim() === auth.organization?.name">{{ busy ? 'Saving…' : 'Save' }}</Button>
     </div>
   </form>
 </template>

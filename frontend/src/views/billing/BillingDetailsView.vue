@@ -196,8 +196,8 @@ const label = (model: string | null) => (model === 'prepaid' ? 'Prepaid wallet' 
         </fieldset>
 
         <div v-if="canEdit" class="flex justify-end gap-3 border-t pt-5">
-          <Button type="button" variant="outline" class="h-10" :disabled="busy" @click="details && fill(details)">Undo changes</Button>
-          <Button type="submit" class="h-10 px-6" :disabled="busy">{{ busy ? 'Saving…' : 'Save changes' }}</Button>
+          <Button type="button" variant="outline" :disabled="busy" @click="details && fill(details)">Undo changes</Button>
+          <Button type="submit" class="px-6" :disabled="busy">{{ busy ? 'Saving…' : 'Save changes' }}</Button>
         </div>
       </form>
     </div>

@@ -40,6 +40,6 @@ async function save(): Promise<void> {
         <option v-for="z in zones" :key="z" :value="z">{{ z.replace(/_/g, ' ') }}</option>
       </select>
     </FormField>
-    <Button type="submit" class="h-10 self-start" :disabled="saving || timezone === (auth.user?.timezone ?? '')">{{ saving ? 'Saving…' : 'Save' }}</Button>
+    <Button type="submit" class="self-start" :disabled="saving || timezone === (auth.user?.timezone ?? '')">{{ saving ? 'Saving…' : 'Save' }}</Button>
   </form>
 </template>

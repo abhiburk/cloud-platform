@@ -56,7 +56,7 @@ async function remove(): Promise<void> {
     <PageHeader title="SSH keys">
       <template #description><span>Public keys you can put on new machines to sign in without a password.</span></template>
       <template #actions>
-        <Button v-if="canManage" class="h-10 px-3 sm:h-11 sm:px-5" @click="adding = true"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Add SSH key</span><span class="sm:hidden">Add</span></Button>
+        <Button v-if="canManage" @click="adding = true"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Add SSH key</span><span class="sm:hidden">Add</span></Button>
       </template>
     </PageHeader>
 

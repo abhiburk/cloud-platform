@@ -165,7 +165,7 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
           <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" aria-label="Project image" @change="upload" />
         </div>
         <div class="flex flex-wrap gap-3">
-          <Button type="submit" class="h-10" :disabled="busy || !form.name.trim()">{{ busy ? 'Saving…' : 'Save' }}</Button>
+          <Button type="submit" :disabled="busy || !form.name.trim()">{{ busy ? 'Saving…' : 'Save' }}</Button>
         </div>
       </form>
 
@@ -176,7 +176,7 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
             <Input :id="`limit-${k}`" v-model="limits[k]" type="number" min="0" inputmode="numeric" placeholder="No limit" class="h-10" :aria-invalid="!!limitErrors[k]" />
           </FormField>
         </div>
-        <div><Button type="submit" class="h-10" :disabled="savingLimits">{{ savingLimits ? 'Saving…' : 'Save limits' }}</Button></div>
+        <div><Button type="submit" :disabled="savingLimits">{{ savingLimits ? 'Saving…' : 'Save limits' }}</Button></div>
       </form>
 
       <section v-if="auth.can('organization.update')" class="flex flex-wrap items-center gap-4 rounded-[22px] border border-destructive/30 bg-card p-6">

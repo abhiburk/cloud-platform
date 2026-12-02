@@ -66,6 +66,6 @@ async function save(): Promise<void> {
         <PhoneInput id="account-mobile" v-model="profile.mobile" v-model:valid="mobileValid" :default-country="profile.country_code" :invalid="!!errors.mobile" />
       </FormField>
     </div>
-    <Button type="submit" class="h-10 self-start" :disabled="saving || !mobileValid || (!identityChanged && !contactChanged) || !profile.name.trim() || !profile.email.trim()">{{ saving ? 'Saving…' : 'Save' }}</Button>
+    <Button type="submit" class="self-start" :disabled="saving || !mobileValid || (!identityChanged && !contactChanged) || !profile.name.trim() || !profile.email.trim()">{{ saving ? 'Saving…' : 'Save' }}</Button>
   </form>
 </template>

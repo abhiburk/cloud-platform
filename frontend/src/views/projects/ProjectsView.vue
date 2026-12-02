@@ -32,7 +32,7 @@ const spent = (id: string) => spend.value?.projects.find((p) => p.id === id)?.am
     <PageHeader title="Projects">
       <template #description><span>Group machines, volumes and networks, e.g. per product or environment. One invoice covers them all.</span></template>
       <template #actions>
-        <Button v-if="auth.can('resources.manage')" as-child class="h-10 px-3 sm:h-11 sm:px-5"><RouterLink :to="{ name: 'projects.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New project</span><span class="sm:hidden">New</span></RouterLink></Button>
+        <Button v-if="auth.can('resources.manage')" as-child ><RouterLink :to="{ name: 'projects.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New project</span><span class="sm:hidden">New</span></RouterLink></Button>
       </template>
     </PageHeader>
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>

@@ -40,7 +40,7 @@ const variant = computed(() => props.variant ?? 'menu')
 
 <template>
   <template v-if="auth.can('organization.update')">
-    <Button v-if="variant === 'button'" variant="outline" class="h-10 text-destructive hover:text-destructive" :disabled="!!blocked" :title="blocked ?? undefined" @click="confirmOpen = true">
+    <Button v-if="variant === 'button'" variant="outline" class="bg-card text-destructive shadow-none hover:text-destructive" :disabled="!!blocked" :title="blocked ?? undefined" @click="confirmOpen = true">
       <Trash2 class="size-4" aria-hidden="true" />Delete
     </Button>
     <DropdownMenu v-else>

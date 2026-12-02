@@ -88,8 +88,8 @@ const expired = (t: ApiToken) => !!t.expires_at && new Date(t.expires_at) < new 
   <div class="flex flex-col gap-5">
     <PageHeader title="Developers" :description="`Use the API with a token: the same API the portal uses, for ${auth.organization?.name}.`">
       <template #actions>
-        <Button as-child variant="outline" class="h-10 px-3 sm:h-11 sm:px-5"><a href="/docs/api" target="_blank" rel="noopener"><BookOpen class="size-4" aria-hidden="true" /><span class="hidden sm:inline">API reference</span><span class="sm:hidden">Docs</span></a></Button>
-        <Button class="h-10 px-3 sm:h-11 sm:px-5" @click="start"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New token</span><span class="sm:hidden">New</span></Button>
+        <Button as-child variant="outline" ><a href="/docs/api" target="_blank" rel="noopener"><BookOpen class="size-4" aria-hidden="true" /><span class="hidden sm:inline">API reference</span><span class="sm:hidden">Docs</span></a></Button>
+        <Button @click="start"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New token</span><span class="sm:hidden">New</span></Button>
       </template>
     </PageHeader>
 

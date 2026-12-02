@@ -59,7 +59,7 @@ const tabs = computed(() => [
     <PageHeader title="Virtual machines">
       <template #description><span v-if="data">{{ data.limits.machines }} of {{ data.limits.max_machines }} machines · {{ data.limits.vcpus }} of {{ data.limits.max_vcpus }} vCPUs in use</span></template>
       <template #actions>
-        <Button v-if="auth.can('resources.manage')" as-child class="h-10 px-3 sm:h-11 sm:px-5"><RouterLink :to="{ name: 'virtual-machines.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New virtual machine</span><span class="sm:hidden">New</span></RouterLink></Button>
+        <Button v-if="auth.can('resources.manage')" as-child ><RouterLink :to="{ name: 'virtual-machines.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New virtual machine</span><span class="sm:hidden">New</span></RouterLink></Button>
       </template>
     </PageHeader>
 

@@ -46,6 +46,6 @@ async function save(): Promise<void> {
         <PasswordInput id="confirm-password" v-model="passwords.password_confirmation" autocomplete="new-password" class="h-10" />
       </FormField>
     </div>
-    <Button type="submit" class="h-10 self-start" :disabled="saving || !passwords.current_password || !passwords.password">{{ saving ? 'Changing…' : 'Change password' }}</Button>
+    <Button type="submit" class="self-start" :disabled="saving || !passwords.current_password || !passwords.password">{{ saving ? 'Changing…' : 'Change password' }}</Button>
   </form>
 </template>

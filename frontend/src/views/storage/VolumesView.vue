@@ -58,7 +58,7 @@ const tabs = computed(() => [
     <PageHeader title="Volumes">
       <template #description><span v-if="data">{{ data.limits.volume_gb }} of {{ data.limits.max_volume_gb }} GB in use · billed per GB while they exist, attached or not</span></template>
       <template #actions>
-        <Button v-if="auth.can('resources.manage')" as-child class="h-10 px-3 sm:h-11 sm:px-5"><RouterLink :to="{ name: 'volumes.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New volume</span><span class="sm:hidden">New</span></RouterLink></Button>
+        <Button v-if="auth.can('resources.manage')" as-child ><RouterLink :to="{ name: 'volumes.create' }"><Plus class="size-4" aria-hidden="true" /><span class="hidden sm:inline">New volume</span><span class="sm:hidden">New</span></RouterLink></Button>
       </template>
     </PageHeader>
 
