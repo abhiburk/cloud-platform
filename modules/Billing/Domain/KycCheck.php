@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $note
  * @property string|null $reviewed_by
  * @property CarbonImmutable|null $reviewed_at
+ * @property string|null $identity_hash keyed hash of who was verified (never the number): the trial credit's "once per person"
  * @property CarbonImmutable $created_at
  */
 class KycCheck extends Model

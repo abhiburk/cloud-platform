@@ -339,3 +339,20 @@ the portal carries the request out and reports back (`Modules\Billing\Applicatio
   every minute until nothing is left, then reported completed) or **Keep the organization** (reported rejected with the
   staff note; no longer closing, and unsuspended with its machines started again unless a suspension of CloudBill's own
   still holds). A termination CloudBill cancels or supersedes meanwhile is let go the same way.
+
+## Trial credit (OPEN_ITEMS #12, CloudBill ADR-0060)
+
+- When an identity check passes (at once, or when staff approve one under review), the portal asks CloudBill for the
+  trial credit (`POST …/trial-credit {identity_key}`). The key is an HMAC (app key) of the method and the verified
+  subject (the PAN; for Aadhaar, the provider's stable person reference). Only that hash is kept (`kyc_checks.identity_hash`);
+  the number never leaves the KYC step. CloudBill grants it once per key and per account, for its own amount and days
+  (`trial_credit.amounts`, `trial_credit.days`; locally ₹500 / $10, 14 days).
+- `billing_profiles.trial_credit_status`: granted, refused (final: used before or not offered) or pending (CloudBill
+  unreachable; `platform:billing:trial-credits` asks again hourly). The same sweep reminds members 3 days before a
+  trial with credit left ends.
+- Prepaid charges use the trial credit before the wallet, and it makes the account ready with no top-up. The balance
+  carries `trial` {amount, currency, expires_at}: shown on the wallet chip, the Billing overview and the dashboard, and
+  counted in "days left". An account with trial credit is never shown as critical.
+- Notices: trial granted (inbox and email), used up, and ended (from CloudBill's `promotional_credit.*` events).
+  Credit given back by a lowered charge is silent.
+- Limitation: a person who verifies once with PAN and once with Aadhaar looks like two people, because the two can't be linked.

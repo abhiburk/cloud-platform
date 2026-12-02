@@ -14,6 +14,7 @@ Schedule::command('platform:machines:metrics')->everyFiveMinutes()->withoutOverl
 Schedule::command('platform:organizations:close')->hourly()->withoutOverlapping();
 Schedule::command('platform:machines:billing-switches')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('platform:quotas:alerts')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('platform:billing:trial-credits')->hourly()->withoutOverlapping();
 Schedule::command('platform:billing:enforcement')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:billing:renewal-reminders')->dailyAt('04:30')->withoutOverlapping();
 Schedule::command('platform:volumes:sync')->everyMinute()->withoutOverlapping();

@@ -11,8 +11,8 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { accountStatusCause, billingApi, partText, useAccountStatus, walletTypeText, type CostKind, type Term } from '@/lib/billing'
-import { dateText, dateTimeShort } from '@/lib/dates'
-import { fromPaise, paise } from '@/lib/money'
+import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
+import { addAmounts, fromPaise, paise } from '@/lib/money'
 import { formatMoney, type Money } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -53,7 +53,10 @@ const change = computed(() => {
 })
 // Prepaid: how long the wallet lasts at that running cost.
 const wallet = computed(() => data.value?.balance.wallet ?? null)
-const daysLeft = computed(() => (wallet.value && perDay.value && perDay.value > 0n ? Number(paise(wallet.value.available.amount) / perDay.value) : null))
+const trial = computed(() => data.value?.balance.trial ?? null)
+// What charges can come from: the wallet, and before it any trial credit left.
+const spendable = computed(() => (wallet.value ? addAmounts([wallet.value.available.amount, trial.value?.amount ?? '0']) : null))
+const daysLeft = computed(() => (spendable.value !== null && perDay.value && perDay.value > 0n ? Number(paise(spendable.value) / perDay.value) : null))
 const lastsUntil = computed(() => (daysLeft.value === null ? null : new Date(Date.now() + daysLeft.value * 86_400_000).toISOString()))
 // Pay later: the credit used.
 const credit = computed(() => data.value?.balance.credit ?? null)
@@ -112,6 +115,8 @@ const liveCredits = computed(() => (offers.value?.credits ?? []).filter((c) => c
           <div class="min-w-0 flex-[1_1_280px]">
             <p class="text-[13px]">Wallet balance</p>
             <p class="mt-1 font-mono text-4xl font-bold text-white">{{ m(wallet.available.amount) }}</p>
+            <p v-if="trial" class="mt-1 text-sm"><span class="rounded-full bg-success px-2 py-0.5 text-[12px] font-semibold text-success-foreground">Trial</span>
+              <span class="font-mono font-semibold text-white">{{ m(trial.amount) }}</span> of trial credit left<template v-if="trial.expires_at"> until {{ dateTimeText(trial.expires_at) }}</template>, used before your wallet.</p>
             <p class="mt-2 text-sm">
               <template v-if="daysLeft !== null && perDay">At {{ m(amount(perDay)) }} a day for what runs hourly, it lasts about <strong class="text-white">{{ daysLeft }} day{{ daysLeft === 1 ? '' : 's' }}</strong><template v-if="daysLeft > 0">, to {{ dateText(lastsUntil) }}</template>. Renewals come on top.</template>
               <template v-else>Nothing runs hourly right now.</template>

@@ -21,7 +21,7 @@ use Modules\Organizations\Domain\Permission;
  */
 final readonly class Verification
 {
-    public function __construct(private KycProvider $provider, private CloudBillClient $cloudBill, private Readiness $readiness) {}
+    public function __construct(private KycProvider $provider, private CloudBillClient $cloudBill, private Readiness $readiness, private TrialCredits $trials) {}
 
     /** @param  array<string, string>  $details */
     public function verify(BillingProfile $profile, User $user, string $method, array $details, string $legalName): KycCheck
@@ -33,10 +33,14 @@ final readonly class Verification
         $check = KycCheck::query()->create([
             'organization_id' => $profile->organization_id, 'requested_by' => $user->id, 'provider' => $this->provider->name(),
             'method' => $method, 'status' => $result->status, 'provider_reference' => $result->reference, 'note' => $result->note,
+            'identity_hash' => $result->subject === null ? null : TrialCredits::identity($method, $result->subject),
         ]);
         $this->cloudBill->post("customers/{$profile->cloudbill_customer_id}/verification", array_filter([
             'status' => $result->status, 'method' => $method, 'reference' => $result->reference, 'note' => $result->note,
         ], static fn (?string $v): bool => $v !== null));
+        if ($check->status === 'verified') {
+            $this->trials->ask($profile, $check);   // before readiness: the credit can make a prepaid account ready
+        }
         $this->readiness->refresh($profile);
 
         return $check;
@@ -58,6 +62,9 @@ final readonly class Verification
             'status' => $status, 'method' => $check->method, 'reference' => $check->provider_reference, 'note' => $note,
         ], static fn (?string $v): bool => $v !== null));
         $check->forceFill(['status' => $status, 'note' => $note, 'reviewed_by' => $staff->id, 'reviewed_at' => now()])->save();
+        if ($status === 'verified') {
+            $this->trials->ask($profile, $check);
+        }
         $this->readiness->refresh($profile);
 
         $organization = Organization::query()->findOrFail($check->organization_id);

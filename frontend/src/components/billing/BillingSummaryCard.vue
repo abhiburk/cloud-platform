@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { billingApi } from '@/lib/billing'
 import { dateText } from '@/lib/dates'
-import { daysAt, percentOf } from '@/lib/money'
+import { addAmounts, daysAt, percentOf } from '@/lib/money'
 import { formatMoney } from '@/lib/onboarding'
 
 /**
@@ -21,7 +21,9 @@ const prepaid = computed(() => data.value?.balance.payment_model === 'prepaid')
 const m = (v: string | null | undefined) => formatMoney(v ?? '0', data.value?.balance.currency ?? 'INR')
 const wallet = computed(() => data.value?.balance.wallet ?? null)
 const credit = computed(() => data.value?.balance.credit ?? null)
-const days = computed(() => (wallet.value ? daysAt(wallet.value.available.amount, data.value?.running?.daily.amount) : null))
+const trial = computed(() => data.value?.balance.trial ?? null)
+// The trial credit is spent before the wallet, so it counts toward how long things can run.
+const days = computed(() => (wallet.value ? daysAt(addAmounts([wallet.value.available.amount, trial.value?.amount ?? '0']), data.value?.running?.daily.amount) : null))
 const creditUsed = computed(() => percentOf(credit.value?.used?.amount, credit.value?.limit?.amount))
 const budgetShare = computed(() => percentOf(data.value?.budget?.spend.amount, data.value?.budget?.amount?.amount))
 const nextRenewal = computed(() => {
@@ -38,6 +40,7 @@ const bar = (share: number) => (share >= 90 ? 'bg-destructive' : share >= 70 ? '
       <template v-if="prepaid && wallet">
         <span class="text-[13px]">Wallet balance</span>
         <span class="font-mono text-3xl font-bold text-white">{{ m(wallet.available.amount) }}</span>
+        <span v-if="trial" class="text-[13px]"><span class="font-mono font-semibold text-white">+ {{ m(trial.amount) }}</span> trial credit<template v-if="trial.expires_at"> until {{ dateText(trial.expires_at) }}</template></span>
         <span class="text-[13px]">{{ days !== null && data.running ? `About ${days} day${days === 1 ? '' : 's'} at ${m(data.running.daily.amount)} a day` : 'Nothing runs hourly right now' }}</span>
         <div v-if="days !== null" class="h-1.5 rounded-full bg-white/15"><div class="h-1.5 rounded-full" :class="bar(100 - Math.min(100, (days / 30) * 100))" :style="{ width: `${Math.min(100, (days / 30) * 100)}%` }" /></div>
         <div class="mt-2 flex flex-wrap gap-2">

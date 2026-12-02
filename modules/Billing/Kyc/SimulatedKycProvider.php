@@ -22,17 +22,22 @@ final class SimulatedKycProvider implements KycProvider
     {
         $reference = 'sim_'.Str::lower(Str::random(16));
         if ($method === 'pan') {
-            return match (substr($details['pan'] ?? '', -1)) {
+            $pan = $details['pan'] ?? '';
+
+            return match (substr($pan, -1)) {
                 'X' => new KycResult('rejected', $reference, "The name on the PAN does not match \"{$legalName}\"."),
-                'P' => new KycResult('pending', $reference),
-                default => new KycResult('verified', $reference),
+                'P' => new KycResult('pending', $reference, null, $pan),
+                default => new KycResult('verified', $reference, null, $pan),
             };
         }
 
+        // Simulated: the person is their name (a real eKYC provider returns a stable reference for the Aadhaar holder).
+        $person = 'aadhaar:'.mb_strtolower(trim($legalName));
+
         return match ($details['otp'] ?? '') {
             '000000' => new KycResult('rejected', $reference, 'The Aadhaar details could not be confirmed with this OTP.'),
-            '111111' => new KycResult('pending', $reference),
-            default => new KycResult('verified', $reference),
+            '111111' => new KycResult('pending', $reference, null, $person),
+            default => new KycResult('verified', $reference, null, $person),
         };
     }
 }

@@ -12,6 +12,7 @@ use Modules\Billing\Console\CloseOrganizationsCommand;
 use Modules\Billing\Console\SendRenewalRemindersCommand;
 use Modules\Billing\Console\SubscribeWebhooksCommand;
 use Modules\Billing\Console\SyncEnforcementCommand;
+use Modules\Billing\Console\TrialCreditsCommand;
 use Modules\Billing\Http\Middleware\EnsureReadyForService;
 use Modules\Billing\Kyc\KycProvider;
 use Modules\Billing\Kyc\SimulatedKycProvider;
@@ -40,7 +41,7 @@ final class BillingServiceProvider extends ServiceProvider
         // The ready-for-service gate, for every route that creates a billable resource.
         Route::aliasMiddleware('billing.ready', EnsureReadyForService::class);
         if ($this->app->runningInConsole()) {
-            $this->commands([CloseOrganizationsCommand::class, SendRenewalRemindersCommand::class, SubscribeWebhooksCommand::class, SyncEnforcementCommand::class]);
+            $this->commands([CloseOrganizationsCommand::class, SendRenewalRemindersCommand::class, SubscribeWebhooksCommand::class, SyncEnforcementCommand::class, TrialCreditsCommand::class]);
         }
     }
 }

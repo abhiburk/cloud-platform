@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Billing\Application;
 
+use Carbon\CarbonImmutable;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Http\Middleware\EnsureReadyForService;
 use Modules\Notifications\Application\Notifier;
@@ -22,7 +23,7 @@ final readonly class BillingAlerts
 
     /** CloudBill events the portal acts on; its webhook endpoint subscribes to them (`platform:cloudbill:webhooks`). */
     public const array EVENTS = ['billing_account.readiness_changed', 'billing_account.postpaid_approved', 'billing_account.postpaid_rejected', 'billing_account.suspended',
-        'billing_account.budget_threshold_reached', 'customer.verification_changed', 'dunning.reminder_sent', 'enforcement.action_requested', 'invoice.finalized', 'payment.failed', 'payment.succeeded',
+        'billing_account.budget_threshold_reached', 'customer.verification_changed', 'dunning.reminder_sent', 'enforcement.action_requested', 'promotional_credit.granted', 'promotional_credit.exhausted', 'promotional_credit.expired', 'invoice.finalized', 'payment.failed', 'payment.succeeded',
         'payment_method.setup_failed', 'payment_method.setup_succeeded', 'wallet.balance_low', 'wallet.exhausted', 'wallet.updated'];
 
     /** @param  array<string, mixed>  $object  the event's data.object */
@@ -46,6 +47,12 @@ final readonly class BillingAlerts
         }
     }
 
+    /** "16 Dec 2026" from CloudBill's timestamp, or "its end date". */
+    private static function day(mixed $at): string
+    {
+        return is_string($at) ? CarbonImmutable::parse($at)->format('j M Y') : 'its end date';
+    }
+
     /** @param  array<string, mixed>  $o */
     private static function reason(array $o): ?string
     {
@@ -65,6 +72,18 @@ final readonly class BillingAlerts
             'wallet.exhausted' => ['Your wallet is empty', trim('The latest charges could not be covered'.(($u = $amount($o['unfunded_amount'] ?? null)) === '' ? '' : " ({$u} short)").'. Add funds now: if it stays unpaid, your resources will be stopped.'), '/billing/add-funds', 'danger', true],
             'payment.failed' => ['A payment failed', trim('A payment '.(($p = $amount($o['amount'] ?? null)) === '' ? '' : "of {$p} ").'did not go through. Try again or use another card.'), '/billing/payments', 'danger', true],
             'billing_account.suspended' => ['Your account is suspended', 'Billing is suspended, so new resources cannot be created. Pay what is due or add funds to continue.', '/billing', 'danger', true],
+            // Trial (and other promotional) credit: granted, used up, ended. Credit given back by a lowered charge is silent.
+            'promotional_credit.granted' => match ($o['kind'] ?? null) {
+                'trial' => ['You have '.$amount(['amount' => $o['amount'] ?? null, 'currency' => $o['currency'] ?? null]).' of trial credit',
+                    'Use it on anything until '.self::day($o['expires_at'] ?? null).'. No top-up needed to start: charges come from it first.', '/', 'success', true],
+                'given_back' => null,
+                default => ['Credit added: '.$amount(['amount' => $o['amount'] ?? null, 'currency' => $o['currency'] ?? null]),
+                    trim((is_string($o['reason'] ?? null) ? $o['reason'].'. ' : '').(is_string($o['expires_at'] ?? null) ? 'Use it by '.self::day($o['expires_at']).'.' : '')), '/billing/offers', 'success', false],
+            },
+            'promotional_credit.exhausted' => ($o['kind'] ?? null) === 'trial'
+                ? ['Your trial credit is used up', 'Charges now come from your wallet. Add funds to keep things running.', '/billing/add-funds', 'warning', true] : null,
+            'promotional_credit.expired' => ($o['kind'] ?? null) === 'trial'
+                ? ['Your trial has ended', 'What was left of the trial credit has expired. Charges now come from your wallet.', '/billing/add-funds', 'info', true] : null,
             // CloudBill's reminder campaign; CloudBill's own channels already emailed it, so the inbox only.
             'dunning.reminder_sent' => (function () use ($o, $amount): array {
                 $r = is_array($o['reminder'] ?? null) ? $o['reminder'] : [];

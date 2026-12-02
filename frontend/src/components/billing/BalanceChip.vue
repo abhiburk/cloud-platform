@@ -24,9 +24,10 @@ const tone = computed(() => ({
     :to="{ name: 'add-funds' }"
     class="flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-semibold hover:opacity-90"
     :class="tone"
-    :aria-label="`Wallet balance ${formatMoney(balance.wallet.available.amount, balance.currency)}${balance.level === 'ok' ? '' : ', low'}. Add funds`"
+    :aria-label="`Wallet balance ${formatMoney(balance.wallet.available.amount, balance.currency)}${balance.trial ? ` and ${formatMoney(balance.trial.amount, balance.trial.currency)} trial credit` : ''}${balance.level === 'ok' ? '' : ', low'}. Add funds`"
   >
     <Wallet class="size-4" aria-hidden="true" />
     <span class="font-mono">{{ formatMoney(balance.wallet.available.amount, balance.currency) }}</span>
+    <span v-if="balance.trial" class="hidden rounded-full bg-success px-2 py-0.5 text-[11.5px] font-semibold text-success-foreground lg:inline">+ {{ formatMoney(balance.trial.amount, balance.trial.currency) }} trial</span>
   </RouterLink>
 </template>

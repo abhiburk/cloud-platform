@@ -13,6 +13,8 @@ export interface Balance {
   level: 'ok' | 'low' | 'critical'
   wallet: { available: Money; cash: Money; reserved: Money; minimum_balance: Money | null; low_balance_threshold: Money | null; low_balance_threshold_custom?: boolean; minimum_top_up: Money } | null
   credit: { limit: Money | null; used: Money | null; available: Money | null; over_limit: boolean } | null
+  /** Trial credit left (CloudBill ADR-0060): charges use it before the wallet. */
+  trial: { amount: string; currency: string; expires_at: string | null } | null
 }
 
 /** An invoice as the portal shows it (CloudBill's figures, never recalculated). Drafts are never listed. */

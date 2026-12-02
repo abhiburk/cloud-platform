@@ -17,7 +17,7 @@ use Modules\Billing\Domain\BillingProfile;
  */
 final readonly class Balance
 {
-    public function __construct(private CloudBillClient $cloudBill, private Funding $funding) {}
+    public function __construct(private CloudBillClient $cloudBill, private Funding $funding, private TrialCredits $trials) {}
 
     /** @return array<string, mixed> */
     public function of(BillingProfile $profile): array
@@ -26,6 +26,9 @@ final readonly class Balance
         $credit = $this->cloudBill->get("billing-accounts/{$account}/credit")['data'] ?? [];
         $currency = (string) ($credit['currency'] ?? $profile->currency);
         $model = (string) ($credit['payment_model'] ?? $profile->payment_model);
+        // A trial's credit left (CloudBill ADR-0060): charges use it first, so it counts toward what can be spent.
+        $trial = $this->trials->left($profile);
+        $trial = $trial !== null && bccomp($trial['amount'], '0', 2) > 0 ? $trial : null;
 
         if ($model === 'postpaid') {
             $limit = self::amount($credit['credit_limit']['amount'] ?? null);
@@ -36,21 +39,22 @@ final readonly class Balance
                 default => 'ok',
             };
 
-            return ['object' => 'billing_balance', 'payment_model' => 'postpaid', 'currency' => $currency, 'level' => $level, 'wallet' => null,
+            return ['object' => 'billing_balance', 'payment_model' => 'postpaid', 'currency' => $currency, 'level' => $level, 'wallet' => null, 'trial' => $trial,
                 'credit' => ['limit' => $credit['credit_limit'] ?? null, 'used' => $credit['exposure']['total'] ?? null, 'available' => $credit['available_credit'] ?? null, 'over_limit' => ($credit['over_limit'] ?? false) === true]];
         }
 
         $wallet = $this->cloudBill->get("billing-accounts/{$account}/wallet")['data'] ?? [];
-        $available = self::amount($credit['wallet']['available']['amount'] ?? null) ?? '0.00';
+        $available = bcadd(self::amount($credit['wallet']['available']['amount'] ?? null) ?? '0.00', $trial['amount'] ?? '0', 2);
         $minimum = $this->funding->readyMinimum($currency);
         $threshold = self::amount($wallet['low_balance_threshold']['amount'] ?? null) ?? ($minimum === null ? null : bcmul($minimum, '2', 2));
         $level = match (true) {
-            bccomp($available, $minimum ?? '0', 4) <= 0 => 'critical',
+            // Trial credit left keeps the account ready, whatever the minimum (CloudBill ADR-0060).
+            $trial === null && bccomp($available, $minimum ?? '0', 4) <= 0 => 'critical',
             $threshold !== null && bccomp($available, $threshold, 4) < 0 => 'low',
             default => 'ok',
         };
 
-        return ['object' => 'billing_balance', 'payment_model' => 'prepaid', 'currency' => $currency, 'level' => $level, 'credit' => null,
+        return ['object' => 'billing_balance', 'payment_model' => 'prepaid', 'currency' => $currency, 'level' => $level, 'credit' => null, 'trial' => $trial,
             'wallet' => ['available' => $credit['wallet']['available'] ?? null, 'cash' => $credit['wallet']['cash'] ?? null, 'reserved' => $credit['wallet']['reserved'] ?? null,
                 'minimum_balance' => $minimum === null ? null : ['amount' => $minimum, 'currency' => $currency],
                 'low_balance_threshold' => $threshold !== null ? ['amount' => bcadd($threshold, '0', 2), 'currency' => $currency] : null,
