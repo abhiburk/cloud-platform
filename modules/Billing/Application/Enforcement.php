@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Contracts\MachinePower;
+use Modules\Billing\Contracts\ResourceTeardown;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\EnforcementDirective;
 use Throwable;
@@ -20,7 +21,8 @@ use Throwable;
  * - suspend: as restricted, and every machine is stopped; it completes once none runs. Disks, addresses and data stay.
  * - resume: the machines the suspension stopped are started again.
  * - terminate (only ever sent after a staff approval in CloudBill): stopped like a suspension, then it waits for staff.
- *   The portal never deletes anything on its own.
+ *   The portal never deletes anything on its own: staff either delete everything (`tearDown`, completed once nothing is
+ *   left) or keep the organization (`keep`, reported rejected). A termination CloudBill cancels meanwhile is let go too.
  *
  * Requests come by webhook and, as a catch-up, from CloudBill's list every minute (`sync`). Each is acted on once: a
  * request is claimed by a conditional update, so a webhook and the catch-up never both act. A request CloudBill
@@ -33,7 +35,7 @@ final readonly class Enforcement
     /** How long stopping or starting machines may take before the request is reported as failed (CloudBill retries). */
     private const int SETTLE_HOURS = 2;
 
-    public function __construct(private CloudBillClient $cloudBill, private MachinePower $power) {}
+    public function __construct(private CloudBillClient $cloudBill, private MachinePower $power, private ResourceTeardown $teardown) {}
 
     /** @param  array<string, mixed>  $directive  CloudBill's enforcement_action */
     public function receive(array $directive): void
@@ -70,12 +72,68 @@ final readonly class Enforcement
         foreach (EnforcementDirective::query()->where('status', 'acting')->where('updated_at', '<', now()->subMinutes(15))->get() as $row) {
             $this->report($row, 'failed', 'The portal stopped while carrying this out.');
         }
-        foreach (EnforcementDirective::query()->where('status', 'in_progress')->get() as $row) {
+        // A termination waiting for staff that CloudBill cancelled or superseded meanwhile: let go.
+        foreach (EnforcementDirective::query()->where('status', 'awaiting_staff')->get() as $row) {
+            try {
+                $status = $this->cloudBill->get("enforcement-actions/{$row->id}")['data']['status'] ?? null;
+                if (in_array($status, ['cancelled', 'superseded'], true)) {
+                    $row->forceFill(['status' => 'cancelled', 'message' => "CloudBill {$status} it."])->save();
+                    $this->release($row);
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        foreach (EnforcementDirective::query()->whereIn('status', ['in_progress', 'deleting'])->get() as $row) {
             try {
                 $this->settle($row);
             } catch (Throwable $exception) {
                 report($exception);
             }
+        }
+    }
+
+    /** Staff: carry out a termination waiting for them. Deletes every resource; completed once nothing is left. */
+    public function tearDown(EnforcementDirective $row, string $staffName): void
+    {
+        if (EnforcementDirective::query()->whereKey($row->id)->where('status', 'awaiting_staff')->update(['status' => 'deleting', 'updated_at' => now()]) !== 1) {
+            return;
+        }
+        $row->refresh()->forceFill(['message' => "{$staffName} started deleting everything."])->save();
+        $this->acknowledge($row, 'in_progress', "Staff ({$staffName}) are deleting every resource.");
+        $this->settle($row);
+    }
+
+    /** Staff: decline a termination waiting for them. Reported rejected; what it imposed is lifted. */
+    public function keep(EnforcementDirective $row, string $staffName, string $note): void
+    {
+        if (EnforcementDirective::query()->whereKey($row->id)->where('status', 'awaiting_staff')->update(['status' => 'acting', 'updated_at' => now()]) !== 1) {
+            return;
+        }
+        $this->report($row->refresh(), 'rejected', Str::limit("Staff ({$staffName}) kept the organization: {$note}", 1000, ''));
+        $this->release($row);
+    }
+
+    /**
+     * A termination let go: no longer being closed, and no longer suspended unless a suspension of CloudBill's own is in
+     * effect (the latest of its suspend and resume carried out is a suspend); then the stopped machines start again.
+     */
+    private function release(EnforcementDirective $row): void
+    {
+        $profile = BillingProfile::query()->where('organization_id', $row->organization_id)->first();
+        if ($profile === null) {
+            return;
+        }
+        $suspended = EnforcementDirective::query()->where('organization_id', $row->organization_id)->whereIn('action', ['suspend', 'resume'])
+            ->where('status', 'completed')->latest('completed_at')->value('action') === 'suspend';
+        $profile->forceFill(['terminate_requested_at' => null, 'suspended_at' => $suspended ? $profile->suspended_at : null]);
+        if ($profile->restricted_at === null && $profile->suspended_at === null) {
+            $profile->enforcement_reason = null;
+        }
+        $profile->save();
+        AccountStatus::forget((string) $profile->cloudbill_billing_account_id);
+        if (! $suspended) {
+            $this->power->restartStopped((string) $row->organization_id);
         }
     }
 
@@ -113,6 +171,13 @@ final readonly class Enforcement
     private function settle(EnforcementDirective $row): void
     {
         $organization = (string) $row->organization_id;
+        if ($row->status === 'deleting') {     // staff are carrying out a termination: no time limit, they watch it
+            if ($this->teardown->tearDown($organization)) {
+                $this->report($row, 'completed', 'Every resource is deleted.');
+            }
+
+            return;
+        }
         $done = match ($row->action) {
             'suspend', 'terminate' => $this->power->stopAll($organization),
             'resume' => $this->power->restartStopped($organization),

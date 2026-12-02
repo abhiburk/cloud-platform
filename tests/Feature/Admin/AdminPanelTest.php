@@ -13,10 +13,12 @@ use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\CloudBillEvent;
+use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Billing\Notifications\IdentityCheckReviewed;
 use Modules\Catalog\Application\CatalogSync;
@@ -155,4 +157,29 @@ it('lets staff set a region\'s country (stored upper case) and shows the image l
         ->callTableAction('edit', $region, ['name' => $region->name, 'country_code' => 'IND'])->assertHasTableActionErrors(['country_code']);
 
     $this->get('/admin/catalog/images')->assertOk();
+});
+
+it('shows an organization\'s enforcement and lets staff carry out or decline a termination', function (): void {
+    config(['cloudbill.key' => 'cbk_test_key']);
+    app()->forgetInstance(CloudBillClient::class);
+    Http::fake(['*/acknowledge' => Http::response(['data' => []]), '*' => Http::response(['data' => []])]);
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops5@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $org = app(OrganizationService::class)->create(User::factory()->create()->fresh(), 'Globex');
+    BillingProfile::for($org)->forceFill(['cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1', 'suspended_at' => now(), 'terminate_requested_at' => now(),
+        'enforcement_reason' => 'invoice_overdue'])->save();
+    EnforcementDirective::query()->create(['id' => $id = (string) Str::uuid(), 'organization_id' => $org->id, 'action' => 'terminate',
+        'reason' => 'invoice_overdue', 'status' => 'awaiting_staff', 'message' => 'Every machine is stopped; deleting waits for staff.', 'received_at' => now()]);
+    $this->actingAs($staff, 'staff');
+
+    Livewire::test(ListOrganizations::class)->filterTable('termination_waiting')->assertCanSeeTableRecords([$org]);
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])
+        ->assertSee('Termination requested')->assertSee('invoice_overdue')->assertSee('deleting waits for staff')
+        ->assertActionVisible('terminate')->assertActionVisible('keepOrganization')
+        ->callAction('terminate', data: ['confirm' => 'Globe'])->assertHasActionErrors(['confirm']);
+    expect(EnforcementDirective::query()->findOrFail($id)->status)->toBe('awaiting_staff');   // a wrong name deletes nothing
+
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])->callAction('keepOrganization', data: ['note' => 'Paid today.'])->assertHasNoActionErrors();
+    expect(EnforcementDirective::query()->findOrFail($id)->status)->toBe('rejected')
+        ->and(BillingProfile::for($org)->terminate_requested_at)->toBeNull();
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])->assertActionHidden('terminate');
 });

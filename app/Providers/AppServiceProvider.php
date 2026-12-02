@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Models\Passkey;
 use App\Models\PersonalAccessToken;
+use App\Support\OrganizationTeardown;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
@@ -20,10 +21,15 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passkeys\Passkeys;
 use Laravel\Sanctum\Sanctum;
+use Modules\Billing\Contracts\ResourceTeardown;
 
 class AppServiceProvider extends ServiceProvider
 {
-    public function register(): void {}
+    public function register(): void
+    {
+        // Staff terminations delete across Compute, Storage and Network, so the app layer composes them for Billing.
+        $this->app->bind(ResourceTeardown::class, OrganizationTeardown::class);
+    }
 
     public function boot(): void
     {

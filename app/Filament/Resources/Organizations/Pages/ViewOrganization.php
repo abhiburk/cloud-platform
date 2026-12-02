@@ -12,10 +12,12 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
+use Modules\Billing\Application\Enforcement;
 use Modules\Billing\Application\OrganizationClosure;
 use Modules\Billing\Application\Readiness;
 use Modules\Billing\Application\Verification;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Compute\Domain\ComputeLimit;
 use Modules\Organizations\Domain\Organization;
@@ -58,6 +60,38 @@ class ViewOrganization extends ViewRecord
                         report($exception);
                         Notification::make()->danger()->title('CloudBill refused the refund')->body($exception->getMessage())->send();
                     }
+                }),
+            // A termination CloudBill sent (after a staff approval there): the portal stopped everything and waits for staff.
+            Action::make('terminate')->label('Delete everything (termination)')->icon(Heroicon::OutlinedTrash)->color('danger')
+                ->visible(fn (): bool => $this->waitingTermination() !== null)
+                ->modalHeading('Delete every resource of this organization')
+                ->modalDescription('CloudBill asked to terminate this account. Every machine, volume, snapshot and network is deleted, with its data; this cannot be undone. CloudBill is told once nothing is left.')
+                ->schema([TextInput::make('confirm')->label(fn (): string => 'Type the organization\'s name: '.$this->getRecord()->getAttribute('name'))->required()
+                    ->in(fn (): array => [(string) $this->getRecord()->getAttribute('name')])->validationMessages(['in' => 'Type the name exactly.'])])
+                ->action(function (Enforcement $enforcement): void {
+                    $directive = $this->waitingTermination();
+                    if ($directive === null) {
+                        return;
+                    }
+                    try {
+                        $enforcement->tearDown($directive, $this->staffName());
+                        Notification::make()->success()->title('Deleting everything')->body('It goes on every minute until nothing is left; CloudBill is then told.')->send();
+                    } catch (Throwable $exception) {
+                        report($exception);
+                        Notification::make()->danger()->title('Could not start')->body($exception->getMessage())->send();
+                    }
+                }),
+            Action::make('keepOrganization')->label('Keep the organization')->icon(Heroicon::OutlinedShieldCheck)
+                ->visible(fn (): bool => $this->waitingTermination() !== null)
+                ->modalDescription('Declines CloudBill\'s termination (CloudBill is told it was rejected). The machines it stopped start again, unless a suspension of CloudBill\'s own still holds.')
+                ->schema([Textarea::make('note')->label('Why (sent to CloudBill)')->required()->maxLength(500)])
+                ->action(function (array $data, Enforcement $enforcement): void {
+                    $directive = $this->waitingTermination();
+                    if ($directive !== null) {
+                        $enforcement->keep($directive, $this->staffName(), (string) $data['note']);
+                        Notification::make()->success()->title('Termination declined')->send();
+                    }
+                    $this->record = OrganizationResource::getEloquentQuery()->whereKey($this->getRecord()->getKey())->firstOrFail();
                 }),
             $this->reviewAction('approveIdentity', 'verified'),
             $this->reviewAction('rejectIdentity', 'rejected'),
@@ -108,6 +142,18 @@ class ViewOrganization extends ViewRecord
                 }
                 $this->record = OrganizationResource::getEloquentQuery()->whereKey($this->getRecord()->getKey())->firstOrFail();
             });
+    }
+
+    private function waitingTermination(): ?EnforcementDirective
+    {
+        return EnforcementDirective::query()->where('organization_id', $this->getRecord()->getKey())->where('action', 'terminate')->where('status', 'awaiting_staff')->first();
+    }
+
+    private function staffName(): string
+    {
+        $staff = auth('staff')->user();
+
+        return $staff instanceof Staff ? $staff->name : 'staff';
     }
 
     private function pendingCheck(): ?KycCheck

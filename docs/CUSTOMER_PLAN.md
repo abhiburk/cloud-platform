@@ -331,3 +331,11 @@ the portal carries the request out and reports back (`Modules\Billing\Applicatio
   also comes as `dunning.reminder_sent` and lands in the billing members' inbox only ("INV/… is due in 4 days",
   "… is overdue by 3 days"), linked to the invoice. Open invoices show "overdue by N days" (counted in the account's time
   zone, as CloudBill does) next to their Pay button.
+- **Staff view** (10d, portal admin → Organizations): an Enforcement column and filters (restricted or suspended;
+  termination waiting for staff), and on each organization its state, reason, since when, the machines a suspension
+  stopped and CloudBill's latest requests with how each went. A termination waiting for staff has two actions:
+  **Delete everything** (type the name; machines first, then snapshots and data volumes, then networks, through
+  `Billing\Contracts\ResourceTeardown` implemented in the app layer by `App\Support\OrganizationTeardown`; carried on
+  every minute until nothing is left, then reported completed) or **Keep the organization** (reported rejected with the
+  staff note; no longer closing, and unsuspended with its machines started again unless a suspension of CloudBill's own
+  still holds). A termination CloudBill cancels or supersedes meanwhile is let go the same way.

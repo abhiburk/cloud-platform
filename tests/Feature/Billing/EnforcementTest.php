@@ -11,6 +11,7 @@ use Illuminate\Testing\TestResponse;
 use Modules\Billing\Application\Enforcement;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Contracts\MachinePower;
+use Modules\Billing\Contracts\ResourceTeardown;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\EnforcementDirective;
 
@@ -23,6 +24,7 @@ beforeEach(function (): void {
     $this->open = [];           // CloudBill's open directives, for the catch-up
     $this->ackStatus = 200;
     $this->cases = [];
+    $this->remote = [];         // CloudBill's status of single directives, by id
     $this->cloudBillDown = false;
     Http::fake(function (Request $request) {
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
@@ -32,6 +34,9 @@ beforeEach(function (): void {
             return Http::response(['data' => ['id' => $m[1]]], $this->ackStatus);
         }
 
+        if (preg_match('#/enforcement-actions/([0-9a-f-]+)$#', $path, $m) === 1) {
+            return Http::response(['data' => ['id' => $m[1], 'status' => $this->remote[$m[1]] ?? 'in_progress']]);
+        }
         if (str_ends_with($path, '/enforcement/accounts/ba_1')) {
             return $this->cloudBillDown ? Http::response(['code' => 'unavailable'], 503) : Http::response(['data' => ['object' => 'enforcement_state', 'open_cases' => $this->cases]]);
         }
@@ -64,6 +69,20 @@ beforeEach(function (): void {
         }
     };
     app()->instance(MachinePower::class, $this->power);
+    $this->teardown = new class implements ResourceTeardown
+    {
+        public bool $done = false;
+
+        public int $calls = 0;
+
+        public function tearDown(string $organizationId): bool
+        {
+            $this->calls++;
+
+            return $this->done;
+        }
+    };
+    app()->instance(ResourceTeardown::class, $this->teardown);
     $this->owner = User::factory()->create()->fresh();
     $this->org = $this->actingAs($this->owner)->postJson('/api/v1/organizations', ['name' => 'Globex'])->json('data.id');
     BillingProfile::query()->create(['organization_id' => $this->org, 'setup_idempotency_key' => (string) Str::uuid(), 'currency' => 'INR', 'payment_model' => 'prepaid',
@@ -219,4 +238,47 @@ it('shows CloudBill\'s payment reminders in the inbox, linked to the invoice (Cl
         ['INV/26-27/00001 is overdue by 3 days', 'INR 4497.00 is still to pay. Pay it so your account is not restricted.', '/billing/invoices/inv-uuid-1'],
     ]);
     Mail::assertNothingSent();
+});
+
+it('carries out a termination only when staff delete everything, completed once nothing is left', function (): void {
+    $terminate = ($this->directive)('terminate');
+    app(Enforcement::class)->receive($terminate);
+    $row = EnforcementDirective::query()->findOrFail($terminate['id']);
+    expect($row->status)->toBe('awaiting_staff')->and($this->teardown->calls)->toBe(0);
+
+    app(Enforcement::class)->tearDown($row, 'Ops');
+    expect($row->refresh()->status)->toBe('deleting')->and(end($this->acks))->toBe([$terminate['id'], 'in_progress', 'Staff (Ops) are deleting every resource.']);
+    $this->travel(3)->hours();      // no time limit while staff delete
+    $this->artisan('platform:billing:enforcement')->assertSuccessful();
+    expect($row->refresh()->status)->toBe('deleting');
+    $this->teardown->done = true;
+    $this->artisan('platform:billing:enforcement')->assertSuccessful();
+    expect($row->refresh()->status)->toBe('completed')->and(end($this->acks))->toBe([$terminate['id'], 'completed', 'Every resource is deleted.']);
+
+    app(Enforcement::class)->tearDown($row, 'Ops');     // finished: nothing more
+    expect($this->teardown->calls)->toBe(3);
+});
+
+it('lets staff keep the organization: rejected, no longer closing, its machines start again', function (): void {
+    $terminate = ($this->directive)('terminate');
+    app(Enforcement::class)->receive($terminate);
+    app(Enforcement::class)->keep(EnforcementDirective::query()->findOrFail($terminate['id']), 'Ops', 'Paid by bank transfer today.');
+
+    expect(end($this->acks))->toBe([$terminate['id'], 'rejected', 'Staff (Ops) kept the organization: Paid by bank transfer today.'])
+        ->and(profile()->terminate_requested_at)->toBeNull()->and(profile()->suspended_at)->toBeNull()->and(profile()->enforcement_reason)->toBeNull()
+        ->and(end($this->power->calls))->toBe("start:{$this->org}");
+});
+
+it('keeps a suspension of CloudBill\'s own when a termination is let go, and lets go one CloudBill cancelled', function (): void {
+    app(Enforcement::class)->receive(($this->directive)('suspend'));
+    $terminate = ($this->directive)('terminate');
+    app(Enforcement::class)->receive($terminate);
+    $this->artisan('platform:billing:enforcement')->assertSuccessful();     // still waiting in CloudBill
+    expect(profile()->terminate_requested_at)->not->toBeNull();
+
+    $this->remote[$terminate['id']] = 'cancelled';
+    $this->artisan('platform:billing:enforcement')->assertSuccessful();
+    expect(EnforcementDirective::query()->findOrFail($terminate['id'])->status)->toBe('cancelled')
+        ->and(profile()->terminate_requested_at)->toBeNull()->and(profile()->suspended_at)->not->toBeNull()   // the suspension still holds
+        ->and($this->power->calls)->not->toContain("start:{$this->org}");
 });

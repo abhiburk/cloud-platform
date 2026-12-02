@@ -8,6 +8,7 @@ use App\Filament\Resources\Organizations\Pages\ListOrganizations;
 use App\Filament\Resources\Organizations\Pages\ViewOrganization;
 use App\Filament\Resources\Organizations\RelationManagers\MembersRelationManager;
 use BackedEnum;
+use Carbon\CarbonImmutable;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -22,6 +23,7 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
@@ -45,7 +47,7 @@ class OrganizationResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $columns = ['customer_type', 'payment_model', 'currency', 'country_code', 'cloudbill_customer_id', 'cloudbill_billing_account_id',
-            'ready_for_service', 'readiness_reason', 'readiness_changed_at'];
+            'ready_for_service', 'readiness_reason', 'readiness_changed_at', 'restricted_at', 'suspended_at', 'terminate_requested_at', 'enforcement_reason'];
 
         return parent::getEloquentQuery()->select('organizations.*')
             ->addSelect(collect($columns)->mapWithKeys(fn (string $c): array => [$c => BillingProfile::query()->select($c)->whereColumn('organization_id', 'organizations.id')->limit(1)])->all())
@@ -63,6 +65,8 @@ class OrganizationResource extends Resource
                     ->color(fn (string $state): string => match ($state) {
                         'Ready' => 'success', 'Not set up' => 'gray', 'Suspended' => 'danger', default => 'warning'
                     }),
+                TextColumn::make('enforcement')->label('Enforcement')->badge()->state(fn (Organization $record): ?string => self::enforcementState($record))
+                    ->color(fn (string $state): string => $state === 'Restricted' ? 'warning' : 'danger')->placeholder('—'),
                 TextColumn::make('payment_model')->label('Model')->formatStateUsing(fn (?string $state): string => self::model($state))->placeholder('—'),
                 TextColumn::make('country_code')->label('Country')->placeholder('—'),
                 TextColumn::make('created_at')->label('Created')->dateTime('j M Y')->sortable(),
@@ -74,6 +78,10 @@ class OrganizationResource extends Resource
                 Filter::make('identity_review')->label('Identity check waiting for review')
                     ->query(fn (Builder $q) => $q->whereIn('id', self::profiles()->where('readiness_reason', 'awaiting_verification'))
                         ->whereIn('id', KycCheck::query()->where('status', 'pending')->select('organization_id'))),
+                Filter::make('termination_waiting')->label('Termination waiting for staff')
+                    ->query(fn (Builder $q) => $q->whereIn('id', EnforcementDirective::query()->whereIn('status', ['awaiting_staff', 'deleting'])->select('organization_id'))),
+                Filter::make('enforced')->label('Restricted or suspended')
+                    ->query(fn (Builder $q) => $q->whereIn('id', self::profiles()->where(fn (Builder $p) => $p->whereNotNull('restricted_at')->orWhereNotNull('suspended_at')))),
                 SelectFilter::make('payment_model')->options(['prepaid' => 'Prepaid wallet', 'postpaid' => 'Pay later by invoice'])
                     ->query(fn (Builder $q, array $data) => filled($data['value']) ? $q->whereIn('id', self::profiles()->where('payment_model', $data['value'])) : $q),
             ])
@@ -116,6 +124,23 @@ class OrganizationResource extends Resource
                 TextEntry::make('cloudbill_billing_account_id')->label('CloudBill billing account')->fontFamily('mono')->copyable()->placeholder('—'),
                 IconEntry::make('ready_for_service')->label('Can create resources')->boolean(),
             ]),
+            // What CloudBill's enforcement asked of the portal and how it was carried out (CUSTOMER_PLAN "Enforcement").
+            Section::make('Enforcement (CloudBill)')->columnSpanFull()->columns(3)->schema([
+                TextEntry::make('enforcement')->label('State')->badge()->state(fn (Organization $record): string => self::enforcementState($record) ?? 'Not enforced')
+                    ->color(fn (string $state): string => match ($state) {
+                        'Not enforced' => 'success', 'Restricted' => 'warning', default => 'danger'
+                    }),
+                TextEntry::make('enforcement_reason')->label('Because')->fontFamily('mono')->placeholder('—'),
+                TextEntry::make('enforced_since')->label('Since')->placeholder('—')
+                    ->state(fn (Organization $record): ?string => collect([$record->getAttribute('restricted_at'), $record->getAttribute('suspended_at'), $record->getAttribute('terminate_requested_at')])
+                        ->filter()->map(fn ($at): string => CarbonImmutable::parse($at)->format('j M Y, H:i'))->first()),
+                TextEntry::make('stopped_machines')->label('Machines the suspension stopped')->placeholder('None')->columnSpanFull()
+                    ->state(fn (Organization $record): ?string => Machine::query()->where('organization_id', $record->id)->where('stopped_for_enforcement', true)->pluck('name')->join(', ') ?: null),
+                TextEntry::make('directives')->label('Requests from CloudBill (latest first)')->placeholder('None')->columnSpanFull()->listWithLineBreaks()
+                    ->state(fn (Organization $record): array => EnforcementDirective::query()->where('organization_id', $record->id)->latest('received_at')->limit(10)->get()
+                        ->map(fn (EnforcementDirective $d): string => $d->received_at->format('j M Y, H:i').' · '.str_replace('_', ' ', $d->action).' · '.str_replace('_', ' ', $d->status)
+                            .($d->message !== null ? " · {$d->message}" : ''))->all()),
+            ]),
         ]);
     }
 
@@ -126,6 +151,17 @@ class OrganizationResource extends Resource
             (bool) $record->getAttribute('ready_for_service') => 'Ready',
             $record->getAttribute('readiness_reason') === 'suspended' => 'Suspended',
             default => 'In progress',
+        };
+    }
+
+    /** The strongest of what CloudBill's enforcement imposed, or null. */
+    public static function enforcementState(Organization $record): ?string
+    {
+        return match (true) {
+            $record->getAttribute('terminate_requested_at') !== null => 'Termination requested',
+            $record->getAttribute('suspended_at') !== null => 'Suspended',
+            $record->getAttribute('restricted_at') !== null => 'Restricted',
+            default => null,
         };
     }
 

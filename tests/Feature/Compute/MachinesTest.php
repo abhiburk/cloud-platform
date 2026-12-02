@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Support\OrganizationTeardown;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -22,6 +23,7 @@ use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
+use Modules\Network\Domain\Network;
 use Modules\Organizations\Domain\Member;
 use Modules\Storage\Domain\Volume;
 
@@ -1069,4 +1071,29 @@ it('a suspension stops running machines and a resume starts exactly those again'
     expect(Machine::query()->findOrFail($web)->status)->toBe(MachineStatus::Starting)->and(Machine::query()->findOrFail($web)->stopped_for_enforcement)->toBeFalse()
         ->and(Machine::query()->findOrFail($idle)->status)->toBe(MachineStatus::Stopped)    // the one stopped by its owner stays stopped
         ->and(array_slice($acks(), 3))->toBe(['accepted', 'completed']);
+});
+
+it('a staff termination deletes machines, then volumes, snapshots and networks, until nothing is left', function (): void {
+    $machine = runningMachine();
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $this->postJson("{$this->base}/volumes", ['name' => 'data-01', 'region_id' => $mumbai, 'size_gb' => 100, 'virtual_machine_id' => $machine])->assertCreated();
+    $this->travel(20)->seconds();
+    foreach (['platform:volumes:sync', 'platform:volumes:sync'] as $command) {
+        $this->travel(9)->seconds();
+        $this->artisan($command)->assertSuccessful();
+    }
+    $teardown = app(OrganizationTeardown::class);
+
+    $rounds = 0;
+    while (! $teardown->tearDown($this->org) && ++$rounds < 10) {
+        $this->travel(9)->seconds();
+        foreach (['platform:machines:sync', 'platform:volumes:sync', 'platform:networks:sync'] as $command) {
+            $this->artisan($command)->assertSuccessful();
+        }
+    }
+
+    expect($rounds)->toBeLessThan(10)
+        ->and(Machine::query()->where('organization_id', $this->org)->pluck('status')->map->value->unique()->all())->toBe(['destroyed'])
+        ->and(Volume::query()->where('organization_id', $this->org)->pluck('status')->map->value->unique()->all())->toBe(['deleted'])
+        ->and(Network::query()->where('organization_id', $this->org)->pluck('status')->map->value->unique()->all())->toBe(['deleted']);
 });
