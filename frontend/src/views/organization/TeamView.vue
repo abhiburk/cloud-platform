@@ -137,20 +137,20 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
             </SectionHeader>
           </div>
           <div class="hidden overflow-x-auto sm:block">
-            <table class="w-full border-collapse text-sm">
+            <table class="list-table">
               <thead>
-                <tr class="bg-muted text-left text-[13px] text-muted-foreground">
-                  <th class="px-5 py-2.5 font-medium">Member</th>
-                  <th class="px-2.5 py-2.5 font-medium">Role</th>
-                  <th class="px-2.5 py-2.5 font-medium">Two-step sign-in</th>
-                  <th class="px-2.5 py-2.5 font-medium">Joined</th>
-                  <th class="px-5 py-2.5"><span class="sr-only">Actions</span></th>
+                <tr>
+                  <th>Member</th>
+                  <th>Role</th>
+                  <th>Two-step sign-in</th>
+                  <th>Joined</th>
+                  <th><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-if="membersLoading"><td colspan="5" class="px-5 py-4"><Skeleton class="h-9 w-full" /></td></tr>
+                <tr v-if="membersLoading"><td colspan="5"><Skeleton class="h-9 w-full" /></td></tr>
                 <tr v-for="m in members ?? []" :key="m.id" class="border-t">
-                  <td class="px-5 py-3">
+                  <td>
                     <div class="flex items-center gap-3">
                       <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-[13px] font-bold text-secondary-foreground">{{ initials(m.user.name) }}</span>
                       <span class="min-w-0 flex-1">
@@ -160,7 +160,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                       </span>
                     </div>
                   </td>
-                  <td class="px-2.5 py-3">
+                  <td>
                     <Select v-if="canManage && m.role !== 'owner' && !isMe(m)" :model-value="m.role" @update:model-value="(r) => changeRole(m, r as Role)">
                       <SelectTrigger class="h-8 w-32" :aria-label="`Role of ${m.user.name}`"><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -171,9 +171,9 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                       <Crown v-if="m.role === 'owner'" class="size-3" aria-hidden="true" />{{ roles[m.role].label }}
                     </span>
                   </td>
-                  <td class="px-2.5 py-3 text-[13px] font-semibold" :class="m.two_factor_enabled ? 'text-success-foreground' : 'text-warning-foreground'">{{ m.two_factor_enabled ? 'On' : 'Off' }}</td>
-                  <td class="px-2.5 py-3 text-[13px] text-muted-foreground">{{ date(m.joined_at) }}</td>
-                  <td class="px-5 py-3 text-right">
+                  <td class="text-[13px] font-semibold" :class="m.two_factor_enabled ? 'text-success-foreground' : 'text-warning-foreground'">{{ m.two_factor_enabled ? 'On' : 'Off' }}</td>
+                  <td class="text-[13px] text-muted-foreground">{{ date(m.joined_at) }}</td>
+                  <td class="text-right">
                     <DropdownMenu v-if="(isMe(m) && m.role !== 'owner') || (!isMe(m) && m.role !== 'owner' && (canManage || isOwner))">
                       <DropdownMenuTrigger as-child>
                         <Button variant="ghost" size="icon" :aria-label="`Actions for ${m.user.name}`"><MoreHorizontal /></Button>

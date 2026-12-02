@@ -18,6 +18,17 @@ const format = (iso: string | Date, options: Intl.DateTimeFormatOptions, timeZon
   new Intl.DateTimeFormat(undefined, { timeZone, ...options }).format(typeof iso === 'string' ? new Date(iso) : iso)
 
 /** "just now", "5 min ago", "3 h ago", "yesterday", then the date */
+/** How long ago, at any age: "3 days ago", "3 months ago", "1 year ago" (lists' "Created" column). */
+export function sinceText(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const seconds = (Date.now() - new Date(iso).getTime()) / 1000
+  if (seconds < 60) return 'just now'
+  // The largest unit the age reaches: 3 months, not 13 weeks.
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31557600], ['month', 2629800], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]]
+  const [unit, size] = units.find(([, s]) => seconds >= s)!
+  return new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-Math.floor(seconds / size), unit)
+}
+
 export function agoText(iso: string): string {
   const seconds = (Date.now() - new Date(iso).getTime()) / 1000
   const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' })

@@ -116,13 +116,13 @@ function csv(): void {
       <section class="rounded-[22px] border bg-card">
         <div class="px-6 pt-6 pb-3"><SectionHeader title="By month" hint="Every figure in the chart, before tax." /></div>
         <div class="overflow-x-auto">
-          <table class="w-full min-w-[640px] text-sm">
-            <thead class="border-y bg-muted/50 text-[13px] text-muted-foreground"><tr><th class="px-6 py-3 text-left font-medium">Month</th><th v-for="k in kinds" :key="k.key" class="px-3 py-3 text-right font-medium">{{ k.label }}</th><th class="px-6 py-3 text-right font-medium">Total</th></tr></thead>
-            <tbody class="divide-y">
+          <table class="list-table min-w-[640px]">
+            <thead><tr><th class="text-left">Month</th><th v-for="k in kinds" :key="k.key" class="text-right">{{ k.label }}</th><th class="text-right">Total</th></tr></thead>
+            <tbody>
               <tr v-for="m in [...data.months].reverse()" :key="m.month" class="cursor-pointer hover:bg-muted/40" @click="selected = m.month">
-                <td class="px-6 py-2.5">{{ monthLabel(m.month, true) }}<span v-if="m.estimate" class="text-muted-foreground"> · so far</span></td>
-                <td v-for="k in kinds" :key="k.key" class="px-3 py-2.5 text-right font-mono">{{ money(m.kinds[k.key]) }}</td>
-                <td class="px-6 py-2.5 text-right font-mono font-semibold">{{ money(m.total) }}</td>
+                <td>{{ monthLabel(m.month, true) }}<span v-if="m.estimate" class="text-muted-foreground"> · so far</span></td>
+                <td v-for="k in kinds" :key="k.key" class="text-right font-mono">{{ money(m.kinds[k.key]) }}</td>
+                <td class="text-right font-mono font-semibold">{{ money(m.total) }}</td>
               </tr>
             </tbody>
           </table>

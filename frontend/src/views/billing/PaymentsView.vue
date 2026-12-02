@@ -104,14 +104,14 @@ function csv(): void {
       <section v-else-if="!payments.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ query || filter !== 'all' ? 'Nothing matches.' : 'No payments yet.' }}</section>
       <section v-else class="overflow-hidden rounded-[22px] border bg-card">
         <!-- Desktop: a table; phones: each payment as a block. -->
-        <table class="hidden w-full text-sm md:table">
-          <thead class="border-b bg-muted/50 text-left text-[13px] text-muted-foreground">
-            <tr><th class="px-5 py-3 font-medium">When</th><th class="px-3 py-3 font-medium">For</th><th class="px-3 py-3 font-medium">Method</th><th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 text-right font-medium">Amount</th><th class="px-5 py-3"><span class="sr-only">Actions</span></th></tr>
+        <table class="list-table hidden md:table">
+          <thead>
+            <tr><th>When</th><th>For</th><th>Method</th><th>Status</th><th class="text-right">Amount</th><th><span class="sr-only">Actions</span></th></tr>
           </thead>
-          <tbody class="divide-y">
+          <tbody>
             <tr v-for="p in payments" :key="p.id">
-              <td class="px-5 py-3 whitespace-nowrap">{{ dateTimeText(when(p)) }}<p v-if="p.reference" class="font-mono text-[12px] text-muted-foreground">{{ p.reference }}</p></td>
-              <td class="px-3 py-3">
+              <td class="whitespace-nowrap">{{ dateTimeText(when(p)) }}<p v-if="p.reference" class="font-mono text-[12px] text-muted-foreground">{{ p.reference }}</p></td>
+              <td>
                 <template v-for="(a, n) in p.applied_to" :key="n">
                   <p v-if="a.kind === 'invoice' && a.invoice_id"><RouterLink :to="{ name: 'invoices.show', params: { invoice: a.invoice_id } }" class="font-mono text-primary hover:underline">{{ a.invoice_number ?? 'Invoice' }}</RouterLink>
                     <span v-if="p.applied_to.length > 1" class="ml-1 font-mono text-[12px] text-muted-foreground">{{ money(a.amount) }}</span></p>
@@ -121,10 +121,10 @@ function csv(): void {
                 <p v-if="!p.applied_to.length" class="text-muted-foreground">{{ topUp(p) ? 'Wallet top-up' : '—' }}</p>
                 <p v-if="p.failure" class="text-[12px] text-destructive">{{ p.failure }}</p>
               </td>
-              <td class="px-3 py-3">{{ methodText[p.method ?? ''] ?? p.method ?? '—' }}</td>
-              <td class="px-3 py-3"><StatusBadge :status="p.status" /></td>
-              <td class="px-3 py-3 text-right font-mono font-semibold">{{ money(p.amount) }}<p v-if="Number(p.refunded.amount) > 0" class="text-[12px] font-normal text-muted-foreground">{{ money(p.refunded) }} refunded</p></td>
-              <td class="px-5 py-3 text-right whitespace-nowrap">
+              <td>{{ methodText[p.method ?? ''] ?? p.method ?? '—' }}</td>
+              <td><StatusBadge :status="p.status" /></td>
+              <td class="text-right font-mono font-semibold">{{ money(p.amount) }}<p v-if="Number(p.refunded.amount) > 0" class="text-[12px] font-normal text-muted-foreground">{{ money(p.refunded) }} refunded</p></td>
+              <td class="text-right whitespace-nowrap">
                 <RouterLink v-if="(failed(p) || p.status === 'requires_action') && topUp(p) && auth.can('billing.manage')" :to="{ name: 'add-funds' }" class="text-[13px] font-semibold text-primary hover:underline">Try again</RouterLink>
                 <RouterLink v-else-if="failed(p) && invoiceOf(p)" :to="{ name: 'invoices.show', params: { invoice: invoiceOf(p)! } }" class="text-[13px] font-semibold text-primary hover:underline">Pay now</RouterLink>
                 <RouterLink v-else-if="invoiceOf(p)" :to="{ name: 'invoices.show', params: { invoice: invoiceOf(p)! } }" class="text-[13px] font-semibold text-primary hover:underline">Invoice</RouterLink>

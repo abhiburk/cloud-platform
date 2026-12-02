@@ -8,7 +8,6 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import FilterTabs from '@/components/compute/FilterTabs.vue'
-import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SearchBox from '@/components/compute/SearchBox.vue'
 import ViewToggle from '@/components/compute/ViewToggle.vue'
@@ -19,7 +18,8 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { matches } from '@/lib/search'
-import { cycleLabel, storageApi, type Volume } from '@/lib/compute'
+import { cycleLabel, storageApi, unitShort, type Volume } from '@/lib/compute'
+import { dateText, dateTimeText, sinceText } from '@/lib/dates'
 import { formatMoney } from '@/lib/onboarding'
 import { useViewMode } from '@/lib/viewMode'
 import { useAuth } from '@/stores/auth'
@@ -80,48 +80,45 @@ const tabs = computed(() => [
         <ViewToggle v-model="view" class="shrink-0" />
       </div>
       <p v-if="!shown.length" class="text-muted-foreground">{{ search ? 'Nothing matches your search.' : 'No volumes with this status.' }}</p>
+      <!-- Listing design "Card B": name, kind and region, status; the size large with where it is attached; created and price. -->
       <div v-else-if="view === 'cards'" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <article v-for="v in shown" :key="v.id" class="relative flex min-w-0 flex-col gap-4 rounded-[22px] border bg-card p-5" :class="gone(v) ? 'opacity-70' : ''">
-          <div class="flex items-start gap-3">
-            <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><HardDrive class="size-5" aria-hidden="true" /></span>
+        <article v-for="v in shown" :key="v.id" class="relative flex min-h-[212px] min-w-0 flex-col gap-3.5 rounded-[22px] border bg-card p-6" :class="gone(v) ? 'opacity-70' : ''">
+          <div class="flex items-center gap-3">
+            <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><HardDrive class="size-5" aria-hidden="true" /></span>
             <div class="min-w-0 flex-1">
-              <p class="truncate font-mono text-[15px] font-semibold">{{ v.name }}</p>
-              <p class="truncate text-[13px] text-muted-foreground">{{ v.kind === 'boot' ? 'Boot disk' : 'SSD block storage' }} · <CountryFlag :code="v.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ v.region.name }}<template v-if="!projectId"> · {{ v.project.name }}</template></p>
+              <p class="truncate font-mono text-base font-semibold">{{ v.name }}</p>
+              <p class="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground"><span class="truncate">{{ v.kind === 'boot' ? 'Boot disk' : 'SSD block storage' }} ·</span><CountryFlag :code="v.region.country_code" size="sm" /><span class="truncate">{{ v.region.name }}</span></p>
             </div>
             <StatusBadge :status="v.status" :busy="v.busy" />
-            <VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" />
           </div>
-          <p class="text-sm">
-            <template v-if="v.virtual_machine">Attached to <RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="font-mono font-semibold text-primary hover:underline">{{ v.virtual_machine.name }}</RouterLink></template>
-            <span v-else class="text-muted-foreground">{{ v.status === 'deleted' ? 'Deleted' : v.status === 'failed' ? 'Not created' : 'Not attached' }}</span>
-          </p>
-          <div class="grid grid-cols-3 gap-2 rounded-2xl bg-muted p-3 text-center">
-            <div><p class="text-[11px] text-muted-foreground uppercase">Size</p><p class="font-mono font-semibold">{{ v.size_gb }} GB</p></div>
-            <div><p class="text-[11px] text-muted-foreground uppercase">Region</p><p class="truncate font-mono font-semibold">{{ v.region.code }}</p></div>
-            <div><p class="text-[11px] text-muted-foreground uppercase">Device</p><p class="font-mono font-semibold">{{ v.device ?? '—' }}</p></div>
+          <div>
+            <p class="font-mono text-xl font-semibold tracking-tight">{{ v.size_gb }} GB</p>
+            <p class="mt-1 truncate text-[12.5px] text-muted-foreground">
+              <template v-if="v.virtual_machine">Attached to <RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="relative z-10 font-mono font-semibold text-primary hover:underline">{{ v.virtual_machine.name }}</RouterLink><template v-if="v.device"> · {{ v.device }}</template></template>
+              <template v-else>{{ v.status === 'deleted' ? 'Deleted' : v.status === 'failed' ? 'Not created' : 'Not attached' }}</template>
+            </p>
           </div>
-          <p v-if="v.price" class="text-sm text-muted-foreground">
-            <span class="font-mono font-semibold text-foreground">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span>/{{ v.price.unit }} · {{ cycleLabel[v.billing_cycle] }}
-            <br><SpendSoFar kind="volume" :id="v.id" compact />
-          </p>
-          <p v-if="v.failure_message" class="text-sm text-destructive">{{ v.failure_message }}</p>
+          <p v-if="v.failure_message" class="text-[13px] text-destructive">{{ v.failure_message }}</p>
+          <div class="mt-auto flex items-center justify-between gap-3 text-[13px] text-muted-foreground">
+            <span class="min-w-0 flex-1 truncate" :title="dateTimeText(v.created_at)">Created {{ dateText(v.created_at) }} · {{ sinceText(v.created_at) }}</span>
+            <span v-if="v.price" class="shrink-0"><span class="font-mono font-semibold text-foreground">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span>/{{ unitShort[v.price.unit] ?? v.price.unit }}</span>
+            <VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" class="-mr-2" />
+          </div>
         </article>
       </div>
+      <!-- Listing design "Table 2". -->
       <section v-else class="overflow-x-auto rounded-[22px] border bg-card">
-        <table class="w-full min-w-[760px] text-sm">
-          <thead class="border-b bg-muted/50 text-left text-[13px] text-muted-foreground">
-            <tr><th class="px-5 py-3 font-medium">Volume</th><th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium">Size</th><th class="px-3 py-3 font-medium">Attached to</th><th class="px-3 py-3 font-medium">Billing</th><th class="px-5 py-3" /></tr>
-          </thead>
-          <tbody class="divide-y">
+        <table class="list-table min-w-[900px]">
+          <thead><tr><th>Volume</th><th>Status</th><th>Size</th><th>Attached to</th><th>Created</th><th class="text-right">Cost</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody>
             <tr v-for="v in shown" :key="v.id" :class="gone(v) ? 'opacity-60' : ''">
-              <td class="px-5 py-3"><span class="font-mono font-semibold">{{ v.name }}</span><p class="text-[13px] text-muted-foreground">{{ v.kind === 'boot' ? 'Boot disk' : 'SSD block storage' }} · <CountryFlag :code="v.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ v.region.name }}<template v-if="!projectId"> · {{ v.project.name }}</template></p></td>
-              <td class="px-3 py-3"><StatusBadge :status="v.status" :busy="v.busy" /></td>
-              <td class="px-3 py-3 font-mono">{{ v.size_gb }} GB</td>
-              <td class="px-3 py-3"><RouterLink v-if="v.virtual_machine" :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="font-mono hover:underline">{{ v.virtual_machine.name }}</RouterLink><span v-else class="text-muted-foreground">—</span>
-                <span v-if="v.device" class="ml-1 font-mono text-[12px] text-muted-foreground">{{ v.device }}</span></td>
-              <td class="px-3 py-3"><template v-if="v.price"><span class="font-mono">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}/{{ v.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ cycleLabel[v.billing_cycle] }}</span></template>
-                <p><SpendSoFar kind="volume" :id="v.id" compact /></p></td>
-              <td class="px-5 py-3 text-right"><VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" /></td>
+              <td><span class="font-mono font-semibold">{{ v.name }}</span><span class="sub">{{ v.kind === 'boot' ? 'Boot disk' : 'SSD block storage' }} · {{ v.region.name }}</span></td>
+              <td><StatusBadge :status="v.status" :busy="v.busy" /></td>
+              <td class="font-mono whitespace-nowrap">{{ v.size_gb }} GB<span v-if="v.device" class="sub font-mono">{{ v.device }}</span></td>
+              <td><RouterLink v-if="v.virtual_machine" :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="font-mono hover:underline">{{ v.virtual_machine.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
+              <td class="whitespace-nowrap" :title="dateTimeText(v.created_at)">{{ dateText(v.created_at) }}<span class="sub">{{ sinceText(v.created_at) }}</span></td>
+              <td class="text-right whitespace-nowrap"><template v-if="v.price"><span class="font-mono font-semibold">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span><span class="sub">per {{ v.price.unit }} · {{ v.paid_monthly ? 'yearly, paid monthly' : cycleLabel[v.billing_cycle].toLowerCase() }}</span></template><span v-else class="text-muted-foreground">—</span></td>
+              <td class="w-12 text-right"><VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" /></td>
             </tr>
           </tbody>
         </table>

@@ -125,28 +125,28 @@ async function confirmed(): Promise<void> {
 
     <section v-else class="overflow-hidden rounded-[22px] border bg-card">
       <!-- Desktop: a table; phones: each snapshot as a block. -->
-      <table class="hidden w-full border-collapse text-sm md:table">
+      <table class="list-table hidden md:table">
         <thead>
-          <tr class="bg-muted text-left text-[13px] text-muted-foreground">
-            <th class="px-5 py-2.5 font-medium">Snapshot</th>
-            <th class="px-2.5 py-2.5 font-medium">{{ kind === 'machine' ? 'Machine' : 'Volume' }}</th>
-            <th class="px-2.5 py-2.5 text-right font-medium">Size</th>
-            <th class="px-2.5 py-2.5 font-medium">Taken</th>
-            <th class="px-2.5 py-2.5 font-medium">Status</th>
-            <th class="px-5 py-2.5"><span class="sr-only">Actions</span></th>
+          <tr>
+            <th>Snapshot</th>
+            <th>{{ kind === 'machine' ? 'Machine' : 'Volume' }}</th>
+            <th class="text-right">Size</th>
+            <th>Taken</th>
+            <th>Status</th>
+            <th><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="s in list" :key="s.id" class="border-t">
-            <td class="px-5 py-3"><span class="font-mono font-semibold">{{ s.name }}</span><span v-if="s.failure_message" class="block text-xs text-destructive">{{ s.failure_message }}</span></td>
-            <td class="px-2.5 py-3">
+            <td><span class="font-mono font-semibold">{{ s.name }}</span><span v-if="s.failure_message" class="block text-xs text-destructive">{{ s.failure_message }}</span></td>
+            <td>
               <RouterLink v-if="subjectLink(s)" :to="subjectLink(s)!" class="font-mono text-primary hover:underline">{{ s.of?.name }}</RouterLink>
               <span v-else class="text-muted-foreground">Deleted</span>
             </td>
-            <td class="px-2.5 py-3 text-right font-mono">{{ s.size_gb }} GB</td>
-            <td class="px-2.5 py-3 text-[13px] text-muted-foreground">{{ dateTimeShort(s.created_at) }}</td>
-            <td class="px-2.5 py-3"><StatusBadge :status="s.status" :busy="s.busy" /></td>
-            <td class="px-5 py-3 text-right whitespace-nowrap">
+            <td class="text-right font-mono">{{ s.size_gb }} GB</td>
+            <td class="text-[13px] text-muted-foreground">{{ dateTimeShort(s.created_at) }}</td>
+            <td><StatusBadge :status="s.status" :busy="s.busy" /></td>
+            <td class="text-right whitespace-nowrap">
               <template v-if="canManage">
                 <Button v-if="s.status === 'ready' && s.of" variant="outline" size="sm" class="bg-card shadow-none" @click="ask('revert', s)"><RotateCcw class="size-4" aria-hidden="true" />Revert</Button>
                 <Button v-if="s.status === 'ready' || s.status === 'failed'" variant="ghost" size="icon" class="ml-1 text-destructive hover:text-destructive" :aria-label="`Delete ${s.name}`" @click="ask('delete', s)"><Trash2 class="size-4" aria-hidden="true" /></Button>

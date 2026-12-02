@@ -150,3 +150,19 @@
     @apply bg-background text-foreground;
   }
 }
+
+/*
+ * Every list table in the portal (docs: listing design "Table 2"): a very light header in small regular text, roomy rows,
+ * the first and last column inset like the card around it. Use class="list-table" on the <table>; cells need no padding.
+ */
+@layer components {
+  .list-table { @apply w-full border-collapse text-sm; }
+  .list-table thead tr { @apply border-b bg-muted/40 text-left text-[13px] text-muted-foreground; }
+  .list-table th { @apply px-3 py-3.5 font-medium whitespace-nowrap; }
+  .list-table td { @apply px-3 py-4 align-middle; }
+  .list-table th:first-child, .list-table td:first-child { @apply pl-6; }
+  .list-table th:last-child, .list-table td:last-child { @apply pr-6; }
+  .list-table tbody tr { @apply border-t border-border/60; }
+  .list-table tbody tr:first-child { @apply border-t-0; }
+  .list-table .sub { @apply mt-0.5 block text-[12.5px] font-normal text-muted-foreground; }
+}

@@ -120,9 +120,9 @@ async function pay(): Promise<void> {
           <Button variant="outline" size="sm" @click="csv"><FileSpreadsheet class="size-4" aria-hidden="true" />CSV</Button>
         </div>
         <div class="overflow-x-auto">
-          <table class="w-full min-w-[720px] text-sm">
-            <thead class="border-y bg-muted/50 text-left text-[13px] text-muted-foreground">
-              <tr><th class="px-6 py-3 font-medium">Description</th><th class="px-3 py-3 text-right font-medium">Quantity</th><th class="px-3 py-3 text-right font-medium">Rate</th><th class="px-3 py-3 text-right font-medium">Amount</th><th class="px-3 py-3 text-right font-medium">Tax</th><th class="px-6 py-3 text-right font-medium">Total</th></tr>
+          <table class="list-table min-w-[720px]">
+            <thead>
+              <tr><th>Description</th><th class="text-right">Quantity</th><th class="text-right">Rate</th><th class="text-right">Amount</th><th class="text-right">Tax</th><th class="text-right">Total</th></tr>
             </thead>
             <tbody v-if="view === 'lines'" class="divide-y">
               <tr v-for="(l, n) in invoice.lines" :key="n"><InvoiceLineCells :line="l" :timezone="invoice.timezone" :money="m" /></tr>
@@ -130,7 +130,7 @@ async function pay(): Promise<void> {
             <tbody v-for="g in invoice.groups" v-else :key="g.key" class="border-b last:border-b-0">
               <!-- One resource: its name (opens it), project and total, then its lines (machine, IPv4, licence…). -->
               <tr class="bg-muted/30">
-                <td class="px-6 py-3" colspan="5">
+                <td  colspan="5">
                   <span class="flex flex-wrap items-center gap-2">
                     <component :is="kindIcon[g.kind]" class="size-4 text-primary" aria-hidden="true" />
                     <RouterLink v-if="g.project && g.kind === 'machine'" :to="{ name: 'virtual-machines.show', params: { virtualMachine: g.id } }" class="font-semibold hover:underline">{{ g.name }}</RouterLink>
@@ -140,7 +140,7 @@ async function pay(): Promise<void> {
                     <span v-if="g.project" class="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-secondary-foreground">{{ g.project.name }}</span>
                   </span>
                 </td>
-                <td class="px-6 py-3 text-right font-mono font-semibold">{{ m(g.total) }}</td>
+                <td class="text-right font-mono font-semibold">{{ m(g.total) }}</td>
               </tr>
               <tr v-for="n in g.lines" :key="n"><InvoiceLineCells :line="invoice.lines[n]!" :timezone="invoice.timezone" :money="m" indent /></tr>
             </tbody>

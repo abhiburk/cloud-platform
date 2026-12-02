@@ -42,16 +42,16 @@ const when = dateTimeText
       <section v-else-if="!rows.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">Nothing yet. Add funds to get started.</section>
       <section v-else class="rounded-[22px] border bg-card">
         <div class="overflow-x-auto">
-          <table class="w-full min-w-[680px] text-sm">
-            <thead class="border-b bg-muted/50 text-left text-[13px] text-muted-foreground">
-              <tr><th class="px-5 py-3 font-medium">When</th><th class="px-3 py-3 font-medium">What</th><th class="px-3 py-3 text-right font-medium">Amount</th><th class="px-5 py-3 text-right font-medium">Balance</th></tr>
+          <table class="list-table min-w-[680px]">
+            <thead>
+              <tr><th>When</th><th>What</th><th class="text-right">Amount</th><th class="text-right">Balance</th></tr>
             </thead>
-            <tbody class="divide-y">
+            <tbody>
               <tr v-for="t in rows" :key="t.id">
-                <td class="px-5 py-3 whitespace-nowrap">{{ when(t.occurred_at) }}</td>
-                <td class="px-3 py-3"><span class="font-medium">{{ walletTypeText[t.type] ?? t.type }}</span><p v-if="t.description && !['charge', 'charge_release'].includes(t.type)" class="text-[12px] text-muted-foreground">{{ t.description }}</p></td>
-                <td class="px-3 py-3 text-right font-mono" :class="t.amount.amount.startsWith('-') ? '' : 'text-success-foreground'">{{ t.amount.amount.startsWith('-') ? '−' + formatMoney(t.amount.amount.slice(1), t.amount.currency) : '+' + formatMoney(t.amount.amount, t.amount.currency) }}</td>
-                <td class="px-5 py-3 text-right font-mono">{{ formatMoney(t.balance_after.amount, t.balance_after.currency) }}</td>
+                <td class="whitespace-nowrap">{{ when(t.occurred_at) }}</td>
+                <td><span class="font-medium">{{ walletTypeText[t.type] ?? t.type }}</span><p v-if="t.description && !['charge', 'charge_release'].includes(t.type)" class="text-[12px] text-muted-foreground">{{ t.description }}</p></td>
+                <td class="text-right font-mono" :class="t.amount.amount.startsWith('-') ? '' : 'text-success-foreground'">{{ t.amount.amount.startsWith('-') ? '−' + formatMoney(t.amount.amount.slice(1), t.amount.currency) : '+' + formatMoney(t.amount.amount, t.amount.currency) }}</td>
+                <td class="text-right font-mono">{{ formatMoney(t.balance_after.amount, t.balance_after.currency) }}</td>
               </tr>
             </tbody>
           </table>

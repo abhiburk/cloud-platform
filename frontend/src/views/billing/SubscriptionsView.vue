@@ -128,20 +128,20 @@ async function setRenews(s: Subscription, renews: boolean): Promise<void> {
       <p v-if="!filtered.length" class="text-muted-foreground">{{ search ? 'Nothing matches your search.' : show === 'ended' ? 'Nothing has ended yet.' : 'Nothing here.' }}</p>
       <section v-else class="max-w-full min-w-0 overflow-hidden rounded-[22px] border bg-card">
         <div class="overflow-x-auto">
-          <table class="w-full min-w-[760px] border-collapse text-sm">
+          <table class="list-table min-w-[760px]">
             <thead>
-              <tr class="bg-muted/60 text-left text-[12.5px] text-muted-foreground">
-                <th class="px-5 py-2.5 font-medium">Service</th>
-                <th class="px-3 py-2.5 font-medium">Billing</th>
-                <th class="px-3 py-2.5 font-medium">{{ show === 'ended' ? 'Ended' : 'Next charge' }}</th>
-                <th class="px-3 py-2.5 text-right font-medium">Since last invoice</th>
-                <th class="relative w-12 px-4 py-2.5"><span class="sr-only">Details</span></th>
+              <tr>
+                <th>Service</th>
+                <th>Billing</th>
+                <th>{{ show === 'ended' ? 'Ended' : 'Next charge' }}</th>
+                <th class="text-right">Since last invoice</th>
+                <th class="relative w-12"><span class="sr-only">Details</span></th>
               </tr>
             </thead>
             <tbody>
               <template v-for="s in shown" :key="s.key">
                 <tr class="border-t" :class="s.ended_at ? 'opacity-70' : ''">
-                  <td class="px-5 py-3">
+                  <td>
                     <div class="flex min-w-0 items-center gap-3">
                       <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><component :is="icon[s.kind]" class="size-4" aria-hidden="true" /></span>
                       <div class="min-w-0">
@@ -151,8 +151,8 @@ async function setRenews(s: Subscription, renews: boolean): Promise<void> {
                       </div>
                     </div>
                   </td>
-                  <td class="px-3 py-3"><span class="rounded-full px-2.5 py-1 text-[12px] font-semibold whitespace-nowrap" :class="badge(s)">{{ s.paid_monthly ? 'Yearly · paid monthly' : billingText[s.billing ?? ''] ?? s.billing }}</span></td>
-                  <td class="px-3 py-3">
+                  <td><span class="rounded-full px-2.5 py-1 text-[12px] font-semibold whitespace-nowrap" :class="badge(s)">{{ s.paid_monthly ? 'Yearly · paid monthly' : billingText[s.billing ?? ''] ?? s.billing }}</span></td>
+                  <td>
                     <template v-if="s.ended_at"><p class="font-medium">{{ dateTimeText(s.ended_at) }}</p></template>
                     <template v-else-if="s.term?.switch"><p class="font-medium text-warning-foreground">Hourly from {{ dateText(s.term.commitment?.term?.end ?? s.term.period?.end ?? s.term.switch.at) }}</p><p class="text-[12.5px] text-muted-foreground">won't renew</p></template>
                     <template v-else-if="s.term?.commitment?.installments.next?.amount">
@@ -162,15 +162,15 @@ async function setRenews(s: Subscription, renews: boolean): Promise<void> {
                     <template v-else-if="s.term?.renews_at"><p class="font-mono font-medium">{{ formatMoney(s.term.next_amount.amount, s.term.next_amount.currency) }}</p><p class="text-[12.5px] text-muted-foreground">Renews {{ dateTimeText(s.term.renews_at) }} · in {{ days(s.term.renews_at) }} {{ days(s.term.renews_at) === 1 ? 'day' : 'days' }}</p></template>
                     <template v-else><p class="text-muted-foreground">—</p><p class="text-[12.5px] text-muted-foreground">charged as it runs</p></template>
                   </td>
-                  <td class="px-3 py-3 text-right font-mono">{{ s.so_far ? formatMoney(s.so_far.amount, s.so_far.currency) : '—' }}</td>
-                  <td class="px-4 py-3 text-right">
+                  <td class="text-right font-mono">{{ s.so_far ? formatMoney(s.so_far.amount, s.so_far.currency) : '—' }}</td>
+                  <td class="text-right">
                     <Button variant="ghost" size="icon" class="size-8" :aria-expanded="open === s.key" :aria-label="`Details of ${s.name}`" @click="open = open === s.key ? null : s.key">
                       <ChevronDown class="size-4 transition-transform" :class="open === s.key ? 'rotate-180' : ''" aria-hidden="true" />
                     </Button>
                   </td>
                 </tr>
                 <tr v-if="open === s.key" class="bg-muted/30">
-                  <td colspan="5" class="px-5 pt-1 pb-4 sm:pl-[4.25rem]">
+                  <td colspan="5" class="sm:pl-[4.25rem]">
                     <div class="grid gap-4 text-[13px] sm:grid-cols-2 lg:grid-cols-4">
                       <div><p class="text-muted-foreground">What it is</p><p>{{ [boot(s) ? 'Boot disk' : kindText[s.kind], ...s.details.filter((d) => d !== 'Boot disk')].join(' · ') }}</p>
                         <p v-if="s.since" class="text-muted-foreground">since {{ dateText(s.since) }}<template v-if="s.ended_at">, ended {{ dateTimeText(s.ended_at) }}</template></p></div>
