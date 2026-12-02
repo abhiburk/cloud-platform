@@ -152,6 +152,7 @@ async function pay(): Promise<void> {
           <div v-for="t in invoice.taxes" :key="t.name" class="flex"><dt class="text-muted-foreground">{{ t.name }} <span class="text-[12px]">on {{ m(t.taxable) }}</span></dt><dd class="ml-auto font-mono">{{ m(t.amount) }}</dd></div>
           <div v-if="!invoice.taxes.length" class="flex"><dt class="text-muted-foreground">Tax</dt><dd class="ml-auto font-mono">{{ m(invoice.tax_total.amount) }}</dd></div>
           <div class="flex border-t pt-2 font-semibold"><dt>Total</dt><dd class="ml-auto font-mono">{{ m(invoice.total.amount) }}</dd></div>
+          <div v-if="nonZero(invoice.promotional_credit.amount)" class="flex"><dt class="text-muted-foreground">Promotional credit</dt><dd class="ml-auto font-mono">−{{ m(invoice.promotional_credit.amount) }}</dd></div>
           <div v-if="nonZero(invoice.prepaid_settled.amount)" class="flex"><dt class="text-muted-foreground">Paid from wallet</dt><dd class="ml-auto font-mono">−{{ m(invoice.prepaid_settled.amount) }}</dd></div>
           <div v-if="nonZero(invoice.amount_paid.amount)" class="flex"><dt class="text-muted-foreground">Paid</dt><dd class="ml-auto font-mono">−{{ m(invoice.amount_paid.amount) }}</dd></div>
           <div v-if="nonZero(invoice.amount_credited.amount)" class="flex"><dt class="text-muted-foreground">Credited</dt><dd class="ml-auto font-mono">−{{ m(invoice.amount_credited.amount) }}</dd></div>

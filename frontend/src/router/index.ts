@@ -55,6 +55,7 @@ const router = createRouter({
         { path: 'billing', name: 'billing', component: () => import('@/views/billing/BillingOverviewView.vue'), meta: { section: 'Billing', title: 'Overview' } },
         { path: 'billing/invoices', name: 'invoices.index', component: () => import('@/views/billing/InvoicesView.vue'), meta: { section: 'Billing', title: 'Invoices' } },
         { path: 'billing/invoices/:invoice', name: 'invoices.show', component: () => import('@/views/billing/InvoiceView.vue'), meta: { section: 'Billing', title: 'Invoice' } },
+        { path: 'billing/offers', name: 'offers', component: () => import('@/views/billing/OffersView.vue'), meta: { section: 'Billing', title: 'Discounts & credits' } },
         { path: 'billing/costs', name: 'costs', component: () => import('@/views/billing/CostsView.vue'), meta: { section: 'Billing', title: 'Costs' } },
         { path: 'billing/subscriptions', name: 'subscriptions', component: () => import('@/views/billing/SubscriptionsView.vue'), meta: { section: 'Billing', title: 'Subscriptions' } },
         { path: 'billing/renewals', redirect: { name: 'subscriptions', query: { show: 'renewing' } } },

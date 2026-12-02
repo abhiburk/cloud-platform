@@ -32,6 +32,7 @@ export interface Invoice {
   tax_total: Money
   total: Money
   prepaid_settled: Money
+  promotional_credit: Money
   amount_paid: Money
   amount_credited: Money
   amount_due: Money

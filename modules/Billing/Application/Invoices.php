@@ -249,7 +249,7 @@ final readonly class Invoices
             'object' => 'invoice', 'id' => $i['id'], 'number' => $i['number'] ?? null, 'status' => $i['status'], 'kind' => $i['kind'] ?? null, 'currency' => $i['currency'],
             'period' => $i['period'] ?? null, 'issue_date' => $i['issue_date'] ?? null, 'due_date' => $i['due_date'] ?? null, 'paid_at' => $i['paid_at'] ?? null,
             'subtotal' => $money('subtotal'), 'discount_total' => $money('discount_total'), 'tax_total' => $money('tax_total'), 'total' => $money('total'),
-            'prepaid_settled' => $money('prepaid_settled_total'), 'amount_paid' => $money('amount_paid'), 'amount_credited' => $money('amount_credited'), 'amount_due' => $money('amount_due'),
+            'prepaid_settled' => $money('prepaid_settled_total'), 'promotional_credit' => $money('promotional_credit_total'), 'amount_paid' => $money('amount_paid'), 'amount_credited' => $money('amount_credited'), 'amount_due' => $money('amount_due'),
         ];
     }
 

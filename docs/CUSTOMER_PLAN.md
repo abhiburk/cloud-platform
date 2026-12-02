@@ -284,3 +284,11 @@ Invoices and payments load a page at a time, so they need a server-side search f
   all the machine's disks) from when it is ready until it is deleted. The price is CloudBill's: staff create the
   offering, meter and price there, then link the portal's "Volume snapshots" option to it (admin → Catalog → Options
   and licences); unlinked, snapshots aren't offered.
+
+## Discounts & credits (OPEN_ITEMS #9)
+
+- **Billing → Discounts & credits**: redeem a coupon code (billing managers), see the account's discounts (what each
+  gives, how many invoices are left, the code used) and promotional credits (given, left, expiry). Invoices show
+  discounts and promotional credit used.
+- CloudBill keeps and applies them (before tax). Staff create discounts, coupons and credits in CloudBill. The portal's
+  key has only `coupons:redeem` and `account_discounts:read`: it can't create discounts or credits, or list coupon codes.

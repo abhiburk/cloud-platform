@@ -7,6 +7,7 @@ use Modules\Billing\Http\Controllers\BillingContactController;
 use Modules\Billing\Http\Controllers\BudgetController;
 use Modules\Billing\Http\Controllers\CloudBillWebhookController;
 use Modules\Billing\Http\Controllers\InvoiceController;
+use Modules\Billing\Http\Controllers\OfferController;
 use Modules\Billing\Http\Controllers\OnboardingController;
 use Modules\Billing\Http\Controllers\OrganizationClosureController;
 use Modules\Billing\Http\Controllers\PaymentController;
@@ -28,6 +29,9 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/terms', [InvoiceController::class, 'terms'])->name('api.v1.billing.terms');
     Route::get('/costs', [InvoiceController::class, 'costs'])->middleware('throttle:30,1')->name('api.v1.billing.costs');
     Route::get('/budget', [BudgetController::class, 'show'])->name('api.v1.billing.budget.show');
+    // Discounts and promotional credits (CloudBill's), and redeeming a coupon code.
+    Route::get('/offers', [OfferController::class, 'index'])->name('api.v1.billing.offers.index');
+    Route::post('/coupons', [OfferController::class, 'redeem'])->middleware('throttle:10,1')->name('api.v1.billing.coupons.redeem');
     Route::put('/budget', [BudgetController::class, 'update'])->middleware('throttle:10,1')->name('api.v1.billing.budget.update');
     Route::get('/details', [OnboardingController::class, 'details'])->name('api.v1.billing.details');
     Route::patch('/details', [OnboardingController::class, 'updateDetails'])->middleware('throttle:10,1')->name('api.v1.billing.details.update');

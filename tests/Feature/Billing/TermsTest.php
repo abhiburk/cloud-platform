@@ -37,6 +37,12 @@ beforeEach(function (): void {
                 'total' => ['amount' => '12.50', 'currency' => 'INR'], 'other' => ['amount' => '0.00', 'currency' => 'INR'], 'resources' => $this->unbilled ?? []]]),
             str_ends_with($path, '/billing-accounts/ba_1/budget') => Http::response(['data' => ['object' => 'budget', 'amount' => $request->method() === 'PUT' && $request['amount'] !== null
                 ? ['amount' => $request['amount'], 'currency' => 'INR'] : null, 'thresholds' => $request->method() === 'PUT' ? ($request['thresholds'] ?? []) : [], 'spend' => ['amount' => '120.00', 'currency' => 'INR']]]),
+            str_ends_with($path, '/billing-accounts/ba_1/coupons') => $request['code'] === 'LAUNCH20'
+                ? Http::response(['data' => ['object' => 'discount_application', 'coupon_code' => 'LAUNCH20', 'status' => 'active', 'periods_remaining' => 3,
+                    'discount' => ['name' => 'Launch 20%', 'kind' => 'percentage', 'percent_off' => '0.2', 'duration' => 'repeating', 'duration_periods' => 3]]], 201)
+                : Http::response(['code' => 'coupon_expired', 'title' => 'Expired'], 422),
+            str_ends_with($path, '/billing-accounts/ba_1/discounts') => Http::response(['data' => [['id' => 'da_1', 'status' => 'ended', 'discount' => ['name' => 'Old']], ['id' => 'da_2', 'status' => 'active', 'discount' => ['name' => 'Launch 20%']]]]),
+            str_ends_with($path, '/billing-accounts/ba_1/promotional-credits') => Http::response(['data' => [['id' => 'pc_1', 'amount' => '500.00', 'remaining' => '320.00', 'currency' => 'INR', 'reason' => 'Welcome', 'status' => 'active']]]),
             str_ends_with($path, '/billing-accounts/ba_1/terms') => Http::response(['data' => ['object' => 'list', 'data' => $this->terms]]),
             str_ends_with($path, '/credit') => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'wallet' => ['available' => ['amount' => $this->wallet, 'currency' => 'INR']]]]),
             str_ends_with($path, '/wallet') => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
@@ -132,4 +138,21 @@ it('keeps the monthly budget in CloudBill: billing members see it, billing manag
     $viewer = User::factory()->create();
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $viewer->id, 'role' => 'member']);
     $this->actingAs($viewer)->getJson("/api/v1/organizations/{$this->org}/billing/budget")->assertForbidden();
+});
+
+it('redeems coupons and shows the discounts and promotional credits CloudBill keeps', function (): void {
+    $this->postJson("/api/v1/organizations/{$this->org}/billing/coupons", ['code' => 'LAUNCH20'])->assertCreated()->assertJsonPath('data.discount.name', 'Launch 20%');
+    $this->postJson("/api/v1/organizations/{$this->org}/billing/coupons", ['code' => 'OLD10'])->assertUnprocessable()->assertJsonValidationErrors(['code' => 'That code has expired.']);
+    $this->postJson("/api/v1/organizations/{$this->org}/billing/coupons", ['code' => 'bad code!'])->assertUnprocessable();
+    Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/coupons') && $r->hasHeader('Idempotency-Key'));
+
+    $this->getJson("/api/v1/organizations/{$this->org}/billing/offers")->assertOk()->assertJsonPath('data.discounts.0.id', 'da_2')   // newest first
+        ->assertJsonPath('data.credits.0.remaining', '320.00');
+
+    $viewer = User::factory()->create();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $viewer->id, 'role' => 'billing']);
+    $this->actingAs($viewer)->getJson("/api/v1/organizations/{$this->org}/billing/offers")->assertOk();
+    $member = User::factory()->create();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $this->actingAs($member)->postJson("/api/v1/organizations/{$this->org}/billing/coupons", ['code' => 'LAUNCH20'])->assertForbidden();
 });
