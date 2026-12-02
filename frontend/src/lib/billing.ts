@@ -38,11 +38,18 @@ export interface Invoice {
 }
 
 export interface InvoiceDetail extends Invoice {
-  lines: { description: string; type: string | null; period: { start: string; end: string } | null; quantity: string | null; unit_amount: string | null; amount: string; discount: string; tax: string; total: string; taxes: { name: string; amount: string }[] }[]
+  lines: {
+    description: string; type: string | null; period: { start: string; end: string } | null; quantity: string | null; unit_amount: string | null
+    amount: string; discount: string; tax: string; total: string; taxes: { name: string; amount: string }[]
+    /** What part of its resource the line bills (machine, public_ipv4, licence, volume, network), and its group's key */
+    part: string | null; group: string
+  }[]
+  /** The lines by resource (a machine with its IPv4 and licence, a volume, a network) with its project; "other" last. */
+  groups: { key: string; kind: 'machine' | 'volume' | 'network' | 'other'; id: string | null; name: string | null; project: { id: string; name: string } | null; amount: string; total: string; lines: number[] }[]
   taxes: { name: string; taxable: string; amount: string }[]
   tax_status: string | null
-  seller: { legal_name?: string; trade_name?: string | null; address_line1?: string; city?: string; country_code?: string; tax_id?: string | null } | null
-  buyer: { legal_name?: string; email?: string; tax_id?: string | null; address?: { line1?: string; city?: string; postal_code?: string | null; country_code?: string } } | null
+  seller: { legal_name?: string; trade_name?: string | null; address_line1?: string; city?: string; country_code?: string; tax_id?: string | { type?: string; value?: string } | null } | null
+  buyer: { legal_name?: string; email?: string; tax_id?: string | { type?: string; value?: string } | null; address?: { line1?: string; city?: string; postal_code?: string | null; country_code?: string } } | null
   credit_notes: { id: string; number: string | null; reason: string | null; total: string | null; issued_at: string | null }[]
 }
 

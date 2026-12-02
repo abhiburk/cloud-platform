@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
-import { Download } from 'lucide-vue-next'
+import { Download, FileSpreadsheet, HardDrive, Network as NetworkIcon, Receipt, Server } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import InvoiceLineCells from '@/components/billing/InvoiceLineCells.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { billingApi, billingDate, periodText } from '@/lib/billing'
+import { billingApi, billingDate, partText, periodText } from '@/lib/billing'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -24,6 +25,35 @@ const { data: invoice, error } = useQuery({ queryKey: computed(() => ['invoice',
 const busy = ref('')
 const m = (amount: string) => formatMoney(amount, invoice.value!.currency)
 const nonZero = (amount: string) => Number(amount) !== 0
+
+// A party's tax ID as CloudBill snapshots it: a string, or {type, value} ("GSTIN 27AAPFU0939F1ZV").
+const taxLabels: Record<string, string> = { in_gstin: 'GSTIN', in_pan: 'PAN', eu_vat: 'VAT', gb_vat: 'VAT' }
+function taxId(id: unknown): string {
+  if (typeof id === 'string') return id
+  const t = id as { type?: string; value?: string } | null
+  return t?.value ? `${taxLabels[t.type ?? ''] ?? t.type?.toUpperCase() ?? ''} ${t.value}`.trim() : ''
+}
+
+// Charges by resource (default) or as the invoice lists them; the lines as CSV, money as written (never recomputed).
+const view = ref<'resource' | 'lines'>('resource')
+const kindIcon = { machine: Server, volume: HardDrive, network: NetworkIcon, other: Receipt }
+const resources = computed(() => invoice.value?.groups.filter((g) => g.kind !== 'other').length ?? 0)
+function csv(): void {
+  const inv = invoice.value!
+  const cell = (v: string | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`
+  const rows = [['Project', 'Resource', 'Kind', 'Part', 'Description', 'Period start', 'Period end', 'Quantity', 'Rate', 'Amount', 'Discount', 'Tax', 'Total', 'Currency']]
+  for (const g of inv.groups) {
+    for (const n of g.lines) {
+      const l = inv.lines[n]!
+      rows.push([g.project?.name ?? '', g.kind === 'other' ? '' : (g.name ?? ''), g.kind, l.part ? (partText[l.part] ?? l.part) : '', l.description, l.period?.start ?? '', l.period?.end ?? '',
+        l.quantity ?? '', l.unit_amount ?? '', l.amount, l.discount, l.tax, l.total, inv.currency])
+    }
+  }
+  const blob = new Blob([rows.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' })
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${inv.number ?? 'invoice'}.csv` })
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
 
 async function pdf(creditNote?: { id: string; number: string | null }): Promise<void> {
   busy.value = creditNote?.id ?? 'pdf'
@@ -54,7 +84,7 @@ async function pay(): Promise<void> {
       <section class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-6">
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-3"><h1 class="font-mono text-2xl font-bold">{{ invoice.number }}</h1><StatusBadge :status="invoice.status" /></div>
-          <p class="mt-1 text-sm text-muted-foreground">{{ periodText(invoice.period, invoice.timezone) }} · issued {{ billingDate(invoice.issue_date, invoice.timezone) }}<template v-if="invoice.status === 'open'"> · due {{ billingDate(invoice.due_date, invoice.timezone) }}</template><template v-if="invoice.paid_at"> · paid {{ billingDate(invoice.paid_at, invoice.timezone) }}</template></p>
+          <p class="mt-1 text-sm text-muted-foreground"><template v-if="invoice.period">{{ periodText(invoice.period, invoice.timezone) }} · </template>issued {{ billingDate(invoice.issue_date, invoice.timezone) }}<template v-if="invoice.status === 'open'"> · due {{ billingDate(invoice.due_date, invoice.timezone) }}</template><template v-if="invoice.paid_at"> · paid {{ billingDate(invoice.paid_at, invoice.timezone) }}</template></p>
         </div>
         <div class="text-right"><p class="text-[13px] text-muted-foreground">{{ invoice.status === 'open' ? 'Amount due' : 'Total' }}</p><p class="font-mono text-2xl font-bold">{{ m(invoice.status === 'open' ? invoice.amount_due.amount : invoice.total.amount) }}</p></div>
         <div class="flex gap-2">
@@ -68,32 +98,49 @@ async function pay(): Promise<void> {
           <p class="text-[13px] text-muted-foreground">From</p>
           <p class="font-semibold">{{ invoice.seller?.legal_name ?? '—' }}</p>
           <p v-if="invoice.seller?.address_line1" class="text-muted-foreground">{{ invoice.seller.address_line1 }}, {{ invoice.seller.city }}</p>
-          <p v-if="invoice.seller?.tax_id" class="font-mono text-[13px]">{{ invoice.seller.tax_id }}</p>
+          <p v-if="invoice.seller?.tax_id" class="font-mono text-[13px]">{{ taxId(invoice.seller.tax_id) }}</p>
         </section>
         <section class="flex flex-col gap-1 rounded-[22px] border bg-card p-6 text-sm">
           <p class="text-[13px] text-muted-foreground">Bill to</p>
           <p class="font-semibold">{{ invoice.buyer?.legal_name ?? '—' }}</p>
           <p v-if="invoice.buyer?.address?.line1" class="text-muted-foreground">{{ invoice.buyer.address.line1 }}, {{ invoice.buyer.address.city }}</p>
-          <p v-if="invoice.buyer?.tax_id" class="font-mono text-[13px]">{{ invoice.buyer.tax_id }}</p>
+          <p v-if="invoice.buyer?.tax_id" class="font-mono text-[13px]">{{ taxId(invoice.buyer.tax_id) }}</p>
         </section>
       </div>
 
       <section class="rounded-[22px] border bg-card">
-        <div class="px-6 pt-6 pb-2"><SectionHeader title="Charges" :hint="`${invoice.lines.length} ${invoice.lines.length === 1 ? 'line' : 'lines'}`" /></div>
+        <div class="flex flex-wrap items-center gap-3 px-6 pt-6 pb-3">
+          <div class="mr-auto"><SectionHeader title="Charges" :hint="`${invoice.lines.length} ${invoice.lines.length === 1 ? 'line' : 'lines'}${resources ? ` for ${resources} ${resources === 1 ? 'resource' : 'resources'}` : ''}`" /></div>
+          <div role="group" aria-label="Show charges" class="flex rounded-xl bg-muted p-1">
+            <button v-for="v in (['resource', 'lines'] as const)" :key="v" type="button" :aria-pressed="view === v" class="h-8 rounded-lg px-3 text-[13px] font-semibold"
+              :class="view === v ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'" @click="view = v">{{ v === 'resource' ? 'By resource' : 'All lines' }}</button>
+          </div>
+          <Button variant="outline" size="sm" @click="csv"><FileSpreadsheet class="size-4" aria-hidden="true" />CSV</Button>
+        </div>
         <div class="overflow-x-auto">
           <table class="w-full min-w-[720px] text-sm">
             <thead class="border-y bg-muted/50 text-left text-[13px] text-muted-foreground">
               <tr><th class="px-6 py-3 font-medium">Description</th><th class="px-3 py-3 text-right font-medium">Quantity</th><th class="px-3 py-3 text-right font-medium">Rate</th><th class="px-3 py-3 text-right font-medium">Amount</th><th class="px-3 py-3 text-right font-medium">Tax</th><th class="px-6 py-3 text-right font-medium">Total</th></tr>
             </thead>
-            <tbody class="divide-y">
-              <tr v-for="(l, n) in invoice.lines" :key="n">
-                <td class="px-6 py-3">{{ l.description }}<p v-if="l.period" class="text-[12px] text-muted-foreground">{{ periodText(l.period, invoice.timezone) }}</p></td>
-                <td class="px-3 py-3 text-right font-mono">{{ l.quantity ?? '' }}</td>
-                <td class="px-3 py-3 text-right font-mono">{{ l.unit_amount ?? '' }}</td>
-                <td class="px-3 py-3 text-right font-mono">{{ m(l.amount) }}<p v-if="nonZero(l.discount)" class="text-[12px] text-muted-foreground">−{{ m(l.discount) }}</p></td>
-                <td class="px-3 py-3 text-right font-mono">{{ m(l.tax) }}</td>
-                <td class="px-6 py-3 text-right font-mono font-semibold">{{ m(l.total) }}</td>
+            <tbody v-if="view === 'lines'" class="divide-y">
+              <tr v-for="(l, n) in invoice.lines" :key="n"><InvoiceLineCells :line="l" :timezone="invoice.timezone" :money="m" /></tr>
+            </tbody>
+            <tbody v-for="g in invoice.groups" v-else :key="g.key" class="border-b last:border-b-0">
+              <!-- One resource: its name (opens it), project and total, then its lines (machine, IPv4, licence…). -->
+              <tr class="bg-muted/30">
+                <td class="px-6 py-3" colspan="5">
+                  <span class="flex flex-wrap items-center gap-2">
+                    <component :is="kindIcon[g.kind]" class="size-4 text-primary" aria-hidden="true" />
+                    <RouterLink v-if="g.project && g.kind === 'machine'" :to="{ name: 'virtual-machines.show', params: { virtualMachine: g.id } }" class="font-semibold hover:underline">{{ g.name }}</RouterLink>
+                    <RouterLink v-else-if="g.project && g.kind === 'network'" :to="{ name: 'networks.show', params: { network: g.id } }" class="font-semibold hover:underline">{{ g.name }}</RouterLink>
+                    <span v-else class="font-semibold">{{ g.kind === 'other' ? 'Other charges' : g.name ?? 'A removed resource' }}</span>
+                    <span v-if="g.kind !== 'other'" class="text-[12px] text-muted-foreground capitalize">{{ g.kind }}</span>
+                    <span v-if="g.project" class="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-secondary-foreground">{{ g.project.name }}</span>
+                  </span>
+                </td>
+                <td class="px-6 py-3 text-right font-mono font-semibold">{{ m(g.total) }}</td>
               </tr>
+              <tr v-for="n in g.lines" :key="n"><InvoiceLineCells :line="invoice.lines[n]!" :timezone="invoice.timezone" :money="m" indent /></tr>
             </tbody>
           </table>
         </div>

@@ -18,7 +18,7 @@ use Modules\Billing\Domain\BillingProfile;
 final readonly class Spend
 {
     /** CloudBill resource types billed as part of a machine (registered with the machine's id). */
-    private const array MACHINE_PARTS = ['compute.instance' => 'machine', 'network.ip_address' => 'public_ipv4', 'license.os' => 'licence'];
+    public const array MACHINE_PARTS = ['compute.instance' => 'machine', 'network.ip_address' => 'public_ipv4', 'license.os' => 'licence'];
 
     public function __construct(private CloudBillClient $cloudBill, private Cache $cache) {}
 
@@ -39,12 +39,7 @@ final readonly class Spend
                 continue;
             }
             $type = (string) ($r['external_resource_type'] ?? '');
-            [$kind, $part] = match (true) {
-                isset(self::MACHINE_PARTS[$type]) => ['machine', self::MACHINE_PARTS[$type]],
-                $type === 'storage.volume' => ['volume', 'volume'],
-                $type === 'network.network' => ['network', 'network'],
-                default => ['other', $type],
-            };
+            [$kind, $part] = self::kindOf($type);
             $key = "{$kind}:{$r['external_resource_id']}";
             $amount = self::decimal($r['amount']['amount'] ?? null);
             $grouped[$key] ??= ['kind' => $kind, 'id' => $r['external_resource_id'], 'name' => null, 'total' => '0.00', 'parts' => []];
@@ -86,6 +81,22 @@ final readonly class Spend
         return ['as_of' => is_string($data['as_of'] ?? null) ? $data['as_of'] : null, 'currency' => $currency,
             'total' => ['amount' => bcadd(self::decimal($data['total']['amount'] ?? null), '0', 2), 'currency' => $currency],
             'other' => ['amount' => bcadd(self::decimal($data['other']['amount'] ?? null), '0', 2), 'currency' => $currency], 'resources' => $resources, 'projects' => $projects];
+    }
+
+    /**
+     * The portal resource a CloudBill resource type and id bill: [kind, part] — a machine's instance, IPv4 and licence are
+     * all the machine; a volume; a network; anything else is "other".
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function kindOf(string $type): array
+    {
+        return match (true) {
+            isset(self::MACHINE_PARTS[$type]) => ['machine', self::MACHINE_PARTS[$type]],
+            $type === 'storage.volume' => ['volume', 'volume'],
+            $type === 'network.network' => ['network', 'network'],
+            default => ['other', $type],
+        };
     }
 
     /** @return numeric-string */

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Organizations\Domain\Member;
@@ -133,4 +135,28 @@ it('groups spend since the last invoice per machine (with its IPv4), volume and 
         ->and($spend['resources'][0])->toMatchArray(['id' => 'vm_1', 'name' => 'web-01', 'amount' => ['amount' => '7.64', 'currency' => 'INR']])
         ->and($spend['resources'][0]['parts'])->toBe([['part' => 'machine', 'amount' => '6.00'], ['part' => 'public_ipv4', 'amount' => '1.64']]);
     $this->getJson("{$this->base}/billing/overview")->assertJsonPath('data.unbilled.amount', '9.46');
+});
+
+it('groups an invoice\'s lines by resource and project, with the portal\'s own names; lines of no resource under other', function (): void {
+    $project = DB::table('projects')->where('organization_id', $this->org)->value('id');
+    $volume = (string) Str::uuid();
+    app(Modules\Infrastructure\Simulated\SimulatedCatalog::class)->seed();
+    app(Modules\Catalog\Application\CatalogSync::class)->sync();
+    DB::table('volumes')->insert(['id' => $volume, 'organization_id' => $this->org, 'project_id' => $project, 'name' => 'db-data', 'region_id' => DB::table('catalog_regions')->value('id'),
+        'size_gb' => 50, 'billing_cycle' => 'hourly', 'price_reference' => '{}', 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
+    $line = fn (string $description, string $amount, ?array $resource) => ['description' => $description, 'line_type' => 'usage', 'quantity' => '1', 'unit_amount' => $amount,
+        'amount' => $amount, 'discount_amount' => '0.00', 'tax_amount' => '0.00', 'total' => $amount, 'period' => null, 'taxes' => [], 'resource' => $resource];
+    $this->invoices['inv_0003']['items'] = [
+        $line('gone-vm: compute.hours', '300.00', ['type' => 'compute.instance', 'external_id' => 'vm_old', 'name' => 'gone-vm']),
+        $line('db-data (50 GB)', '40.00', ['type' => 'storage.volume', 'external_id' => $volume, 'name' => 'db-data (50 GB)']),
+        $line('gone-vm public IPv4', '25.00', ['type' => 'network.ip_address', 'external_id' => 'vm_old', 'name' => 'gone-vm public IPv4']),
+        $line('Adjustment', '5.00', null),
+    ];
+
+    $invoice = $this->getJson("{$this->base}/invoices/00000000-0000-7000-8000-000000000003")->assertOk()->json('data');
+    expect(array_map(fn (array $g) => [$g['kind'], $g['name'], $g['project']['name'] ?? null, $g['total'], $g['lines']], $invoice['groups']))->toBe([
+        ['volume', 'db-data', 'Default', '40.00', [1]],              // in a project the portal knows: its own name
+        ['machine', 'gone-vm', null, '325.00', [0, 2]],             // a machine (with its IPv4) the portal no longer has: CloudBill's name
+        ['other', null, null, '5.00', [3]],
+    ])->and(array_column($invoice['lines'], 'part'))->toBe(['machine', 'volume', 'public_ipv4', null]);
 });

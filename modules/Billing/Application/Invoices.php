@@ -6,6 +6,8 @@ namespace Modules\Billing\Application;
 
 use App\Http\FilteredPage;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
@@ -57,9 +59,56 @@ final readonly class Invoices
         $notes = $this->cloudBill->get('credit-notes', ['billing_account_id' => $this->account($profile), 'invoice_id' => $invoice['id'], 'limit' => 50])['data'] ?? [];
         $notes = array_filter(is_array($notes) ? $notes : [], fn (mixed $n): bool => is_array($n) && ($n['billing_account_id'] ?? null) === $this->account($profile));
 
-        return [...self::summary($invoice), 'timezone' => $this->timezone($profile), ...self::detail($invoice), 'credit_notes' => array_values(array_map(static fn (array $n): array => [
+        $detail = self::detail($invoice);
+        [$detail['lines'], $detail['groups']] = self::groups($detail['lines']);
+
+        return [...self::summary($invoice), 'timezone' => $this->timezone($profile), ...$detail, 'credit_notes' => array_values(array_map(static fn (array $n): array => [
             'id' => $n['id'], 'number' => $n['number'] ?? null, 'reason' => $n['reason'] ?? null, 'total' => $n['total'] ?? null, 'issued_at' => $n['issued_at'] ?? $n['issue_date'] ?? null,
         ], $notes))];
+    }
+
+    /**
+     * The invoice's lines by resource, as the portal knows them: a machine (with its IPv4 and licence), a volume, a
+     * network, each with its project and total; lines of no resource (a top-up, an adjustment) under "other". Each line
+     * gets its `part` and `group`.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     */
+    private static function groups(array $lines): array
+    {
+        $groups = [];
+        foreach ($lines as $n => $line) {
+            $resource = $line['resource'];
+            [$kind, $part] = is_array($resource) && is_string($resource['type'] ?? null) && is_string($resource['external_id'] ?? null)
+                ? Spend::kindOf($resource['type']) : ['other', null];
+            $key = $kind === 'other' ? 'other' : "{$kind}:{$resource['external_id']}";
+            $groups[$key] ??= ['key' => $key, 'kind' => $kind, 'id' => $kind === 'other' ? null : $resource['external_id'],
+                'name' => $kind === 'other' ? null : ($resource['name'] ?? null), 'project' => null, 'amount' => '0.00', 'total' => '0.00', 'lines' => []];
+            $groups[$key]['amount'] = bcadd($groups[$key]['amount'], self::decimal($line['amount']), 2);
+            $groups[$key]['total'] = bcadd($groups[$key]['total'], self::decimal($line['total']), 2);
+            $groups[$key]['lines'][] = $n;
+            $lines[$n] = [...$line, 'part' => $part, 'group' => $key];
+        }
+        // The portal's own names and projects (resources it no longer has keep CloudBill's name).
+        // shortcut: reads the resource tables directly, as Spend does.
+        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks'] as $kind => $table) {
+            $ids = array_values(array_filter(array_map(static fn (array $g): string => (string) $g['id'], array_filter($groups, static fn (array $g): bool => $g['kind'] === $kind)), Str::isUuid(...)));
+            foreach ($ids === [] ? [] : DB::table($table)->whereIn("{$table}.id", $ids)->leftJoin('projects', 'projects.id', '=', "{$table}.project_id")
+                ->get(["{$table}.id", "{$table}.name", 'projects.id as project_id', 'projects.name as project_name']) as $row) {
+                $key = "{$kind}:{$row->id}";
+                if (isset($groups[$key])) {
+                    $groups[$key]['name'] = $row->name;
+                    $groups[$key]['project'] = $row->project_id === null ? null : ['id' => $row->project_id, 'name' => $row->project_name];
+                }
+            }
+        }
+        $groups = array_values($groups);
+        // By project, then the costliest first; "other" last.
+        usort($groups, static fn (array $a, array $b): int => [$a['kind'] === 'other', $a['project']['name'] ?? "\u{FFFF}"] <=> [$b['kind'] === 'other', $b['project']['name'] ?? "\u{FFFF}"]
+            ?: bccomp($b['total'], $a['total'], 2));
+
+        return [$lines, $groups];
     }
 
     /** The invoice's PDF, or a credit note's when `$creditNoteId` is given (it must belong to this invoice). */
@@ -173,7 +222,8 @@ final readonly class Invoices
             }
             $lines[] = ['description' => $item['description'] ?? '', 'type' => $item['line_type'] ?? null, 'period' => $item['period'] ?? null, 'quantity' => $item['quantity'] ?? null,
                 'unit_amount' => $item['unit_amount'] ?? null, 'amount' => self::decimal($item['amount'] ?? null), 'discount' => self::decimal($item['discount_amount'] ?? null),
-                'tax' => self::decimal($item['tax_amount'] ?? null), 'total' => self::decimal($item['total'] ?? null), 'taxes' => $lineTaxes];
+                'tax' => self::decimal($item['tax_amount'] ?? null), 'total' => self::decimal($item['total'] ?? null), 'taxes' => $lineTaxes,
+                'resource' => is_array($item['resource'] ?? null) ? $item['resource'] : null];
         }
 
         return ['lines' => $lines, 'taxes' => array_values($taxes), 'tax_status' => $i['tax_status'] ?? null, 'tax_notes' => $i['tax_notes'] ?? [],
