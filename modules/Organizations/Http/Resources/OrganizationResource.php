@@ -29,6 +29,8 @@ final class OrganizationResource extends JsonResource
             'object' => 'organization',
             'name' => $organization->name,
             'account_number' => $organization->account_number,
+            // Set while the organization is being closed: when it closes (the owner can cancel until then).
+            'closes_at' => $organization->isClosing() ? $organization->close_after?->toIso8601ZuluString() : null,
             'role' => $this->member->role->value,
             'permissions' => array_map(static fn (Permission $p): string => $p->value, $this->member->role->permissions()),
             'created_at' => $organization->created_at->toIso8601ZuluString(),

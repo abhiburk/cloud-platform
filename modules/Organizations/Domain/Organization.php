@@ -15,6 +15,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $name
  * @property string|null $account_number
  * @property string|null $created_by
+ * @property CarbonImmutable|null $close_requested_at
+ * @property string|null $close_requested_by
+ * @property CarbonImmutable|null $close_after when a requested closing happens (null: not closing)
+ * @property CarbonImmutable|null $closed_at
+ * @property CarbonImmutable|null $billing_closed_at
+ * @property array<string, mixed>|null $final_refund staff's final wallet refund, as CloudBill answered
  * @property CarbonImmutable $created_at
  */
 class Organization extends Model
@@ -26,7 +32,14 @@ class Organization extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+        return ['created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime', 'close_requested_at' => 'immutable_datetime',
+            'close_after' => 'immutable_datetime', 'closed_at' => 'immutable_datetime', 'billing_closed_at' => 'immutable_datetime', 'final_refund' => 'array'];
+    }
+
+    /** Asked to close, waiting out the grace period (it can still be cancelled). */
+    public function isClosing(): bool
+    {
+        return $this->close_after !== null && $this->closed_at === null;
     }
 
     /** @return HasMany<Member, $this> */

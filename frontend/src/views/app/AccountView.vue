@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Bell, Fingerprint, KeyRound, Laptop, Palette, ShieldCheck, Timer, UserRound } from 'lucide-vue-next'
+import { Bell, Fingerprint, KeyRound, Laptop, Palette, ShieldCheck, Timer, UserRound, UserX } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
 import AppearanceTab from '@/components/account/AppearanceTab.vue'
+import DeleteAccountTab from '@/components/account/DeleteAccountTab.vue'
 import NotificationsTab from '@/components/account/NotificationsTab.vue'
 import PasskeysCard from '@/components/account/PasskeysCard.vue'
 import PasswordTab from '@/components/account/PasswordTab.vue'
@@ -25,6 +26,7 @@ const tabs = [
   { key: 'devices', label: 'Devices', icon: Laptop, component: SessionsCard },
   { key: 'notifications', label: 'Notifications', icon: Bell, component: NotificationsTab },
   { key: 'appearance', label: 'Appearance', icon: Palette, component: AppearanceTab },
+  { key: 'delete', label: 'Delete account', icon: UserX, component: DeleteAccountTab },
 ] as const
 const route = useRoute()
 const active = computed(() => tabs.find((t) => t.key === route.params.tab) ?? tabs[0])

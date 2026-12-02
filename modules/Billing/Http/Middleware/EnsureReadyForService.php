@@ -38,6 +38,9 @@ final readonly class EnsureReadyForService
             throw new NotFoundHttpException;
         }
         Membership::of($request, $organization);
+        if ($organization->isClosing()) {
+            return new JsonResponse(['message' => 'This organization is being closed. Its owner can cancel that to create resources again.', 'code' => 'organization_closing'], 409);
+        }
 
         $profile = BillingProfile::for($organization);
         if (! $profile->ready_for_service && $profile->isSetUp()) {

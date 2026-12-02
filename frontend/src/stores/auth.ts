@@ -11,6 +11,8 @@ export interface Organization {
   name: string
   /** The organization's account number, e.g. JC-482913. */
   account_number: string | null
+  /** Set while it is being closed: when it closes (the owner can cancel until then). */
+  closes_at: string | null
   role: Role
   permissions: string[]
   created_at: string

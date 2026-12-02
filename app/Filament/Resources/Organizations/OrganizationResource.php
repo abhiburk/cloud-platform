@@ -87,6 +87,13 @@ class OrganizationResource extends Resource
                 TextEntry::make('name'),
                 TextEntry::make('id')->label('ID')->fontFamily('mono')->copyable(),
                 TextEntry::make('created_at')->label('Created')->dateTime('j M Y, H:i'),
+                // Closing: asked for (closes after the grace period), closed, and the billing account closed (after any refund).
+                TextEntry::make('closing')->label('Closing')->badge()->state(fn (Organization $record): string => match (true) {
+                    $record->closed_at !== null && $record->billing_closed_at === null => 'Closed: wallet refund pending',
+                    $record->closed_at !== null => 'Closed on '.$record->closed_at->format('j M Y'),
+                    $record->isClosing() => 'Closes on '.$record->close_after?->format('j M Y'),
+                    default => 'Open',
+                })->color(fn (string $state): string => str_starts_with($state, 'Open') ? 'gray' : (str_contains($state, 'pending') ? 'warning' : 'danger')),
                 TextEntry::make('members_count')->label('Members'),
                 TextEntry::make('machines')->label('Machines running / limit')
                     ->state(fn (Organization $record): string => Machine::query()->where('organization_id', $record->id)->whereNotIn('status', ['destroyed', 'failed'])->count()

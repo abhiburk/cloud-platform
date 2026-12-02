@@ -10,9 +10,12 @@ import ProjectSwitcher from '@/components/shell/ProjectSwitcher.vue'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
+import { dateText } from '@/lib/dates'
+import { useAuth } from '@/stores/auth'
 
 // Layout of shadcn-vue's "sidebar-07" block: icon-collapsible sidebar + inset page with a breadcrumb header.
 const route = useRoute()
+const auth = useAuth()
 const paletteOpen = ref(false)
 const section = computed(() => route.meta.section)
 const title = computed(() => route.meta.title ?? '')
@@ -43,6 +46,12 @@ const title = computed(() => route.meta.title ?? '')
         </div>
       </header>
       <div class="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-4 p-6">
+        <!-- While the organization is being closed: on every page, with the way to keep it open (owner). -->
+        <div v-if="auth.organization?.closes_at" role="status" class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <span class="font-semibold">{{ auth.organization.name }} closes on {{ dateText(auth.organization.closes_at) }}.</span>
+          <span>Nothing new can be created until then.</span>
+          <RouterLink v-if="auth.can('organization.transfer')" :to="{ name: 'organization-settings', params: { tab: 'close' } }" class="ml-auto font-semibold underline">Keep it open</RouterLink>
+        </div>
         <slot />
       </div>
     </SidebarInset>

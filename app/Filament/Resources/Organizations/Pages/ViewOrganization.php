@@ -12,11 +12,13 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
+use Modules\Billing\Application\OrganizationClosure;
 use Modules\Billing\Application\Readiness;
 use Modules\Billing\Application\Verification;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Compute\Domain\ComputeLimit;
+use Modules\Organizations\Domain\Organization;
 use Throwable;
 
 class ViewOrganization extends ViewRecord
@@ -40,6 +42,22 @@ class ViewOrganization extends ViewRecord
                     ComputeLimit::query()->updateOrCreate(['organization_id' => $this->getRecord()->getKey()], ['max_machines' => (int) $data['max_machines'], 'max_vcpus' => (int) $data['max_vcpus'],
                         'max_volume_gb' => (int) $data['max_volume_gb'], 'max_networks' => (int) $data['max_networks']]);
                     Notification::make()->success()->title('Limits saved')->send();
+                }),
+            // A closed organization's remaining wallet balance goes back to the payments that funded it, decided by staff;
+            // its billing account then closes on its own once the wallet is empty (platform:organizations:close).
+            Action::make('finalRefund')->label('Refund remaining wallet')->icon(Heroicon::OutlinedBanknotes)->color('warning')
+                ->visible(fn (): bool => $this->getRecord()->getAttribute('closed_at') !== null && $this->getRecord()->getAttribute('billing_closed_at') === null)
+                ->requiresConfirmation()
+                ->modalDescription('The organization is closed. CloudBill refunds its whole wallet to the payments that funded it, newest first (refunds above the approval threshold wait for approval in CloudBill). The billing account closes once the wallet is empty.')
+                ->action(function (OrganizationClosure $closure): void {
+                    $staff = auth('staff')->user();
+                    try {
+                        $closure->refundWallet(Organization::query()->whereKey($this->getRecord()->getKey())->firstOrFail(), $staff instanceof Staff ? $staff->name : 'staff');
+                        Notification::make()->success()->title('Refund started')->body('The billing account closes when the wallet is empty.')->send();
+                    } catch (Throwable $exception) {
+                        report($exception);
+                        Notification::make()->danger()->title('CloudBill refused the refund')->body($exception->getMessage())->send();
+                    }
                 }),
             $this->reviewAction('approveIdentity', 'verified'),
             $this->reviewAction('rejectIdentity', 'rejected'),

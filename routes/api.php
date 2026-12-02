@@ -19,6 +19,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::patch('/me', [ProfileController::class, 'update'])->middleware('throttle:30,1')->name('api.v1.me.update');
     Route::post('/me/avatar', [ProfileController::class, 'storeAvatar'])->middleware('throttle:10,1')->name('api.v1.me.avatar.store');
     Route::delete('/me/avatar', [ProfileController::class, 'destroyAvatar'])->name('api.v1.me.avatar.destroy');
+    Route::get('/me/deletion', [ProfileController::class, 'deletion'])->name('api.v1.me.deletion');
+    Route::delete('/me', [ProfileController::class, 'destroy'])->middleware('throttle:5,1')->name('api.v1.me.destroy');
     Route::get('/me/sessions', [ProfileController::class, 'sessions'])->name('api.v1.me.sessions.index');
     Route::delete('/me/sessions/{session}', [ProfileController::class, 'destroySession'])->where('session', 'others|[0-9a-f]{64}')->middleware('throttle:20,1')->name('api.v1.me.sessions.destroy');
     Route::get('/me/passkeys', [ProfileController::class, 'passkeys'])->name('api.v1.me.passkeys.index');

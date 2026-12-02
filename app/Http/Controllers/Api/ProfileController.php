@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Requests\DeleteAccountRequest;
 use App\Http\Requests\ProfileRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
@@ -11,9 +12,11 @@ use App\Support\Device;
 use App\Support\SquareImage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\Organizations\Application\AccountDeletion;
 
 /**
  * Your own profile (docs/CUSTOMER_PLAN.md §3): time zone, country and mobile, profile photo, where you are signed in,
@@ -99,6 +102,25 @@ final class ProfileController
         return new JsonResponse(['data' => self::user($request)->passkeys()->orderBy('created_at')->get()->map(static fn ($p): array => [
             'id' => $p->id, 'name' => $p->name, 'created_at' => $p->created_at?->toIso8601ZuluString(), 'last_used_at' => $p->last_used_at?->toIso8601ZuluString(),
         ])->all()]);
+    }
+
+    /** Who would block deleting the account (organizations the person owns), before they type their password. */
+    public function deletion(Request $request): JsonResponse
+    {
+        return new JsonResponse(['data' => ['owned_organizations' => app(AccountDeletion::class)->blockers(self::user($request))]]);
+    }
+
+    /** Deletes the signed-in person's account and signs them out. */
+    public function destroy(DeleteAccountRequest $request): JsonResponse
+    {
+        app(AccountDeletion::class)->delete(self::user($request));
+        if ($request->hasSession()) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
+
+        return new JsonResponse(null, 204);
     }
 
     private static function user(Request $request): User

@@ -1,4 +1,4 @@
-# Customer and account — plan (approved 2026-12-01; C1–C4 built)
+# Customer and account — plan (approved 2026-12-01; C1–C5 built)
 
 Goal: finish everything a customer and their people need around their account before more infrastructure. Billing
 completion (subscriptions, richer invoice pages, …) follows as its own plan.
@@ -105,7 +105,7 @@ CloudStack projects group resources inside an account, with their own members an
 | C2 Projects ✓ | projects (default one, icons), switcher, every resource in a project, project page with its resources and spend |
 | C3 Notifications ✓ | C3a preferences, in-portal inbox, the platform's emails by category; C3b billing contacts |
 | C4 API ✓ | tokens (abilities, expiry, revoke), Bearer auth on the API, customer API docs, Developers page |
-| C5 Leaving | delete my account, close organization (resources, dues, CloudBill close, final refund, grace period) |
+| C5 Leaving ✓ | delete my account, close organization (resources, dues, CloudBill close, final refund, grace period) |
 
 Then the billing completion plan (subscriptions / fixed terms, invoice page, statements, …).
 
@@ -234,3 +234,22 @@ wallet balance are a matching pair (same height, border and corners).
   authentication and the error format.
 - **Portal**: Organization → **Developers** (`/developers`): tokens (access, last used, expiry, revoke), New token (name,
   access per area, expiry; the token shown once), base URL, organization ID and a curl example, link to the API reference.
+
+## 17. C5 as built: leaving (2026-12-02)
+
+- **Close an organization** (owner, typing its name): only with no live machines, volumes or networks and nothing due
+  (pay later: nothing waiting for the next invoice either). It closes **7 days** later (`organizations.close_after`),
+  cancellable until then; members are told; meanwhile `billing.ready` refuses anything new (`organization_closing`) and a
+  banner shows on every page. `platform:organizations:close` (hourly) checks again: something new keeps it open and the
+  owner hears why; otherwise all members, invitations and API tokens go (`closed_at`). The CloudBill billing account is
+  closed at once when the wallet is empty; a remaining balance is refunded by staff (admin → organization → "Refund
+  remaining wallet": CloudBill's final refund to the payments that funded it), and the account closes on the next run once
+  the wallet is empty (`billing_closed_at`). API: `GET|POST|DELETE /organizations/{org}/closure`.
+- **Delete my account** (password): refused while the person owns an open organization (transfer or close it first).
+  Otherwise memberships, sessions, API tokens, passkeys, notifications and the photo go; the user row stays anonymised
+  ("Deleted user", an undeliverable address, no password, `deleted_at`), so activity keeps its history. The old address
+  is told. API: `GET /me/deletion` (what blocks it), `DELETE /me`.
+- **Portal**: Organization → **Settings** (`/organization/settings/<tab>`: General — the name; Close organization) and
+  Account settings → **Delete account**.
+- Not yet: an email link to cancel closing (the owner cancels in the portal), and statements for closed organizations
+  (support provides invoices).

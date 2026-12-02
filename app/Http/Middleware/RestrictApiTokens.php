@@ -26,7 +26,7 @@ final class RestrictApiTokens
         $path = $request->path();
         $allowed = ($path === 'api/v1/me' && $request->isMethod('GET'))
             || ($organization !== '' && str_starts_with($path, "api/v1/organizations/{$organization}/")
-                && preg_match('#/(api-tokens|members|invitations|notification-preferences|current-project)(/|$)#', $path) !== 1);
+                && preg_match('#/(api-tokens|members|invitations|notification-preferences|current-project|closure)(/|$)#', $path) !== 1);
 
         return $allowed ? $next($request) : response()->json(['message' => 'API tokens only reach the resources and billing of the organization they were made for.', 'code' => 'token_not_allowed'], 403);
     }
