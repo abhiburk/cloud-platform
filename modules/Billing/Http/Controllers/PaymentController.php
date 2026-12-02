@@ -22,10 +22,19 @@ final readonly class PaymentController
     /** Newest first, 10 a page; `q`: part of the payment's reference, or its exact amount; `cursor` from `next_cursor`. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
-        $request->validate(['q' => ['nullable', 'string', 'max:64']]);
-        $page = $this->payments->list($this->profile($request, $organization), $this->cursor($request), $request->string('q')->trim()->toString() ?: null);
+        $request->validate(['q' => ['nullable', 'string', 'max:64'], 'status' => ['nullable', 'in:succeeded,open,failed,refunded']]);
+        $page = $this->payments->list($this->profile($request, $organization), $this->cursor($request), $request->string('q')->trim()->toString() ?: null,
+            $request->string('status')->toString() ?: null);
 
         return new JsonResponse(['data' => $page['data'], 'next_cursor' => $page['next_cursor']]);
+    }
+
+    /** Paid this month, the last payment, failures in the last 30 days and refunds (the page's totals). */
+    public function summary(Request $request, Organization $organization): JsonResponse
+    {
+        $request->validate(['timezone' => ['nullable', 'timezone:all_with_bc']]);
+
+        return new JsonResponse(['data' => $this->payments->summary($this->profile($request, $organization), $request->string('timezone')->toString() ?: 'UTC')]);
     }
 
     /** Every wallet movement (top-ups, hourly charges, give-backs, refunds, adjustments), newest first, with the balance after it. */

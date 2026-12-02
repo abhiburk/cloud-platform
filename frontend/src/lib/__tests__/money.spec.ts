@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { addAmounts } from '@/lib/money'
+import { addAmounts, daysAt, fromPaise, paise, percentOf } from '@/lib/money'
 import { formatMoney } from '@/lib/onboarding'
 
 describe('formatMoney', () => {
@@ -23,5 +23,20 @@ describe('addAmounts', () => {
     expect(addAmounts(['0.011', '1.5'])).toBe('1.511')
     expect(addAmounts([])).toBe('0.00')
     expect(addAmounts(['-5.00', '2.25'])).toBe('-2.75')
+  })
+})
+
+describe('paise helpers', () => {
+  it('works in paise, never floats', () => {
+    expect(paise('1864.03')).toBe(186403n)
+    expect(paise('-25.6')).toBe(-2560n)
+    expect(fromPaise(186403n)).toBe('1864.03')
+    expect(fromPaise(-5n)).toBe('-0.05')
+  })
+  it('says how long a balance lasts and what share one amount is of another', () => {
+    expect(daysAt('1864.03', '610.80')).toBe(3)
+    expect(daysAt('100.00', '0.00')).toBeNull()
+    expect(percentOf('5612.65', '15000.00')).toBe(37)
+    expect(percentOf('1', null)).toBeNull()
   })
 })

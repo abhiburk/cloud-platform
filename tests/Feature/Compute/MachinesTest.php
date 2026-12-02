@@ -1024,3 +1024,19 @@ it('takes a coupon at checkout: the estimate shows it, the order redeems it, a b
     Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/billing-accounts/ba_1/coupons') && $r['code'] === 'LAUNCH20' && $r->hasHeader('Idempotency-Key'));
     $this->postJson("{$this->base}/volumes/estimate", ['size_gb' => 100, 'billing_cycle' => 'monthly', 'coupon' => 'LAUNCH20'])->assertOk()->assertJsonPath('data.coupon.code', 'LAUNCH20');
 });
+
+it('sums the dashboard from the portal: machines, vCPUs against the limit, volumes, networks and the newest machines', function (): void {
+    runningMachine();
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02']))->assertCreated();
+    $data = $this->getJson("{$this->base}/dashboard")->assertOk()->json('data');
+    expect($data['machines'])->toMatchArray(['count' => 2, 'stopped' => 0, 'max_vcpus' => ComputeLimit::for($this->org)['max_vcpus']])
+        ->and($data['machines']['vcpus'])->toBe(2 * Size::query()->where('code', 'starter')->value('cpu'))
+        ->and($data['networks'])->toMatchArray(['count' => 1, 'regions' => 1])
+        ->and(array_column($data['latest_machines'], 'name'))->toBe(['web-02', 'web-prod-01'])
+        ->and($data['latest_machines'][1]['image']['os_family'])->toBe('linux');
+
+    $dev = User::factory()->create()->fresh();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $dev->id, 'role' => 'billing']);
+    $this->actingAs($dev)->getJson("{$this->base}/dashboard")->assertOk();
+    $this->actingAs(User::factory()->create()->fresh())->getJson("{$this->base}/dashboard")->assertNotFound();
+});

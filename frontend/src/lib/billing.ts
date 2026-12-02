@@ -103,8 +103,12 @@ export interface Payment {
   reference: string | null
   failure: string | null
   paid_at: string | null
+  created_at?: string | null
   applied_to: { kind: 'invoice' | 'wallet' | 'debit_note'; invoice_id: string | null; invoice_number: string | null; amount: Money }[]
 }
+
+/** The Payments page's totals (CloudBill's payments, added up exactly on the server). */
+export interface PaymentsSummary { currency: string; paid_this_month: Money; paid_this_month_count: number; last: Payment | null; failed_30_days: number; refunded: Money }
 
 export interface PaymentMethod {
   id: string
@@ -205,8 +209,10 @@ export const billingApi = {
   overview: async (org: string) => (await api.get<{ data: BillingOverview }>(`${org$(org)}/billing/overview`)).data.data,
   invoices: async (org: string, status: string | null, cursor: string | null, type: 'tax' | 'statements' = 'tax', q = '') =>
     (await api.get<{ data: Invoice[]; next_cursor: string | null }>(`${org$(org)}/invoices`, { params: { status: status || undefined, cursor: cursor || undefined, type, q: q || undefined } })).data,
-  payments: async (org: string, cursor: string | null, q = '') =>
-    (await api.get<{ data: Payment[]; next_cursor: string | null }>(`${org$(org)}/payments`, { params: { cursor: cursor || undefined, q: q || undefined } })).data,
+  payments: async (org: string, cursor: string | null, q = '', status = '') =>
+    (await api.get<{ data: Payment[]; next_cursor: string | null }>(`${org$(org)}/payments`, { params: { cursor: cursor || undefined, q: q || undefined, status: status || undefined } })).data,
+  paymentsSummary: async (org: string) =>
+    (await api.get<{ data: PaymentsSummary }>(`${org$(org)}/payments/summary`, { params: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } })).data.data,
   walletTransactions: async (org: string, cursor: string | null) =>
     (await api.get<{ data: WalletTransaction[]; next_cursor: string | null }>(`${org$(org)}/wallet-transactions`, { params: { cursor: cursor || undefined } })).data,
   paymentMethods: async (org: string) => (await api.get<{ data: PaymentMethod[] }>(`${org$(org)}/payment-methods`)).data.data,

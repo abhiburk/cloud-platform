@@ -25,6 +25,9 @@ beforeEach(function (): void {
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
 
         return match (true) {
+            // By status (CloudBill filters): one failed card payment, one refund of 180.
+            str_ends_with($path, '/api/v1/payments') && ($request->data()['status'] ?? null) === 'failed' => Http::response(['data' => [[...$payment('p_f', 'ba_1', [], 'failed'), 'succeeded_at' => null, 'created_at' => now()->subDay()->toIso8601ZuluString()]], 'meta' => ['has_more' => false]]),
+            str_ends_with($path, '/api/v1/payments') && ($request->data()['status'] ?? null) === 'refunded' => Http::response(['data' => [[...$payment('p_r', 'ba_1', []), 'amount_refunded' => '180.00']], 'meta' => ['has_more' => false]]),
             str_ends_with($path, '/api/v1/payments') => Http::response(['data' => [
                 $payment('p_2', 'ba_1', [['invoice_id' => 'inv_1', 'debit_note_id' => null, 'wallet_id' => null, 'amount' => '1180.00']]),
                 $payment('p_1', 'ba_1', [['invoice_id' => null, 'debit_note_id' => null, 'wallet_id' => 'w_1', 'amount' => '1180.00']]),
@@ -69,4 +72,14 @@ it('keeps payments and wallet history to members with billing access', function 
     $this->actingAs($member)->getJson("{$this->base}/payments")->assertForbidden();
     $this->actingAs($member)->getJson("{$this->base}/wallet-transactions")->assertForbidden();
     $this->actingAs(User::factory()->create()->fresh())->getJson("{$this->base}/payments")->assertNotFound();
+});
+
+it('totals the payments page: paid this month, the last payment, failures and refunds; filters by status', function (): void {
+    $this->travelTo(now()->parse('2026-12-02T09:00:00Z'));
+    $this->getJson("{$this->base}/payments/summary?timezone=Asia/Kolkata")->assertOk()
+        ->assertJsonPath('data.paid_this_month', ['amount' => '2360.00', 'currency' => 'INR'])->assertJsonPath('data.paid_this_month_count', 2)
+        ->assertJsonPath('data.last.id', 'p_2')->assertJsonPath('data.failed_30_days', 1)->assertJsonPath('data.refunded.amount', '180.00');
+    $this->getJson("{$this->base}/payments?status=failed")->assertOk()->assertJsonPath('data.0.id', 'p_f');
+    expect(collect($this->sent)->last(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/payments'))['status'])->toBe('failed');
+    $this->getJson("{$this->base}/payments?status=lost")->assertUnprocessable();
 });

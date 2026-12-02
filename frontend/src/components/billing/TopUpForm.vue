@@ -6,18 +6,21 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { errorMessage, fieldErrors } from '@/lib/api'
+import { daysAt } from '@/lib/money'
 import { formatMoney, onboardingApi, scrollToTop, type Money } from '@/lib/onboarding'
 
 /**
  * Choose an amount, see CloudBill's amount + tax = total, then pay on CloudBill's secure page. Used for the first
  * top-up (onboarding) and later ones (Billing → Add funds); figures are CloudBill's, never computed here.
  */
-const props = defineProps<{ org: string; currency: string; minimum: string; canPay: boolean; local?: boolean; title: string; intro: string }>()
+const props = defineProps<{ org: string; currency: string; minimum: string; canPay: boolean; local?: boolean; title: string; intro: string; daily?: string | null }>()
 const emit = defineEmits<{ paying: [total: Money] }>()
 
 // Chips: the minimum, then round amounts above it (compared as numbers only to pick chips, never to charge).
 const chips = computed(() => [...new Set([props.minimum, '2000.00', '5000.00', '10000.00'])].filter((a) => Number(a) >= Number(props.minimum)))
 const amount = ref(chips.value[1] ?? chips.value[0] ?? '')
+// With the running cost a day (prepaid), what each amount adds: "+8 days".
+const adds = (a: string) => { const d = daysAt(a, props.daily); return d === null ? null : d === 0 ? 'under a day' : `+${d} day${d === 1 ? '' : 's'}` }
 const other = ref('')
 const chosen = computed(() => (amount.value === 'other' ? other.value.trim() : amount.value))
 const quote = ref<{ url: string; amount: Money; tax: Money | null; total: Money } | null>(null)
@@ -54,10 +57,10 @@ async function review(): Promise<void> {
           type="button"
           role="radio"
           :aria-checked="amount === chip"
-          class="h-12 rounded-xl border font-mono text-[15px] transition-colors"
+          class="flex min-h-12 flex-col items-center justify-center rounded-xl border px-2 py-2 transition-colors"
           :class="amount === chip ? 'border-primary bg-accent text-accent-foreground ring-1 ring-primary' : 'bg-card hover:bg-muted'"
           @click="amount = chip"
-        >{{ chip === 'other' ? 'Other' : formatMoney(chip, currency).replace('.00', '') }}</button>
+        ><span class="font-mono text-[15px]">{{ chip === 'other' ? 'Other' : formatMoney(chip, currency).replace('.00', '') }}</span><span v-if="chip !== 'other' && adds(chip)" class="text-[11.5px] text-muted-foreground">{{ adds(chip) }}</span></button>
       </div>
       <FormField v-if="amount === 'other'" id="other-amount" label="Amount" :hint="`At least ${formatMoney(minimum, currency)}`">
         <Input id="other-amount" v-model="other" inputmode="decimal" placeholder="3000" class="h-10 max-w-48 font-mono" />

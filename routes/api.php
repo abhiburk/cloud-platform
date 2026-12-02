@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\MeController;
 use App\Http\Controllers\Api\ProfileController;
@@ -16,6 +17,7 @@ Route::get('/health', HealthController::class)->name('api.v1.health');
 
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/me', MeController::class)->name('api.v1.me');
+    Route::get('/organizations/{organization}/dashboard', DashboardController::class)->whereUuid('organization')->middleware('verified')->name('api.v1.dashboard');
     Route::patch('/me', [ProfileController::class, 'update'])->middleware('throttle:30,1')->name('api.v1.me.update');
     Route::post('/me/avatar', [ProfileController::class, 'storeAvatar'])->middleware('throttle:10,1')->name('api.v1.me.avatar.store');
     Route::delete('/me/avatar', [ProfileController::class, 'destroyAvatar'])->name('api.v1.me.avatar.destroy');

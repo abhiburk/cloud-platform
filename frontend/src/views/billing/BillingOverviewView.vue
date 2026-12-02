@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { billingApi, partText, walletTypeText, type CostKind, type Term } from '@/lib/billing'
 import { dateText, dateTimeShort } from '@/lib/dates'
+import { fromPaise, paise } from '@/lib/money'
 import { formatMoney, type Money } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -35,13 +36,7 @@ const offers = computed(() => data.value?.offers)
 const currency = computed(() => data.value?.balance.currency ?? 'INR')
 const m = (value: string | null | undefined) => formatMoney(value ?? '0', currency.value)
 
-// Money in paise (exact), back to "1234.56".
-const paise = (value: string | null | undefined): bigint => {
-  const [whole = '0', frac = ''] = (value ?? '0').replace('-', '').split('.')
-  const v = BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2))
-  return (value ?? '').startsWith('-') ? -v : v
-}
-const amount = (p: bigint) => { const a = p < 0n ? -p : p; return `${p < 0n ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}` }
+const amount = fromPaise
 const abs = (p: bigint) => (p < 0n ? -p : p)
 
 // This month so far (CloudBill's estimate) and last month, from the cost history; the day of the month in the account's time zone.

@@ -52,6 +52,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::post('/payment-methods/{payment_method}/make-default', [PaymentMethodController::class, 'makeDefault'])->whereUuid('payment_method')
         ->middleware('throttle:10,1')->name('api.v1.payment-methods.make-default');
     Route::get('/payments', [PaymentController::class, 'index'])->name('api.v1.payments.index');
+    Route::get('/payments/summary', [PaymentController::class, 'summary'])->name('api.v1.payments.summary');
     Route::get('/closure', [OrganizationClosureController::class, 'show'])->name('api.v1.closure.show');
     Route::post('/closure', [OrganizationClosureController::class, 'store'])->middleware('throttle:10,1')->name('api.v1.closure.store');
     Route::delete('/closure', [OrganizationClosureController::class, 'destroy'])->middleware('throttle:10,1')->name('api.v1.closure.destroy');
