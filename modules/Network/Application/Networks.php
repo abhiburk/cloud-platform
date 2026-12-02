@@ -23,6 +23,9 @@ use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
+use Modules\Notifications\Application\Notifier;
+use Modules\Notifications\Domain\Category;
+use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Organization;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
@@ -184,6 +187,12 @@ final readonly class Networks
                 $ok = $job->status === 'succeeded';
                 $network->forceFill(['pending_operation' => null, 'status' => $ok ? NetworkStatus::Deleted : ($network->implemented_at !== null ? NetworkStatus::Implemented : NetworkStatus::Allocated),
                     'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500), ...($ok ? ['removed_at' => now(), 'source_nat_ip' => null] : [])])->save();
+                // The person who created it hears when deleting fails (networks don't record who started a later operation).
+                $creator = $ok || $network->created_by === null ? null : User::query()->find($network->created_by);
+                if ($creator !== null) {
+                    app(Notifier::class)->toUser($creator, new PortalMessage(Category::Resources, "Couldn't delete {$network->name}", $network->failure_message ?? 'The cloud reported an error.',
+                        "/networks/{$network->id}", 'danger', $network->organization_id));
+                }
             }
         }
         if ($network->status === NetworkStatus::Allocated) {

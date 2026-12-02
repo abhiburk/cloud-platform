@@ -22,6 +22,9 @@ use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Notifications\Application\Notifier;
+use Modules\Notifications\Domain\Category;
+use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Organization;
 use Modules\Storage\Domain\Volume;
 use Modules\Storage\Domain\VolumeStatus;
@@ -225,6 +228,22 @@ final readonly class Volumes
         return $volume;
     }
 
+    /**
+     * Tells the person who created the volume how an operation ended: ready (or not) after creating, and any operation
+     * that failed. Boot disks are told about with their machine. Volumes don't record who started later operations.
+     */
+    private function tellCreator(Volume $volume, string $operation, bool $ok): void
+    {
+        $user = $volume->kind === 'boot' || $volume->created_by === null ? null : User::query()->find($volume->created_by);
+        $verb = ['create' => 'create', 'attach' => 'attach', 'detach' => 'detach', 'delete' => 'delete', 'resize' => 'grow'][$operation] ?? null;
+        if ($user === null || $verb === null || ($ok && $operation !== 'create')) {
+            return;
+        }
+        [$title, $body, $level] = $ok ? ["{$volume->name} is ready", "Your {$volume->size_gb} GB volume is ready".($volume->attach_to_machine_id !== null ? ' and being attached.' : ': attach it to a machine to use it.'), 'success']
+            : ["Couldn't {$verb} {$volume->name}", $volume->failure_message ?? 'The cloud reported an error.', 'danger'];
+        app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, $title, $body, '/volumes', $level, $volume->organization_id));
+    }
+
     private static function notBoot(Volume $volume): void
     {
         if ($volume->kind === 'boot') {
@@ -276,6 +295,7 @@ final readonly class Volumes
             default => [],
         };
         $volume->forceFill($changes)->save();
+        $this->tellCreator($volume, $operation, $ok);
         // A grown boot disk is the machine's disk size too.
         if ($operation === 'resize' && $ok && $volume->kind === 'boot' && $volume->machine_id !== null) {
             Machine::query()->whereKey($volume->machine_id)->update(['boot_disk_gb' => $volume->size_gb]);

@@ -780,6 +780,7 @@ it('changes a volume\'s and a network\'s billing now or when the term ends; a bo
     $volume = $this->postJson("{$this->base}/volumes", ['name' => 'data-01', 'region_id' => Region::query()->where('code', 'in-mum-1')->value('id'), 'size_gb' => 100])->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available');
+    expect($this->owner->notifications()->get()->map(fn ($n) => $n->data['title'])->all())->toContain('data-01 is ready');   // its creator hears (boot disks don't: their machine does)
     $this->postJson("{$this->base}/volumes/{$volume}/billing", ['billing_cycle' => 'monthly'])->assertOk()->assertJsonPath('data.billing_cycle', 'monthly');
     expect($events($volume)->last()['event_id'])->toBe("billing:storage.volume:{$volume}:1")->and($events($volume)->last()['billing_cycle'])->toBe('monthly');
     $this->terms = [['subscription_item_id' => 'si_v', 'resource' => ['type' => 'storage.volume', 'external_id' => $volume, 'name' => 'data-01'], 'cycle' => ['code' => 'monthly'],

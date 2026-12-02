@@ -202,7 +202,9 @@ set through `PATCH /api/v1/me`, so it follows the user to every device).
 - **Portal**: a bell in the top bar (unread count checked every minute, the latest six, mark all as read, See all and
   Settings), `/notifications` (all or unread, ten a page), and Account settings → Notifications (switches per
   category and channel for the organization you're in).
-- Later: volumes and networks finishing or failing, product news sending (admin).
+- Volumes: their creator hears when one is ready or can't be created, and when an attach, detach, grow or delete fails
+  (volumes and networks don't record who started a later operation). Networks: when deleting fails. Later: product
+  news sending (admin).
 
 ## 15. C3b as built: billing contacts
 

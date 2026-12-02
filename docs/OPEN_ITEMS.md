@@ -9,7 +9,7 @@ this order, each its own commit.
 | 2 | ✓ Paid monthly: a smaller size scheduled for the year's end; the exact new instalment before a resize | done |
 | 3 | ✓ Search invoices and payments (server-side) | done: CloudBill `q` |
 | 4 | ✓ Monthly budget alert | done: CloudBill budgets, Costs page card |
-| 5 | Notices when volumes and networks finish or fail | C3 follow-up |
+| 5 | ✓ Notices when volumes and networks finish or fail | done: to the creator |
 | 6 | Email link to cancel closing an organization | C5 follow-up |
 | 7 | Projects: SSH keys per project, moving resources, project members and roles, per-project limits | C2 follow-up |
 | 8 | Machines: reset the Windows password; volume snapshots | |
