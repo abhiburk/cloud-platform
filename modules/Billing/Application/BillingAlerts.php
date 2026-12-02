@@ -19,6 +19,11 @@ final readonly class BillingAlerts
 {
     public function __construct(private Notifier $notifier) {}
 
+    /** CloudBill events the portal acts on; its webhook endpoint subscribes to them (`platform:cloudbill:webhooks`). */
+    public const array EVENTS = ['billing_account.readiness_changed', 'billing_account.postpaid_approved', 'billing_account.postpaid_rejected', 'billing_account.suspended',
+        'billing_account.budget_threshold_reached', 'customer.verification_changed', 'enforcement.action_requested', 'invoice.finalized', 'payment.failed', 'payment.succeeded',
+        'payment_method.setup_failed', 'payment_method.setup_succeeded', 'wallet.balance_low', 'wallet.exhausted', 'wallet.updated'];
+
     /** @param  array<string, mixed>  $object  the event's data.object */
     public function handle(string $type, array $object): void
     {
@@ -53,6 +58,14 @@ final readonly class BillingAlerts
             'payment.failed' => ['A payment failed', trim('A payment '.(($p = $amount($o['amount'] ?? null)) === '' ? '' : "of {$p} ").'did not go through. Try again or use another card.'), '/billing/payments', 'danger', true],
             'billing_account.suspended' => ['Your account is suspended', 'Billing is suspended, so new resources cannot be created. Pay what is due or add funds to continue.', '/billing', 'danger', true],
             'enforcement.action_requested' => ['Your resources are about to be stopped', 'Your account is overdue. Pay what is due or add funds to keep them running.', '/billing', 'danger', true],
+            'billing_account.budget_threshold_reached' => (function () use ($o, $amount): array {
+                $share = is_string($o['threshold'] ?? null) && is_numeric($o['threshold']) ? (int) round((float) $o['threshold'] * 100) : 0;
+                $over = $share >= 100;
+
+                return [$over ? 'You have reached your monthly budget' : "You've used {$share}% of your monthly budget",
+                    trim("{$amount($o['spend'] ?? null)} of {$amount($o['budget'] ?? null)} so far this month, before tax.".($over ? ' Nothing is stopped: the budget only warns.' : '')),
+                    '/billing/costs', $over ? 'danger' : 'warning', true];
+            })(),
             'invoice.finalized' => [($o['kind'] ?? null) === 'prepayment' ? 'Top-up invoice issued' : 'New invoice issued', trim('Invoice '.(is_string($o['number'] ?? null) ? $o['number'] : '').' is ready to view and download.'),
                 is_string($o['id'] ?? null) ? "/billing/invoices/{$o['id']}" : '/billing/invoices', 'info', false],
             default => null,

@@ -35,6 +35,8 @@ beforeEach(function (): void {
         return match (true) {
             str_ends_with($path, '/billing-accounts/ba_1/unbilled-charges') => Http::response(['data' => ['currency' => 'INR', 'as_of' => '2026-12-02T00:00:00Z',
                 'total' => ['amount' => '12.50', 'currency' => 'INR'], 'other' => ['amount' => '0.00', 'currency' => 'INR'], 'resources' => $this->unbilled ?? []]]),
+            str_ends_with($path, '/billing-accounts/ba_1/budget') => Http::response(['data' => ['object' => 'budget', 'amount' => $request->method() === 'PUT' && $request['amount'] !== null
+                ? ['amount' => $request['amount'], 'currency' => 'INR'] : null, 'thresholds' => $request->method() === 'PUT' ? ($request['thresholds'] ?? []) : [], 'spend' => ['amount' => '120.00', 'currency' => 'INR']]]),
             str_ends_with($path, '/billing-accounts/ba_1/terms') => Http::response(['data' => ['object' => 'list', 'data' => $this->terms]]),
             str_ends_with($path, '/credit') => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'wallet' => ['available' => ['amount' => $this->wallet, 'currency' => 'INR']]]]),
             str_ends_with($path, '/wallet') => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
@@ -115,4 +117,19 @@ it('counts a part paid monthly for a year by its instalments, not in what renews
     $this->terms[1]['renews_at'] = '2027-11-20T00:00:00Z';
     $machine = collect($this->getJson("/api/v1/organizations/{$this->org}/billing/terms")->json('data'))->firstWhere('kind', 'machine');
     expect($machine['renews_at'])->toBe('2027-11-20T00:00:00Z')->and($machine['next_amount']['amount'])->toBe('15980.00');
+});
+
+it('keeps the monthly budget in CloudBill: billing members see it, billing managers set it', function (): void {
+    $this->getJson("/api/v1/organizations/{$this->org}/billing/budget")->assertOk()->assertJsonPath('data.amount', null)->assertJsonPath('data.spend.amount', '120.00');
+    $this->putJson("/api/v1/organizations/{$this->org}/billing/budget", ['amount' => '5000', 'thresholds' => [80, 100]])->assertOk()
+        ->assertJsonPath('data.amount.amount', '5000')->assertJsonPath('data.thresholds', ['0.8', '1']);
+    $this->putJson("/api/v1/organizations/{$this->org}/billing/budget", ['amount' => '-5'])->assertUnprocessable();
+    $this->putJson("/api/v1/organizations/{$this->org}/billing/budget", ['amount' => '5000', 'thresholds' => [30]])->assertUnprocessable();
+
+    $member = User::factory()->create();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'billing']);
+    $this->actingAs($member)->putJson("/api/v1/organizations/{$this->org}/billing/budget", ['amount' => null])->assertOk();
+    $viewer = User::factory()->create();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $viewer->id, 'role' => 'member']);
+    $this->actingAs($viewer)->getJson("/api/v1/organizations/{$this->org}/billing/budget")->assertForbidden();
 });

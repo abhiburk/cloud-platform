@@ -114,6 +114,11 @@ it('tells billing people about CloudBill alerts, and only them; invoices only in
 
     $send('wallet.balance_low', ['object' => 'wallet', 'billing_account_id' => 'ba_unknown']);   // another account: nobody here
     Notification::assertSentToTimes($this->owner, PortalMessage::class, 2);
+
+    $send('billing_account.budget_threshold_reached', ['object' => 'budget_alert', 'billing_account_id' => 'ba_1', 'month' => '2026-12', 'threshold' => '0.8',
+        'budget' => ['amount' => '5000.00', 'currency' => 'INR'], 'spend' => ['amount' => '4012.50', 'currency' => 'INR']]);
+    Notification::assertSentTo($this->owner, PortalMessage::class, fn (PortalMessage $n) => $n->title === "You've used 80% of your monthly budget"
+        && str_contains($n->body, 'INR 4012.50 of INR 5000.00') && $n->link === '/billing/costs' && $n->level === 'warning');
 });
 
 it('tells a member their role changed, and the admins someone joined', function (): void {

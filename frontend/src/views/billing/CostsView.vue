@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { FileSpreadsheet } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 
+import BudgetCard from '@/components/billing/BudgetCard.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -58,6 +59,7 @@ function csv(): void {
     <PageHeader title="Costs" :description="`What ${auth.organization?.name} spent each month before tax, all projects together; the breakdown shows each project's share. This month is an estimate so far.`">
       <template #actions><Button v-if="data" variant="outline" class="h-10 px-3 sm:h-11 sm:px-5" @click="csv"><FileSpreadsheet class="size-4" aria-hidden="true" />CSV</Button></template>
     </PageHeader>
+    <BudgetCard v-if="auth.can('billing.view')" />
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>
     <Alert v-else-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!data" class="h-80 rounded-[22px]" />

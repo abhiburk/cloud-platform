@@ -132,3 +132,9 @@ organization or project (platform-side, from spend).
   page on the server (and ask CloudBill for terms per page).
 - Search: Invoices by part of the number, Payments by part of the reference or the exact amount — CloudBill's `q`
   on `/invoices` and `/payments` (the portal passes it through, after typing pauses).
+- **Monthly budget** (Billing → Costs, "Monthly budget"): CloudBill keeps it (`GET|PUT …/billing/budget` → CloudBill
+  `/billing-accounts/{id}/budget`) and raises `billing_account.budget_threshold_reached` at 50/80/100 % (as chosen), once
+  a month each; billing members get "You've used 80 % of your monthly budget" in the inbox and by email. It only warns.
+- `php artisan platform:cloudbill:webhooks` subscribes the portal's CloudBill webhook endpoint to every event it handles
+  (`BillingAlerts::EVENTS`); run it after a deploy that handles a new event. Locally CloudBill delivers webhooks only
+  while its queue workers run (Horizon, or `queue:work --queue=outbox` and `--queue=webhooks`).

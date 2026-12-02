@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
 use Modules\Billing\Http\Controllers\BillingContactController;
+use Modules\Billing\Http\Controllers\BudgetController;
 use Modules\Billing\Http\Controllers\CloudBillWebhookController;
 use Modules\Billing\Http\Controllers\InvoiceController;
 use Modules\Billing\Http\Controllers\OnboardingController;
@@ -26,6 +27,8 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/spend', [InvoiceController::class, 'spend'])->name('api.v1.billing.spend');
     Route::get('/terms', [InvoiceController::class, 'terms'])->name('api.v1.billing.terms');
     Route::get('/costs', [InvoiceController::class, 'costs'])->middleware('throttle:30,1')->name('api.v1.billing.costs');
+    Route::get('/budget', [BudgetController::class, 'show'])->name('api.v1.billing.budget.show');
+    Route::put('/budget', [BudgetController::class, 'update'])->middleware('throttle:10,1')->name('api.v1.billing.budget.update');
     Route::get('/details', [OnboardingController::class, 'details'])->name('api.v1.billing.details');
     Route::patch('/details', [OnboardingController::class, 'updateDetails'])->middleware('throttle:10,1')->name('api.v1.billing.details.update');
     Route::post('/verification', [OnboardingController::class, 'verify'])->middleware('throttle:5,1')->name('api.v1.billing.verification');
