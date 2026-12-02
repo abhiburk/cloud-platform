@@ -7,7 +7,8 @@ in the portal's own style.
 ## Layout
 
 - **Toolbar** above the tabs: Refresh on the left; on the right power buttons (Start or Stop, Reboot), Resize, then **More ▾** with everything
-  else (Change billing, Add a volume, Destroy… last, in red). New actions go into More, so the row never grows. One line
+  else (Change billing, Add a volume, Reset password… for Windows (stopped only; the new password is shown once
+  and never kept, CloudStack resetPasswordForVirtualMachine), Destroy… last, in red). New actions go into More, so the row never grows. One line
   (scrolled sideways on phones), always a button high: nothing below moves while actions come and go.
 - **Side panel** (the same on every tab): the image's icon, name, status (and, when stopped, that it is still charged);
   SSH command, public and private IP (label over value, each copyable); Region (flag) and Image (icon); size, boot disk, network, project, SSH key, ID,

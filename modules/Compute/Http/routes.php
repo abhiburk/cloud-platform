@@ -19,6 +19,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/start', [MachineController::class, 'act'])->defaults('action', 'start')->middleware(['billing.ready', 'throttle:30,1'])->name('start');
         Route::post('/stop', [MachineController::class, 'act'])->defaults('action', 'stop')->middleware('throttle:30,1')->name('stop');
         Route::post('/reboot', [MachineController::class, 'act'])->defaults('action', 'reboot')->middleware('throttle:30,1')->name('reboot');
+        Route::post('/reset-password', [MachineController::class, 'resetPassword'])->middleware('throttle:30,1')->name('reset-password');
         Route::post('/billing', [MachineController::class, 'billing'])->middleware(['billing.ready', 'throttle:10,1'])->name('billing');
         Route::delete('/billing-switch', [MachineController::class, 'cancelBillingSwitch'])->middleware('throttle:10,1')->name('billing-switch.destroy');
         Route::post('/resize', [MachineController::class, 'resize'])->middleware(['billing.ready', 'throttle:10,1'])->name('resize');

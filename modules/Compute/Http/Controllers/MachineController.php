@@ -97,6 +97,15 @@ final readonly class MachineController
         return new JsonResponse(['data' => MachineJson::of($found, events: true)]);
     }
 
+    /** A new Administrator password for a stopped Windows machine: in this answer only, never stored or shown again. */
+    public function resetPassword(Request $request, Organization $organization, string $virtualMachine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $password = $this->machines->resetPassword($this->find($organization, $virtualMachine), $this->user($request));
+
+        return new JsonResponse(['data' => ['password' => $password]]);
+    }
+
     /** Destroys the machine and everything on it; the caller repeats the machine's name to confirm. */
     public function destroy(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {

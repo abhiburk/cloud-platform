@@ -296,7 +296,7 @@ final readonly class Machines
         if ($machine->boot_disk_gb === null) {
             throw new ConflictHttpException('This machine\'s size includes its disk, so it keeps that size. Create a new machine to use another one.');
         }
-        if ($machine->status !== MachineStatus::Stopped) {
+        if ($machine->status !== MachineStatus::Stopped || $machine->pending_operation !== null) {
             throw new ConflictHttpException('Stop the machine first: its size changes while it is stopped.');
         }
         if ($machine->pending_billing_change !== null) {
@@ -338,9 +338,38 @@ final readonly class Machines
     }
 
     /** start | stop | reboot | destroy, from the states that allow it. */
+    /**
+     * Sets a new Administrator password on a stopped Windows machine; it applies when the machine next starts. Returns
+     * the password, shown once and never stored (as at create).
+     */
+    public function resetPassword(Machine $machine, User $user): string
+    {
+        $machine = $this->refresh($machine)->loadMissing('image');
+        if ($machine->image->os_family !== 'windows') {
+            throw new ConflictHttpException('Only Windows machines have a password; Linux machines use SSH keys.');
+        }
+        if ($machine->status !== MachineStatus::Stopped || $machine->pending_operation !== null || $machine->provider_vm_id === null) {
+            throw new ConflictHttpException('Stop the machine first: the new password applies when it next starts.');
+        }
+        $password = Str::password(20, symbols: false);
+        try {
+            $job = $this->provider->resetPassword($machine->provider_vm_id, $password);
+        } catch (ProviderError $error) {
+            $this->log($machine, 'reset_password', 'failed', $error->getMessage(), $user);
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $machine->forceFill(['pending_operation' => 'reset_password', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+        $this->log($machine, 'reset_password', 'requested', null, $user);
+
+        return $password;
+    }
+
     public function act(Machine $machine, string $action, ?User $user): Machine
     {
         $machine = $this->refresh($machine);
+        if ($machine->pending_operation !== null && ! $machine->status->isBusy()) {
+            throw new ConflictHttpException('The machine is still finishing a change. Try again in a moment.');
+        }
         $allowed = match ($action) {
             'start' => [MachineStatus::Stopped],
             'stop', 'reboot' => [MachineStatus::Running],
@@ -452,7 +481,7 @@ final readonly class Machines
             $operation === 'destroy' => $ok ? MachineStatus::Destroyed : ($vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running),
             $operation === 'stop' => $ok ? MachineStatus::Stopped : MachineStatus::Running,
             $operation === 'start' => $ok ? MachineStatus::Running : MachineStatus::Stopped,
-            $operation === 'resize' => MachineStatus::Stopped,
+            $operation === 'resize', $operation === 'reset_password' => MachineStatus::Stopped,
             default => MachineStatus::Running,
         };
         if ($operation === 'deploy' && $ok) {

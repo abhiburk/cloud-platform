@@ -222,7 +222,7 @@ async function copy(text: string): Promise<void> {
   toast.success('Copied')
 }
 const when = dateTimeShort
-const actionLabel: Record<string, string> = { create: 'Create', start: 'Start', stop: 'Stop', reboot: 'Reboot', destroy: 'Destroy', billing: 'Billing change', resize: 'Resize' }
+const actionLabel: Record<string, string> = { create: 'Create', start: 'Start', stop: 'Stop', reboot: 'Reboot', destroy: 'Destroy', billing: 'Billing change', resize: 'Resize', reset_password: 'Password reset' }
 const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded: 'finished', failed: 'failed' }
 </script>
 

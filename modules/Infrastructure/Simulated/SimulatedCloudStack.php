@@ -325,6 +325,19 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
+    public function resetPassword(string $virtualMachineId, #[\SensitiveParameter] string $password): AsyncJob
+    {
+        return $this->db->transaction(function () use ($virtualMachineId): AsyncJob {   // the simulator never keeps the password
+            $this->settle($this->pendingJobIds($virtualMachineId));
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown virtual machine.');
+            if ($vm->state !== 'Stopped') {
+                throw new ProviderError('Stop the machine to reset its password.');
+            }
+
+            return $this->startJob('reset_password', $virtualMachineId, null, []);
+        });
+    }
+
     /** @param  list<string>  $allowedFrom */
     private function transition(string $virtualMachineId, string $operation, array $allowedFrom, ?string $during): AsyncJob
     {
@@ -382,7 +395,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     'start' => ['Running', 'Stopped'],
                     'stop' => ['Stopped', 'Running'],
                     'reboot' => ['Running', 'Running'],
-                    'scale' => ['Stopped', 'Stopped'],
+                    'scale', 'reset_password' => ['Stopped', 'Stopped'],
                     default => ['Destroyed', null],
                 };
                 if ($job->operation === 'scale' && ! $failed) {

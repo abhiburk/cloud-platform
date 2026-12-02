@@ -62,6 +62,12 @@ interface CloudProvider
     /** CloudStack resizeVolume: grows a volume (boot or data) to a larger size; never shrinks. */
     public function resizeVolume(string $volumeId, int $sizeGb): AsyncJob;
 
+    /**
+     * CloudStack resetPasswordForVirtualMachine: sets a new password on a stopped machine whose template takes one
+     * (Windows); it applies at the next start. The password is ours, never stored by the platform.
+     */
+    public function resetPassword(string $virtualMachineId, #[\SensitiveParameter] string $password): AsyncJob;
+
     /** CloudStack scaleVirtualMachine: moves a stopped machine to another compute offering (bigger or smaller). */
     public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId): AsyncJob;
 

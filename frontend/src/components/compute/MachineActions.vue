@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ChevronDown, MoreHorizontal, Play, Power, RotateCw, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, Copy, KeyRound, MoreHorizontal, Play, Power, RotateCw, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -59,6 +59,26 @@ const confirmText = computed(() => confirming.value === 'stop'
   ? { title: `Stop ${props.machine.name}?`, description: 'The machine shuts down: anything running on it stops and unsaved work is lost. It is still charged while stopped (its disk and address stay reserved); start it again any time.', label: 'Stop machine' }
   : { title: `Reboot ${props.machine.name}?`, description: 'The machine restarts: anything running on it is interrupted for a minute or two. Nothing is deleted and billing does not change.', label: 'Reboot machine' })
 
+// Windows: a new Administrator password, set while stopped and shown once (we never keep it).
+const windows = computed(() => props.machine.image.os_family === 'windows')
+const resetOpen = ref(false)
+const newPassword = ref<string | null>(null)
+async function resetPassword(): Promise<void> {
+  busy.value = true
+  try {
+    newPassword.value = await computeApi.resetPassword(props.org, props.machine.id)
+    await queries.invalidateQueries({ queryKey: ['machine', props.org, props.machine.id] })
+  } catch (e) {
+    toast.error(errorMessage(e))
+  } finally {
+    busy.value = false
+  }
+}
+async function copyPassword(): Promise<void> {
+  await navigator.clipboard.writeText(newPassword.value ?? '')
+  toast.success('Password copied')
+}
+
 // Destroy: type the name.
 const destroyOpen = ref(false)
 // A year paid monthly ends early when the machine goes: CloudBill's exact fee for leaving now.
@@ -105,6 +125,9 @@ async function destroy(): Promise<void> {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" class="w-56">
           <slot name="more" />
+          <DropdownMenuItem v-if="windows && can.destroy" :disabled="!can.start" @select="resetOpen = true">
+            <KeyRound class="size-4" aria-hidden="true" /><span>Reset password…<span v-if="!can.start" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
+          </DropdownMenuItem>
           <template v-if="can.destroy">
             <DropdownMenuSeparator />
             <DropdownMenuItem class="text-destructive focus:text-destructive" @select="askDestroy"><Trash2 class="size-4" aria-hidden="true" />Destroy…</DropdownMenuItem>
@@ -127,6 +150,21 @@ async function destroy(): Promise<void> {
       </DropdownMenuContent>
     </DropdownMenu>
 
+    <ConfirmDialog v-model:open="resetOpen" :title="`Reset the password of ${machine.name}?`" confirm="Reset password" :destructive="false"
+      description="We set a new Administrator password and show it to you once. The old one stops working when the machine next starts." @confirmed="resetPassword" />
+    <Dialog :open="newPassword !== null" @update:open="(o) => { if (!o) newPassword = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>New Administrator password</DialogTitle>
+          <DialogDescription>Shown this once. We don't keep it, so copy it somewhere safe now. It works once you start the machine.</DialogDescription>
+        </DialogHeader>
+        <code class="rounded-xl bg-muted px-4 py-3 font-mono text-lg tracking-wide break-all">{{ newPassword }}</code>
+        <DialogFooter>
+          <Button variant="outline" @click="copyPassword"><Copy class="size-4" aria-hidden="true" />Copy</Button>
+          <Button @click="newPassword = null">I've saved it</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <ConfirmDialog v-model:open="confirmOpen" :title="confirmText.title" :description="confirmText.description" :confirm="confirmText.label" @confirmed="act(confirming)" />
 
     <Dialog v-model:open="destroyOpen">

@@ -921,3 +921,24 @@ it('keeps a project within its own limits', function (): void {
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $dev->id, 'role' => 'member']);
     $this->actingAs($dev)->putJson("{$this->base}/projects/{$staging}/limits", ['max_machines' => 9, 'max_vcpus' => null, 'max_volume_gb' => null, 'max_networks' => null])->assertForbidden();
 });
+
+it('resets a stopped Windows machine\'s password, shown once and never kept', function (): void {
+    $windows = Image::query()->whereHas('region', fn ($q) => $q->where('code', 'in-mum-1'))->where('os_family', 'windows')->sole();
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'win-01', 'image_id' => $windows->id, 'ssh_key_id' => null, 'public_ipv4' => false]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
+    $this->postJson("{$this->base}/virtual-machines/{$id}/reset-password")->assertConflict();   // running
+
+    $this->postJson("{$this->base}/virtual-machines/{$id}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'stopped');
+    $password = $this->postJson("{$this->base}/virtual-machines/{$id}/reset-password")->assertOk()->json('data.password');
+    expect($password)->toBeString()->toHaveLength(20)
+        ->and(json_encode(Machine::query()->find($id)->toArray()))->not->toContain($password);
+    $this->postJson("{$this->base}/virtual-machines/{$id}/start")->assertConflict();   // still setting it
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'stopped');
+    $this->postJson("{$this->base}/virtual-machines/{$id}/start")->assertOk();
+
+    $this->postJson("{$this->base}/virtual-machines/".runningMachine().'/reset-password')->assertConflict();   // Linux: SSH keys
+});
