@@ -16,6 +16,7 @@ use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Domain\Project;
 use Modules\Organizations\Http\Membership;
+use Modules\Organizations\Http\ProjectScope;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -30,8 +31,13 @@ final readonly class SshKeyController
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['project_id' => ['nullable', 'uuid']]);
         $project = $request->filled('project_id') ? $this->ownProject($organization, $request->string('project_id')->toString()) : null;
+        if ($project !== null) {
+            ProjectScope::check($request, $organization, $project);
+        }
+        $allowed = Membership::of($request, $organization)->projectIds();
 
         return new JsonResponse(['data' => array_values(SshKey::query()->where('organization_id', $organization->id)->with('project')
+            ->when($allowed !== null, fn ($q) => $q->where(fn ($w) => $w->whereNull('project_id')->orWhereIn('project_id', $allowed ?? [])))
             ->when($project !== null, fn ($q) => $q->where(fn ($w) => $w->whereNull('project_id')->orWhere('project_id', $project)))->orderBy('name')->get()->map(self::json(...))->all())]);
     }
 

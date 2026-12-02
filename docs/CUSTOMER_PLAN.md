@@ -157,8 +157,9 @@ Then the billing completion plan (subscriptions / fixed terms, invoice page, sta
 - SSH keys are the whole organization's or one project's ("Use in" when adding; the keys list and the machine form
   show those a project can use). Moving between projects: a network moves with everything on it (its
   machines and their disks, as a project's machines are on its own networks) and a detached volume on its own; refused
-  when a name is taken or a range overlaps there. Later: project members and roles, per-project limits, separate
-  invoices per project.
+  when a name is taken or a range overlaps there. Project members: a member (role "member") works in every project or only
+  the ones an admin ticks (Team → Projects…); other projects' resources are "not found" for them. Owners, admins and
+  billing members always see every project. Later: per-project limits, separate invoices per project.
 
 ## 12. Account settings layout
 

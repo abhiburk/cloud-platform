@@ -24,6 +24,7 @@ use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
+use Modules\Organizations\Http\ProjectScope;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
@@ -38,7 +39,7 @@ final readonly class NetworkController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['region_id' => ['nullable', 'uuid'], 'project_id' => ['nullable', 'uuid']]);
-        $page = FilteredPage::of($request, Network::query()->where('organization_id', $organization->id)->with(['region', 'offering', 'project'])
+        $page = FilteredPage::of($request, Network::query()->where('organization_id', $organization->id)->when(Membership::of($request, $organization)->projectIds() !== null, fn ($q) => $q->whereIn('project_id', Membership::of($request, $organization)->projectIds() ?? []))->with(['region', 'offering', 'project'])
             ->when($request->filled('project_id'), fn ($q) => $q->where('project_id', $request->string('project_id')->toString()))
             ->when($request->filled('region_id'), fn ($q) => $q->where('region_id', $request->string('region_id')->toString()))
             ->where(fn ($q) => $q->where('status', '!=', 'deleted')->orWhere('updated_at', '>', now()->subDays(7)))->latest()->orderByDesc('id'), [
@@ -96,6 +97,7 @@ final readonly class NetworkController
     {
         $this->authorize($request, $organization, Permission::ManageResources);
         $request->validate(['project_id' => ['required', 'uuid']]);
+        ProjectScope::check($request, $organization, $request->string('project_id')->toString());
 
         return new JsonResponse(['data' => self::json($this->networks->move($this->find($organization, $network), $request->string('project_id')->toString())->load(['region', 'offering', 'project']))]);
     }
@@ -182,7 +184,10 @@ final readonly class NetworkController
 
     private function find(Organization $organization, string $id): Network
     {
-        return Network::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        $found = Network::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        ProjectScope::check(request(), $organization, $found->project_id);   // a member limited to some projects sees only theirs
+
+        return $found;
     }
 
     private function authorize(Request $request, Organization $organization, Permission $permission): void

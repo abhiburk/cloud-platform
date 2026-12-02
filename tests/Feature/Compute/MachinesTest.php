@@ -881,3 +881,25 @@ it('moves a network to another project with its machines and their disks, and a 
     $this->postJson("{$this->base}/networks/{$network}/move", ['project_id' => $default])->assertUnprocessable()->assertJsonValidationErrors(['project_id' => 'already has default-in-mum-1']);
     $this->postJson("{$this->base}/networks/{$network}/move", ['project_id' => (string) Str::uuid()])->assertUnprocessable();
 });
+
+it('keeps a member limited to some projects to those', function (): void {
+    $machine = runningMachine();   // in the default project
+    $staging = $this->postJson("{$this->base}/projects", ['name' => 'Staging'])->assertCreated()->json('data.id');
+    $dev = User::factory()->create()->fresh();
+    $member = Member::query()->create(['organization_id' => $this->org, 'user_id' => $dev->id, 'role' => 'member'])->id;
+    $this->putJson("{$this->base}/members/{$member}/projects", ['all_projects' => false, 'project_ids' => [$staging]])->assertOk()
+        ->assertJsonPath('data.all_projects', false)->assertJsonPath('data.project_ids', [$staging]);
+
+    $this->actingAs($dev);
+    expect($this->getJson("{$this->base}/projects")->json('data.*.name'))->toBe(['Staging'])
+        ->and($this->getJson("{$this->base}/virtual-machines")->json('data'))->toBe([]);
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertNotFound();
+    $created = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'stage-01']))->assertCreated();   // lands in Staging, its only project
+    expect(Machine::query()->find($created->json('data.id'))->project_id)->toBe($staging);
+    $default = DB::table('projects')->where('organization_id', $this->org)->where('is_default', true)->value('id');
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'x-01', 'project_id' => $default]))->assertUnprocessable()->assertJsonValidationErrors('project_id');
+    $this->putJson("{$this->base}/members/{$member}/projects", ['all_projects' => true])->assertForbidden();   // members can't change it
+
+    $this->actingAs($this->owner)->putJson("{$this->base}/members/{$member}/projects", ['all_projects' => true])->assertOk();
+    $this->actingAs($dev)->getJson("{$this->base}/virtual-machines/{$machine}")->assertOk();
+});

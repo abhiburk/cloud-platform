@@ -2,13 +2,14 @@
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { dateText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Crown, LogOut, MoreHorizontal, RotateCw, UserMinus, X } from 'lucide-vue-next'
+import { Crown, FolderKanban, LogOut, MoreHorizontal, RotateCw, UserMinus, X } from 'lucide-vue-next'
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
+import MemberProjectsDialog from '@/components/organization/MemberProjectsDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -16,10 +17,11 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
+import { useProjects } from '@/lib/projects'
 import { assignableRoles, roles } from '@/lib/roles'
 import { useAuth, type Role } from '@/stores/auth'
 
-interface Member { id: string; role: Role; user: { id: string; name: string; email: string }; two_factor_enabled: boolean; joined_at: string }
+interface Member { id: string; role: Role; user: { id: string; name: string; email: string }; two_factor_enabled: boolean; joined_at: string; all_projects: boolean; project_ids: string[] }
 interface Invitation { id: string; email: string; role: Role; status: 'pending' | 'expired'; invited_by: string | null; expires_at: string }
 
 const auth = useAuth()
@@ -60,6 +62,19 @@ async function run(action: () => Promise<unknown>, success: string): Promise<boo
 
 const changeRole = (m: Member, role: Role) =>
   run(() => api.patch(`/api/v1/organizations/${org.value.id}/members/${m.id}`, { role }), `${m.user.name} is now ${roles[role].label}`)
+
+// Which projects a member (role "member") works in.
+const { projects } = useProjects(computed(() => org.value.id))
+const projectNames = (m: Member) => (m.all_projects ? 'All projects' : projects.value.filter((p) => m.project_ids.includes(p.id)).map((p) => p.name).join(', '))
+const scoping = ref<Member | null>(null)
+const scopeOpen = ref(false)
+const savingScope = ref(false)
+async function saveScope(all: boolean, ids: string[]): Promise<void> {
+  const m = scoping.value!
+  savingScope.value = true
+  if (await run(() => api.put(`/api/v1/organizations/${org.value.id}/members/${m.id}/projects`, { all_projects: all, project_ids: ids }), `Projects for ${m.user.name} saved`)) scopeOpen.value = false
+  savingScope.value = false
+}
 
 // One confirmation dialog for removing, leaving and handing over ownership.
 const confirm = reactive({ open: false, title: '', description: '', label: '', destructive: true, action: async () => {} })
@@ -141,6 +156,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                       <span class="min-w-0 flex-1">
                         <span class="block truncate font-semibold">{{ m.user.name }}<span v-if="isMe(m)" class="font-normal text-muted-foreground"> (you)</span></span>
                         <span class="block truncate text-[13px] text-muted-foreground">{{ m.user.email }}</span>
+                        <span v-if="m.role === 'member' && !m.all_projects" class="block truncate text-xs text-muted-foreground">Projects: {{ projectNames(m) }}</span>
                       </span>
                     </div>
                   </td>
@@ -166,6 +182,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                         <DropdownMenuItem v-if="isMe(m)" @select="ask('leave', m)"><LogOut />Leave organization</DropdownMenuItem>
                         <template v-else>
                           <DropdownMenuItem v-if="isOwner" @select="ask('transfer', m)"><Crown />Make owner</DropdownMenuItem>
+                          <DropdownMenuItem v-if="canManage && m.role === 'member'" @select="scoping = m; scopeOpen = true"><FolderKanban />Projects…</DropdownMenuItem>
                           <DropdownMenuSeparator v-if="isOwner && canManage" />
                           <DropdownMenuItem v-if="canManage" class="text-destructive" @select="ask('remove', m)"><UserMinus />Remove</DropdownMenuItem>
                         </template>
@@ -185,6 +202,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                 <span class="min-w-0 flex-1">
                   <span class="block truncate font-semibold">{{ m.user.name }}<span v-if="isMe(m)" class="font-normal text-muted-foreground"> (you)</span></span>
                   <span class="block truncate text-[13px] text-muted-foreground">{{ m.user.email }}</span>
+                        <span v-if="m.role === 'member' && !m.all_projects" class="block truncate text-xs text-muted-foreground">Projects: {{ projectNames(m) }}</span>
                 </span>
                 <DropdownMenu v-if="(isMe(m) && m.role !== 'owner') || (!isMe(m) && m.role !== 'owner' && (canManage || isOwner))">
                   <DropdownMenuTrigger as-child>
@@ -194,6 +212,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                     <DropdownMenuItem v-if="isMe(m)" @select="ask('leave', m)"><LogOut />Leave organization</DropdownMenuItem>
                     <template v-else>
                       <DropdownMenuItem v-if="isOwner" @select="ask('transfer', m)"><Crown />Make owner</DropdownMenuItem>
+                      <DropdownMenuItem v-if="canManage && m.role === 'member'" @select="scoping = m; scopeOpen = true"><FolderKanban />Projects…</DropdownMenuItem>
                       <DropdownMenuSeparator v-if="isOwner && canManage" />
                       <DropdownMenuItem v-if="canManage" class="text-destructive" @select="ask('remove', m)"><UserMinus />Remove</DropdownMenuItem>
                     </template>
@@ -264,6 +283,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
       </form>
     </div>
 
+    <MemberProjectsDialog v-if="scoping" v-model:open="scopeOpen" :org="org.id" :name="scoping.user.name" :all-projects="scoping.all_projects" :project-ids="scoping.project_ids" :busy="savingScope" @save="saveScope" />
     <ConfirmDialog v-model:open="confirm.open" :title="confirm.title" :description="confirm.description" :confirm="confirm.label" :destructive="confirm.destructive" @confirmed="confirm.action()" />
   </div>
 </template>

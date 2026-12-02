@@ -7,6 +7,8 @@ namespace Modules\Organizations\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Modules\Organizations\Application\OrganizationService;
 use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Domain\Organization;
@@ -43,6 +45,35 @@ final readonly class MemberController
         $role = Role::from($request->string('role')->toString());
 
         return new MemberResource($this->organizations->changeRole($actor, $this->of($organization, $member), $role)->load('user'));
+    }
+
+    /**
+     * Which projects a member (role "member") works in: all (`all_projects`), or only `project_ids`. Owner and admins.
+     * Owners, admins and billing members always see every project.
+     */
+    public function projects(Request $request, Organization $organization, Member $member): MemberResource
+    {
+        if (! Membership::of($request, $organization)->can(Permission::ManageMembers)) {
+            throw new AccessDeniedHttpException('Your role in this organization cannot change members.');
+        }
+        $member = $this->of($organization, $member);
+        $request->validate(['all_projects' => ['required', 'boolean'], 'project_ids' => ['required_if:all_projects,false', 'array', 'max:100'], 'project_ids.*' => ['uuid']]);
+        if ($member->role !== Role::Member) {
+            throw ValidationException::withMessages(['all_projects' => 'Owners, admins and billing members always work in every project.']);
+        }
+        $all = $request->boolean('all_projects');
+        $ids = $all ? [] : array_values(array_unique(array_map('strval', (array) $request->input('project_ids', []))));
+        $known = DB::table('projects')->where('organization_id', $organization->id)->whereIn('id', $ids)->pluck('id')->all();
+        if (count($known) !== count($ids) || (! $all && $ids === [])) {
+            throw ValidationException::withMessages(['project_ids' => 'Choose at least one of your organization\'s projects.']);
+        }
+        DB::transaction(function () use ($member, $all, $ids): void {
+            $member->forceFill(['all_projects' => $all])->save();
+            DB::table('member_projects')->where('member_id', $member->id)->delete();
+            DB::table('member_projects')->insert(array_map(static fn (string $p): array => ['member_id' => $member->id, 'project_id' => $p], $ids));
+        });
+
+        return new MemberResource($member->refresh()->load('user'));
     }
 
     /** Removes a member, or leaves the organization when the member is yourself. */

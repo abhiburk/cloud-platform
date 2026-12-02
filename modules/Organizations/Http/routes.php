@@ -28,6 +28,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function (): void {
             ->where(['api_token' => '[0-9a-f-]{36}'])->middlewareFor(['store', 'destroy'], 'throttle:20,1');
         Route::get('/members', [MemberController::class, 'index'])->name('api.v1.members.index');
         Route::patch('/members/{member}', [MemberController::class, 'update'])->whereUuid('member')->name('api.v1.members.update');
+        Route::put('/members/{member}/projects', [MemberController::class, 'projects'])->whereUuid('member')->name('api.v1.members.projects');
         Route::delete('/members/{member}', [MemberController::class, 'destroy'])->whereUuid('member')->name('api.v1.members.destroy');
         Route::post('/transfer-ownership', [MemberController::class, 'transferOwnership'])->name('api.v1.organizations.transfer-ownership');
 

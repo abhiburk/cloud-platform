@@ -20,6 +20,7 @@ use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
+use Modules\Organizations\Http\ProjectScope;
 use Modules\Storage\Application\Volumes;
 use Modules\Storage\Domain\Volume;
 use Modules\Storage\Http\Requests\VolumeRequest;
@@ -38,7 +39,7 @@ final readonly class VolumeController
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['virtual_machine_id' => ['nullable', 'uuid'], 'project_id' => ['nullable', 'uuid']]);
         $gone = ['deleted', 'failed'];
-        $page = FilteredPage::of($request, Volume::query()->where('organization_id', $organization->id)->with(['region', 'machine', 'project'])
+        $page = FilteredPage::of($request, Volume::query()->where('organization_id', $organization->id)->when(Membership::of($request, $organization)->projectIds() !== null, fn ($q) => $q->whereIn('project_id', Membership::of($request, $organization)->projectIds() ?? []))->with(['region', 'machine', 'project'])
             ->when($request->filled('project_id'), fn ($q) => $q->where('project_id', $request->string('project_id')->toString()))
             // A machine's own, including those on their way to it (still being created, then attached).
             ->when($request->filled('virtual_machine_id'), fn ($q) => $q->where(fn ($w) => $w->where('machine_id', $request->string('virtual_machine_id')->toString())
@@ -114,6 +115,7 @@ final readonly class VolumeController
     {
         $this->authorize($request, $organization, Permission::ManageResources);
         $request->validate(['project_id' => ['required', 'uuid']]);
+        ProjectScope::check($request, $organization, $request->string('project_id')->toString());
 
         return new JsonResponse(['data' => self::json($this->volumes->move($this->find($organization, $volume), $request->string('project_id')->toString())->load(['region', 'machine', 'project']))]);
     }
@@ -198,7 +200,10 @@ final readonly class VolumeController
 
     private function find(Organization $organization, string $id): Volume
     {
-        return Volume::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        $found = Volume::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        ProjectScope::check(request(), $organization, $found->project_id);   // a member limited to some projects sees only theirs
+
+        return $found;
     }
 
     private function authorize(Request $request, Organization $organization, Permission $permission): void

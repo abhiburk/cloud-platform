@@ -34,6 +34,17 @@ final class Projects
      */
     public function resolve(Organization $organization, ?string $projectId, ?Member $member = null): Project
     {
+        // A member limited to some projects works only in those (docs/OPEN_ITEMS.md #7c).
+        $allowed = $member?->projectIds();
+        if ($allowed !== null) {
+            if ($projectId !== null && ! in_array($projectId, $allowed, true)) {
+                throw ValidationException::withMessages(['project_id' => 'Choose one of the projects you work in.']);
+            }
+            $id = $projectId ?? (in_array($member->current_project_id, $allowed, true) ? $member->current_project_id : ($allowed[0] ?? null));
+
+            return Project::query()->where('organization_id', $organization->id)->whereKey($id)->first()
+                ?? throw ValidationException::withMessages(['project_id' => 'You are not in any project yet: ask an admin to add you to one.']);
+        }
         $id = $projectId ?? $member?->current_project_id;
         if ($id !== null) {
             $project = Project::query()->where('organization_id', $organization->id)->find($id);

@@ -15,6 +15,7 @@ use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Domain\Project;
 use Modules\Organizations\Http\Membership;
+use Modules\Organizations\Http\ProjectScope;
 use Modules\Organizations\Http\Requests\ProjectRequest;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -28,7 +29,8 @@ final readonly class ProjectController
     {
         $member = $this->member($request, $organization, Permission::ViewResources);
         $this->projects->defaultFor($organization);
-        $list = Project::query()->where('organization_id', $organization->id)->orderByDesc('is_default')->orderBy('name')->get();
+        $allowed = $member->projectIds();   // a member limited to some projects sees only those
+        $list = Project::query()->where('organization_id', $organization->id)->when($allowed !== null, fn ($q) => $q->whereIn('id', $allowed ?? []))->orderByDesc('is_default')->orderBy('name')->get();
 
         return new JsonResponse(['data' => array_values($list->map(fn (Project $p): array => $this->json($p))->all()), 'current_project_id' => $member->current_project_id]);
     }
@@ -116,7 +118,10 @@ final readonly class ProjectController
 
     private function find(Organization $organization, string $id): Project
     {
-        return Project::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        $found = Project::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        ProjectScope::check(request(), $organization, $found->id);
+
+        return $found;
     }
 
     private function member(Request $request, Organization $organization, Permission $permission): Member

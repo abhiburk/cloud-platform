@@ -28,6 +28,7 @@ use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
+use Modules\Organizations\Http\ProjectScope;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
@@ -43,7 +44,7 @@ final readonly class MachineController
         $this->authorize($request, $organization, Permission::ViewResources);
         $gone = ['destroyed', 'failed'];
         $request->validate(['project_id' => ['nullable', 'uuid']]);
-        $page = FilteredPage::of($request, Machine::query()->where('organization_id', $organization->id)->with(['region', 'image', 'size', 'project'])
+        $page = FilteredPage::of($request, Machine::query()->where('organization_id', $organization->id)->when(Membership::of($request, $organization)->projectIds() !== null, fn ($q) => $q->whereIn('project_id', Membership::of($request, $organization)->projectIds() ?? []))->with(['region', 'image', 'size', 'project'])
             ->when($request->filled('project_id'), fn ($q) => $q->where('project_id', $request->string('project_id')->toString()))
             ->where(fn ($q) => $q->whereNotIn('status', $gone)->orWhere('updated_at', '>', now()->subDays(7)))->latest()->orderByDesc('id'), [
                 'live' => fn ($q) => $q->whereNotIn('status', $gone),
@@ -216,7 +217,10 @@ final readonly class MachineController
 
     private function find(Organization $organization, string $id): Machine
     {
-        return Machine::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        $found = Machine::query()->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        ProjectScope::check(request(), $organization, $found->project_id);   // a member limited to some projects sees only theirs
+
+        return $found;
     }
 
     private function authorize(Request $request, Organization $organization, Permission $permission): void
