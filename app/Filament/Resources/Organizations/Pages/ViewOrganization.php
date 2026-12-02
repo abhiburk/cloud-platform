@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Organizations\Pages;
 
 use App\Filament\Resources\Organizations\OrganizationResource;
+use App\Filament\Resources\Quotas\QuotaOptions;
 use App\Models\Staff;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\DB;
 use Modules\Billing\Application\Enforcement;
 use Modules\Billing\Application\OrganizationClosure;
 use Modules\Billing\Application\Readiness;
@@ -19,8 +23,10 @@ use Modules\Billing\Application\Verification;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Organizations\Domain\Organization;
+use Modules\Quotas\Application\Quotas;
+use Modules\Quotas\Domain\QuotaOverride;
+use Modules\Quotas\Domain\QuotaTier;
 use Throwable;
 
 class ViewOrganization extends ViewRecord
@@ -31,18 +37,37 @@ class ViewOrganization extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('limits')->label('Change limits')->icon(Heroicon::OutlinedAdjustmentsHorizontal)
-                ->fillForm(fn (): array => ComputeLimit::for((string) $this->getRecord()->getKey()))
+            // Quotas (docs/QUOTAS.md): the organization's tier, and its own limits in place of the tier's.
+            Action::make('limits')->label('Limits')->icon(Heroicon::OutlinedAdjustmentsHorizontal)
+                ->fillForm(fn (Quotas $quotas): array => ['tier' => $quotas->tier($this->organizationId())->id,
+                    'overrides' => QuotaOverride::query()->where('organization_id', $this->organizationId())->orderBy('resource')->get()
+                        ->map(fn (QuotaOverride $o): array => ['resource' => $o->resource, 'region_id' => $o->region_id, 'limit' => $o->limit, 'note' => $o->note])->all()])
                 ->schema([
-                    TextInput::make('max_machines')->label('Machines')->integer()->minValue(0)->maxValue(10000)->required(),
-                    TextInput::make('max_vcpus')->label('vCPUs in total')->integer()->minValue(0)->maxValue(100000)->required(),
-                    TextInput::make('max_volume_gb')->label('Volume storage in total (GB)')->integer()->minValue(0)->maxValue(10000000)->required(),
-                    TextInput::make('max_networks')->label('Networks')->integer()->minValue(0)->maxValue(1000)->required(),
+                    Select::make('tier')->label('Tier')->options(fn (): array => QuotaTier::query()->orderBy('sort')->pluck('name', 'id')->all())->required(),
+                    Repeater::make('overrides')->label('This organization\'s own limits (in place of the tier\'s)')->columns(4)->defaultItems(0)->addActionLabel('Add a limit')
+                        ->schema([
+                            Select::make('resource')->options(QuotaOptions::resources())->required()->searchable(),
+                            Select::make('region_id')->label('Region')->options(QuotaOptions::regions())->placeholder('All regions'),
+                            TextInput::make('limit')->integer()->minValue(0)->maxValue(10000000)->required(),
+                            TextInput::make('note')->maxLength(300),
+                        ]),
                 ])
-                ->modalDescription('How much this organization can run at once. Lowering a limit never stops or deletes anything; it only blocks new orders.')
-                ->action(function (array $data): void {
-                    ComputeLimit::query()->updateOrCreate(['organization_id' => $this->getRecord()->getKey()], ['max_machines' => (int) $data['max_machines'], 'max_vcpus' => (int) $data['max_vcpus'],
-                        'max_volume_gb' => (int) $data['max_volume_gb'], 'max_networks' => (int) $data['max_networks']]);
+                ->modalDescription('Lowering a limit never stops or deletes anything; it only blocks new orders.')
+                ->action(function (array $data, Quotas $quotas): void {
+                    $rows = array_values((array) ($data['overrides'] ?? []));
+                    $keys = array_map(fn (array $r): string => $r['resource'].'|'.($r['region_id'] ?? ''), $rows);
+                    if (count($keys) !== count(array_unique($keys))) {
+                        Notification::make()->danger()->title('Each resource can be listed once per region')->send();
+
+                        return;
+                    }
+                    DB::transaction(function () use ($data, $rows, $quotas): void {
+                        $quotas->assignTier($this->organizationId(), QuotaTier::query()->whereKey((string) $data['tier'])->firstOrFail());
+                        QuotaOverride::query()->where('organization_id', $this->organizationId())->delete();
+                        foreach ($rows as $row) {
+                            $quotas->setOverride($this->organizationId(), (string) $row['resource'], $row['region_id'] ?? null, (int) $row['limit'], ($row['note'] ?? '') !== '' ? (string) $row['note'] : null);
+                        }
+                    });
                     Notification::make()->success()->title('Limits saved')->send();
                 }),
             // A closed organization's remaining wallet balance goes back to the payments that funded it, decided by staff;
@@ -142,6 +167,11 @@ class ViewOrganization extends ViewRecord
                 }
                 $this->record = OrganizationResource::getEloquentQuery()->whereKey($this->getRecord()->getKey())->firstOrFail();
             });
+    }
+
+    private function organizationId(): string
+    {
+        return (string) $this->getRecord()->getKey();
     }
 
     private function waitingTermination(): ?EnforcementDirective

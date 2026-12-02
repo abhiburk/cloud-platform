@@ -25,9 +25,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
 use Modules\Organizations\Domain\Organization;
+use Modules\Quotas\Application\Quotas;
 
 /**
  * Customer organizations with their CloudBill status, read-only. The billing columns come from the Billing module's
@@ -103,9 +103,7 @@ class OrganizationResource extends Resource
                     default => 'Open',
                 })->color(fn (string $state): string => str_starts_with($state, 'Open') ? 'gray' : (str_contains($state, 'pending') ? 'warning' : 'danger')),
                 TextEntry::make('members_count')->label('Members'),
-                TextEntry::make('machines')->label('Machines running / limit')
-                    ->state(fn (Organization $record): string => Machine::query()->where('organization_id', $record->id)->whereNotIn('status', ['destroyed', 'failed'])->count()
-                        .' / '.ComputeLimit::for($record->id)['max_machines'].' machines, '.ComputeLimit::for($record->id)['max_vcpus'].' vCPUs'),
+                TextEntry::make('tier')->label('Quota tier')->badge()->state(fn (Organization $record): string => app(Quotas::class)->tier($record->id)->name),
             ]),
             Section::make('Billing (CloudBill)')->columns(2)->schema([
                 TextEntry::make('billing')->label('Status')->badge()->state(fn (Organization $record): string => self::billingState($record))
@@ -123,6 +121,13 @@ class OrganizationResource extends Resource
                 TextEntry::make('cloudbill_customer_id')->label('CloudBill customer')->fontFamily('mono')->copyable()->placeholder('—'),
                 TextEntry::make('cloudbill_billing_account_id')->label('CloudBill billing account')->fontFamily('mono')->copyable()->placeholder('—'),
                 IconEntry::make('ready_for_service')->label('Can create resources')->boolean(),
+            ]),
+            // Use against limits (Quotas): the tier's, or the organization's own (override); per region where one is set.
+            Section::make('Limits')->columnSpanFull()->schema([
+                TextEntry::make('quota_usage')->hiddenLabel()->listWithLineBreaks()
+                    ->state(fn (Organization $record): array => array_map(fn (array $r): string => "{$r['label']}: {$r['used']} of ".($r['limit'] ?? 'no limit')
+                        .($r['source'] === 'override' ? ' (own limit)' : '')
+                        .implode('', array_map(fn (array $g): string => " · {$g['region']}: {$g['used']} of {$g['limit']}", $r['regions'])), app(Quotas::class)->usage($record->id))),
             ]),
             // What CloudBill's enforcement asked of the portal and how it was carried out (CUSTOMER_PLAN "Enforcement").
             Section::make('Enforcement (CloudBill)')->columnSpanFull()->columns(3)->schema([

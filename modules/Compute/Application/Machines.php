@@ -24,7 +24,6 @@ use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineStatus;
@@ -42,6 +41,7 @@ use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
 use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Organization;
+use Modules\Quotas\Application\Quotas;
 use Modules\Storage\Application\Volumes;
 use Modules\Storage\Domain\Volume;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -62,7 +62,7 @@ final readonly class Machines
     /** Scheduled billing changes happen this long before the term renews, so the next term is never charged. */
     public const int SWITCH_LEAD_MINUTES = 15;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas) {}
 
     /**
      * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string}  $input
@@ -107,26 +107,16 @@ final readonly class Machines
         $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();
-            $live = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', ['destroyed', 'failed'])->with('size')->get();
-            $limits = ComputeLimit::for($organization->id);
-            if ($live->count() + 1 > $limits['max_machines']) {
-                throw ValidationException::withMessages(['size_id' => "Your organization can run up to {$limits['max_machines']} machines. Destroy one, or ask us to raise the limit."]);
-            }
-            $vcpus = $live->sum(fn (Machine $m): int => $m->size->cpu) + $size->cpu;
-            if ($vcpus > $limits['max_vcpus']) {
-                throw ValidationException::withMessages(['size_id' => "This would use {$vcpus} of your {$limits['max_vcpus']} vCPUs. Choose a smaller size, or ask us to raise the limit."]);
-            }
-            ComputeLimit::checkProject($input['project_id'], 'size_id', machines: 1, vcpus: $size->cpu);
-            if ($live->contains(fn (Machine $m): bool => $m->name === $input['name'] && $m->project_id === $input['project_id'])) {
+            // Limits (docs/QUOTAS.md): the project's, the organization's in total and in the region.
+            $this->quotas->check($organization->id, $input['project_id'], $region->id,
+                ['compute.machines' => 1, 'compute.vcpus' => $size->cpu, 'compute.memory_gb' => ComputeQuotas::memoryGb($size->memory_mb)], 'size_id');
+            if (Machine::query()->where('organization_id', $organization->id)->where('project_id', $input['project_id'])->where('name', $input['name'])
+                ->whereNotIn('status', ['destroyed', 'failed'])->exists()) {
                 throw ValidationException::withMessages(['name' => 'This project already has a machine with this name.']);
             }
-            // Boot disks and volumes share the organization's storage limit.
-            $storage = (int) Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', ['deleted', 'failed'])->sum('size_gb')
-                + (int) $live->where('status', MachineStatus::Provisioning)->sum(fn (Machine $m): int => ($m->boot_disk_gb ?? 0) + array_sum($m->extra_volumes ?? []))
-                + ($bootGb ?? 0) + array_sum($volumes);
-            if ($storage > $limits['max_volume_gb']) {
-                throw ValidationException::withMessages(['boot_disk_gb' => "This would use {$storage} of your {$limits['max_volume_gb']} GB of disk storage. Choose smaller disks, or ask us to raise the limit."]);
-            }
+            // Boot disks and volumes share the storage limit.
+            $this->quotas->check($organization->id, $input['project_id'], $region->id, ['storage.disk_gb' => ($bootGb ?? 0) + array_sum($volumes), 'storage.volumes' => count($volumes)], 'boot_disk_gb');
+            $this->quotas->check($organization->id, $input['project_id'], $region->id, ['network.public_ipv4' => $input['public_ipv4'] ? 1 : 0], 'public_ipv4');
             $machine = Machine::query()->create([
                 'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
                 'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'public_ipv4' => $input['public_ipv4'], 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'network_id' => $network->id,
@@ -313,13 +303,8 @@ final readonly class Machines
         if ($size->id === $machine->size_id) {
             return $machine;
         }
-        $limits = ComputeLimit::for($machine->organization_id);
-        $vcpus = Machine::query()->where('organization_id', $machine->organization_id)->whereNotIn('status', ['destroyed', 'failed'])->with('size')->get()
-            ->sum(fn (Machine $m): int => $m->size->cpu) - $machine->size->cpu + $size->cpu;
-        if ($vcpus > $limits['max_vcpus']) {
-            throw ValidationException::withMessages(['size_id' => "This would use {$vcpus} of your {$limits['max_vcpus']} vCPUs. Choose a smaller size, or ask us to raise the limit."]);
-        }
-        ComputeLimit::checkProject($machine->project_id, 'size_id', vcpus: $size->cpu - $machine->size->cpu);
+        $this->quotas->check($machine->organization_id, $machine->project_id, $machine->region_id, ['compute.vcpus' => $size->cpu - $machine->size->cpu,
+            'compute.memory_gb' => ComputeQuotas::memoryGb($size->memory_mb) - ComputeQuotas::memoryGb($machine->size->memory_mb)], 'size_id');
         $cycle = BillingCycle::from($machine->billing_cycle);
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         [$price, $ipPrice, $licencePrice] = $this->references($size, $machine->image, $machine->public_ipv4, $cycle, $profile);

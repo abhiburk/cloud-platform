@@ -16,7 +16,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
-use Modules\Compute\Domain\ComputeLimit;
+use Modules\Compute\Application\ComputeQuotas;
 use Modules\Compute\Domain\Machine;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\CloudProvider;
@@ -27,6 +27,7 @@ use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
 use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Organization;
+use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
@@ -38,7 +39,7 @@ use Throwable;
  */
 final readonly class Networks
 {
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments, private Quotas $quotas) {}
 
     /** @param  array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string, paid_monthly?: bool, project_id: string}  $input */
     public function create(Organization $organization, User $user, array $input): Network
@@ -54,11 +55,7 @@ final readonly class Networks
         return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $price, $cycle, $paidMonthly): Network {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $live = Network::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')->get();
-            $limit = ComputeLimit::for($organization->id)['max_networks'];
-            if ($live->count() + 1 > $limit) {
-                throw ValidationException::withMessages(['name' => "Your organization can have up to {$limit} networks. Delete one, or ask us to raise the limit."]);
-            }
-            ComputeLimit::checkProject($input['project_id'], 'name', networks: 1);
+            $this->quotas->check($organization->id, $input['project_id'], $region->id, ['network.networks' => 1], 'name');
             // Names, and private ranges in a region, are the project's own (each project's networks have their own routers).
             $mine = $live->where('project_id', $input['project_id']);
             if ($mine->contains(fn (Network $n): bool => $n->name === $input['name'])) {
@@ -197,8 +194,10 @@ final readonly class Networks
                     throw ValidationException::withMessages(['project_id' => "Its range overlaps {$other->name} ({$other->cidr}) in {$target->name}."]);
                 }
             }
-            ComputeLimit::checkProject($target->id, 'project_id', machines: $machines->count(), vcpus: $machines->sum(fn (Machine $m): int => $m->size->cpu),
-                volumeGb: (int) DB::table('volumes')->whereIn('id', $volumes->pluck('id')->all())->sum('size_gb'), networks: 1);
+            $this->quotas->check($network->organization_id, $target->id, null, ['network.networks' => 1, 'compute.machines' => $machines->count(),
+                'compute.vcpus' => $machines->sum(fn (Machine $m): int => $m->size->cpu), 'compute.memory_gb' => $machines->sum(fn (Machine $m): int => ComputeQuotas::memoryGb($m->size->memory_mb)),
+                'network.public_ipv4' => $machines->where('public_ipv4', true)->count(), 'storage.disk_gb' => (int) DB::table('volumes')->whereIn('id', $volumes->pluck('id')->all())->sum('size_gb'),
+                'storage.volumes' => (int) DB::table('volumes')->whereIn('id', $volumes->pluck('id')->all())->where('kind', 'data')->count()], 'project_id', projectOnly: true);
             $network->forceFill(['project_id' => $target->id])->save();
             Machine::query()->whereIn('id', $machineIds)->update(['project_id' => $target->id]);
             DB::table('volumes')->whereIn('id', $volumes->pluck('id')->all())->update(['project_id' => $target->id]);

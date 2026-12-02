@@ -16,7 +16,6 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Region;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Contracts\AsyncJob;
@@ -26,6 +25,7 @@ use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
 use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Organization;
+use Modules\Quotas\Application\Quotas;
 use Modules\Storage\Domain\Volume;
 use Modules\Storage\Domain\VolumeStatus;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -42,7 +42,7 @@ final readonly class Volumes
 
     public const int MAX_GB = 2000;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments, private Quotas $quotas) {}
 
     /** The block storage option, and its price for a size and cycle on this account (null: not offered). */
     public function price(BillingProfile $profile, int $sizeGb, BillingCycle $cycle): ?PriceReference
@@ -70,13 +70,8 @@ final readonly class Volumes
         $volume = DB::transaction(function () use ($organization, $user, $input, $region, $machine, $price, $cycle, $paidMonthly, $prechecked): Volume {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $live = Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', ['deleted', 'failed'])->get();
-            $limit = ComputeLimit::for($organization->id)['max_volume_gb'];
-            $used = $live->sum('size_gb') + $input['size_gb'];
-            if ($used > $limit && ! $prechecked) {
-                throw ValidationException::withMessages(['size_gb' => "This would use {$used} of your {$limit} GB of volume storage. Choose a smaller size, or ask us to raise the limit."]);
-            }
-            if (! $prechecked) {
-                ComputeLimit::checkProject($input['project_id'], 'size_gb', volumeGb: $input['size_gb']);
+            if (! $prechecked) {   // ordered with a machine: counted with its order
+                $this->quotas->check($organization->id, $input['project_id'], $region->id, ['storage.disk_gb' => $input['size_gb'], 'storage.volumes' => 1], 'size_gb');
             }
             if ($live->contains(fn (Volume $v): bool => $v->name === $input['name'] && $v->project_id === $input['project_id'])) {
                 throw ValidationException::withMessages(['name' => 'This project already has a volume with this name.']);
@@ -135,12 +130,7 @@ final readonly class Volumes
         if ($sizeGb <= $volume->size_gb || $sizeGb > self::MAX_GB) {
             throw ValidationException::withMessages(['size_gb' => "Choose a size above {$volume->size_gb} GB, up to ".self::MAX_GB.' GB. A disk can grow but never shrink.']);
         }
-        $limit = ComputeLimit::for($volume->organization_id)['max_volume_gb'];
-        $used = (int) Volume::query()->where('organization_id', $volume->organization_id)->whereNotIn('status', ['deleted', 'failed'])->sum('size_gb') - $volume->size_gb + $sizeGb;
-        if ($used > $limit) {
-            throw ValidationException::withMessages(['size_gb' => "This would use {$used} of your {$limit} GB of disk storage. Choose a smaller size, or ask us to raise the limit."]);
-        }
-        ComputeLimit::checkProject($volume->project_id, 'size_gb', volumeGb: $sizeGb - $volume->size_gb);
+        $this->quotas->check($volume->organization_id, $volume->project_id, $volume->region_id, ['storage.disk_gb' => $sizeGb - $volume->size_gb], 'size_gb');
         $cycle = BillingCycle::from($volume->billing_cycle);
         $profile = BillingProfile::query()->where('organization_id', $volume->organization_id)->firstOrFail();
         $price = $this->price($profile, $sizeGb, $cycle) ?? throw ValidationException::withMessages(['size_gb' => 'Disks are not offered right now.']);
@@ -215,7 +205,7 @@ final readonly class Volumes
         if (Volume::query()->where('project_id', $target->id)->where('name', $volume->name)->whereNotIn('status', ['deleted', 'failed'])->exists()) {
             throw ValidationException::withMessages(['project_id' => "{$target->name} already has a volume named {$volume->name}. Rename first."]);
         }
-        ComputeLimit::checkProject($target->id, 'project_id', volumeGb: $volume->size_gb);
+        $this->quotas->check($volume->organization_id, $target->id, null, ['storage.disk_gb' => $volume->size_gb, 'storage.volumes' => $volume->kind === 'data' ? 1 : 0], 'project_id', projectOnly: true);
         $volume->forceFill(['project_id' => $target->id])->save();
 
         return $volume;

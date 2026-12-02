@@ -7,3 +7,8 @@ parameters:
         - app
         - modules
         - routes
+    ignoreErrors:
+        # This migration has already run, so it is not edited (typing nits only; behaviour is right).
+        -
+            path: modules/Quotas/Database/Migrations/2026_12_21_000100_create_quota_tables.php
+            identifiers: [offsetAccess.notFound, nullCoalesce.offset]

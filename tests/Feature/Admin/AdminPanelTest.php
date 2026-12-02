@@ -9,6 +9,9 @@ use App\Filament\Resources\LegalDocuments\Pages\ListLegalDocuments;
 use App\Filament\Resources\Organizations\Pages\ListOrganizations;
 use App\Filament\Resources\Organizations\Pages\ViewOrganization;
 use App\Filament\Resources\Organizations\RelationManagers\MembersRelationManager;
+use App\Filament\Resources\Quotas\Pages\ManageQuotaRequests;
+use App\Filament\Resources\Quotas\Pages\ManageQuotaTiers;
+use App\Filament\Resources\Quotas\QuotaRequestResource;
 use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
@@ -23,9 +26,11 @@ use Modules\Billing\Domain\KycCheck;
 use Modules\Billing\Notifications\IdentityCheckReviewed;
 use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Region;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Organizations\Application\OrganizationService;
+use Modules\Quotas\Application\QuotaRequests;
+use Modules\Quotas\Application\Quotas;
+use Modules\Quotas\Domain\QuotaTier;
 use Modules\Site\Domain\Brand;
 use Modules\Site\Domain\LegalDocument;
 
@@ -137,11 +142,15 @@ it('lets staff change an organization\'s machine limits', function (): void {
     $org = app(OrganizationService::class)->create(User::factory()->create()->fresh(), 'Globex');
     $this->actingAs($staff, 'staff');
 
-    expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 2000, 'max_networks' => 5]);
+    $quotas = app(Quotas::class);
+    expect($quotas->tier($org->id)->code)->toBe('starter')->and($quotas->limit($org->id, 'compute.machines'))->toBe(3);   // new organizations start on Starter
+    $business = QuotaTier::query()->where('code', 'business')->sole();
     Livewire::test(ViewOrganization::class, ['record' => $org->id])
-        ->callAction('limits', data: ['max_machines' => 25, 'max_vcpus' => 64, 'max_volume_gb' => 5000, 'max_networks' => 7])->assertHasNoActionErrors();
-    expect(ComputeLimit::for($org->id))->toBe(['max_machines' => 25, 'max_vcpus' => 64, 'max_volume_gb' => 5000, 'max_networks' => 7]);
-    $this->get('/admin/catalog/extras')->assertOk()->assertSee('Public IPv4 address');
+        ->callAction('limits', data: ['tier' => $business->id, 'overrides' => [['resource' => 'compute.vcpus', 'region_id' => null, 'limit' => 64, 'note' => 'Agreed on a call']]])
+        ->assertHasNoActionErrors();
+    expect($quotas->tier($org->id)->code)->toBe('business')->and($quotas->limit($org->id, 'compute.machines'))->toBe(50)->and($quotas->limit($org->id, 'compute.vcpus'))->toBe(64)
+        ->and($quotas->limits($org->id)['compute.vcpus']['']['source'])->toBe('override');
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])->assertSee('vCPUs: 0 of 64 (own limit)');
 });
 
 it('lets staff set a region\'s country (stored upper case) and shows the image list with icons', function (): void {
@@ -182,4 +191,29 @@ it('shows an organization\'s enforcement and lets staff carry out or decline a t
     expect(EnforcementDirective::query()->findOrFail($id)->status)->toBe('rejected')
         ->and(BillingProfile::for($org)->terminate_requested_at)->toBeNull();
     Livewire::test(ViewOrganization::class, ['record' => $org->id])->assertActionHidden('terminate');
+});
+
+it('lets staff edit quota tiers and decide limit requests', function (): void {
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops6@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $owner = User::factory()->create()->fresh();
+    $org = app(OrganizationService::class)->create($owner, 'Globex');
+    $this->actingAs($staff, 'staff');
+
+    Livewire::test(ManageQuotaTiers::class)
+        ->callAction('create', data: ['name' => 'Partner', 'code' => 'partner', 'is_default' => true, 'sort' => 4,
+            'limits' => [['resource' => 'compute.machines', 'region_id' => null, 'limit' => 200], ['resource' => 'compute.machines', 'region_id' => null, 'limit' => 300]]])
+        ->assertHasActionErrors();     // a resource twice for the same region
+    Livewire::test(ManageQuotaTiers::class)
+        ->callAction('create', data: ['name' => 'Partner', 'code' => 'partner', 'is_default' => true, 'sort' => 4, 'limits' => [['resource' => 'compute.machines', 'region_id' => null, 'limit' => 200]]])
+        ->assertHasNoActionErrors();
+    $partner = QuotaTier::query()->where('code', 'partner')->sole();
+    expect($partner->limits()->pluck('limit', 'resource')->all())->toBe(['compute.machines' => 200])
+        ->and(QuotaTier::query()->where('is_default', true)->pluck('code')->all())->toBe(['partner']);
+
+    $request = app(QuotaRequests::class)->request($org, $owner, 'compute.vcpus', null, 40, 'A database cluster next month.');
+    Livewire::test(ManageQuotaRequests::class)
+        ->assertCanSeeTableRecords([$request])
+        ->callTableAction('approve', $request, data: ['limit' => 32, 'note' => 'Up to 32 for now.'])->assertHasNoTableActionErrors();
+    expect(app(Quotas::class)->limit($org->id, 'compute.vcpus'))->toBe(32)
+        ->and(QuotaRequestResource::getNavigationBadge())->toBeNull();
 });

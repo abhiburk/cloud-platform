@@ -19,7 +19,6 @@ use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Application\MachineMetrics;
 use Modules\Compute\Application\Machines;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Http\MachineJson;
 use Modules\Compute\Http\Requests\MachineMetricsRequest;
@@ -30,6 +29,7 @@ use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
 use Modules\Organizations\Http\ProjectScope;
+use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
@@ -59,7 +59,7 @@ final readonly class MachineController
         $live = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', $gone)->with('size')->get();
 
         return new JsonResponse(['data' => array_values($list->map(fn (Machine $m): array => MachineJson::of($m, $prices[$m->id] ?? null))->all()), 'meta' => $page->meta,
-            'limits' => [...ComputeLimit::for($organization->id), 'machines' => $live->count(), 'vcpus' => $live->sum(fn (Machine $m): int => $m->size->cpu)]]);
+            'limits' => [...self::limits($organization->id), 'machines' => $live->count(), 'vcpus' => $live->sum(fn (Machine $m): int => $m->size->cpu)]]);
     }
 
     /** Orders a machine (runs only while CloudBill says the account is ready: `billing.ready`). */
@@ -252,5 +252,14 @@ final readonly class MachineController
     private function project(Request $request, Organization $organization): string
     {
         return app(Projects::class)->resolve($organization, $request->filled('project_id') ? $request->string('project_id')->toString() : null, Membership::of($request, $organization))->id;
+    }
+
+    /** @return array{max_machines: int|null, max_vcpus: int|null, max_volume_gb: int|null, max_networks: int|null} the organization's limits in total (Quotas) */
+    private static function limits(string $organizationId): array
+    {
+        $quotas = app(Quotas::class);
+
+        return ['max_machines' => $quotas->limit($organizationId, 'compute.machines'), 'max_vcpus' => $quotas->limit($organizationId, 'compute.vcpus'),
+            'max_volume_gb' => $quotas->limit($organizationId, 'storage.disk_gb'), 'max_networks' => $quotas->limit($organizationId, 'network.networks')];
     }
 }

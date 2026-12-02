@@ -11,10 +11,7 @@ return [
 
     // Default limits per organization (staff raise them per organization in the admin panel).
     'compute' => [
-        'max_machines' => (int) env('PLATFORM_MAX_MACHINES', 10),
-        'max_vcpus' => (int) env('PLATFORM_MAX_VCPUS', 20),
-        'max_volume_gb' => (int) env('PLATFORM_MAX_VOLUME_GB', 2000),
-        'max_networks' => (int) env('PLATFORM_MAX_NETWORKS', 5),
+        // Limits per organization are quota tiers, edited in the admin (docs/QUOTAS.md).
         // Boot disks are at least this big (and at least the image's own minimum); extra volumes ordered with a machine.
         'min_boot_disk_gb' => (int) env('PLATFORM_MIN_BOOT_DISK_GB', 20),
         'max_volumes_with_machine' => 4,

@@ -7,10 +7,12 @@ namespace Modules\Compute;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Modules\Billing\Contracts\MachinePower;
+use Modules\Compute\Application\ComputeQuotas;
 use Modules\Compute\Application\EnforcedPower;
 use Modules\Compute\Console\RunBillingSwitchesCommand;
 use Modules\Compute\Console\SampleMachineMetricsCommand;
 use Modules\Compute\Console\SyncMachinesCommand;
+use Modules\Quotas\Application\QuotaRegistry;
 
 /** Compute: machines and SSH keys. Talks to the cloud through Infrastructure and to CloudBill through Billing. */
 final class ComputeServiceProvider extends ServiceProvider
@@ -23,6 +25,7 @@ final class ComputeServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
+        ComputeQuotas::register($this->app->make(QuotaRegistry::class));
         Route::middleware('api')->prefix('api/v1')->group(__DIR__.'/Http/routes.php');
         if ($this->app->runningInConsole()) {
             $this->commands([SyncMachinesCommand::class, SampleMachineMetricsCommand::class, RunBillingSwitchesCommand::class]);

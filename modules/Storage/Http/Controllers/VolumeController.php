@@ -16,12 +16,12 @@ use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
 use Modules\Organizations\Http\ProjectScope;
+use Modules\Quotas\Application\Quotas;
 use Modules\Storage\Application\Volumes;
 use Modules\Storage\Domain\Volume;
 use Modules\Storage\Http\Requests\VolumeRequest;
@@ -56,7 +56,7 @@ final readonly class VolumeController
         $usedGb = (int) Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', $gone)->sum('size_gb');
 
         return new JsonResponse(['data' => array_values($list->map(fn (Volume $v): array => self::json($v, $prices[$v->id] ?? null))->all()), 'meta' => $page->meta,
-            'limits' => ['max_volume_gb' => ComputeLimit::for($organization->id)['max_volume_gb'], 'volume_gb' => $usedGb, 'min_gb' => Volumes::MIN_GB, 'max_gb' => Volumes::MAX_GB]]);
+            'limits' => ['max_volume_gb' => app(Quotas::class)->limit($organization->id, 'storage.disk_gb'), 'volume_gb' => $usedGb, 'min_gb' => Volumes::MIN_GB, 'max_gb' => Volumes::MAX_GB]]);
     }
 
     /** Creates a volume, optionally attaching it to a machine once it exists (`billing.ready`). */

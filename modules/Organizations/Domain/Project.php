@@ -23,7 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property bool $is_default
  * @property string|null $created_by
  * @property CarbonImmutable $created_at
- * @property int|null $max_machines the project's own limits (null: only the organization's)
+ * @property int|null $max_machines no longer used: a project's caps are in project_quotas (docs/QUOTAS.md)
  * @property int|null $max_vcpus
  * @property int|null $max_volume_gb
  * @property int|null $max_networks

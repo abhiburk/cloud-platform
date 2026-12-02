@@ -18,6 +18,7 @@ use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Organizations\Domain\Organization;
+use Modules\Quotas\Application\Quotas;
 use Modules\Storage\Domain\Snapshot;
 use Modules\Storage\Domain\Volume;
 use Modules\Storage\Domain\VolumeStatus;
@@ -35,7 +36,7 @@ final class Snapshots
     /** Kept per volume or machine at once, like CloudStack's snapshot limits. */
     public const int MAX_PER_VOLUME = 10;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Quotas $quotas) {}
 
     public function price(BillingProfile $profile, int $sizeGb): ?PriceReference
     {
@@ -57,6 +58,7 @@ final class Snapshots
         return DB::transaction(function () use ($organization, $volume, $user, $name, $price): Snapshot {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             self::checkRoom('volume_id', $volume->id, 'volume', $name);
+            $this->quotas->check($organization->id, $volume->project_id, $volume->region_id, ['storage.snapshots' => 1, 'storage.snapshot_gb' => $volume->size_gb], 'name');
             try {
                 $job = $this->provider->createSnapshot((string) $volume->provider_volume_id, $name);
             } catch (ProviderError $error) {
@@ -84,6 +86,7 @@ final class Snapshots
         return DB::transaction(function () use ($organization, $machine, $user, $name, $price, $sizeGb): Snapshot {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             self::checkRoom('machine_id', $machine->id, 'machine', $name);
+            $this->quotas->check($organization->id, $machine->project_id, $machine->region_id, ['storage.snapshots' => 1, 'storage.snapshot_gb' => $sizeGb], 'name');
             try {
                 $job = $this->provider->createVmSnapshot((string) $machine->provider_vm_id, $name);
             } catch (ProviderError $error) {

@@ -10,6 +10,7 @@ use Modules\Infrastructure\InfrastructureServiceProvider;
 use Modules\Network\NetworkServiceProvider;
 use Modules\Notifications\NotificationsServiceProvider;
 use Modules\Organizations\OrganizationsServiceProvider;
+use Modules\Quotas\QuotasServiceProvider;
 use Modules\Site\SiteServiceProvider;
 use Modules\Storage\StorageServiceProvider;
 
@@ -22,6 +23,7 @@ return [
     OrganizationsServiceProvider::class,
     SiteServiceProvider::class,
     CatalogServiceProvider::class,
+    QuotasServiceProvider::class,
     ComputeServiceProvider::class,
     StorageServiceProvider::class,
     NetworkServiceProvider::class,

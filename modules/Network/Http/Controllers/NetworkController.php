@@ -16,7 +16,6 @@ use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\NetworkOffering;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
 use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
@@ -26,6 +25,7 @@ use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
 use Modules\Organizations\Http\ProjectScope;
+use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
@@ -55,7 +55,7 @@ final readonly class NetworkController
             ->selectRaw('network_id, count(*) as n')->groupBy('network_id')->pluck('n', 'network_id');
 
         return new JsonResponse(['data' => array_values($list->map(fn (Network $n): array => self::json($n, $prices[$n->id] ?? null, (int) ($machines[$n->id] ?? 0)))->all()), 'meta' => $page->meta,
-            'limits' => ['max_networks' => ComputeLimit::for($organization->id)['max_networks'],
+            'limits' => ['max_networks' => app(Quotas::class)->limit($organization->id, 'network.networks'),
                 'networks' => Network::query()->where('organization_id', $organization->id)->whereIn('status', ['allocated', 'implemented', 'deleting'])->count()]]);
     }
 

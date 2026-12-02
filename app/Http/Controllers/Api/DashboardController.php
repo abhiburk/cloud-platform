@@ -7,11 +7,11 @@ namespace App\Http\Controllers\Api;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
+use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 /**
@@ -40,7 +40,9 @@ final readonly class DashboardController
         $networks = $scope('networks')->where('networks.status', '!=', 'deleted')->join('catalog_regions', 'catalog_regions.id', '=', 'networks.region_id')
             ->selectRaw('count(*) as n, count(distinct networks.region_id) as regions')->first();
         $snapshots = $scope('snapshots')->whereNotIn('status', ['deleted', 'failed'])->selectRaw('count(*) as n, coalesce(sum(size_gb), 0) as gb')->first();
-        $limits = ComputeLimit::for($organization->id);
+        $quotas = app(Quotas::class);
+        $limits = ['max_machines' => $quotas->limit($organization->id, 'compute.machines'), 'max_vcpus' => $quotas->limit($organization->id, 'compute.vcpus'),
+            'max_volume_gb' => $quotas->limit($organization->id, 'storage.disk_gb'), 'max_networks' => $quotas->limit($organization->id, 'network.networks')];
         $latest = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', ['destroyed', 'failed'])
             ->when($project !== null, fn ($q) => $q->where('project_id', $project))->when($allowed !== null, fn ($q) => $q->whereIn('project_id', $allowed ?? []))
             ->with(['size', 'region', 'image'])->latest()->orderByDesc('id')->limit(5)->get();

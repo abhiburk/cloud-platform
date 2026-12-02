@@ -7,6 +7,7 @@ namespace Modules\Billing\Application;
 use Illuminate\Support\Facades\Notification;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Billing\Events\BillingReady;
 use Modules\Billing\Notifications\BillingStatusChanged;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -53,6 +54,9 @@ final readonly class Readiness
             ]);
             if ($changed === 1) {
                 $this->announce($profile, $ready, $reason);
+                if ($ready) {
+                    BillingReady::dispatch($profile->organization_id);
+                }
             }
         }
     }

@@ -18,13 +18,14 @@ use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
-use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
 use Modules\Network\Domain\Network;
 use Modules\Organizations\Domain\Member;
+use Modules\Quotas\Application\Quotas;
+use Modules\Quotas\Domain\QuotaTier;
 use Modules\Storage\Domain\Volume;
 
 /* Machines (slice 3b) on the simulated CloudStack, billed through a fake CloudBill. */
@@ -134,8 +135,17 @@ beforeEach(function (): void {
     BillingProfile::query()->create(['organization_id' => $this->org, 'setup_idempotency_key' => (string) Str::uuid(), 'currency' => 'INR', 'payment_model' => 'prepaid',
         'cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1', 'ready_for_service' => true, 'readiness_version' => 10]);
     $this->base = "/api/v1/organizations/{$this->org}";
+    app(Quotas::class)->assignTier($this->org, QuotaTier::query()->where('code', 'standard')->sole());   // the limits these tests were written for
     $this->key = $this->postJson("{$this->base}/ssh-keys", ['name' => 'laptop', 'public_key' => ED25519])->assertCreated()->json('data.id');
 });
+
+/** @param  array<string, int>  $limits  this organization's own limits (quota overrides) */
+function limits(array $limits): void
+{
+    foreach ($limits as $resource => $limit) {
+        app(Quotas::class)->setOverride(test()->org, $resource, null, $limit);
+    }
+}
 
 function order(array $overrides = []): array
 {
@@ -227,13 +237,13 @@ it('finishes a registration CloudBill missed on the next sync, exactly once', fu
 });
 
 it('keeps to the organization\'s limits and only builds when CloudBill says the account is ready', function (): void {
-    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 2, 'max_vcpus' => 6]);
+    limits(['compute.machines' => 2, 'compute.vcpus' => 6]);
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'a', 'size_id' => Size::query()->where('code', 'standard')->value('id')]))->assertCreated();   // 4 vCPU
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'b', 'size_id' => Size::query()->where('code', 'performance')->value('id')]))
-        ->assertUnprocessable()->assertJsonValidationErrors(['size_id' => '12 of your 6 vCPUs']);
+        ->assertUnprocessable()->assertJsonValidationErrors(['size_id' => "12 of your organization's 6 vCPUs"]);
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'a']))->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already has a machine']);
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'b']))->assertCreated();
-    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'c']))->assertUnprocessable()->assertJsonValidationErrors(['size_id' => 'up to 2 machines']);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'c']))->assertUnprocessable()->assertJsonValidationErrors(['size_id' => "3 of your organization's 2 machines"]);
     $this->getJson("{$this->base}/virtual-machines")->assertJsonPath('limits.machines', 2)->assertJsonPath('limits.vcpus', 5);
 
     $this->ready = false;
@@ -388,12 +398,12 @@ it('creates a volume, attaches it when it exists, bills it per GB from then on, 
 });
 
 it('keeps to the volume storage limit and refuses a machine in another region', function (): void {
-    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 150]);
+    limits(['storage.disk_gb' => 150]);
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $pune = Region::query()->where('code', 'in-pnq-1')->value('id');
     $machine = runningMachine();
     $this->postJson("{$this->base}/volumes", ['name' => 'a', 'region_id' => $mumbai, 'size_gb' => 100])->assertCreated();
-    $this->postJson("{$this->base}/volumes", ['name' => 'b', 'region_id' => $mumbai, 'size_gb' => 60])->assertUnprocessable()->assertJsonValidationErrors(['size_gb' => '160 of your 150 GB']);
+    $this->postJson("{$this->base}/volumes", ['name' => 'b', 'region_id' => $mumbai, 'size_gb' => 60])->assertUnprocessable()->assertJsonValidationErrors(['size_gb' => "160 of your organization's 150 GB"]);
     $this->postJson("{$this->base}/volumes", ['name' => 'c', 'region_id' => $pune, 'size_gb' => 20, 'virtual_machine_id' => $machine])->assertUnprocessable()->assertJsonValidationErrors('virtual_machine_id');
     $this->postJson("{$this->base}/volumes", ['name' => 'd', 'region_id' => $mumbai, 'size_gb' => 5])->assertUnprocessable()->assertJsonValidationErrors('size_gb');
     $this->getJson("{$this->base}/volumes")->assertJsonPath('limits.volume_gb', 100)->assertJsonPath('limits.max_volume_gb', 150);
@@ -476,10 +486,10 @@ it('deletes a network only once it has no machines, ending its billing', functio
     $terminated = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $network);
     expect($terminated['type'])->toBe('terminated')->and($terminated['external_resource_type'])->toBe('network.network');
 
-    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 20, 'max_networks' => 1]);
+    limits(['network.networks' => 1]);
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $this->postJson("{$this->base}/networks", ['name' => 'a', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertCreated();
-    $this->postJson("{$this->base}/networks", ['name' => 'b', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'up to 1 networks']);
+    $this->postJson("{$this->base}/networks", ['name' => 'b', 'region_id' => $mumbai, 'offering_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors(['name' => "2 of your organization's 1 networks"]);
 });
 
 it('answers a malformed id filter with a validation error, not a server error', function (): void {
@@ -555,9 +565,9 @@ it('counts boot disks and ordered volumes in the storage limit', function (): vo
     Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
         'price_unit' => 'hour', 'is_enabled' => true]);
     $this->rates['compute.std.basic|'] = '2.56';
-    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 100]);
+    limits(['storage.disk_gb' => 100]);
     $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'c2-4')->value('id'), 'boot_disk_gb' => 80, 'volumes' => [30]]))
-        ->assertUnprocessable()->assertJsonValidationErrors(['boot_disk_gb' => '110 of your 100 GB']);
+        ->assertUnprocessable()->assertJsonValidationErrors(['boot_disk_gb' => "110 of your organization's 100 GB"]);
 });
 
 /** Sizes without a disk (D1), priced in the fake CloudBill. */
@@ -586,8 +596,8 @@ it('grows a boot disk and a data volume, never shrinks them, and tells CloudBill
     expect($resized['changes'])->toBe(['quantity' => '100'])->and($resized['event_id'])->toBe("resized:storage.volume:{$boot['id']}:100");
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.boot_disk_gb', 100);   // the machine shows its grown disk
 
-    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 20, 'max_volume_gb' => 150]);
-    $this->postJson("{$this->base}/volumes/{$boot['id']}/resize", ['size_gb' => 200])->assertUnprocessable()->assertJsonValidationErrors(['size_gb' => '200 of your 150 GB']);
+    limits(['storage.disk_gb' => 150]);
+    $this->postJson("{$this->base}/volumes/{$boot['id']}/resize", ['size_gb' => 200])->assertUnprocessable()->assertJsonValidationErrors(['size_gb' => "200 of your organization's 150 GB"]);
 });
 
 it('resizes a stopped machine up or down, its disks untouched, and moves it to the new size in CloudBill', function (): void {
@@ -608,9 +618,9 @@ it('resizes a stopped machine up or down, its disks untouched, and moves it to t
     expect($moved['changes'])->toBe(['offering_reference' => 'compute.std.starter'])->and($moved['external_resource_type'])->toBe('compute.instance');
 
     // Up again, within the vCPU limit only.
-    ComputeLimit::query()->create(['organization_id' => $this->org, 'max_machines' => 10, 'max_vcpus' => 3, 'max_volume_gb' => 2000]);
+    limits(['compute.vcpus' => 3]);
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => Size::query()->where('code', 'c4-8')->value('id')])
-        ->assertUnprocessable()->assertJsonValidationErrors(['size_id' => '4 of your 3 vCPUs']);
+        ->assertUnprocessable()->assertJsonValidationErrors(['size_id' => "4 of your organization's 3 vCPUs"]);
 });
 
 it('keeps machines whose size includes the disk on that size', function (): void {
@@ -919,12 +929,14 @@ it('keeps a member limited to some projects to those', function (): void {
 
 it('keeps a project within its own limits', function (): void {
     $staging = $this->postJson("{$this->base}/projects", ['name' => 'Staging'])->assertCreated()->json('data.id');
-    $this->putJson("{$this->base}/projects/{$staging}/limits", ['max_machines' => 1, 'max_vcpus' => null, 'max_volume_gb' => 30, 'max_networks' => null])
-        ->assertOk()->assertJsonPath('data.limits.max_machines', 1)->assertJsonPath('data.limits.max_vcpus', null);
+    $caps = $this->putJson("{$this->base}/projects/{$staging}/quotas", ['limits' => [['resource' => 'compute.machines', 'limit' => 1], ['resource' => 'compute.vcpus', 'limit' => null],
+        ['resource' => 'storage.disk_gb', 'limit' => 30]]])->assertOk()->json('data');
+    expect(collect($caps)->keyBy('key')->map(fn (array $r) => $r['project']['limit'])->only(['compute.machines', 'compute.vcpus', 'storage.disk_gb'])->all())
+        ->toBe(['compute.machines' => 1, 'compute.vcpus' => null, 'storage.disk_gb' => 30]);
 
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'stage-01', 'project_id' => $staging]))->assertCreated();
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'stage-02', 'project_id' => $staging]))->assertUnprocessable()
-        ->assertJsonValidationErrors(['size_id' => 'Staging can run up to 1 machines']);
+        ->assertJsonValidationErrors(['size_id' => "This would use 2 of Staging's 1 machines."]);
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02']))->assertCreated();   // the default project has none of its own
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $this->postJson("{$this->base}/volumes", ['name' => 'big', 'region_id' => $mumbai, 'size_gb' => 50, 'project_id' => $staging])->assertUnprocessable()
@@ -932,7 +944,8 @@ it('keeps a project within its own limits', function (): void {
 
     $dev = User::factory()->create()->fresh();
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $dev->id, 'role' => 'member']);
-    $this->actingAs($dev)->putJson("{$this->base}/projects/{$staging}/limits", ['max_machines' => 9, 'max_vcpus' => null, 'max_volume_gb' => null, 'max_networks' => null])->assertForbidden();
+    $this->actingAs($dev)->putJson("{$this->base}/projects/{$staging}/quotas", ['limits' => [['resource' => 'compute.machines', 'limit' => 9]]])->assertForbidden();
+    $this->actingAs($dev)->getJson("{$this->base}/projects/{$staging}/quotas")->assertOk();   // seeing them is fine
 });
 
 it('resets a stopped Windows machine\'s password, shown once and never kept', function (): void {
@@ -1034,7 +1047,7 @@ it('sums the dashboard from the portal: machines, vCPUs against the limit, volum
     runningMachine();
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02']))->assertCreated();
     $data = $this->getJson("{$this->base}/dashboard")->assertOk()->json('data');
-    expect($data['machines'])->toMatchArray(['count' => 2, 'stopped' => 0, 'max_vcpus' => ComputeLimit::for($this->org)['max_vcpus']])
+    expect($data['machines'])->toMatchArray(['count' => 2, 'stopped' => 0, 'max_vcpus' => app(Quotas::class)->limit($this->org, 'compute.vcpus')])
         ->and($data['machines']['vcpus'])->toBe(2 * Size::query()->where('code', 'starter')->value('cpu'))
         ->and($data['networks'])->toMatchArray(['count' => 1, 'regions' => 1])
         ->and(array_column($data['latest_machines'], 'name'))->toBe(['web-02', 'web-prod-01'])
@@ -1096,4 +1109,39 @@ it('a staff termination deletes machines, then volumes, snapshots and networks, 
         ->and(Machine::query()->where('organization_id', $this->org)->pluck('status')->map->value->unique()->all())->toBe(['destroyed'])
         ->and(Volume::query()->where('organization_id', $this->org)->pluck('status')->map->value->unique()->all())->toBe(['deleted'])
         ->and(Network::query()->where('organization_id', $this->org)->pluck('status')->map->value->unique()->all())->toBe(['deleted']);
+});
+
+it('limits public IPv4 addresses, memory and a region of its own, and says which limit refused', function (): void {
+    $size = Size::query()->where('code', 'starter')->sole();
+    limits(['network.public_ipv4' => 1, 'compute.memory_gb' => 2 * (int) ceil($size->memory_mb / 1024)]);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-01']))->assertCreated();
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02']))->assertUnprocessable()
+        ->assertJsonValidationErrors(['public_ipv4' => "This would use 2 of your organization's 1 public IPv4 addresses."]);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02', 'public_ipv4' => false]))->assertCreated();   // no address: fine
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-03', 'public_ipv4' => false]))->assertUnprocessable()
+        ->assertJsonValidationErrors(['size_id' => 'GB of memory']);
+
+    // Pune alone allows no machines; Mumbai is unaffected.
+    limits(['compute.memory_gb' => 100]);
+    $pune = Region::query()->where('code', 'in-pnq-1')->sole();
+    app(Quotas::class)->setOverride($this->org, 'compute.machines', $pune->id, 0);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'pnq-01', 'public_ipv4' => false, 'region_id' => $pune->id,
+        'image_id' => Image::query()->where('region_id', $pune->id)->where('os_family', 'linux')->value('id')]))->assertUnprocessable()
+        ->assertJsonValidationErrors(['size_id' => 'This would use 1 of the 0 machines your organization can have in Pune 1.']);
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-03', 'public_ipv4' => false]))->assertCreated();
+});
+
+it('limits snapshots by count and by GB', function (): void {
+    $machine = runningMachine();
+    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'data-1', 'region_id' => Region::query()->where('code', 'in-mum-1')->value('id'), 'size_gb' => 50, 'virtual_machine_id' => $machine])
+        ->assertCreated()->json('data.id');
+    $this->travel(18)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume}");
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'attached');
+    limits(['storage.snapshots' => 5, 'storage.snapshot_gb' => 60]);
+
+    $this->postJson("{$this->base}/snapshots", ['volume_id' => $volume, 'name' => 'one'])->assertCreated();
+    $this->postJson("{$this->base}/snapshots", ['volume_id' => $volume, 'name' => 'two'])->assertUnprocessable()
+        ->assertJsonValidationErrors(['name' => "This would use 100 of your organization's 60 GB of snapshots."]);
 });
