@@ -95,8 +95,8 @@ async function saveLimits(): Promise<void> {
 const capOf = { 'virtual-machines.index': 'compute.machines', 'volumes.index': 'storage.volumes', 'networks.index': 'network.networks' } as const
 const capFor = (list: keyof typeof capOf) => quotas.value?.find((r) => r.key === capOf[list])?.project.limit ?? null
 const moreOpen = ref(false)
-// Tabs under the header, each with its own address (/projects/:project/:tab): what it holds and costs, then its settings.
-const tab = computed(() => (route.params.tab === 'settings' ? 'settings' : 'overview'))
+// Tabs under the header, each with its own address (/projects/:project/:tab): what it holds and costs, its own limits, its settings.
+const tab = computed(() => (route.params.tab === 'settings' || route.params.tab === 'limits' ? route.params.tab : 'overview'))
 // The resource lists show the current project: open one here, working in this project.
 async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks.index'): Promise<void> {
   if (currentId.value !== id.value) await choose(id.value)
@@ -128,7 +128,7 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
       </section>
 
       <nav aria-label="Project sections" class="flex gap-1 border-b">
-        <RouterLink v-for="t in ([['overview', 'Overview'], ['settings', 'Settings']] as const)" :key="t[0]" :to="{ name: 'projects.show', params: { project: project.id, tab: t[0] === 'overview' ? undefined : t[0] } }"
+        <RouterLink v-for="t in ([['overview', 'Overview'], ['limits', 'Limits'], ['settings', 'Settings']] as const)" :key="t[0]" :to="{ name: 'projects.show', params: { project: project.id, tab: t[0] === 'overview' ? undefined : t[0] } }"
           :aria-current="tab === t[0] ? 'page' : undefined" class="border-b-2 px-3.5 py-3 text-sm font-semibold"
           :class="tab === t[0] ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'">{{ t[1] }}</RouterLink>
       </nav>
@@ -155,7 +155,7 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
 
       </template>
 
-      <template v-else>
+      <template v-else-if="tab === 'settings'">
       <Alert v-if="!auth.can('resources.manage')"><AlertDescription>Your role can see this project but not change it.</AlertDescription></Alert>
       <form v-else class="flex flex-col gap-5 rounded-[22px] border bg-card p-6" @submit.prevent="save">
         <SectionHeader title="Settings" hint="Name, description and how it looks in the project menu." />
@@ -170,16 +170,6 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
         </div>
       </form>
 
-      <form v-if="auth.can('organization.update')" class="flex flex-col gap-5 rounded-[22px] border bg-card p-6" @submit.prevent="saveLimits">
-        <SectionHeader title="Limits" hint="Caps for this project alone; leave empty for none. Your organization's limits always apply too." />
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <FormField v-for="(r, i) in quotas ?? []" :id="`limit-${r.key}`" :key="r.key" :label="r.unit === 'gb' ? `${r.label} (GB)` : r.label" :error="limitErrors[`limits.${i}.limit`]"
-            :hint="`${quotaAmount(r.project.used, r.unit)} in use here${r.limit === null ? '' : ` · organization: ${quotaAmount(r.limit, r.unit)}`}`">
-            <Input :id="`limit-${r.key}`" v-model="caps[r.key]" type="number" min="0" inputmode="numeric" placeholder="No limit" class="h-10" :aria-invalid="!!limitErrors[`limits.${i}.limit`]" />
-          </FormField>
-        </div>
-        <div><Button type="submit" :disabled="savingLimits">{{ savingLimits ? 'Saving…' : 'Save limits' }}</Button></div>
-      </form>
 
       <section v-if="auth.can('organization.update')" class="flex flex-wrap items-center gap-4 rounded-[22px] border border-destructive/30 bg-card p-6">
         <div class="min-w-64 flex-1">
@@ -188,6 +178,20 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
         </div>
         <ProjectActions :project="project" variant="button" />
       </section>
+      </template>
+
+      <template v-else>
+      <form class="flex flex-col gap-5 rounded-[22px] border bg-card p-6" @submit.prevent="saveLimits">
+        <SectionHeader title="Limits" hint="Caps for this project alone; leave empty for none. Your organization's limits always apply too." />
+        <Alert v-if="!auth.can('organization.update')"><AlertDescription>Only the owner and admins can change this project's limits.</AlertDescription></Alert>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <FormField v-for="(r, i) in quotas ?? []" :id="`limit-${r.key}`" :key="r.key" :label="r.unit === 'gb' ? `${r.label} (GB)` : r.label" :error="limitErrors[`limits.${i}.limit`]"
+            :hint="`${quotaAmount(r.project.used, r.unit)} in use here${r.limit === null ? '' : ` · organization: ${quotaAmount(r.limit, r.unit)}`}`">
+            <Input :id="`limit-${r.key}`" v-model="caps[r.key]" type="number" min="0" inputmode="numeric" placeholder="No limit" class="h-10" :disabled="!auth.can('organization.update')" :aria-invalid="!!limitErrors[`limits.${i}.limit`]" />
+          </FormField>
+        </div>
+        <div v-if="auth.can('organization.update')"><Button type="submit" :disabled="savingLimits">{{ savingLimits ? 'Saving…' : 'Save limits' }}</Button></div>
+      </form>
       </template>
     </template>
   </div>

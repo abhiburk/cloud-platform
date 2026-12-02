@@ -33,7 +33,7 @@ The **lowest** limit that applies refuses an order, and the refusal names that l
 - An organization keeps its tier when staff change the default; new organizations get the new default.
 - When quotas were introduced, existing organizations were put on Standard. Their earlier own limits became
   overrides, and project limits moved to `project_quotas`. The old `compute_limits` table and the `projects.max_*`
-  columns are no longer used and are left for a later clean-up.
+  columns were then dropped (`2026_12_21_000200`).
 
 ## Resources
 
@@ -98,7 +98,7 @@ Orders checked:
 
 The other endpoints:
 
-- `GET` / `PUT /organizations/{org}/projects/{project}/quotas`: a project's use and caps. Owner and admins change them.
+- `GET` / `PUT /organizations/{org}/projects/{project}/quotas`: a project's use and caps (the project's Limits tab). Owner and admins change them.
   The body is a list, because resource keys contain dots: `{limits: [{resource, limit|null}]}`.
 - `POST /organizations/{org}/quota-requests` `{resource, region_id?, requested_limit, reason}` (owner and admins):
   only above today's limit, and one waiting per resource and region. `DELETE …/{id}` withdraws a request.
