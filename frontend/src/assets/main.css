@@ -16,6 +16,8 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-meter-1: var(--meter-1);
   --color-meter-2: var(--meter-2);
   --color-meter-3: var(--meter-3);

@@ -30,6 +30,8 @@
   --success-foreground: #166534;
   --warning: #fef3c7;
   --warning-foreground: #92400e;
+  --info: #e0ecfd;
+  --info-foreground: #1d4ed8;
   /* Password strength meter: too short → fair → good → strong. */
   --meter-1: #dc2626;
   --meter-2: #ea580c;
@@ -89,6 +91,8 @@
   --success-foreground: #86efac;
   --warning: #3a2a0c;
   --warning-foreground: #fcd34d;
+  --info: #13284a;
+  --info-foreground: #93c5fd;
   --meter-1: #f87171;
   --meter-2: #fb923c;
   --meter-3: #facc15;
