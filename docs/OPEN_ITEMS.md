@@ -14,5 +14,5 @@ this order, each its own commit.
 | 7 | Projects: ✓ SSH keys per project (7a); ✓ moving resources (7b); ✓ project members (7c); ✓ per-project limits (7d) | C2 follow-up |
 | 8 | Machines: ✓ reset the Windows password (8a); ✓ volume snapshots (8b) | |
 | 9 | ✓ Coupons and discounts in the portal: redeem a coupon, see active discounts and promotional credits | CloudBill has them (docs/DISCOUNTS.md); staff create them in CloudBill |
-| 10 | Enforcement and collections: ✓ carry out CloudBill's requests (10a); ✓ customer banner and disabled buttons (10b); reminders and overdue invoices (10c); staff view (10d) | CUSTOMER_PLAN "Enforcement" |
+| 10 | Enforcement and collections: ✓ carry out CloudBill's requests (10a); ✓ customer banner and disabled buttons (10b); ✓ reminders and overdue invoices (10c); staff view (10d) | CUSTOMER_PLAN "Enforcement" |
 | — | Auto top-up | blocked on Razorpay |

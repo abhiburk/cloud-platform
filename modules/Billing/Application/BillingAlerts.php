@@ -22,7 +22,7 @@ final readonly class BillingAlerts
 
     /** CloudBill events the portal acts on; its webhook endpoint subscribes to them (`platform:cloudbill:webhooks`). */
     public const array EVENTS = ['billing_account.readiness_changed', 'billing_account.postpaid_approved', 'billing_account.postpaid_rejected', 'billing_account.suspended',
-        'billing_account.budget_threshold_reached', 'customer.verification_changed', 'enforcement.action_requested', 'invoice.finalized', 'payment.failed', 'payment.succeeded',
+        'billing_account.budget_threshold_reached', 'customer.verification_changed', 'dunning.reminder_sent', 'enforcement.action_requested', 'invoice.finalized', 'payment.failed', 'payment.succeeded',
         'payment_method.setup_failed', 'payment_method.setup_succeeded', 'wallet.balance_low', 'wallet.exhausted', 'wallet.updated'];
 
     /** @param  array<string, mixed>  $object  the event's data.object */
@@ -65,6 +65,20 @@ final readonly class BillingAlerts
             'wallet.exhausted' => ['Your wallet is empty', trim('The latest charges could not be covered'.(($u = $amount($o['unfunded_amount'] ?? null)) === '' ? '' : " ({$u} short)").'. Add funds now: if it stays unpaid, your resources will be stopped.'), '/billing/add-funds', 'danger', true],
             'payment.failed' => ['A payment failed', trim('A payment '.(($p = $amount($o['amount'] ?? null)) === '' ? '' : "of {$p} ").'did not go through. Try again or use another card.'), '/billing/payments', 'danger', true],
             'billing_account.suspended' => ['Your account is suspended', 'Billing is suspended, so new resources cannot be created. Pay what is due or add funds to continue.', '/billing', 'danger', true],
+            // CloudBill's reminder campaign; CloudBill's own channels already emailed it, so the inbox only.
+            'dunning.reminder_sent' => (function () use ($o, $amount): ?array {
+                $r = is_array($o['reminder'] ?? null) ? $o['reminder'] : [];
+                $doc = is_array($o['document'] ?? null) ? $o['document'] : [];
+                $number = is_string($doc['number'] ?? null) ? $doc['number'] : 'An invoice';
+                $late = is_int($r['days_overdue'] ?? null) ? $r['days_overdue'] : 0;
+                $in = is_int($r['days_until_due'] ?? null) ? $r['days_until_due'] : 0;
+                $link = ($doc['type'] ?? null) === 'invoice' && is_string($doc['id'] ?? null) ? "/billing/invoices/{$doc['id']}" : '/billing/invoices';
+                $due = $amount($r['amount_due'] ?? null);
+
+                return $late > 0
+                    ? ["{$number} is overdue by {$late} ".($late === 1 ? 'day' : 'days'), trim("{$due} is still to pay. Pay it so your account is not restricted."), $link, 'danger', false]
+                    : ["{$number} is due ".($in <= 1 ? 'tomorrow' : "in {$in} days"), trim("{$due} to pay by ".($doc['due_date'] ?? 'its due date').'.'), $link, 'warning', false];
+            })(),
             'enforcement.action_requested' => match ($o['action'] ?? null) {
                 'restrict' => ['Your account is restricted', 'Because '.EnsureReadyForService::because(self::reason($o)).'. Until then nothing new can be created or started; what runs keeps running.', '/billing', 'danger', true],
                 'suspend' => ['Your account is suspended', 'Because '.EnsureReadyForService::because(self::reason($o)).'. Your machines are being stopped; disks, addresses and data are kept.', '/billing', 'danger', true],

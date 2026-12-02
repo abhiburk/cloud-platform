@@ -73,3 +73,14 @@ export function periodText(p: { start: string; end: string } | null, timeZone: s
 
 /** Every IANA time zone the browser knows, for the profile picker. */
 export const timeZones = (): string[] => (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [browserTimeZone()]
+
+/**
+ * Days past a due date (YYYY-MM-DD), counted in the account's time zone as CloudBill does: overdue once the due date
+ * has ended there, so the day after it is 1. Zero while not yet overdue.
+ */
+export function daysOverdue(dueDate: string | null | undefined, timeZone: string, now: Date = new Date()): number {
+  if (!dueDate) return 0
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${dueDate}T00:00:00Z`)) / 86_400_000)
+  return Math.max(0, days)
+}

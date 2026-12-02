@@ -8,6 +8,7 @@ import StatusBadge from '@/components/compute/StatusBadge.vue'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/api'
 import { billingApi, billingDate, documentKind, periodText, type Invoice } from '@/lib/billing'
+import { daysOverdue } from '@/lib/dates'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -54,7 +55,10 @@ const money = (m: { amount: string; currency: string }) => formatMoney(m.amount,
           <td class="whitespace-nowrap">{{ periodText(i.period, i.timezone) }}</td>
           <td class="whitespace-nowrap">{{ billingDate(i.issue_date, i.timezone) }}</td>
           <td><StatusBadge :status="i.status" />
-            <p v-if="i.status === 'open' && i.due_date" class="mt-1 text-[12px] text-muted-foreground">due {{ billingDate(i.due_date, i.timezone) }}</p></td>
+            <template v-if="i.status === 'open' && i.due_date && Number(i.amount_due.amount) > 0">
+              <p v-if="daysOverdue(i.due_date, i.timezone)" class="mt-1 text-[12px] font-semibold whitespace-nowrap text-destructive">overdue by {{ daysOverdue(i.due_date, i.timezone) }} {{ daysOverdue(i.due_date, i.timezone) === 1 ? 'day' : 'days' }}</p>
+              <p v-else class="mt-1 text-[12px] text-muted-foreground">due {{ billingDate(i.due_date, i.timezone) }}</p>
+            </template></td>
           <td class="text-right font-mono">{{ money(i.subtotal) }}</td>
           <td class="text-right font-mono">{{ money(i.tax_total) }}</td>
           <td class="text-right font-mono font-semibold">{{ money(i.total) }}</td>

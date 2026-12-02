@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { billingApi, billingDate, partText, periodText, documentKind } from '@/lib/billing'
 import { formatMoney } from '@/lib/onboarding'
+import { daysOverdue } from '@/lib/dates'
 import { useAuth } from '@/stores/auth'
 
 /** One invoice: who, when, each line, tax per rate, how it was settled, credit notes; PDF and Pay now. */
@@ -23,6 +24,7 @@ const route = useRoute()
 const org = computed(() => auth.organization!.id)
 const id = computed(() => String(route.params.invoice))
 const { data: invoice, error } = useQuery({ queryKey: computed(() => ['invoice', org.value, id.value]), queryFn: () => billingApi.invoice(org.value, id.value) })
+const overdue = computed(() => invoice.value && invoice.value.status === 'open' && Number(invoice.value.amount_due.amount) > 0 ? daysOverdue(invoice.value.due_date, invoice.value.timezone) : 0)
 const busy = ref('')
 const m = (amount: string) => formatMoney(amount, invoice.value!.currency)
 const nonZero = (amount: string) => Number(amount) !== 0
@@ -86,7 +88,7 @@ async function pay(): Promise<void> {
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-3"><h1 class="font-mono text-2xl font-bold">{{ invoice.number }}</h1><StatusBadge :status="invoice.status" />
             <span v-if="invoice.kind && documentKind[invoice.kind]" class="rounded-full bg-secondary px-2.5 py-1 text-[12px] font-semibold text-secondary-foreground">{{ documentKind[invoice.kind] }}</span></div>
-          <p class="mt-1 text-sm text-muted-foreground"><template v-if="invoice.period">{{ periodText(invoice.period, invoice.timezone) }} · </template>issued {{ billingDate(invoice.issue_date, invoice.timezone) }}<template v-if="invoice.status === 'open'"> · due {{ billingDate(invoice.due_date, invoice.timezone) }}</template><template v-if="invoice.paid_at"> · paid {{ billingDate(invoice.paid_at, invoice.timezone) }}</template></p>
+          <p class="mt-1 text-sm text-muted-foreground"><template v-if="invoice.period">{{ periodText(invoice.period, invoice.timezone) }} · </template>issued {{ billingDate(invoice.issue_date, invoice.timezone) }}<template v-if="invoice.status === 'open'"> · due {{ billingDate(invoice.due_date, invoice.timezone) }}<span v-if="overdue" class="font-semibold text-destructive"> · overdue by {{ overdue }} {{ overdue === 1 ? 'day' : 'days' }}</span></template><template v-if="invoice.paid_at"> · paid {{ billingDate(invoice.paid_at, invoice.timezone) }}</template></p>
         </div>
         <div class="text-right"><p class="text-[13px] text-muted-foreground">{{ invoice.status === 'open' ? 'Amount due' : 'Total' }}</p><p class="font-mono text-2xl font-bold">{{ m(invoice.status === 'open' ? invoice.amount_due.amount : invoice.total.amount) }}</p></div>
         <div class="flex gap-2">

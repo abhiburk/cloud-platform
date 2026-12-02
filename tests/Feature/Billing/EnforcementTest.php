@@ -5,7 +5,9 @@ declare(strict_types=1);
 use App\Models\User;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Modules\Billing\Application\Enforcement;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Contracts\MachinePower;
@@ -70,6 +72,16 @@ beforeEach(function (): void {
         'scope' => 'billing_account', 'status' => 'requested', 'reason_code' => 'invoice_overdue', 'billing_account' => ['id' => 'ba_1', 'customer_external_id' => $this->org]], $overrides);
 });
 
+/** @param  array<string, mixed>  $object */
+function cloudBillEvent(string $id, string $type, array $object): TestResponse
+{
+    $json = json_encode(['id' => $id, 'type' => $type, 'data' => ['object' => $object]], JSON_THROW_ON_ERROR);
+    $at = time();
+
+    return test()->call('POST', '/api/v1/webhooks/cloudbill', [], [], [], ['HTTP_CLOUDBILL_SIGNATURE' => "t={$at},v1=".hash_hmac('sha256', $at.'.'.$json, 'whsec_test'),
+        'CONTENT_TYPE' => 'application/json'], $json);
+}
+
 function profile(): BillingProfile
 {
     return BillingProfile::query()->where('cloudbill_billing_account_id', 'ba_1')->sole();
@@ -128,15 +140,8 @@ it('reports machines that never stop as failed after two hours, and acts again w
 
 it('acts once, whether the request comes by webhook, again by webhook, or from the catch-up list', function (): void {
     $restrict = ($this->directive)('restrict');
-    $body = fn (string $event) => json_encode(['id' => $event, 'type' => 'enforcement.action_requested', 'data' => ['object' => $restrict]], JSON_THROW_ON_ERROR);
-    $post = function (string $json) {
-        $at = time();
-
-        return $this->call('POST', '/api/v1/webhooks/cloudbill', [], [], [], ['HTTP_CLOUDBILL_SIGNATURE' => "t={$at},v1=".hash_hmac('sha256', $at.'.'.$json, 'whsec_test'),
-            'CONTENT_TYPE' => 'application/json'], $json);
-    };
-    $post($body('evt_1'))->assertOk();
-    $post($body('evt_2'))->assertOk();      // CloudBill sent another event for the same directive
+    cloudBillEvent('evt_1', 'enforcement.action_requested', $restrict)->assertOk();
+    cloudBillEvent('evt_2', 'enforcement.action_requested', $restrict)->assertOk();      // CloudBill sent another event for the same directive
     $this->open = [$restrict];
     $this->artisan('platform:billing:enforcement')->assertSuccessful();
 
@@ -198,4 +203,20 @@ it('tells every member where the account stands: at risk with the date, then res
 
     $outsider = User::factory()->create();
     $this->actingAs($outsider)->getJson("/api/v1/organizations/{$this->org}/billing/account-status")->assertNotFound();   // not a member: the organization is not revealed
+});
+
+it('shows CloudBill\'s payment reminders in the inbox, linked to the invoice (CloudBill emailed them already)', function (): void {
+    Mail::fake();
+    $case = fn (int $late, int $in) => ['object' => 'dunning_case', 'billing_account_id' => 'ba_1', 'status' => 'open',
+        'document' => ['type' => 'invoice', 'id' => 'inv-uuid-1', 'number' => 'INV/26-27/00001', 'due_date' => '2026-12-16'],
+        'reminder' => ['step_no' => 1, 'action' => 'reminder', 'amount_due' => ['amount' => '4497.00', 'currency' => 'INR'], 'days_overdue' => $late, 'days_until_due' => $in, 'payment_id' => null]];
+    cloudBillEvent('evt_r1', 'dunning.reminder_sent', $case(0, 4))->assertOk();
+    cloudBillEvent('evt_r2', 'dunning.reminder_sent', $case(3, 0))->assertOk();
+
+    $inbox = $this->owner->notifications()->oldest()->get()->map(fn ($n) => [$n->data['title'], $n->data['body'], $n->data['url'] ?? $n->data['link'] ?? null])->all();
+    expect($inbox)->toBe([
+        ['INV/26-27/00001 is due in 4 days', 'INR 4497.00 to pay by 2026-12-16.', '/billing/invoices/inv-uuid-1'],
+        ['INV/26-27/00001 is overdue by 3 days', 'INR 4497.00 is still to pay. Pay it so your account is not restricted.', '/billing/invoices/inv-uuid-1'],
+    ]);
+    Mail::assertNothingSent();
 });

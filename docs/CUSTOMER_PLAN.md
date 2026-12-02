@@ -327,3 +327,7 @@ the portal carries the request out and reports back (`Modules\Billing\Applicatio
   banner on every page says why, what it means, what comes next and when, with the way to settle it (pay invoices or
   add funds); create, start, resize and take-snapshot buttons are disabled; the Billing overview's Account box has a
   Status line.
+- **Collections** (10c): CloudBill's reminder campaign (dunning) emails through CloudBill's own channels; each reminder
+  also comes as `dunning.reminder_sent` and lands in the billing members' inbox only ("INV/… is due in 4 days",
+  "… is overdue by 3 days"), linked to the invoice. Open invoices show "overdue by N days" (counted in the account's time
+  zone, as CloudBill does) next to their Pay button.
