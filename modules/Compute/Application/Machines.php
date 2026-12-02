@@ -88,8 +88,10 @@ final readonly class Machines
         // Every machine joins a network (CloudStack advanced zone): the one chosen, or the region's default one.
         $network = $input['network_id'] === null ? null : (Network::query()->where('organization_id', $organization->id)->where('project_id', $input['project_id'])->where('region_id', $region->id)
             ->whereIn('status', ['allocated', 'implemented'])->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => 'Choose one of this project\'s networks in this region.']));
-        $key = $input['ssh_key_id'] === null ? null : (SshKey::query()->where('organization_id', $organization->id)->find($input['ssh_key_id'])
-            ?? throw ValidationException::withMessages(['ssh_key_id' => 'Choose one of your SSH keys.']));
+        // The organization's keys and the project's own.
+        $key = $input['ssh_key_id'] === null ? null : (SshKey::query()->where('organization_id', $organization->id)
+            ->where(fn ($q) => $q->whereNull('project_id')->orWhere('project_id', $input['project_id']))->find($input['ssh_key_id'])
+            ?? throw ValidationException::withMessages(['ssh_key_id' => 'Choose one of the SSH keys of this project or the whole organization.']));
         $windows = $image->os_family === 'windows';
         if ($key === null && ! $windows) {
             throw ValidationException::withMessages(['ssh_key_id' => 'Choose an SSH key: it is how you sign in to a Linux machine.']);

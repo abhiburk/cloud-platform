@@ -16,6 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { matches } from '@/lib/search'
 import { computeApi, type SshKey } from '@/lib/compute'
+import { useProjects } from '@/lib/projects'
 import { useAuth } from '@/stores/auth'
 
 /** The organization's SSH keys. Removing one doesn't touch machines that already have it. */
@@ -23,16 +24,18 @@ const auth = useAuth()
 const queries = useQueryClient()
 const org = computed(() => auth.organization!.id)
 const canManage = computed(() => auth.can('resources.manage'))
-const { data: keys, error } = useQuery({ queryKey: computed(() => ['ssh-keys', org.value]), queryFn: () => computeApi.sshKeys(org.value) })
+// In a project: the keys its machines can use (the organization's and its own); under "All projects": every key.
+const { currentId } = useProjects(computed(() => org.value))
+const { data: keys, error } = useQuery({ queryKey: computed(() => ['ssh-keys', org.value, currentId.value ?? '']), queryFn: () => computeApi.sshKeys(org.value, currentId.value ?? undefined) })
 const search = ref('')
-const shown = computed(() => (keys.value ?? []).filter((k) => matches(search.value, k.name, k.type, k.fingerprint)))
+const shown = computed(() => (keys.value ?? []).filter((k) => matches(search.value, k.name, k.type, k.fingerprint, k.project?.name ?? 'All projects')))
 
 const adding = ref(false)
 const removing = ref<SshKey | null>(null)
 const confirmOpen = ref(false)   // separate from `removing`: the dialog closes before its confirm handler runs
 
 function added(key: SshKey): void {
-  queries.setQueryData(['ssh-keys', org.value], [...(keys.value ?? []), key].sort((a, b) => a.name.localeCompare(b.name)))
+  queries.setQueryData(['ssh-keys', org.value, currentId.value ?? ''], [...(keys.value ?? []), key].sort((a, b) => a.name.localeCompare(b.name)))
   toast.success(`Added ${key.name}`)
 }
 async function remove(): Promise<void> {
@@ -40,7 +43,7 @@ async function remove(): Promise<void> {
   if (!key) return
   try {
     await computeApi.deleteSshKey(org.value, key.id)
-    queries.setQueryData(['ssh-keys', org.value], (keys.value ?? []).filter((k) => k.id !== key.id))
+    queries.setQueryData(['ssh-keys', org.value, currentId.value ?? ''], (keys.value ?? []).filter((k) => k.id !== key.id))
     toast.success(`Removed ${key.name}`)
   } catch (e) {
     toast.error(errorMessage(e))
@@ -74,7 +77,8 @@ async function remove(): Promise<void> {
         <li v-for="key in shown" :key="key.id" class="flex flex-wrap items-center gap-3 py-3">
           <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><KeyRound class="size-5" aria-hidden="true" /></span>
           <div class="min-w-0 flex-1">
-            <p class="font-semibold">{{ key.name }} <span class="ml-1 text-[13px] font-normal text-muted-foreground">{{ key.type.replace('ssh-', '') }}</span></p>
+            <p class="flex flex-wrap items-center gap-2 font-semibold">{{ key.name }} <span class="text-[13px] font-normal text-muted-foreground">{{ key.type.replace('ssh-', '') }}</span>
+              <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold" :class="key.project ? 'bg-secondary text-secondary-foreground' : 'bg-muted text-muted-foreground'">{{ key.project?.name ?? 'All projects' }}</span></p>
             <p class="truncate font-mono text-xs text-muted-foreground">{{ key.fingerprint }}</p>
           </div>
           <span class="text-[13px] text-muted-foreground">Added {{ dateText(key.created_at) }}</span>
@@ -83,7 +87,7 @@ async function remove(): Promise<void> {
       </ul>
     </section>
 
-    <AddSshKeyDialog v-model:open="adding" :org="org" @added="added" />
+    <AddSshKeyDialog v-model:open="adding" :org="org" :project="currentId ?? null" @added="added" />
     <ConfirmDialog
       v-model:open="confirmOpen"
       :title="`Remove ${removing?.name ?? 'key'}?`"

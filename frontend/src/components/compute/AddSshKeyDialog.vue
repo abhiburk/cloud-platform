@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import FormField from '@/components/forms/FormField.vue'
 import { Button } from '@/components/ui/button'
@@ -7,13 +7,17 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { computeApi, type SshKey } from '@/lib/compute'
+import { useProjects } from '@/lib/projects'
 
-/** Adds a public key to the organization. Only the public half (.pub) is accepted; the server checks it. */
+/** Adds a public key, for every project or one (`project` preselects it). Only the public half (.pub) is accepted; the server checks it. */
 const open = defineModel<boolean>('open', { required: true })
-const props = defineProps<{ org: string }>()
+const props = defineProps<{ org: string; project?: string | null }>()
 const emit = defineEmits<{ added: [SshKey] }>()
 
+const { projects } = useProjects(computed(() => props.org))
+const scope = ref('all')
 const name = ref('')
 const key = ref('')
 const errors = ref<FieldErrors>({})
@@ -24,6 +28,7 @@ watch(open, (isOpen) => {
   if (!isOpen) return
   name.value = ''
   key.value = ''
+  scope.value = props.project ?? 'all'
   errors.value = {}
   failure.value = ''
 })
@@ -38,7 +43,7 @@ async function save(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    emit('added', await computeApi.addSshKey(props.org, name.value.trim(), key.value.trim()))
+    emit('added', await computeApi.addSshKey(props.org, name.value.trim(), key.value.trim(), scope.value === 'all' ? null : scope.value))
     open.value = false
   } catch (error) {
     errors.value = fieldErrors(error) ?? {}
@@ -64,6 +69,15 @@ async function save(): Promise<void> {
         </FormField>
         <FormField id="ssh-key-name" label="Name" :error="errors.name" hint="So you can tell your keys apart.">
           <Input id="ssh-key-name" v-model="name" class="h-10" placeholder="work laptop" :aria-invalid="!!errors.name" />
+        </FormField>
+        <FormField v-if="projects.length > 1" id="ssh-key-scope" label="Use in" :error="errors.project_id" hint="One project's key is offered only for that project's machines.">
+          <Select v-model="scope">
+            <SelectTrigger id="ssh-key-scope" class="h-10 w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All projects</SelectItem>
+              <SelectItem v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</SelectItem>
+            </SelectContent>
+          </Select>
         </FormField>
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">Cancel</Button>

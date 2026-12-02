@@ -843,3 +843,15 @@ it('previews a resize\'s new instalment and schedules a smaller size for the yea
     $this->getJson("{$this->base}/virtual-machines/{$id}/resize-preview?size_id={$standard}")->assertOk()
         ->assertJsonPath('data.direction', 'up')->assertJsonPath('data.allowed_now', true)->assertJsonPath('data.after.instalment.amount', '1150.69');
 });
+
+it('keeps SSH keys to a project or the whole organization', function (): void {
+    $other = $this->postJson("{$this->base}/projects", ['name' => 'Staging'])->assertCreated()->json('data.id');
+    $default = DB::table('projects')->where('organization_id', $this->org)->where('is_default', true)->value('id');
+    $staging = $this->postJson("{$this->base}/ssh-keys", ['name' => 'staging', 'project_id' => $other,
+        'public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBV0YfHnuQZzI2bXy4VSDT0e4CyM+38n0b1V3XvLyX8M staging'])->assertCreated()->assertJsonPath('data.project.name', 'Staging')->json('data.id');
+
+    expect(collect($this->getJson("{$this->base}/ssh-keys?project_id={$default}")->json('data'))->pluck('name')->all())->toBe(['laptop'])   // the organization's, not Staging's
+        ->and(collect($this->getJson("{$this->base}/ssh-keys?project_id={$other}")->json('data'))->pluck('name')->sort()->values()->all())->toBe(['laptop', 'staging']);
+    $this->postJson("{$this->base}/virtual-machines", order(['ssh_key_id' => $staging]))->assertUnprocessable()->assertJsonValidationErrors('ssh_key_id');   // the default project
+    $this->postJson("{$this->base}/ssh-keys", ['name' => 'x', 'project_id' => (string) Str::uuid(), 'public_key' => ED25519])->assertUnprocessable()->assertJsonValidationErrors('project_id');
+});

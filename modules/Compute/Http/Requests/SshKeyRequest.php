@@ -11,6 +11,7 @@ final class SshKeyRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['name' => ['required', 'string', 'max:60'], 'public_key' => ['required', 'string', 'max:16000']];
+        // `project_id`: only that project's machines can use it; none: every project's.
+        return ['name' => ['required', 'string', 'max:60'], 'public_key' => ['required', 'string', 'max:16000'], 'project_id' => ['nullable', 'uuid']];
     }
 }

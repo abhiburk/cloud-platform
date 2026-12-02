@@ -108,7 +108,8 @@ export interface MachineMetrics {
 export const rate = (kbps: number | null | undefined) => (kbps == null ? '—' : kbps >= 1024 ? `${(kbps / 1024).toFixed(1)} MB/s` : `${Math.round(kbps)} KB/s`)
 
 export interface Limits { max_machines: number; max_vcpus: number; machines: number; vcpus: number }
-export interface SshKey { id: string; name: string; type: string; fingerprint: string; created_at: string }
+/** `project` null: every project's machines can use it. */
+export interface SshKey { id: string; name: string; type: string; fingerprint: string; created_at: string; project: { id: string; name: string | null } | null }
 
 const base = (org: string) => `/api/v1/organizations/${org}`
 
@@ -127,8 +128,8 @@ export const computeApi = {
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
   estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; paid_monthly?: boolean; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string }) =>
     (await api.post<{ data: Estimate }>(`${base(org)}/virtual-machines/estimate`, body)).data.data,
-  sshKeys: async (org: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`)).data.data,
-  addSshKey: async (org: string, name: string, publicKey: string) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey })).data.data,
+  sshKeys: async (org: string, projectId?: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`, { params: { project_id: projectId || undefined } })).data.data,
+  addSshKey: async (org: string, name: string, publicKey: string, projectId: string | null = null) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey, project_id: projectId })).data.data,
   deleteSshKey: async (org: string, id: string) => { await api.delete(`${base(org)}/ssh-keys/${id}`) },
 }
 

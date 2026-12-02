@@ -34,7 +34,6 @@ const queries = useQueryClient()
 const org = computed(() => auth.organization!.id)
 
 const { data: catalog, error: catalogError } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), staleTime: 5 * 60 * 1000 })
-const { data: keys } = useQuery({ queryKey: computed(() => ['ssh-keys', org.value]), queryFn: () => computeApi.sshKeys(org.value) })
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value]), queryFn: () => onboardingApi.state(org.value) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
 
@@ -44,6 +43,8 @@ const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '
 // It goes into the project you work in (the default one under "All projects"): that project's networks are offered.
 const { target } = useProjects(org)
 const projectId = computed(() => target.value?.id ?? '')
+// The keys this project's machines can use: the organization's and its own.
+const { data: keys } = useQuery({ queryKey: computed(() => ['ssh-keys', org.value, projectId.value]), queryFn: () => computeApi.sshKeys(org.value, projectId.value), enabled: computed(() => !!projectId.value) })
 const { data: networks } = useQuery({ queryKey: computed(() => ['networks', org.value, 'live', projectId.value]), queryFn: () => networkApi.networks(org.value, { ...ALL_LIVE, project_id: projectId.value }),
   enabled: computed(() => !!projectId.value) })
 const networksHere = computed(() => (networks.value?.data ?? []).filter((n) => n.region.id === form.value.region && ['allocated', 'implemented'].includes(n.status)))
@@ -107,7 +108,7 @@ const failure = ref('')
 const busy = ref(false)
 const adding = ref(false)
 function keyAdded(key: SshKey): void {
-  queries.setQueryData(['ssh-keys', org.value], [...(keys.value ?? []), key])
+  queries.setQueryData(['ssh-keys', org.value, projectId.value], [...(keys.value ?? []), key])
   form.value.key = key.id
 }
 
@@ -335,6 +336,6 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
         <p class="text-center text-[13px] text-muted-foreground">Ready in about a minute.</p>
       </aside>
     </div>
-    <AddSshKeyDialog v-model:open="adding" :org="org" @added="keyAdded" />
+    <AddSshKeyDialog v-model:open="adding" :org="org" :project="projectId || null" @added="keyAdded" />
   </div>
 </template>

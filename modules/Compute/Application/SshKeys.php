@@ -15,7 +15,8 @@ final class SshKeys
 {
     private const array TYPES = ['ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'sk-ssh-ed25519@openssh.com', 'sk-ecdsa-sha2-nistp256@openssh.com'];
 
-    public function add(string $organizationId, User $user, string $name, string $publicKey): SshKey
+    /** @param  string|null  $projectId  one project's key, or (null) every project's */
+    public function add(string $organizationId, User $user, string $name, string $publicKey, ?string $projectId = null): SshKey
     {
         [$normalized, $fingerprint] = self::parse($publicKey);
         $duplicate = ValidationException::withMessages(['public_key' => 'This key is already added to the organization.']);
@@ -25,7 +26,7 @@ final class SshKeys
         try {
             // Own savepoint: a key added at the same moment fails alone, without breaking the surrounding transaction.
             return DB::transaction(fn (): SshKey => SshKey::query()->create(['organization_id' => $organizationId, 'name' => trim($name), 'public_key' => $normalized,
-                'fingerprint' => $fingerprint, 'created_by' => $user->id]));
+                'fingerprint' => $fingerprint, 'created_by' => $user->id, 'project_id' => $projectId]));
         } catch (UniqueConstraintViolationException) {
             throw $duplicate;
         }
