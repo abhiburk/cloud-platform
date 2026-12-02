@@ -17,7 +17,7 @@ export interface Catalog {
   currency: string | null
   prices_available: boolean
   billing_cycles: { code: BillingCycle; label: string; unit: string }[]
-  regions: { id: string; code: string; name: string; location: string | null }[]
+  regions: { id: string; code: string; name: string; location: string | null; country_code: string | null }[]
   /** `per`: the price is per machine, or per vCPU (billed × the machine's vCPUs). Prices per cycle of the machine. */
   images: { name: string; os_family: string; min_disk_gb: number; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
   /** `paid_monthly`: CloudBill's rules for paying its yearly price monthly (null: not offered). */
@@ -152,7 +152,7 @@ export interface Volume {
   /** A billing change scheduled for the end of its term. */
   billing_switch: { to: BillingCycle; paid_monthly: boolean; at: string | null } | null
   failure_message: string | null
-  region: { id: string; code: string; name: string }
+  region: { id: string; code: string; name: string; country_code: string | null }
   virtual_machine: { id: string; name: string } | null
   device: string | null
   price: Price | null
@@ -186,7 +186,7 @@ export interface Network {
   status: 'allocated' | 'implemented' | 'deleting' | 'deleted'
   busy: boolean
   failure_message: string | null
-  region: { id: string; code: string; name: string }
+  region: { id: string; code: string; name: string; country_code: string | null }
   offering: { id: string; name: string; services: string[]; egress_default_allow: boolean }
   cidr: string
   gateway: string

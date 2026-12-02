@@ -68,6 +68,9 @@ export interface Spend {
 
 export const partText: Record<string, string> = { machine: 'Machine', public_ipv4: 'Public IPv4', licence: 'Licence', volume: 'Volume', network: 'Network' }
 
+/** What a billing document is: a top-up's tax invoice, a usage statement (prepaid usage; not a tax invoice), an instalment, or an invoice. */
+export const documentKind: Record<string, string> = { prepayment: 'Top-up · tax invoice', statement: 'Usage statement · not a tax invoice', installment: 'Instalment', periodic: 'Invoice' }
+
 export interface BillingOverview {
   balance: Balance
   /** Prepaid only: charges since the last invoice (estimated) and how much the wallet has paid of them. */
@@ -169,6 +172,8 @@ export interface Subscription {
   /** Yearly, in 12 monthly instalments. */
   paid_monthly: boolean
   since: string | null
+  /** When it stopped being billed (the "Ended" filter). */
+  ended_at: string | null
   details: string[]
   term: Pick<Term, 'cycle' | 'period' | 'renews_at' | 'ends_at' | 'charged' | 'next_amount' | 'switch' | 'commitment'> | null
   /** Run up since the last invoice (CloudBill's estimate). */
@@ -187,8 +192,8 @@ export const billingApi = {
   balance: async (org: string) => (await api.get<{ data: Balance }>(`${org$(org)}/billing/balance`)).data.data,
   spend: async (org: string) => (await api.get<{ data: Spend }>(`${org$(org)}/billing/spend`)).data.data,
   overview: async (org: string) => (await api.get<{ data: BillingOverview }>(`${org$(org)}/billing/overview`)).data.data,
-  invoices: async (org: string, status: string | null, cursor: string | null) =>
-    (await api.get<{ data: Invoice[]; next_cursor: string | null }>(`${org$(org)}/invoices`, { params: { status: status || undefined, cursor: cursor || undefined } })).data,
+  invoices: async (org: string, status: string | null, cursor: string | null, type: 'tax' | 'statements' = 'tax') =>
+    (await api.get<{ data: Invoice[]; next_cursor: string | null }>(`${org$(org)}/invoices`, { params: { status: status || undefined, cursor: cursor || undefined, type } })).data,
   payments: async (org: string, cursor: string | null) =>
     (await api.get<{ data: Payment[]; next_cursor: string | null }>(`${org$(org)}/payments`, { params: { cursor: cursor || undefined } })).data,
   walletTransactions: async (org: string, cursor: string | null) =>

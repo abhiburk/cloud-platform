@@ -105,7 +105,7 @@ final readonly class CustomerCatalog
             'prices_available' => $profile?->isSetUp() === true,
             'billing_cycles' => array_values(array_filter(array_map(static fn (BillingCycle $c): ?array => collect($sizeList)->contains(fn (array $s): bool => $s['prices'][$c->value] !== null)
                 ? ['code' => $c->value, 'label' => $c->label(), 'unit' => $c->unit()] : null, BillingCycle::cases()))),
-            'regions' => array_values($regions->map(static fn (Region $r): array => ['id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'location' => $r->location])->all()),
+            'regions' => array_values($regions->map(static fn (Region $r): array => ['id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'location' => $r->location, 'country_code' => $r->country_code])->all()),
             'images' => array_values($grouped),
             'sizes' => $sizeList,
             'network_offerings' => array_values(array_filter(array_map(static function (NetworkOffering $o) use ($at, $paidMonthly): ?array {

@@ -98,6 +98,15 @@ it('lists the account\'s invoices newest first, never drafts or another account\
     expect($call['billing_account_id'])->toBe('ba_1')->and($call['sort'])->toBe('-id');
     $this->getJson("{$this->base}/invoices?status=open")->assertJsonCount(1, 'data');
     $this->getJson("{$this->base}/invoices?status=draft")->assertUnprocessable();
+
+    // Tax invoices and usage statements are listed apart (CloudBill's `kind`).
+    $this->getJson("{$this->base}/invoices?type=statements")->assertOk();
+    $kinds = collect($this->sent)->filter(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/invoices'))->map(fn (Request $r) => $r->data()['kind'] ?? null)->values()->all();
+    expect($kinds[0])->toBeNull()->and(end($kinds))->toBe('statement');
+    $this->getJson("{$this->base}/invoices?type=tax")->assertOk();
+    $last = collect($this->sent)->filter(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/invoices'))->last();
+    expect($last->data()['kind'])->toBe('periodic,prepayment,installment');
+    $this->getJson("{$this->base}/invoices?type=receipts")->assertUnprocessable();
 });
 
 it('shows one invoice with its lines, a tax summary and credit notes; others\' and drafts are not found', function (): void {

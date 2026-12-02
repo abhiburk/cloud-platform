@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PageHeader from '@/components/layout/PageHeader.vue'
+import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import { useProjects } from '@/lib/projects'
 import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { Network as NetworkIcon, Plus } from 'lucide-vue-next'
@@ -86,7 +87,7 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><NetworkIcon class="size-5" aria-hidden="true" /></span>
             <div class="min-w-0 flex-1">
               <RouterLink :to="{ name: 'networks.show', params: { network: n.id } }" class="block truncate font-mono text-[15px] font-semibold after:absolute after:inset-0 after:rounded-[22px]">{{ n.name }}</RouterLink>
-              <p class="truncate text-[13px] text-muted-foreground">{{ n.offering.name }} · {{ n.region.name }}<template v-if="!projectId"> · {{ n.project.name }}</template></p>
+              <p class="truncate text-[13px] text-muted-foreground">{{ n.offering.name }} · <CountryFlag :code="n.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ n.region.name }}<template v-if="!projectId"> · {{ n.project.name }}</template></p>
             </div>
             <StatusBadge :status="n.status" :busy="n.busy" />
             <NetworkActions v-if="auth.can('resources.manage')" :org="org" :network="n" />
@@ -112,7 +113,7 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
           </thead>
           <tbody class="divide-y">
             <tr v-for="n in shown" :key="n.id" :class="gone(n) ? 'opacity-60' : ''">
-              <td class="px-5 py-3"><RouterLink :to="{ name: 'networks.show', params: { network: n.id } }" class="font-mono font-semibold hover:underline">{{ n.name }}</RouterLink><p class="text-[13px] text-muted-foreground">{{ n.offering.name }} · {{ n.region.name }}<template v-if="!projectId"> · {{ n.project.name }}</template></p></td>
+              <td class="px-5 py-3"><RouterLink :to="{ name: 'networks.show', params: { network: n.id } }" class="font-mono font-semibold hover:underline">{{ n.name }}</RouterLink><p class="text-[13px] text-muted-foreground">{{ n.offering.name }} · <CountryFlag :code="n.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ n.region.name }}<template v-if="!projectId"> · {{ n.project.name }}</template></p></td>
               <td class="px-3 py-3"><StatusBadge :status="n.status" :busy="n.busy" /></td>
               <td class="px-3 py-3 font-mono">{{ n.cidr }}</td>
               <td class="px-3 py-3 font-mono">{{ n.source_nat_ip ?? '—' }}</td>

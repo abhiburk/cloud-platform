@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import PageHeader from '@/components/layout/PageHeader.vue'
+import ImageIcon from '@/components/catalog/ImageIcon.vue'
+import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import { useProjects } from '@/lib/projects'
 import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { Plus, Server } from 'lucide-vue-next'
@@ -82,11 +84,11 @@ const tabs = computed(() => [
       <div v-else-if="view === 'cards'" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <article v-for="m in shown" :key="m.id" class="relative flex min-w-0 flex-col gap-4 rounded-[22px] border bg-card p-5 transition-colors hover:border-primary/40" :class="gone(m) ? 'opacity-70' : ''">
           <div class="flex items-start gap-3">
-            <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-sm font-bold text-primary">{{ m.image.name.slice(0, 2) }}</span>
+            <ImageIcon :image="m.image" />
             <div class="min-w-0 flex-1">
               <!-- The whole card opens the machine; the menu sits above the link. -->
               <RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="block truncate font-mono text-[15px] font-semibold after:absolute after:inset-0 after:rounded-[22px]">{{ m.name }}</RouterLink>
-              <p class="truncate text-[13px] text-muted-foreground">{{ m.image.name }} · {{ m.region.name }}<template v-if="!projectId"> · {{ m.project.name }}</template></p>
+              <p class="truncate text-[13px] text-muted-foreground"><CountryFlag :code="m.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ m.region.name }} · {{ m.image.name }}<template v-if="!projectId"> · {{ m.project.name }}</template></p>
             </div>
             <StatusBadge :status="m.status" :busy="m.busy" />
             <MachineActions v-if="auth.can('resources.manage')" :org="org" :machine="m" variant="menu" />
@@ -112,11 +114,11 @@ const tabs = computed(() => [
           </thead>
           <tbody class="divide-y">
             <tr v-for="m in shown" :key="m.id" :class="gone(m) ? 'opacity-60' : ''">
-              <td class="px-5 py-3"><RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="font-mono font-semibold hover:underline">{{ m.name }}</RouterLink><p class="text-[13px] text-muted-foreground">{{ m.image.name }} · {{ m.region.name }}<template v-if="!projectId"> · {{ m.project.name }}</template></p></td>
+              <td class="px-5 py-3"><div class="flex items-center gap-3"><ImageIcon :image="m.image" size="sm" /><div class="min-w-0"><RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="font-mono font-semibold hover:underline">{{ m.name }}</RouterLink><p class="text-[13px] text-muted-foreground">{{ m.image.name }} · <CountryFlag :code="m.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ m.region.name }}<template v-if="!projectId"> · {{ m.project.name }}</template></p></div></div></td>
               <td class="px-3 py-3"><StatusBadge :status="m.status" :busy="m.busy" /></td>
-              <td class="px-3 py-3 font-mono">{{ m.size.cpu }} vCPU · {{ memory(m.size.memory_mb) }}</td>
+              <td class="px-3 py-3 font-mono whitespace-nowrap">{{ m.size.cpu }} vCPU · {{ memory(m.size.memory_mb) }}</td>
               <td class="px-3 py-3 font-mono">{{ m.public_ip ?? '—' }}<p class="text-[13px] text-muted-foreground">{{ m.private_ip ?? '' }}</p></td>
-              <td class="px-3 py-3"><RouterLink v-if="m.network" :to="{ name: 'networks.show', params: { network: m.network.id } }" class="font-mono hover:underline">{{ m.network.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
+              <td class="px-3 py-3"><RouterLink v-if="m.network" :to="{ name: 'networks.show', params: { network: m.network.id } }" class="font-mono whitespace-nowrap hover:underline">{{ m.network.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
               <td class="px-3 py-3"><template v-if="m.price"><span class="font-mono">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}/{{ m.price.unit }}</span> <span class="text-[12px] text-muted-foreground">{{ (m.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[m.billing_cycle]) }}</span></template>
                 <p><SpendSoFar kind="machine" :id="m.id" compact /></p></td>
               <td class="px-5 py-3 text-right"><MachineActions v-if="auth.can('resources.manage')" :org="org" :machine="m" variant="menu" /></td>

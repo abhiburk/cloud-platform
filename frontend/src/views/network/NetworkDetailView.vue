@@ -7,6 +7,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import ChangeBillingDialog from '@/components/billing/ChangeBillingDialog.vue'
+import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
@@ -84,7 +85,7 @@ async function copy(text: string): Promise<void> {
         <span class="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-secondary text-primary"><NetworkIcon class="size-7" aria-hidden="true" /></span>
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-3"><h1 class="truncate font-mono text-2xl font-bold">{{ network.name }}</h1><StatusBadge :status="network.status" :busy="network.busy" /></div>
-          <p class="mt-1 text-sm text-muted-foreground">{{ network.offering.name }} · {{ network.region.name }} · {{ network.cidr }}{{ network.status === 'implemented' ? ' · router running' : '' }}</p>
+          <p class="mt-1 text-sm text-muted-foreground">{{ network.offering.name }} · <CountryFlag :code="network.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ network.region.name }} · {{ network.cidr }}{{ network.status === 'implemented' ? ' · router running' : '' }}</p>
         </div>
         <NetworkActions v-if="auth.can('resources.manage')" :org="org" :network="network" variant="button" />
       </section>

@@ -110,3 +110,19 @@ organization or project (platform-side, from spend).
   the same line), the machines list label.
 - Not yet: a scheduled resize at the year's end (rule "only when the year ends" refuses it now with the date); the exact
   new instalment before a resize (CloudBill applies it; the dialog explains the rule).
+
+## Subscriptions, design A (2026-12-02)
+
+- Filters: Active (default), Renewing soon, Hourly, Monthly, Yearly, **Ended** (what stopped being billed, most recent
+  first; `ended_at`), plus search; ten rows a page. One compact row per service — billing badge, next charge (the next
+  instalment, a renewal, "Hourly from …" when switching, or "charged as it runs"), spend since the last invoice — and
+  the rest opens under it: what it is, this term or year, what leaving now costs, **Renews automatically** (a switch:
+  off = used until the term or year ends, then billed hourly so the next one is never charged; a tooltip says so) and
+  a link to the resource. Boot disks are billed like their machine.
+- Billing documents name their kind in the invoice list and page: "Top-up · tax invoice", "Usage statement · not a tax
+  invoice" (prepaid usage, STM series, from the monthly billing run), "Instalment", "Invoice".
+- Billing → Invoices has two lists: **Tax invoices** (top-ups, invoices, instalments of postpaid accounts) and **Usage
+  statements** (prepaid usage; not tax invoices) — `GET …/invoices?type=tax|statements`, CloudBill's `kind` filter.
+- Subscriptions are filtered and paged in the browser: the list is built from the portal's resources plus CloudBill's
+  terms and estimate, which come whole either way. shortcut: fine to a few hundred services per organization; past that,
+  page on the server (and ask CloudBill for terms per page).

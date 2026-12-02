@@ -38,10 +38,13 @@ final readonly class Invoices
         });
     }
 
+    /** Document types: tax invoices (top-ups, invoices, instalments) and usage statements (prepaid usage; not tax invoices). */
+    public const array TYPES = ['tax' => 'periodic,prepayment,installment', 'statements' => 'statement'];
+
     /** @return array{data: list<array<string, mixed>>, next_cursor: string|null} newest first, 10 a page */
-    public function list(BillingProfile $profile, ?string $status = null, ?string $cursor = null, int $limit = FilteredPage::PER_PAGE): array
+    public function list(BillingProfile $profile, ?string $status = null, ?string $cursor = null, int $limit = FilteredPage::PER_PAGE, ?string $type = null): array
     {
-        $page = $this->cloudBill->get('invoices', array_filter(['billing_account_id' => $this->account($profile), 'status' => $status, 'sort' => '-id',
+        $page = $this->cloudBill->get('invoices', array_filter(['billing_account_id' => $this->account($profile), 'status' => $status, 'kind' => self::TYPES[$type] ?? null, 'sort' => '-id',
             'limit' => $limit, 'cursor' => $cursor], static fn ($v): bool => $v !== null));
         $mine = array_filter(is_array($page['data'] ?? null) ? $page['data'] : [], fn (mixed $i): bool => is_array($i) && $this->visible($profile, $i));
 

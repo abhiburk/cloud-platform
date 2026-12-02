@@ -159,7 +159,7 @@ final readonly class VolumeController
             'object' => 'volume', 'id' => $v->id, 'name' => $v->name, 'size_gb' => $v->size_gb, 'status' => $v->status->value, 'busy' => $v->status->isBusy(),
             'billing_cycle' => $v->billing_cycle, 'paid_monthly' => $v->paid_monthly,
             'billing_switch' => $v->billing_switch_to === null ? null : ['to' => $v->billing_switch_to, 'paid_monthly' => $v->billing_switch_paid_monthly, 'at' => $v->billing_switch_at?->toIso8601ZuluString()], 'failure_message' => $v->failure_message,
-            'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name],
+            'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name, 'country_code' => $v->region->country_code],
             'kind' => $v->kind, 'project' => ['id' => $v->project_id, 'name' => $v->project->name], 'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
             'price' => $price, 'created_at' => $v->created_at->toIso8601ZuluString(), 'ready_at' => $v->ready_at?->toIso8601ZuluString(),
         ];

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import TargetProject from '@/components/projects/TargetProject.vue'
+import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import { useProjects } from '@/lib/projects'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -96,7 +97,7 @@ async function create(): Promise<void> {
           <div role="radiogroup" aria-label="Region" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button v-for="r in catalog.regions" :key="r.id" type="button" role="radio" :aria-checked="form.region === r.id" class="rounded-2xl border p-4 text-left"
               :class="form.region === r.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.region = r.id">
-              <span class="block font-semibold">{{ r.name }}</span><span class="block text-[13px] text-muted-foreground">{{ r.location ?? r.code }}</span>
+              <span class="flex items-center gap-2 font-semibold"><CountryFlag :code="r.country_code" size="sm" />{{ r.name }}</span><span class="block text-[13px] text-muted-foreground">{{ r.location ?? r.code }}</span>
             </button>
           </div>
         </section>

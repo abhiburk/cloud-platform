@@ -13,4 +13,5 @@ this order, each its own commit.
 | 6 | Email link to cancel closing an organization | C5 follow-up |
 | 7 | Projects: SSH keys per project, moving resources, project members and roles, per-project limits | C2 follow-up |
 | 8 | Machines: reset the Windows password; volume snapshots | |
+| 9 | Coupons and discounts in the portal: redeem a coupon, see active discounts and promotional credits | CloudBill has them (docs/DISCOUNTS.md); staff create them in CloudBill |
 | — | Auto top-up | blocked on Razorpay |

@@ -140,7 +140,7 @@ final readonly class NetworkController
     {
         return [
             'object' => 'network', 'id' => $n->id, 'name' => $n->name, 'project' => ['id' => $n->project_id, 'name' => $n->project->name], 'status' => $n->status->value, 'busy' => $n->status->isBusy(), 'failure_message' => $n->failure_message,
-            'region' => ['id' => $n->region->id, 'code' => $n->region->code, 'name' => $n->region->name],
+            'region' => ['id' => $n->region->id, 'code' => $n->region->code, 'name' => $n->region->name, 'country_code' => $n->region->country_code],
             'offering' => ['id' => $n->offering->id, 'name' => $n->offering->name, 'services' => $n->offering->services, 'egress_default_allow' => $n->offering->egress_default_allow],
             'cidr' => $n->cidr, 'gateway' => $n->gateway, 'dns' => $n->gateway, 'source_nat_ip' => $n->source_nat_ip,
             'billing_cycle' => $n->billing_cycle, 'paid_monthly' => $n->paid_monthly,

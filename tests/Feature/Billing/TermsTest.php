@@ -74,7 +74,7 @@ it('reminds billing members once, a week before, and warns when the wallet doesn
     Notification::assertSentToTimes($this->owner, PortalMessage::class, 1);
 });
 
-it('lists everything billed now as subscriptions: hourly ones too, terms joined, ended ones left out', function (): void {
+it('lists everything billed now as subscriptions: hourly ones too, terms joined, ended ones last', function (): void {
     app(SimulatedCatalog::class)->seed();
     app(CatalogSync::class)->sync();
     $project = DB::table('projects')->where('organization_id', $this->org)->value('id');
@@ -91,7 +91,8 @@ it('lists everything billed now as subscriptions: hourly ones too, terms joined,
     expect(array_map(fn (array $r) => [$r['kind'], $r['name'], $r['billing'], $r['term']['next_amount']['amount'] ?? null], $rows))->toBe([
         ['machine', 'batch', 'hourly', null], ['machine', 'web-01', 'monthly', '979.00'],
         ['other', 'data (100 GB)', 'monthly', '800.00'],   // billed on a term, not a resource the portal has
-    ])->and($rows[1]['details'])->toContain('Public IPv4')->and($rows[1]['so_far']['amount'])->toBe('12.50')->and($rows[0]['so_far'])->toBeNull()->and($rows[1]['project']['id'])->toBe($project);
+        ['machine', 'gone', 'hourly', null],                // ended: last, for the "Ended" filter
+    ])->and($rows[3]['ended_at'])->not->toBeNull()->and($rows[0]['ended_at'])->toBeNull()->and($rows[1]['details'])->toContain('Public IPv4')->and($rows[1]['so_far']['amount'])->toBe('12.50')->and($rows[0]['so_far'])->toBeNull()->and($rows[1]['project']['id'])->toBe($project);
 
     $member = User::factory()->create();
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);

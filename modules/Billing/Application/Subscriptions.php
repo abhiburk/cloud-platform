@@ -9,7 +9,7 @@ use Modules\Billing\Domain\BillingProfile;
 use stdClass;
 
 /**
- * Everything the organization has bought and is billed for now, in one list: each machine (with its public IPv4 and
+ * Everything the organization has bought and is billed for now (and, ended, what it was billed for), in one list: each machine (with its public IPv4 and
  * licence), volume and network the portal registered with CloudBill and has not ended, and anything else CloudBill bills
  * on a term (plans, later). Each with how it is billed (hourly, monthly, yearly), its current term and renewal when on a
  * term (CloudBill's terms), and what it has run up since the last invoice (CloudBill's estimate). Before tax.
@@ -32,32 +32,39 @@ final readonly class Subscriptions
 
         $rows = [];
         // shortcut: reads the resource tables directly, as the resource directory does; move behind contracts if those modules leave this database.
-        $billed = static fn (string $table) => DB::table($table)->where("{$table}.organization_id", $profile->organization_id)
-            ->whereNotNull("{$table}.billed_at")->whereNull("{$table}.billing_ended_at")
-            ->leftJoin('projects', 'projects.id', '=', "{$table}.project_id");
-        foreach ($billed('machines')->join('catalog_sizes', 'catalog_sizes.id', '=', 'machines.size_id')
-            ->get(['machines.*', 'catalog_sizes.name as size_name', 'projects.name as project_name']) as $m) {
-            $rows[] = self::row('machine', $m, array_values(array_filter([(string) $m->size_name, $m->public_ipv4 ? 'Public IPv4' : null, $m->licence_name])));
-        }
-        foreach ($billed('volumes')->get(['volumes.*', 'projects.name as project_name']) as $v) {
-            $rows[] = self::row('volume', $v, [$v->size_gb.' GB', $v->kind === 'boot' ? 'Boot disk' : 'Data disk']);
-        }
-        foreach ($billed('networks')->get(['networks.*', 'projects.name as project_name']) as $n) {
-            $rows[] = self::row('network', $n, $n->cidr === null ? [] : [(string) $n->cidr]);
+        // Billed now, and (for the "Ended" filter) ended: `billing_ended_at` set.
+        foreach ([false, true] as $ended) {
+            $billed = static fn (string $table) => DB::table($table)->where("{$table}.organization_id", $profile->organization_id)
+                ->whereNotNull("{$table}.billed_at")->when($ended, fn ($q) => $q->whereNotNull("{$table}.billing_ended_at"), fn ($q) => $q->whereNull("{$table}.billing_ended_at"))
+                ->leftJoin('projects', 'projects.id', '=', "{$table}.project_id");
+            foreach ($billed('machines')->join('catalog_sizes', 'catalog_sizes.id', '=', 'machines.size_id')
+                ->get(['machines.*', 'catalog_sizes.name as size_name', 'projects.name as project_name']) as $m) {
+                $rows[] = self::row('machine', $m, array_values(array_filter([(string) $m->size_name, $m->public_ipv4 ? 'Public IPv4' : null, $m->licence_name])));
+            }
+            foreach ($billed('volumes')->get(['volumes.*', 'projects.name as project_name']) as $v) {
+                $rows[] = self::row('volume', $v, [$v->size_gb.' GB', $v->kind === 'boot' ? 'Boot disk' : 'Data disk']);
+            }
+            foreach ($billed('networks')->get(['networks.*', 'projects.name as project_name']) as $n) {
+                $rows[] = self::row('network', $n, $n->cidr === null ? [] : [(string) $n->cidr]);
+            }
         }
 
         foreach ($rows as $i => $row) {
-            $term = $terms[$row['key']] ?? null;
-            unset($terms[$row['key']]);
+            $term = $row['ended_at'] === null ? ($terms[$row['key']] ?? null) : null;
+            if ($row['ended_at'] === null) {
+                unset($terms[$row['key']]);
+            }
             $rows[$i]['term'] = $term === null ? null : self::term($term);
             $rows[$i]['so_far'] = $soFar[$row['key']] ?? null;
         }
         // Billed on a term but not one of the portal's resources: a plan, or a resource it no longer has.
         foreach ($terms as $key => $t) {
             $rows[] = ['key' => $key, 'kind' => 'other', 'id' => null, 'name' => $t['name'], 'project' => $t['project'], 'status' => 'active',
-                'billing' => $t['cycle'], 'paid_monthly' => $t['commitment'] !== null, 'since' => null, 'details' => [], 'term' => self::term($t), 'so_far' => $soFar[$key] ?? null];
+                'billing' => $t['cycle'], 'paid_monthly' => $t['commitment'] !== null, 'since' => null, 'ended_at' => null, 'details' => [], 'term' => self::term($t), 'so_far' => $soFar[$key] ?? null];
         }
-        usort($rows, static fn (array $a, array $b): int => [$a['kind'], mb_strtolower((string) $a['name'])] <=> [$b['kind'], mb_strtolower((string) $b['name'])]);
+        // Live first (by kind, then name); ended last, most recent first.
+        usort($rows, static fn (array $a, array $b): int => [$a['ended_at'] !== null, $b['ended_at'] ?? '', $a['kind'], mb_strtolower((string) $a['name'])]
+            <=> [$b['ended_at'] !== null, $a['ended_at'] ?? '', $b['kind'], mb_strtolower((string) $b['name'])]);
 
         return $rows;
     }
@@ -71,7 +78,8 @@ final readonly class Subscriptions
         return ['key' => "{$kind}:{$r->id}", 'kind' => $kind, 'id' => (string) $r->id, 'name' => (string) $r->name,
             'project' => $r->project_id === null ? null : ['id' => (string) $r->project_id, 'name' => (string) $r->project_name],
             'status' => (string) $r->status, 'billing' => (string) $r->billing_cycle, 'paid_monthly' => (bool) $r->paid_monthly,
-            'since' => date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $r->billed_at)), 'details' => $details];
+            'since' => date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $r->billed_at)),
+            'ended_at' => $r->billing_ended_at === null ? null : date('Y-m-d\TH:i:s\Z', (int) strtotime((string) $r->billing_ended_at)), 'details' => $details];
     }
 
     /**
