@@ -131,6 +131,8 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->travel(9)->seconds();
     $shown = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertOk()->assertJsonPath('data.status', 'running')->json('data');
     expect($shown['public_ip'])->not->toBeNull()->and($shown['private_ip'])->not->toBeNull();
+    // The person who created it hears it is ready (inbox and email).
+    expect($this->owner->notifications()->get()->map(fn ($n) => $n->data['title'])->all())->toBe(["{$machine['name']} is ready"]);
     // The page shows the region's flag and the image's icon; without an uploaded icon the portal uses its OS family's.
     expect($shown['region']['country_code'])->toBeNull()->and($shown['image']['icon_url'])->toBeNull();
     Region::query()->update(['country_code' => 'IN']);

@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Requests\ProfileRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Support\Device;
 use App\Support\SquareImage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -68,7 +69,7 @@ final class ProfileController
 
         return new JsonResponse(['data' => $rows->map(static fn (object $s): array => [
             'id' => hash('sha256', (string) $s->id),   // never the session id itself
-            'current' => $s->id === $current, 'ip' => $s->ip_address, 'device' => self::device((string) $s->user_agent),
+            'current' => $s->id === $current, 'ip' => $s->ip_address, 'device' => Device::label((string) $s->user_agent),
             'last_active_at' => date(DATE_ATOM, (int) $s->last_activity),
         ])->sortByDesc('current')->values()->all()]);
     }
@@ -98,21 +99,6 @@ final class ProfileController
         return new JsonResponse(['data' => self::user($request)->passkeys()->orderBy('created_at')->get()->map(static fn ($p): array => [
             'id' => $p->id, 'name' => $p->name, 'created_at' => $p->created_at?->toIso8601ZuluString(), 'last_used_at' => $p->last_used_at?->toIso8601ZuluString(),
         ])->all()]);
-    }
-
-    /** "Chrome on macOS" from a user agent: browser and system only. */
-    private static function device(string $agent): string
-    {
-        $browser = match (true) {
-            str_contains($agent, 'Edg/') => 'Edge', str_contains($agent, 'OPR/') => 'Opera', str_contains($agent, 'Firefox/') => 'Firefox',
-            str_contains($agent, 'Chrome/') => 'Chrome', str_contains($agent, 'Safari/') => 'Safari', default => 'A browser',
-        };
-        $system = match (true) {
-            str_contains($agent, 'iPhone') || str_contains($agent, 'iPad') => 'iOS', str_contains($agent, 'Android') => 'Android',
-            str_contains($agent, 'Mac OS X') => 'macOS', str_contains($agent, 'Windows') => 'Windows', str_contains($agent, 'Linux') => 'Linux', default => null,
-        };
-
-        return $system === null ? $browser : "{$browser} on {$system}";
     }
 
     private static function user(Request $request): User

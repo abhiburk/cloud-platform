@@ -17,6 +17,16 @@ export function userTimeZone(): string {
 const format = (iso: string | Date, options: Intl.DateTimeFormatOptions, timeZone = userTimeZone()) =>
   new Intl.DateTimeFormat(undefined, { timeZone, ...options }).format(typeof iso === 'string' ? new Date(iso) : iso)
 
+/** "just now", "5 min ago", "3 h ago", "yesterday", then the date */
+export function agoText(iso: string): string {
+  const seconds = (Date.now() - new Date(iso).getTime()) / 1000
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' })
+  if (seconds < 60) return 'just now'
+  if (seconds < 3600) return rtf.format(-Math.floor(seconds / 60), 'minute')
+  if (seconds < 86400) return rtf.format(-Math.floor(seconds / 3600), 'hour')
+  if (seconds < 172800) return rtf.format(-1, 'day')
+  return format(iso, { day: 'numeric', month: 'short' })
+}
 /** 17:42 */
 export const timeText = (iso: string) => format(iso, { hour: '2-digit', minute: '2-digit' })
 /** 1 Dec */

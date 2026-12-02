@@ -17,8 +17,9 @@ final class ProfileRequest extends FormRequest
             'country_code' => ['sometimes', 'string', 'size:2', 'alpha:ascii'],
             'mobile' => ['sometimes', 'nullable', 'string', 'regex:/^\+[1-9]\d{7,14}$/D', 'required_if:country_code,IN'],
             // Known preferences only (merged into what is saved).
-            'preferences' => ['sometimes', 'array:hide_getting_started'],
+            'preferences' => ['sometimes', 'array:hide_getting_started,product_news'],
             'preferences.hide_getting_started' => ['sometimes', 'boolean'],
+            'preferences.product_news' => ['sometimes', 'boolean'],
         ];
     }
 

@@ -8,6 +8,7 @@ use Modules\Catalog\CatalogServiceProvider;
 use Modules\Compute\ComputeServiceProvider;
 use Modules\Infrastructure\InfrastructureServiceProvider;
 use Modules\Network\NetworkServiceProvider;
+use Modules\Notifications\NotificationsServiceProvider;
 use Modules\Organizations\OrganizationsServiceProvider;
 use Modules\Site\SiteServiceProvider;
 use Modules\Storage\StorageServiceProvider;
@@ -24,4 +25,5 @@ return [
     ComputeServiceProvider::class,
     StorageServiceProvider::class,
     NetworkServiceProvider::class,
+    NotificationsServiceProvider::class,
 ];

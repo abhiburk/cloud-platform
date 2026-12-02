@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $user_id
  * @property Role $role
  * @property string|null $current_project_id the project this member works in (null: all)
+ * @property array<string, array{email: bool, portal: bool}>|null $notification_preferences see Notifications\Application\Preferences
  * @property CarbonImmutable $created_at
  * @property-read User $user
  * @property-read Organization $organization
@@ -31,7 +32,7 @@ class Member extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['role' => Role::class, 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+        return ['role' => Role::class, 'notification_preferences' => 'array', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<User, $this> */

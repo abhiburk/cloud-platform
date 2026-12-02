@@ -27,7 +27,7 @@ export interface User {
   timezone: string | null
   avatar_url: string | null
   /** Small portal preferences that follow the user to every device. */
-  preferences: { hide_getting_started?: boolean }
+  preferences: { hide_getting_started?: boolean; product_news?: boolean }
   two_factor_enabled: boolean
   current_organization: Organization | null
   organization_count: number

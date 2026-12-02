@@ -1,4 +1,4 @@
-# Customer and account — plan (approved 2026-12-01; C1 and C2 built)
+# Customer and account — plan (approved 2026-12-01; C1, C2 and C3a built)
 
 Goal: finish everything a customer and their people need around their account before more infrastructure. Billing
 completion (subscriptions, richer invoice pages, …) follows as its own plan.
@@ -103,7 +103,7 @@ CloudStack projects group resources inside an account, with their own members an
 |---|---|
 | C1 Profile ✓ | account number, time zone (+ one date helper), profile photo, mobile, sessions and devices, passkeys |
 | C2 Projects ✓ | projects (default one, icons), switcher, every resource in a project, project page with its resources and spend |
-| C3 Notifications | preferences, in-portal inbox, the platform's emails by category, billing contacts preferences |
+| C3 Notifications | C3a ✓ preferences, in-portal inbox, the platform's emails by category; C3b billing contacts preferences |
 | C4 API | tokens (abilities, expiry, revoke), Bearer auth on the API, customer API docs, Developers page |
 | C5 Leaving | delete my account, close organization (resources, dues, CloudBill close, final refund, grace period) |
 
@@ -178,3 +178,28 @@ set through `PATCH /api/v1/me`, so it follows the user to every device).
   switch button: the top bar and the cards switch), then tabs — Overview (counts,
   spend) and Settings (the form, then "Delete project" at the bottom: only when empty, never the default one, the reason
   shown otherwise; also in each card's menu). `/projects/:project/settings`.
+
+## 14. C3a as built: notifications (2026-12-02)
+
+- **Module** `modules/Notifications`: `Category` (security, resources, billing, team, product), one message type
+  (`PortalMessage`: title, body, portal link, level, organization) and `Notifier`, which every module sends through. It
+  applies each person's settings and never lets a failed send break what caused it.
+- **Inbox**: Laravel's `notifications` table (the organization in `data`). `GET /api/v1/me/notifications?organization_id=&status=all|unread`
+  (ten a page, counts), `GET …/unread-count`, `POST …/{notification}/read`, `POST …/read-all`. An organization the person
+  isn't in shows only their own notices (security).
+- **Settings**: per organization on the membership (`organization_members.notification_preferences`): resources, billing
+  alerts and team, by email and in the inbox, on by default. Security always both. Product news email only, off until
+  chosen (`users.preferences.product_news`). `GET|PUT /api/v1/organizations/{org}/notification-preferences`.
+- **What sends them**:
+  - Security (to the person): a sign-in from a browser and system not seen before (`users.sign_in_devices`; the first
+    sign-in only remembers it), password changed or reset, email changed (also to the old address), two-step on or off,
+    a passkey added or removed.
+  - Resources (to whoever asked): a new machine ready or failed, a resize done, any machine action that failed.
+  - Billing alerts (to members who can see billing), from CloudBill webhooks: `wallet.balance_low`, `wallet.exhausted`,
+    `payment.failed`, `billing_account.suspended`, `enforcement.action_requested`, and `invoice.finalized` (inbox only:
+    CloudBill emails documents itself).
+  - Team: your role changed (to you); someone joined (to owners and admins).
+- **Portal**: a bell in the top bar (unread count checked every minute, the latest six, mark all as read, See all and
+  Settings), `/notifications` (all or unread, ten a page), and Account settings → Notifications (switches per
+  category and channel for the organization you're in).
+- Later: volumes and networks finishing or failing, product news sending (admin), billing contacts (C3b).

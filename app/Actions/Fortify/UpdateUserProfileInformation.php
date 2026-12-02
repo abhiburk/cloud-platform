@@ -7,6 +7,9 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\UpdatesUserProfileInformation;
+use Modules\Notifications\Application\Notifier;
+use Modules\Notifications\Domain\Category;
+use Modules\Notifications\Messages\PortalMessage;
 
 class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 {
@@ -49,6 +52,7 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
      */
     protected function updateVerifiedUser(User $user, array $input): void
     {
+        $old = $user->email;
         $user->forceFill([
             'name' => $input['name'],
             'email' => $input['email'],
@@ -56,5 +60,12 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
         ])->save();
 
         $user->sendEmailVerificationNotification();
+
+        // Security: the old address hears about it too, in case someone else made the change.
+        $notice = static fn (): PortalMessage => new PortalMessage(Category::Security, 'Your sign-in email was changed',
+            "The email for signing in changed from {$old} to {$input['email']}.", '/account/profile', 'warning');
+        $notifier = app(Notifier::class);
+        $notifier->toAddress($old, $notice());
+        $notifier->toUser($user, $notice());
     }
 }

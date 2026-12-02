@@ -33,6 +33,9 @@ use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
+use Modules\Notifications\Application\Notifier;
+use Modules\Notifications\Domain\Category;
+use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Organization;
 use Modules\Storage\Application\Volumes;
 use Modules\Storage\Domain\Volume;
@@ -513,5 +516,31 @@ final readonly class Machines
     {
         MachineEvent::query()->create(['machine_id' => $machine->id, 'action' => $action, 'outcome' => $outcome,
             'message' => $message === null ? null : mb_substr($message, 0, 500), 'user_id' => $user?->id]);
+        if ($outcome !== 'requested') {
+            $this->tellRequester($machine, $action, $outcome, $message);
+        }
+    }
+
+    /**
+     * The person who asked hears how it went, when it is worth a notification: a new machine ready or failed, a resize
+     * done, anything that failed. (Start, stop and reboot finishing are seen on the page.)
+     */
+    private function tellRequester(Machine $machine, string $action, string $outcome, ?string $message): void
+    {
+        $notice = match (true) {
+            $action === 'create' && $outcome === 'succeeded' => ["{$machine->name} is ready", 'Your new machine is running'.($machine->public_ip === null ? '.' : " at {$machine->public_ip}."), 'success'],
+            $action === 'resize' && $outcome === 'succeeded' => ["{$machine->name} was resized", "It is now {$machine->size->name}, stopped; start it when you're ready.", 'success'],
+            $outcome === 'failed' => ["Couldn't {$action} {$machine->name}", $message ?? 'The cloud reported an error.', 'danger'],
+            default => null,
+        };
+        if ($notice === null) {
+            return;
+        }
+        $requester = (MachineEvent::query()->where('machine_id', $machine->id)->where('action', $action)->where('outcome', 'requested')
+            ->whereNotNull('user_id')->latest()->value('user_id') ?? ($action === 'create' ? $machine->created_by : null));
+        $user = $requester === null ? null : User::query()->whereKey($requester)->first();
+        if ($user !== null) {
+            app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, $notice[0], $notice[1], "/virtual-machines/{$machine->id}", $notice[2], $machine->organization_id));
+        }
     }
 }

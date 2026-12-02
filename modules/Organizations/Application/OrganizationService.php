@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Modules\Notifications\Application\Notifier;
+use Modules\Notifications\Domain\Category;
+use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Invitation;
 use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Domain\Organization;
@@ -61,6 +64,8 @@ final class OrganizationService
             throw ValidationException::withMessages(['role' => 'Ownership changes only by transfer, by the owner.']);
         }
         $target->update(['role' => $role]);
+        app(Notifier::class)->toUser($target->user, new PortalMessage(Category::Team, "Your role in {$target->organization->name} changed",
+            "You are now {$role->label()} in {$target->organization->name}, which changes what you can see and do there.", '/team', 'info', $target->organization_id));
 
         return $target;
     }
@@ -177,6 +182,9 @@ final class OrganizationService
             $member = $organization->memberFor($user) ?? $organization->members()->create(['user_id' => $user->id, 'role' => $invitation->role]);
             $invitation->forceFill(['accepted_at' => now(), 'accepted_by' => $user->id])->save();
             $user->forceFill(['current_organization_id' => $organization->id])->save();
+            app(Notifier::class)->toMembers($organization, new PortalMessage(Category::Team, "{$user->name} joined {$organization->name}",
+                "{$user->name} ({$user->email}) accepted the invitation and joined as {$member->role->label()}.", '/team', 'success', $organization->id),
+                Permission::ManageMembers, except: $user->id);
 
             return $member;
         });

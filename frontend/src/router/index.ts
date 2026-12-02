@@ -63,6 +63,7 @@ const router = createRouter({
         { path: 'projects/:project/:tab?', name: 'projects.show', component: () => import('@/views/projects/ProjectView.vue'), meta: { section: 'Organization', title: 'Project' } },
         { path: 'organization/billing-details', name: 'billing-details', component: () => import('@/views/billing/BillingDetailsView.vue'), meta: { section: 'Organization', title: 'Billing details' } },
         { path: 'billing/details', redirect: { name: 'billing-details' } },
+        { path: 'notifications', name: 'notifications.index', component: () => import('@/views/notifications/NotificationsView.vue'), meta: { section: 'Account', title: 'Notifications' } },
         { path: 'account/:tab?', name: 'account', component: () => import('@/views/app/AccountView.vue'), meta: { section: 'Account', title: 'Settings' } },
         { path: 'security', name: 'security', redirect: { name: 'account', params: { tab: 'two-step' } } },
         { path: 'team', name: 'team', component: () => import('@/views/organization/TeamView.vue'), meta: { section: 'Organization', title: 'Team' } },

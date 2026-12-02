@@ -30,6 +30,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string|null $timezone
  * @property string|null $avatar_path
  * @property array<string, bool>|null $preferences
+ * @property list<string>|null $sign_in_devices devices signed in from ("Chrome on macOS"), newest last, to tell a new one
  * @property string|null $current_organization_id
  * @property CarbonImmutable|null $email_verified_at
  * @property CarbonImmutable|null $two_factor_confirmed_at
@@ -46,7 +47,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     {
         return [
             'email_verified_at' => 'immutable_datetime',
-            'preferences' => 'array',
+            'preferences' => 'array', 'sign_in_devices' => 'array',
             'terms_accepted_at' => 'immutable_datetime',
             'two_factor_confirmed_at' => 'immutable_datetime',
             'password' => 'hashed',

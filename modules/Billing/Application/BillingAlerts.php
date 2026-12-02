@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Billing\Application;
+
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Notifications\Application\Notifier;
+use Modules\Notifications\Domain\Category;
+use Modules\Notifications\Messages\PortalMessage;
+use Modules\Organizations\Domain\Organization;
+use Modules\Organizations\Domain\Permission;
+
+/**
+ * CloudBill events the organization's billing people should hear about, as notifications (inbox and email, as each
+ * chose). Invoices only go to the inbox: CloudBill emails the documents itself, as it does receipts.
+ */
+final readonly class BillingAlerts
+{
+    public function __construct(private Notifier $notifier) {}
+
+    /** @param  array<string, mixed>  $object  the event's data.object */
+    public function handle(string $type, array $object): void
+    {
+        $account = $object['billing_account_id'] ?? (($object['object'] ?? null) === 'billing_account' ? ($object['id'] ?? null) : null);
+        if (! is_string($account)) {
+            return;
+        }
+        $message = $this->message($type, $object);
+        if ($message === null) {
+            return;
+        }
+        foreach (BillingProfile::query()->where('cloudbill_billing_account_id', $account)->pluck('organization_id') as $organizationId) {
+            $organization = Organization::query()->whereKey($organizationId)->first();
+            if ($organization !== null) {
+                $this->notifier->toMembers($organization, new PortalMessage(Category::Billing, $message[0], $message[1], $message[2], $message[3], $organization->id, $message[4]),
+                    Permission::ViewBilling);
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $o
+     * @return array{0: string, 1: string, 2: string, 3: 'info'|'success'|'warning'|'danger', 4: bool}|null title, body, link, level, email
+     */
+    private function message(string $type, array $o): ?array
+    {
+        $amount = static fn (mixed $m): string => is_array($m) && isset($m['amount'], $m['currency']) ? "{$m['currency']} {$m['amount']}" : '';
+
+        return match ($type) {
+            'wallet.balance_low' => ['Your wallet is running low', 'Add funds so your machines, disks and networks keep running without a break.', '/billing/add-funds', 'warning', true],
+            'wallet.exhausted' => ['Your wallet is empty', trim('The latest charges could not be covered'.(($u = $amount($o['unfunded_amount'] ?? null)) === '' ? '' : " ({$u} short)").'. Add funds now: if it stays unpaid, your resources will be stopped.'), '/billing/add-funds', 'danger', true],
+            'payment.failed' => ['A payment failed', trim('A payment '.(($p = $amount($o['amount'] ?? null)) === '' ? '' : "of {$p} ").'did not go through. Try again or use another card.'), '/billing/payments', 'danger', true],
+            'billing_account.suspended' => ['Your account is suspended', 'Billing is suspended, so new resources cannot be created. Pay what is due or add funds to continue.', '/billing', 'danger', true],
+            'enforcement.action_requested' => ['Your resources are about to be stopped', 'Your account is overdue. Pay what is due or add funds to keep them running.', '/billing', 'danger', true],
+            'invoice.finalized' => [($o['kind'] ?? null) === 'prepayment' ? 'Top-up invoice issued' : 'New invoice issued', trim('Invoice '.(is_string($o['number'] ?? null) ? $o['number'] : '').' is ready to view and download.'),
+                is_string($o['id'] ?? null) ? "/billing/invoices/{$o['id']}" : '/billing/invoices', 'info', false],
+            default => null,
+        };
+    }
+}

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Fingerprint, KeyRound, Laptop, Palette, ShieldCheck, Timer, UserRound } from 'lucide-vue-next'
+import { Bell, Fingerprint, KeyRound, Laptop, Palette, ShieldCheck, Timer, UserRound } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
 import AppearanceTab from '@/components/account/AppearanceTab.vue'
+import NotificationsTab from '@/components/account/NotificationsTab.vue'
 import PasskeysCard from '@/components/account/PasskeysCard.vue'
 import PasswordTab from '@/components/account/PasswordTab.vue'
 import ProfileTab from '@/components/account/ProfileTab.vue'
@@ -22,6 +23,7 @@ const tabs = [
   { key: 'two-step', label: 'Two-step sign-in', icon: ShieldCheck, component: TwoStepCard },
   { key: 'passkeys', label: 'Passkeys', icon: Fingerprint, component: PasskeysCard },
   { key: 'devices', label: 'Devices', icon: Laptop, component: SessionsCard },
+  { key: 'notifications', label: 'Notifications', icon: Bell, component: NotificationsTab },
   { key: 'appearance', label: 'Appearance', icon: Palette, component: AppearanceTab },
 ] as const
 const route = useRoute()
