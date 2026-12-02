@@ -66,7 +66,7 @@ final readonly class BillingAlerts
             'payment.failed' => ['A payment failed', trim('A payment '.(($p = $amount($o['amount'] ?? null)) === '' ? '' : "of {$p} ").'did not go through. Try again or use another card.'), '/billing/payments', 'danger', true],
             'billing_account.suspended' => ['Your account is suspended', 'Billing is suspended, so new resources cannot be created. Pay what is due or add funds to continue.', '/billing', 'danger', true],
             // CloudBill's reminder campaign; CloudBill's own channels already emailed it, so the inbox only.
-            'dunning.reminder_sent' => (function () use ($o, $amount): ?array {
+            'dunning.reminder_sent' => (function () use ($o, $amount): array {
                 $r = is_array($o['reminder'] ?? null) ? $o['reminder'] : [];
                 $doc = is_array($o['document'] ?? null) ? $o['document'] : [];
                 $number = is_string($doc['number'] ?? null) ? $doc['number'] : 'An invoice';
