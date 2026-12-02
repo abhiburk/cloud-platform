@@ -40,6 +40,10 @@ use Modules\Organizations\Domain\Project;
  * @property string|null $licence_name
  * @property string $billing_cycle
  * @property bool $paid_monthly
+ * @property string|null $scheduled_size_id
+ * @property CarbonImmutable|null $scheduled_resize_at
+ * @property bool $scheduled_restart
+ * @property string|null $scheduled_by
  * @property int $billing_version
  * @property array{billing_cycle: string, paid_monthly?: bool, version: int, at: string, price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}, ip_price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null, licence_price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null}|null $pending_billing_change
  * @property MachineStatus $status
@@ -70,7 +74,7 @@ class Machine extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['paid_monthly' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
+        return ['paid_monthly' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
             'running_since' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
@@ -85,6 +89,12 @@ class Machine extends Model
     public function image(): BelongsTo
     {
         return $this->belongsTo(Image::class);
+    }
+
+    /** @return BelongsTo<Size, $this> the size of a resize scheduled for the end of the year */
+    public function scheduledSize(): BelongsTo
+    {
+        return $this->belongsTo(Size::class, 'scheduled_size_id');
     }
 
     /** @return BelongsTo<Size, $this> */

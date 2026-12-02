@@ -30,6 +30,7 @@ final class MachineJson
             'network' => ($n = $m->network_id === null ? null : Network::query()->whereKey($m->network_id)->first()) === null ? null : ['id' => $n->id, 'name' => $n->name, 'cidr' => $n->cidr],
             'billing_cycle' => $m->billing_cycle, 'paid_monthly' => $m->paid_monthly, 'billing_change_pending' => $m->pending_billing_change !== null, 'licence_name' => $m->licence_name,
             'billing_switch' => $m->billing_switch_to === null ? null : ['to' => $m->billing_switch_to, 'at' => $m->billing_switch_at?->toIso8601ZuluString()],
+            'scheduled_resize' => $m->scheduled_size_id === null ? null : ['size' => ['id' => $m->scheduled_size_id, 'name' => $m->scheduledSize?->name], 'at' => $m->scheduled_resize_at?->toIso8601ZuluString()],
             'public_ipv4' => $m->public_ipv4, 'public_ip' => $m->public_ip, 'private_ip' => $m->private_ip, 'ssh_key_name' => $m->ssh_key_name,
             'price' => $price,
             'created_at' => $m->created_at->toIso8601ZuluString(), 'running_since' => $m->running_since?->toIso8601ZuluString(),

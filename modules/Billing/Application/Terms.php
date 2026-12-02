@@ -49,7 +49,7 @@ final readonly class Terms
             }
             $groups[$key]['parts'][] = ['part' => $part, 'subscription_item_id' => $t['subscription_item_id'] ?? null, 'cycle' => $t['cycle']['code'] ?? null,
                 'renews_at' => $t['renews_at'] ?? null, 'ends_at' => $t['ends_at'] ?? null, 'period' => $t['period'] ?? null,
-                'charged' => $t['charged'] ?? null, 'next_amount' => $t['next_amount'] ?? null];
+                'charged' => $t['charged'] ?? null, 'next_amount' => $t['next_amount'] ?? null, 'commitment' => is_array($t['commitment'] ?? null) ? $t['commitment'] : null];
             if (is_array($t['commitment'] ?? null)) {
                 $groups[$key]['commitment'] = self::addCommitment($groups[$key]['commitment'], $t['commitment']);
             }

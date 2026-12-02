@@ -108,8 +108,12 @@ organization or project (platform-side, from spend).
   staff archive it and create a new one; existing commitments keep theirs. All billing configuration stays in CloudBill.
 - **Shown:** machine Billing tab (month n of 12, next instalment, what leaving now costs), Subscriptions (the label and
   the same line), the machines list label.
-- Not yet: a scheduled resize at the year's end (rule "only when the year ends" refuses it now with the date); the exact
-  new instalment before a resize (CloudBill applies it; the dialog explains the rule).
+- Resizing a machine paid monthly: `GET /virtual-machines/{id}/resize-preview?size_id=` asks CloudBill's change preview
+  (nothing changes) and the resize dialog shows the monthly instalment and the year's total before and after. Under
+  "only when the year ends" a smaller size is scheduled instead (`POST …/resize {timing: term_end}`, `DELETE
+  …/scheduled-resize`): half an hour before the year ends — every instalment invoiced, so CloudBill allows it —
+  `platform:machines:billing-switches` stops the machine, resizes it and starts it again, a step a run; the renewal
+  then commits at the smaller price. A machine that can't be resized then keeps its size and the requester is told.
 
 ## Subscriptions, design A (2026-12-02)
 

@@ -15,6 +15,7 @@ use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Application\Terms;
+use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
@@ -286,7 +287,7 @@ final readonly class Machines
      * Moves a stopped machine to another size, bigger or smaller (CloudStack scaleVirtualMachine): CPU and memory only,
      * its disks stay. Machines whose old size included the disk keep their size. CloudBill follows once it is done.
      */
-    public function resize(Machine $machine, string $sizeId, User $user): Machine
+    public function resize(Machine $machine, string $sizeId, ?User $user): Machine
     {
         $machine = $this->refresh($machine);
         if ($machine->boot_disk_gb === null) {
@@ -333,7 +334,7 @@ final readonly class Machines
     }
 
     /** start | stop | reboot | destroy, from the states that allow it. */
-    public function act(Machine $machine, string $action, User $user): Machine
+    public function act(Machine $machine, string $action, ?User $user): Machine
     {
         $machine = $this->refresh($machine);
         $allowed = match ($action) {
@@ -612,6 +613,130 @@ final readonly class Machines
         return true;
     }
 
+    /**
+     * What resizing to a size would do to a year paid monthly, from CloudBill's preview (nothing changes): bigger or
+     * smaller, whether it can happen now under the commitment's rule, and the machine's instalment and year total before
+     * and after. Not committed: `committed` false.
+     *
+     * @return array<string, mixed>
+     */
+    public function resizePreview(Machine $machine, string $sizeId): array
+    {
+        $size = Size::query()->offered()->find($sizeId) ?? throw ValidationException::withMessages(['size_id' => 'Choose one of the offered sizes.']);
+        $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+        $term = $machine->paid_monthly ? collect(app(Terms::class)->of($profile))->firstWhere('key', "machine:{$machine->id}") : null;
+        $part = null;
+        foreach (is_array($term) && is_array($term['parts'] ?? null) ? $term['parts'] : [] as $p) {
+            $part = is_array($p) && ($p['part'] ?? null) === 'machine' ? $p : $part;
+        }
+        $commitment = is_array($part) ? ($part['commitment'] ?? null) : null;
+        if (! is_array($commitment)) {
+            return ['committed' => false];
+        }
+        $to = $size->reference(BillingCycle::from($machine->billing_cycle)) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not offered yearly."]);
+        $from = PriceReference::fromArray($machine->price_reference);
+        $prices = $from === null ? [] : app(Prices::class)->quote($profile, ['from' => $from, 'to' => $to]);
+        $compare = isset($prices['from'], $prices['to']) ? bccomp(Commitments::number($prices['to']['amount']['amount']), Commitments::number($prices['from']['amount']['amount']), 4) : 0;
+        $direction = $compare > 0 ? 'up' : ($compare < 0 ? 'down' : 'same');
+        $installments = $commitment['installments'] ?? [];
+        $fullyInvoiced = (int) ($installments['invoiced'] ?? 0) >= (int) ($installments['count'] ?? PHP_INT_MAX);
+        $nowAllowed = $direction !== 'down' || ($commitment['downgrade'] ?? null) !== 'term_end' || $fullyInvoiced;
+        $before = ['instalment' => $installments['next']['amount'] ?? null, 'total' => $commitment['total'] ?? null];
+        $after = null;
+        if ($nowAllowed && $direction !== 'same' && is_string($part['subscription_item_id'] ?? null) && $profile->cloudbill_subscription_id !== null) {
+            $preview = app(CloudBillClient::class)->post("subscriptions/{$profile->cloudbill_subscription_id}/changes/preview", ['timing' => 'immediate', 'proration_mode' => 'exact',
+                'actions' => [['action' => 'update_item', 'item_id' => $part['subscription_item_id'], 'offering' => $to->offering]]])['data']['commitments'][0] ?? null;
+            if (is_array($preview)) {
+                $next = collect(is_array($preview['installments'] ?? null) ? $preview['installments'] : [])->firstWhere('status', 'scheduled');
+                $after = ['instalment' => is_array($next) ? $next['amount'] : null, 'total' => $preview['total'] ?? null];
+            }
+        }
+
+        return ['committed' => true, 'direction' => $direction, 'rule' => $commitment['downgrade'] ?? null, 'until' => $commitment['term']['end'] ?? null,
+            'allowed_now' => $nowAllowed, 'before' => $before, 'after' => $after];
+    }
+
+    /**
+     * Schedules a resize for the end of the machine's year paid monthly (the "only when the year ends" rule): made just
+     * before it ends, when every instalment is invoiced — stopped, resized and started again if it was running.
+     */
+    public function scheduleResize(Machine $machine, string $sizeId, User $user): Machine
+    {
+        $size = Size::query()->offered()->find($sizeId);
+        if ($size === null || $size->disk_gb > 0 || $machine->boot_disk_gb === null) {
+            throw ValidationException::withMessages(['size_id' => 'Choose one of the offered sizes.']);
+        }
+        $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+        $until = $machine->paid_monthly ? $this->committedUntil($machine, $profile) : null;
+        if ($until === null) {
+            throw new ConflictHttpException('This machine is not paid monthly for a year: resize it now.');
+        }
+        // Stop, resize and start take a run of the scheduler each (every five minutes): begin half an hour before the end.
+        $at = $until->subMinutes(30);
+        $machine->forceFill(['scheduled_size_id' => $size->id, 'scheduled_resize_at' => $at->isPast() ? now() : $at, 'scheduled_restart' => false, 'scheduled_by' => $user->id])->save();
+        $this->log($machine, 'resize', 'scheduled', "{$size->name} when the year ends ({$until->toFormattedDayDateString()})", $user);
+
+        return $machine;
+    }
+
+    public function cancelScheduledResize(Machine $machine, User $user): Machine
+    {
+        if ($machine->scheduled_size_id !== null) {
+            $machine->forceFill(['scheduled_size_id' => null, 'scheduled_resize_at' => null, 'scheduled_restart' => false, 'scheduled_by' => null])->save();
+            $this->log($machine, 'resize', 'cancelled', 'The resize scheduled for the end of the year', $user);
+        }
+
+        return $machine;
+    }
+
+    /**
+     * Moves each due scheduled resize one step: a running machine is stopped (and started again afterwards), a stopped
+     * one resized, a resized one started. Busy machines wait; one that can't be resized is left as it was, the
+     * schedule cleared and the requester told.
+     */
+    public function runScheduledResizes(): int
+    {
+        $steps = 0;
+        foreach (Machine::query()->whereNotNull('scheduled_size_id')->where('scheduled_resize_at', '<=', now())->limit(100)->get() as $machine) {
+            try {
+                $machine = $this->refresh($machine);
+                $by = $machine->scheduled_by === null ? null : User::query()->find($machine->scheduled_by);
+                if (! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true)) {
+                    if (! $machine->status->isLive()) {
+                        $machine->forceFill(['scheduled_size_id' => null, 'scheduled_resize_at' => null, 'scheduled_restart' => false])->save();
+                    }
+
+                    continue;   // busy: next time
+                }
+                if ($machine->size_id === $machine->scheduled_size_id) {
+                    $restart = $machine->scheduled_restart && $machine->status === MachineStatus::Stopped;
+                    $machine->forceFill(['scheduled_size_id' => null, 'scheduled_resize_at' => null, 'scheduled_restart' => false, 'scheduled_by' => null])->save();
+                    if ($restart) {
+                        $this->act($machine, 'start', $by);
+                    }
+                } elseif ($machine->status === MachineStatus::Running) {
+                    $machine->forceFill(['scheduled_restart' => true])->save();
+                    $this->act($machine, 'stop', $by);
+                } else {
+                    $this->resize($machine, (string) $machine->scheduled_size_id, $by);
+                }
+                $steps++;
+            } catch (ValidationException|ConflictHttpException $exception) {
+                $message = $exception instanceof ValidationException ? implode(' ', array_merge(...array_values($exception->errors()))) : $exception->getMessage();
+                $restart = $machine->scheduled_restart && $machine->status === MachineStatus::Stopped;
+                $machine->forceFill(['scheduled_size_id' => null, 'scheduled_resize_at' => null, 'scheduled_restart' => false, 'scheduled_by' => null])->save();
+                $this->log($machine, 'resize', 'failed', "The resize scheduled for the end of the year: {$message}");
+                if ($restart) {
+                    $this->act($machine, 'start', null);
+                }
+            } catch (Throwable $exception) {
+                report($exception);   // tried again next time
+            }
+        }
+
+        return $steps;
+    }
+
     /** When the machine's year paid monthly ends, while one is running (CloudBill's terms). */
     private function committedUntil(Machine $machine, BillingProfile $profile): ?CarbonImmutable
     {
@@ -629,8 +754,9 @@ final readonly class Machines
     {
         $term = collect(app(Terms::class)->of($profile))->firstWhere('key', "machine:{$machine->id}");
         $commitment = is_array($term) ? ($term['commitment'] ?? null) : null;
-        if (! is_array($commitment) || ($commitment['downgrade'] ?? null) !== 'term_end') {
-            return;
+        if (! is_array($commitment) || ($commitment['downgrade'] ?? null) !== 'term_end'
+            || (int) ($commitment['installments']['invoiced'] ?? 0) >= (int) ($commitment['installments']['count'] ?? PHP_INT_MAX)) {
+            return;   // only "when the year ends" refuses, and not once every instalment is invoiced
         }
         $from = PriceReference::fromArray($machine->price_reference);
         $prices = $from === null ? [] : app(Prices::class)->quote($profile, ['from' => $from, 'to' => $to]);

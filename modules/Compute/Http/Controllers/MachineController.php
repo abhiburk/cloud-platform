@@ -135,12 +135,36 @@ final readonly class MachineController
     }
 
     /** Moves the machine to hourly, monthly or yearly billing (prorated in CloudBill; unused prepaid time credited). */
-    /** Moves a stopped machine to another size (CPU and memory; its disks stay). */
+    /**
+     * Moves a stopped machine to another size (CPU and memory; its disks stay), or (`timing` term_end) schedules it for
+     * the end of its year paid monthly: then stopped, resized and started again.
+     */
     public function resize(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['size_id' => ['required', 'uuid'], 'timing' => ['sometimes', 'in:now,term_end']]);
+        $machine = $this->find($organization, $virtualMachine);
+        $size = $request->string('size_id')->toString();
+        $found = ($request->input('timing') === 'term_end' ? $this->machines->scheduleResize($machine, $size, $this->user($request))
+            : $this->machines->resize($machine, $size, $this->user($request)))->load(['region', 'image', 'size']);
+
+        return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
+    }
+
+    /** What resizing to a size would do to its year paid monthly (CloudBill's preview): the instalment before and after, and whether it can happen now. */
+    public function resizePreview(Request $request, Organization $organization, string $virtualMachine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['size_id' => ['required', 'uuid']]);
-        $found = $this->machines->resize($this->find($organization, $virtualMachine), $request->string('size_id')->toString(), $this->user($request))->load(['region', 'image', 'size']);
+
+        return new JsonResponse(['data' => ['object' => 'resize_preview', ...$this->machines->resizePreview($this->find($organization, $virtualMachine), $request->string('size_id')->toString())]]);
+    }
+
+    /** Cancels a resize scheduled for the end of the year. */
+    public function cancelScheduledResize(Request $request, Organization $organization, string $virtualMachine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $found = $this->machines->cancelScheduledResize($this->find($organization, $virtualMachine), $this->user($request))->load(['region', 'image', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }

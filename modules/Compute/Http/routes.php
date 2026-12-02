@@ -22,6 +22,8 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/billing', [MachineController::class, 'billing'])->middleware(['billing.ready', 'throttle:10,1'])->name('billing');
         Route::delete('/billing-switch', [MachineController::class, 'cancelBillingSwitch'])->middleware('throttle:10,1')->name('billing-switch.destroy');
         Route::post('/resize', [MachineController::class, 'resize'])->middleware(['billing.ready', 'throttle:10,1'])->name('resize');
+        Route::get('/resize-preview', [MachineController::class, 'resizePreview'])->middleware('throttle:60,1')->name('resize-preview');
+        Route::delete('/scheduled-resize', [MachineController::class, 'cancelScheduledResize'])->middleware('throttle:10,1')->name('scheduled-resize.destroy');
         Route::get('/metrics', [MachineController::class, 'metrics'])->middleware('throttle:120,1')->name('metrics');
     });
 

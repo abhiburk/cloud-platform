@@ -63,13 +63,21 @@ const resizeTo = ref('')
 const resizeError = ref('')
 const resizeChoices = computed(() => (catalog.value?.sizes ?? []).filter((s) => s.disk_gb === 0 && s.prices[machine.value?.billing_cycle ?? 'hourly']))
 function openResize(): void { resizeTo.value = ''; resizeError.value = ''; resizeOpen.value = true }
+// Paid monthly for a year: what the chosen size does to the instalments (CloudBill's preview), or that it waits for the year's end.
+const { data: resizePreview, isFetching: previewing } = useQuery({
+  queryKey: computed(() => ['resize-preview', org.value, id.value, resizeTo.value]),
+  queryFn: () => computeApi.resizePreview(org.value, id.value, resizeTo.value),
+  enabled: computed(() => resizeOpen.value && !!resizeTo.value && !!machine.value?.paid_monthly && resizeTo.value !== machine.value?.size.id),
+})
+const resizeLater = computed(() => resizePreview.value?.committed === true && resizePreview.value.allowed_now === false)
 async function resize(): Promise<void> {
   resizing.value = true
   resizeError.value = ''
   try {
-    updated(await computeApi.resize(org.value, id.value, resizeTo.value))
+    updated(await computeApi.resize(org.value, id.value, resizeTo.value, resizeLater.value ? 'term_end' : 'now'))
     resizeOpen.value = false
-    toast.success('Resizing', { description: 'It stays stopped; start it when the new size is in place.' })
+    if (resizeLater.value) toast.success('Scheduled for the end of the year', { description: 'It will be stopped, resized and started again.' })
+    else toast.success('Resizing', { description: 'It stays stopped; start it when the new size is in place.' })
   } catch (e) {
     resizeError.value = fieldErrors(e)?.size_id ?? errorMessage(e)
   } finally {
@@ -77,6 +85,14 @@ async function resize(): Promise<void> {
   }
 }
 const resizing = ref(false)
+async function cancelResize(): Promise<void> {
+  try {
+    updated(await computeApi.cancelScheduledResize(org.value, id.value))
+    toast.success('It keeps its size')
+  } catch (e) {
+    toast.error(errorMessage(e))
+  }
+}
 // Refresh: the machine (its status from the provider), its disks and its metrics.
 const refreshing = ref(false)
 async function refresh(): Promise<void> {
@@ -378,6 +394,10 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
               Switches to {{ cycleLabel[machine.billing_switch.to].toLowerCase() }} when this term ends{{ machine.billing_switch.at ? ` (${dateText(machine.billing_switch.at)})` : '' }}: the next term won't be charged.
               <button v-if="canManage" type="button" class="font-semibold underline" @click="keepRenewing">Keep renewing</button>
             </p>
+            <p v-if="machine.scheduled_resize" class="flex flex-wrap items-center gap-2 rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
+              Resizes to {{ machine.scheduled_resize.size.name }} when the year ends<template v-if="machine.scheduled_resize.at"> ({{ dateText(machine.scheduled_resize.at) }})</template>: stopped, resized and started again.
+              <button v-if="canManage" type="button" class="font-semibold underline" @click="cancelResize">Keep this size</button>
+            </p>
             <p v-if="machine.running_since" class="text-[13px] text-muted-foreground">Billed since {{ when(machine.running_since) }}<template v-if="machine.destroyed_at"> until {{ when(machine.destroyed_at) }}</template>. Spend is CloudBill's estimate, updated hourly.</p>
             <Button v-if="canChangeBilling" variant="outline" class="h-9 self-start" @click="billingOpen = true">Change billing</Button>
           </section>
@@ -451,11 +471,7 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
             <DialogTitle>Resize {{ machine.name }}</DialogTitle>
             <DialogDescription>Change its CPU and memory, bigger or smaller. Its disks stay as they are. Billing moves to the new size's price.</DialogDescription>
           </DialogHeader>
-          <Alert v-if="machine.status !== 'stopped'"><AlertDescription>Stop the machine first: its size changes while it is stopped.</AlertDescription></Alert>
-          <p v-if="commitment" class="rounded-xl bg-muted p-3 text-[13px] text-muted-foreground">
-            Paid monthly for a year<template v-if="commitment.term"> until {{ dateText(commitment.term.end) }}</template>. A bigger size adds the difference for the rest of the year to the remaining instalments.
-            {{ commitment.downgrade === 'term_end' ? 'A smaller size can be chosen when the year ends.' : commitment.downgrade === 'reduce' ? 'A smaller size starts now and lowers the remaining instalments.' : 'A smaller size starts now; the instalments stay the same until the year ends.' }}
-          </p>
+          <Alert v-if="machine.status !== 'stopped' && !resizeLater"><AlertDescription>Stop the machine first: its size changes while it is stopped.</AlertDescription></Alert>
           <div role="radiogroup" aria-label="New size" class="grid gap-2">
             <button v-for="s in resizeChoices" :key="s.id" type="button" role="radio" :aria-checked="resizeTo === s.id" :disabled="s.id === machine.size.id"
               class="flex items-center gap-3 rounded-xl border p-3 text-left text-sm disabled:opacity-50" :class="resizeTo === s.id ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="resizeTo = s.id">
@@ -464,10 +480,21 @@ const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded
               <span class="ml-auto font-mono">{{ s.prices[machine.billing_cycle] ? `${formatMoney(s.prices[machine.billing_cycle]!.amount.amount, s.prices[machine.billing_cycle]!.amount.currency)}/${unitShort[s.prices[machine.billing_cycle]!.unit]}` : '' }}</span>
             </button>
           </div>
+          <div v-if="resizeTo && machine.paid_monthly && resizePreview?.committed" class="rounded-xl bg-muted p-3 text-[13px]" :class="previewing ? 'opacity-60' : ''">
+            <template v-if="resizeLater">
+              A smaller size can be chosen when the year ends<template v-if="resizePreview.until"> on {{ dateText(resizePreview.until) }}</template>. Schedule it now: just before then the machine is stopped, resized and started again.
+            </template>
+            <template v-else-if="resizePreview.after?.instalment && resizePreview.before?.instalment">
+              Monthly instalment <span class="font-mono">{{ formatMoney(resizePreview.before.instalment.amount, resizePreview.before.instalment.currency) }}</span> →
+              <span class="font-mono font-semibold">{{ formatMoney(resizePreview.after.instalment.amount, resizePreview.after.instalment.currency) }}</span> from the next one<template v-if="resizePreview.after.total && resizePreview.before.total">; this year
+              <span class="font-mono">{{ formatMoney(resizePreview.before.total.amount, resizePreview.before.total.currency) }}</span> → <span class="font-mono">{{ formatMoney(resizePreview.after.total.amount, resizePreview.after.total.currency) }}</span></template>. Plus tax.
+            </template>
+            <template v-else-if="resizePreview.direction === 'down'">A smaller size starts now; {{ resizePreview.rule === 'reduce' ? 'the remaining instalments are lowered' : 'the instalments stay the same until the year ends' }}.</template>
+          </div>
           <p v-if="resizeError" class="text-sm text-destructive">{{ resizeError }}</p>
           <DialogFooter>
             <Button variant="outline" @click="resizeOpen = false">Cancel</Button>
-            <Button :disabled="resizing || !resizeTo || machine.status !== 'stopped'" @click="resize">{{ resizing ? 'Resizing…' : 'Resize' }}</Button>
+            <Button :disabled="resizing || !resizeTo || (machine.status !== 'stopped' && !resizeLater)" @click="resize">{{ resizing ? 'Saving…' : resizeLater ? 'Resize when the year ends' : 'Resize' }}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

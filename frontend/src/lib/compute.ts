@@ -32,6 +32,16 @@ export interface Catalog {
 export interface PaidMonthlyRules { downgrade: 'keep_commitment' | 'term_end' | 'reduce'; early_termination: 'none' | 'remaining_installments' | 'percent_of_remaining'; early_termination_percent: string | null }
 /** Yearly, paid monthly: the first instalment, the year's total, how many, and what is charged now (first instalments plus any monthly part). */
 export interface Instalments { first: Money; total: Money; count: number; now?: Money }
+/** What a resize does to a year paid monthly (CloudBill's preview): the machine's instalment and year before and after, and whether it can happen now. */
+export interface ResizePreview {
+  committed: boolean
+  direction?: 'up' | 'down' | 'same'
+  rule?: 'keep_commitment' | 'term_end' | 'reduce' | null
+  until?: string | null
+  allowed_now?: boolean
+  before?: { instalment: Money | null; total: Money | null }
+  after?: { instalment: Money | null; total: Money | null } | null
+}
 export interface Estimate { billing_cycle: BillingCycle; period: string; hours: number | null; total: Money | null; wallet_covers: boolean | null; instalments?: Instalments | null; paid_monthly?: PaidMonthlyRules | null }
 
 /** What leaving a year paid monthly early costs, in words. */
@@ -66,6 +76,8 @@ export interface Machine {
   billing_change_pending: boolean
   /** A billing change scheduled for the end of the term */
   billing_switch: { to: BillingCycle; at: string | null } | null
+  /** A resize scheduled for the end of its year paid monthly (stopped, resized, started again). */
+  scheduled_resize: { size: { id: string; name: string | null }; at: string | null } | null
   licence_name: string | null
   public_ipv4: boolean
   public_ip: string | null
@@ -106,7 +118,9 @@ export const computeApi = {
   metrics: async (org: string, id: string, range: MetricsRange) => (await api.get<{ data: MachineMetrics }>(`${base(org)}/virtual-machines/${id}/metrics`, { params: { range } })).data.data,
   machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null } }>(`${base(org)}/virtual-machines`, body)).data.data,
-  resize: async (org: string, id: string, sizeId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId })).data.data,
+  resize: async (org: string, id: string, sizeId: string, timing: 'now' | 'term_end' = 'now') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId, timing })).data.data,
+  resizePreview: async (org: string, id: string, sizeId: string) => (await api.get<{ data: ResizePreview }>(`${base(org)}/virtual-machines/${id}/resize-preview`, { params: { size_id: sizeId } })).data.data,
+  cancelScheduledResize: async (org: string, id: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/scheduled-resize`)).data.data,
   changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end' = 'now', paidMonthly = false) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle, paid_monthly: paidMonthly, timing })).data.data,
   cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing-switch`)).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,

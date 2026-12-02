@@ -18,6 +18,7 @@ use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Domain\ComputeLimit;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
 use Modules\Organizations\Domain\Member;
@@ -100,10 +101,12 @@ beforeEach(function (): void {
             str_ends_with($path, '/settings') => Http::response(['data' => ['settings' => ['billing_accounts.ready_minimum_balance' => ['INR' => '500.00']]]]),
             str_ends_with($path, '/subscriptions') => Http::response(['data' => ['id' => 'sub_1']], 201),
             // Staff's commitments in CloudBill: the starter machine's and the network's yearly prices, paid monthly.
+            str_ends_with($path, '/changes/preview') => Http::response(['data' => ['object' => 'subscription_change', 'commitments' => [['total' => ['amount' => '13490.00', 'currency' => 'INR'],
+                'installments' => [['status' => 'invoiced', 'amount' => ['amount' => '832.49', 'currency' => 'INR']], ['status' => 'scheduled', 'amount' => ['amount' => '1150.69', 'currency' => 'INR']]]]]]]),
             str_ends_with($path, '/pricing/commitment-definitions') => Http::response(['data' => array_map(fn (string $offering) => ['code' => "{$offering}.monthly", 'status' => 'active',
                 'commitment_type' => 'fixed_term', 'offering' => $offering, 'entitlement_cycle' => 'annual', 'term' => ['unit' => 'year', 'count' => 1],
                 'collection' => ['mode' => 'installments', 'installment_template' => 'monthly-12'], 'downgrade' => 'keep_commitment', 'early_termination' => 'remaining_installments',
-                'early_termination_percent' => null], ['compute.vm.starter.term', 'network.isolated.term'])]),
+                'early_termination_percent' => null], ['compute.vm.starter.term', 'network.isolated.term', 'compute.std.basic.term', 'compute.std.standard.term'])]),
             str_contains($path, '/resource-types/') => Http::response(['data' => ['object' => 'resource_type']]),
             str_ends_with($path, '/catalog/mappings') => Http::response(['data' => ['object' => 'catalog_mapping']], 201),
             str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
@@ -795,4 +798,47 @@ it('changes a volume\'s and a network\'s billing now or when the term ends; a bo
     $network = Machine::query()->find($machine)->network_id;
     $this->postJson("{$this->base}/networks/{$network}/billing", ['billing_cycle' => 'annual'])->assertOk()->assertJsonPath('data.billing_cycle', 'annual');
     expect($events($network)->last()['event_id'])->toBe("billing:network.network:{$network}:1")->and($events($network)->last()['billing_cycle'])->toBe('annual');
+});
+
+it('previews a resize\'s new instalment and schedules a smaller size for the year\'s end under that rule', function (): void {
+    foreach (['c2-4' => ['basic', '2.56', '9990.00'], 'c4-8' => ['standard', '5.12', '19990.00']] as $code => [$name, $rate, $year]) {
+        Size::query()->where('code', $code)->update(['cloudbill_offering' => "compute.std.{$name}", 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
+            'price_unit' => 'hour', 'term_offering' => "compute.std.{$name}.term", 'is_enabled' => true]);
+        $this->rates += ["compute.std.{$name}|" => $rate, "compute.std.{$name}.term|annual" => $year];
+    }
+    [$basic, $standard] = [Size::query()->where('code', 'c2-4')->value('id'), Size::query()->where('code', 'c4-8')->value('id')];
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['size_id' => $standard, 'boot_disk_gb' => 40, 'public_ipv4' => false, 'billing_cycle' => 'annual', 'paid_monthly' => true]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
+    BillingProfile::query()->where('organization_id', $this->org)->update(['cloudbill_subscription_id' => 'sub_1']);
+    $end = now()->addYear();
+    $term = fn (int $invoiced) => [['subscription_item_id' => 'si_1', 'resource' => ['type' => 'compute.instance', 'external_id' => $id, 'name' => 'web-prod-01'], 'cycle' => ['code' => 'annual'],
+        'period' => ['start' => now()->toIso8601ZuluString(), 'end' => $end->toIso8601ZuluString()], 'charged' => null, 'renews_at' => $end->toIso8601ZuluString(), 'ends_at' => null,
+        'next_amount' => ['amount' => '19990.00', 'currency' => 'INR'], 'commitment' => ['term' => ['start' => now()->toIso8601ZuluString(), 'end' => $end->toIso8601ZuluString()],
+            'total' => ['amount' => '19990.00', 'currency' => 'INR'], 'installments' => ['count' => 12, 'invoiced' => $invoiced, 'next' => ['due_at' => null, 'amount' => ['amount' => '1665.83', 'currency' => 'INR']]],
+            'downgrade' => 'term_end', 'early_termination' => 'remaining_installments', 'early_termination_fee_now' => ['amount' => '0.00', 'currency' => 'INR'], 'auto_renew' => true]]];
+    $this->terms = $term(1);
+
+    // A smaller size under "only when the year ends": not now; schedule it.
+    $this->getJson("{$this->base}/virtual-machines/{$id}/resize-preview?size_id={$basic}")->assertOk()
+        ->assertJsonPath('data.direction', 'down')->assertJsonPath('data.allowed_now', false)->assertJsonPath('data.before.instalment.amount', '1665.83');
+    $this->postJson("{$this->base}/virtual-machines/{$id}/resize", ['size_id' => $basic, 'timing' => 'term_end'])->assertOk()->assertJsonPath('data.scheduled_resize.size.name', 'Basic');
+
+    // Just before the year ends (every instalment invoiced): stopped, resized, started again — a step a run.
+    $this->terms = $term(12);
+    $this->travelTo($end->subMinutes(30));
+    $this->artisan('platform:machines:billing-switches')->assertSuccessful();
+    $this->travel(9)->seconds();
+    expect(Machine::query()->find($id)->status)->toBe(MachineStatus::Stopping);   // the stop is under way
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'stopped');
+    $this->artisan('platform:machines:billing-switches')->assertSuccessful();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.size.id', $basic);
+    $this->artisan('platform:machines:billing-switches')->assertSuccessful();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.scheduled_resize', null);
+
+    // A bigger size: allowed now, with CloudBill's exact next instalment.
+    $this->getJson("{$this->base}/virtual-machines/{$id}/resize-preview?size_id={$standard}")->assertOk()
+        ->assertJsonPath('data.direction', 'up')->assertJsonPath('data.allowed_now', true)->assertJsonPath('data.after.instalment.amount', '1150.69');
 });
