@@ -25,6 +25,7 @@ final readonly class BillableResources
         'license.os' => ['Operating system licence', 'software'],
         'storage.volume' => ['Block storage volume', 'storage'],
         'network.network' => ['Guest network', 'networking'],
+        'storage.snapshot' => ['Volume snapshot', 'storage'],
     ];
 
     public function __construct(private CloudBillClient $cloudBill) {}
@@ -42,7 +43,7 @@ final readonly class BillableResources
                 }
             }
         }
-        Cache::forever('cloudbill.resource-setup.v4', true);
+        Cache::forever('cloudbill.resource-setup.v5', true);
     }
 
     /**
@@ -51,7 +52,7 @@ final readonly class BillableResources
      */
     public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = [], ?string $billingCycle = null, string $quantity = '1', ?string $commitment = null): void
     {
-        if (! Cache::get('cloudbill.resource-setup.v4')) {
+        if (! Cache::get('cloudbill.resource-setup.v5')) {
             $this->setUp();
         }
         $this->subscription($profile);

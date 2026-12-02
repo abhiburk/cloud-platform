@@ -54,7 +54,7 @@ class ExtraResource extends Resource
     {
         return $table->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (Extra $e) => $e->description),
-            TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => ['licence' => 'Licence', 'volume' => 'Block storage'][$state] ?? 'Public IPv4'),
+            TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => ['licence' => 'Licence', 'volume' => 'Block storage', 'snapshot' => 'Snapshots'][$state] ?? 'Public IPv4'),
             TextColumn::make('cloudbill_offering')->label('CloudBill price')->placeholder('No price yet')->fontFamily('mono')
                 ->description(fn (Extra $e) => $e->price_unit === null ? null : 'per '.$e->price_unit),
             TextColumn::make('term_offering')->label('Fixed term')->placeholder('—')->fontFamily('mono'),

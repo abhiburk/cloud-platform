@@ -178,7 +178,14 @@ export interface Volume {
 /** CloudBill's figures for one volume before ordering. */
 export interface OptionEstimate extends Omit<Estimate, 'total'> { offered: boolean; unit_price: Price | null; total: Money | null }
 
+/** A point-in-time copy of a volume, billed per GB-hour while kept. */
+export interface Snapshot { id: string; volume_id: string; name: string; size_gb: number; status: 'creating' | 'ready' | 'reverting' | 'deleting' | 'failed'; busy: boolean; failure_message: string | null; ready_at: string | null; created_at: string }
+
 export const storageApi = {
+  snapshots: async (org: string, volume: string) => (await api.get<{ data: Snapshot[]; meta: { max: number; offered: boolean; hourly: Price | null } }>(`${base(org)}/volumes/${volume}/snapshots`)).data,
+  takeSnapshot: async (org: string, volume: string, name: string) => (await api.post<{ data: Snapshot }>(`${base(org)}/volumes/${volume}/snapshots`, { name })).data.data,
+  revertSnapshot: async (org: string, id: string) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots/${id}/revert`)).data.data,
+  deleteSnapshot: async (org: string, id: string) => (await api.delete<{ data: Snapshot }>(`${base(org)}/snapshots/${id}`)).data.data,
   /** All volumes, or those of one machine (including ones on their way to it). */
   volumes: async (org: string, query: ListQuery & { virtual_machine_id?: string } = {}) =>
     (await api.get<{ data: Volume[]; meta: ListMeta; limits: { max_volume_gb: number; volume_gb: number; min_gb: number; max_gb: number } }>(`${base(org)}/volumes`, { params: query })).data,

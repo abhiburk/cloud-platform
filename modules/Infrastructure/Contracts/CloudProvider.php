@@ -62,6 +62,17 @@ interface CloudProvider
     /** CloudStack resizeVolume: grows a volume (boot or data) to a larger size; never shrinks. */
     public function resizeVolume(string $volumeId, int $sizeGb): AsyncJob;
 
+    /** CloudStack createSnapshot: a point-in-time copy of a volume (the job's resource is the snapshot). */
+    public function createSnapshot(string $volumeId, string $name): AsyncJob;
+
+    /** CloudStack deleteSnapshot. */
+    public function deleteSnapshot(string $snapshotId): AsyncJob;
+
+    /** CloudStack revertSnapshot: puts the volume back as it was; it must be detached, or its machine stopped. */
+    public function revertSnapshot(string $snapshotId): AsyncJob;
+
+    public function snapshot(string $snapshotId): ?Snapshot;
+
     /**
      * CloudStack resetPasswordForVirtualMachine: sets a new password on a stopped machine whose template takes one
      * (Windows); it applies at the next start. The password is ours, never stored by the platform.

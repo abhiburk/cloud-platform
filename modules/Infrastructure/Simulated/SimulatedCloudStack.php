@@ -17,6 +17,7 @@ use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\Network;
 use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Infrastructure\Contracts\Snapshot;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
 use Modules\Infrastructure\Contracts\VirtualMachineMetrics;
@@ -325,6 +326,65 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
+    public function createSnapshot(string $volumeId, string $name): AsyncJob
+    {
+        return $this->db->transaction(function () use ($volumeId, $name): AsyncJob {
+            $volume = $this->lockVolume($volumeId);
+            if ($volume->state !== 'Ready') {
+                throw new ProviderError('Only a ready volume can be snapshotted.');
+            }
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_snapshots')->insert(['id' => $id, 'volume_id' => $volumeId, 'name' => $name, 'state' => 'Creating', 'size_gb' => $volume->size_gb,
+                'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('create_snapshot', null, $id);
+        });
+    }
+
+    public function deleteSnapshot(string $snapshotId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($snapshotId): AsyncJob {
+            $snapshot = $this->lockSnapshot($snapshotId);
+            if (! in_array($snapshot->state, ['BackedUp', 'Error'], true)) {
+                throw new ProviderError('This snapshot is busy.');
+            }
+
+            return $this->startJob('delete_snapshot', null, $snapshotId);
+        });
+    }
+
+    public function revertSnapshot(string $snapshotId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($snapshotId): AsyncJob {
+            $snapshot = $this->lockSnapshot($snapshotId);
+            $volume = $this->lockVolume($snapshot->volume_id);
+            $vm = $volume->virtual_machine_id === null ? null : $this->db->table('sim_virtual_machines')->where('id', $volume->virtual_machine_id)->first();
+            if ($snapshot->state !== 'BackedUp' || $volume->state !== 'Ready' || ($vm !== null && $vm->state !== 'Stopped')) {
+                throw new ProviderError('Detach the volume or stop its machine to revert it.');
+            }
+
+            return $this->startJob('revert_snapshot', null, $snapshotId);
+        });
+    }
+
+    public function snapshot(string $snapshotId): ?Snapshot
+    {
+        $this->settle($this->pendingJobIds($snapshotId, 'resource_id'));
+        $s = $this->db->table('sim_snapshots')->where('id', $snapshotId)->first();
+
+        return $s === null ? null : new Snapshot($s->id, $s->volume_id, $s->state, (int) $s->size_gb);
+    }
+
+    private function lockSnapshot(string $snapshotId): stdClass
+    {
+        $this->settle($this->pendingJobIds($snapshotId, 'resource_id'));
+        if ($this->pendingJobIds($snapshotId, 'resource_id') !== []) {
+            throw new ProviderError('The snapshot is busy; try again when the current operation finishes.');
+        }
+
+        return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
+    }
+
     public function resetPassword(string $virtualMachineId, #[\SensitiveParameter] string $password): AsyncJob
     {
         return $this->db->transaction(function () use ($virtualMachineId): AsyncJob {   // the simulator never keeps the password
@@ -426,6 +486,16 @@ final readonly class SimulatedCloudStack implements CloudProvider
             if (! $failed) {
                 $this->db->table('sim_networks')->where('id', $job->resource_id)->update(['state' => 'Destroyed', 'source_nat_ip' => null, 'updated_at' => $now]);
             }
+
+            return;
+        }
+        if (str_ends_with($job->operation, '_snapshot')) {
+            $snapshots = $this->db->table('sim_snapshots')->where('id', $job->resource_id);
+            match ($job->operation) {
+                'create_snapshot' => $snapshots->update(['state' => $failed ? 'Error' : 'BackedUp', 'updated_at' => $now]),
+                'delete_snapshot' => $failed ? null : $snapshots->update(['state' => 'Destroyed', 'updated_at' => $now]),
+                default => null,   // revert: the volume's data is as it was; nothing to record here
+            };
 
             return;
         }

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Expand, FolderInput, Link2, MoreHorizontal, Receipt, Trash2, Undo2, Unlink } from 'lucide-vue-next'
+import { Camera, Expand, FolderInput, Link2, MoreHorizontal, Receipt, Trash2, Undo2, Unlink } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import ChangeBillingDialog from '@/components/billing/ChangeBillingDialog.vue'
 import ChooseMachineDialog from '@/components/compute/ChooseMachineDialog.vue'
 import MoveToProjectDialog from '@/components/projects/MoveToProjectDialog.vue'
+import SnapshotsDialog from '@/components/compute/SnapshotsDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -52,6 +53,7 @@ async function changeBilling(cycle: BillingCycle, paid: boolean, timing: 'now' |
   }
 }
 // A detached volume moves on its own (an attached one moves with its machine's network).
+const snapshotsOpen = ref(false)
 const moveOpen = ref(false)
 const moveError = ref('')
 async function move(projectId: string): Promise<void> {
@@ -149,6 +151,7 @@ async function confirmed(): Promise<void> {
         <DropdownMenuItem v-if="can.attach" @select="attachError = ''; attachOpen = true"><Link2 class="size-4" aria-hidden="true" />Attach…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.detach" @select="ask('detach')"><Unlink class="size-4" aria-hidden="true" />Detach…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.billing" @select="billingError = ''; billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
+        <DropdownMenuItem v-if="can.grow" @select="snapshotsOpen = true"><Camera class="size-4" aria-hidden="true" />Snapshots…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.move" @select="moveError = ''; moveOpen = true"><FolderInput class="size-4" aria-hidden="true" />Move to project…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.billing && volume.billing_switch" @select="keepBilling"><Undo2 class="size-4" aria-hidden="true" />Keep current billing</DropdownMenuItem>
         <template v-if="can.delete">
@@ -187,6 +190,7 @@ async function confirmed(): Promise<void> {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <SnapshotsDialog v-if="snapshotsOpen" v-model:open="snapshotsOpen" :org="org" :volume="volume" :can-manage="auth.can('resources.manage')" />
     <MoveToProjectDialog v-model:open="moveOpen" :org="org" :name="volume.name" :current-project-id="volume.project.id" what="Only the volume moves; attach it to a machine there." :busy="busy" :error="moveError" @move="move" />
     <ChangeBillingDialog
       v-model:open="billingOpen"

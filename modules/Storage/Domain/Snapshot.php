@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Storage\Domain;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+/**
+ * A point-in-time copy of a volume, billed per GB-hour while it exists. It outlives its volume (as in CloudStack), but
+ * can only be reverted onto it while the volume exists.
+ *
+ * @property string $id
+ * @property string $organization_id
+ * @property string $project_id
+ * @property string $volume_id
+ * @property-read Volume $volume
+ * @property string $name
+ * @property int $size_gb
+ * @property string $status creating | ready | reverting | deleting | deleted | failed
+ * @property string|null $pending_operation
+ * @property string|null $provider_snapshot_id
+ * @property string|null $provider_job_id
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
+ * @property string|null $failure_message
+ * @property string|null $created_by
+ * @property CarbonImmutable|null $ready_at
+ * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $removed_at
+ * @property CarbonImmutable|null $billing_ended_at
+ * @property CarbonImmutable $created_at
+ */
+class Snapshot extends Model
+{
+    use HasUuids;
+
+    protected $guarded = ['id'];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['size_gb' => 'integer', 'price_reference' => 'array', 'ready_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime',
+            'removed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+    }
+
+    /** @return BelongsTo<Volume, $this> */
+    public function volume(): BelongsTo
+    {
+        return $this->belongsTo(Volume::class);
+    }
+}

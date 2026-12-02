@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Modules\Storage\Console;
 
 use Illuminate\Console\Command;
+use Modules\Storage\Application\Snapshots;
 use Modules\Storage\Application\Volumes;
+use Modules\Storage\Domain\Snapshot;
 use Modules\Storage\Domain\Volume;
 use Throwable;
 
@@ -25,6 +27,16 @@ final class SyncVolumesCommand extends Command
         foreach ($open as $volume) {
             try {
                 $volumes->refresh($volume);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        $snapshots = Snapshot::query()->where(fn ($q) => $q->whereNotNull('pending_operation')
+            ->orWhere(fn ($q) => $q->whereNotNull('ready_at')->whereNull('billed_at'))
+            ->orWhere(fn ($q) => $q->where('status', 'deleted')->whereNotNull('billed_at')->whereNull('billing_ended_at')))->limit(500)->get();
+        foreach ($snapshots as $snapshot) {
+            try {
+                app(Snapshots::class)->refresh($snapshot);
             } catch (Throwable $exception) {
                 report($exception);
             }
