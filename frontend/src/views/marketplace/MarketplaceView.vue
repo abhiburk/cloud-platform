@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import { useQuery } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import SearchBox from '@/components/compute/SearchBox.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import { Skeleton } from '@/components/ui/skeleton'
+import { computeApi, unitShort, type CatalogAddon } from '@/lib/compute'
 import { appTags, useMarketplace } from '@/lib/marketplace'
+import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
 /** The marketplace (design A): search, category chips, a card per app. Each card opens the app; "Create machine" starts with it. */
@@ -23,15 +26,58 @@ const shown = computed(() => {
   const q = search.value.trim().toLowerCase()
   return (apps.value ?? []).filter((a) => (!category.value || a.category === category.value) && (!q || `${a.name} ${a.summary} ${a.category_name}`.toLowerCase().includes(q)))
 })
+// Tabs: apps (free, installed on first boot) and add-ons (paid services for a machine, docs/ADDONS.md).
+const route = useRoute()
+const router = useRouter()
+const tab = computed<'apps' | 'addons'>({ get: () => (route.query.tab === 'addons' ? 'addons' : 'apps'), set: (t) => router.replace({ query: t === 'apps' ? {} : { tab: t } }) })
+const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', auth.organization?.id]), queryFn: () => computeApi.catalog(auth.organization!.id), staleTime: 5 * 60 * 1000,
+  enabled: computed(() => !!auth.organization) })
+const addons = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return (catalog.value?.addons ?? []).filter((a) => !q || `${a.name} ${a.description ?? ''}`.toLowerCase().includes(q))
+})
+const per = { machine: 'a machine', vcpu: 'a vCPU', gb: 'a GB of boot disk' }
+/** "₹2.00/h, or ₹1,200.00/mo" for an add-on, per its unit. */
+function priceLine(a: CatalogAddon): string {
+  const parts = (['hourly', 'monthly', 'annual'] as const).map((c) => a.prices[c]).filter((p) => !!p)
+    .map((p) => `${formatMoney(p!.amount.amount, p!.amount.currency)}/${unitShort[p!.unit] ?? p!.unit}`)
+  return parts.length ? `${[...new Set(parts)].join(', or ')} for ${per[a.per]}` : ''
+}
 const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' : 'border-border bg-card text-foreground/80 hover:bg-muted')
 </script>
 
 <template>
   <div class="flex flex-col gap-5">
-    <PageHeader title="Marketplace" description="Ready-made machines: pick an app and it installs on the machine's first boot. You pay only for the machine.">
-      <template #actions><SearchBox v-model="search" label="Search apps" placeholder="Search apps" class="w-40 sm:w-64" /></template>
+    <PageHeader title="Marketplace" description="Ready-made machines and extra services for them.">
+      <template #actions><SearchBox v-model="search" label="Search the marketplace" placeholder="Search" class="w-40 sm:w-64" /></template>
     </PageHeader>
 
+    <div role="tablist" aria-label="Apps or add-ons" class="inline-flex self-start rounded-xl bg-muted p-1">
+      <button v-for="t in ([['apps', 'Apps'], ['addons', 'Add-ons']] as const)" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]"
+        class="rounded-[9px] px-4 py-2 text-sm font-semibold" :class="tab === t[0] ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'" @click="tab = t[0]">{{ t[1] }}</button>
+    </div>
+
+    <template v-if="tab === 'addons'">
+      <p class="text-sm text-muted-foreground">Paid services for a machine, billed with it. Choose them when you create a machine, or add them from a machine's page.</p>
+      <section v-if="!addons.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ search ? 'No add-on matches your search.' : 'No add-ons are offered yet.' }}</section>
+      <div v-else class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+        <article v-for="a in addons" :key="a.code" class="flex flex-col gap-3 rounded-[20px] border bg-card p-5">
+          <div class="flex items-center gap-3">
+            <AppTile :name="a.name" :logo="null" />
+            <span class="min-w-0"><span class="block text-base font-semibold">{{ a.name }}</span>
+              <span class="block text-[12.5px] text-muted-foreground">{{ a.os_family === 'windows' ? 'Windows machines' : a.os_family === 'linux' ? 'Linux machines' : 'Any machine' }}</span></span>
+          </div>
+          <p class="text-sm leading-relaxed text-foreground/80">{{ a.description }}</p>
+          <p v-if="a.details" class="flex-1 text-[13px] leading-relaxed whitespace-pre-line text-muted-foreground">{{ a.details }}</p>
+          <div v-else class="flex-1" />
+          <p class="font-mono text-sm">{{ priceLine(a) }}</p>
+          <p v-if="a.delivery === 'staff'" class="text-[12.5px] text-muted-foreground">Our team sets it up; billed from when it's ready.</p>
+          <RouterLink :to="{ name: 'virtual-machines.create', query: { addon: a.code } }" class="rounded-[10px] border border-primary py-2.5 text-center text-sm font-semibold text-primary hover:bg-secondary">Create a machine with it</RouterLink>
+        </article>
+      </div>
+    </template>
+
+    <template v-else>
     <div v-if="categories.length > 1" class="flex flex-wrap gap-2" role="group" aria-label="Category">
       <button type="button" class="rounded-full border px-3.5 py-2 text-[13.5px] font-semibold" :class="chip(category === '')" :aria-pressed="category === ''" @click="category = ''">
         All <span class="opacity-70">{{ apps?.length ?? 0 }}</span></button>
@@ -53,5 +99,6 @@ const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' :
         <RouterLink :to="{ name: 'virtual-machines.create', query: { app: a.slug } }" class="rounded-[10px] border border-primary py-2.5 text-center text-sm font-semibold text-primary hover:bg-secondary">Create machine</RouterLink>
       </article>
     </div>
+    </template>
   </div>
 </template>

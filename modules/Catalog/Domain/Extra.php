@@ -24,12 +24,18 @@ use Modules\Billing\Application\PriceReference;
  * @property string|null $cloudbill_meter
  * @property string|null $cloudbill_billing_cycle
  * @property string|null $price_unit
+ * @property 'automatic'|'staff' $delivery an add-on: works at once, or staff set it up first (docs/ADDONS.md)
+ * @property 'linux'|'windows'|null $os_family an add-on only for machines of this OS family
+ * @property string|null $details
+ * @property int $sort
  */
 class Extra extends Model
 {
     use HasUuids;
 
     public const string PUBLIC_IPV4 = 'public_ipv4';
+
+    public const string ADDON = 'addon';
 
     protected $table = 'catalog_extras';
 
@@ -38,7 +44,7 @@ class Extra extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['is_enabled' => 'boolean'];
+        return ['is_enabled' => 'boolean', 'sort' => 'integer'];
     }
 
     public static function offered(string $code): ?self

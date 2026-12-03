@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Modules\Compute\Console;
 
 use Illuminate\Console\Command;
+use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineAddon;
 use Throwable;
 
 /**
@@ -19,7 +21,7 @@ final class SyncMachinesCommand extends Command
 
     protected $description = 'Settle machine jobs and finish open CloudBill registrations and terminations';
 
-    public function handle(Machines $machines): int
+    public function handle(Machines $machines, MachineAddons $addons): int
     {
         $open = Machine::query()->where(fn ($q) => $q->whereNotNull('pending_operation')->orWhereNotNull('pending_billing_change')
             ->orWhere(fn ($q) => $q->whereNotNull('running_since')->whereNull('billed_at'))
@@ -31,7 +33,12 @@ final class SyncMachinesCommand extends Command
                 report($exception);
             }
         }
-        $this->info("Checked {$open->count()} machines.");
+        // Add-ons with a CloudBill call still open (docs/ADDONS.md).
+        $openAddons = MachineAddons::open(MachineAddon::query())->with(['machine', 'extra'])->limit(500)->get();
+        foreach ($openAddons as $addon) {
+            $addons->sync($addon);
+        }
+        $this->info("Checked {$open->count()} machines and {$openAddons->count()} add-ons.");
 
         return self::SUCCESS;
     }

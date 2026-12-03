@@ -119,6 +119,11 @@ final readonly class CustomerCatalog
                 'paid_monthly' => $paidMonthly($storage->term_offering, $option($storage)),
                 'min_boot_gb' => config()->integer('platform.compute.min_boot_disk_gb'), 'min_gb' => 10, 'max_gb' => 2000,
                 'max_volumes_with_machine' => config()->integer('platform.compute.max_volumes_with_machine')],
+            // Machine add-ons (docs/ADDONS.md): price per unit (machine, vCPU or GB of boot disk) for each machine cycle.
+            'addons' => array_values($extras->where('kind', Extra::ADDON)->sortBy([['sort', 'asc'], ['name', 'asc']])->map(static fn (Extra $e): array => [
+                'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'details' => $e->details, 'per' => $e->quantity_basis,
+                'delivery' => $e->delivery, 'os_family' => $e->os_family, 'prices' => $option($e),
+            ])->filter(static fn (array $e): bool => array_filter($e['prices']) !== [])->all()),
             'extras' => array_values($extras->where('kind', 'public_ipv4')->map(static fn (Extra $e): array => [
                 'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'per' => $e->quantity_basis, 'prices' => $option($e),
             ])->filter(static fn (array $e): bool => array_filter($e['prices']) !== [])->all()),

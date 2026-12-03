@@ -17,9 +17,11 @@ use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\MachineMetrics;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Http\MachineJson;
 use Modules\Compute\Http\Requests\MachineMetricsRequest;
 use Modules\Compute\Http\Requests\MachineRequest;
@@ -99,6 +101,25 @@ final readonly class MachineController
         return new JsonResponse(['data' => MachineJson::of($found, events: true)]);
     }
 
+    /** Adds an add-on (docs/ADDONS.md): billed from when it works; staff may set it up first. */
+    public function addAddon(Request $request, Organization $organization, string $virtualMachine, MachineAddons $addons): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['code' => ['required', 'string', 'max:60']]);
+        $addon = $addons->add($this->find($organization, $virtualMachine), $request->string('code')->toString(), $this->user($request));
+
+        return new JsonResponse(['data' => MachineAddons::json($addon->load('extra'))], 201);
+    }
+
+    /** Removes an add-on: its billing ends now. */
+    public function removeAddon(Request $request, Organization $organization, string $virtualMachine, string $addon, MachineAddons $addons): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $found = MachineAddon::query()->with('extra')->where('machine_id', $this->find($organization, $virtualMachine)->id)->findOrFail($addon);
+
+        return new JsonResponse(['data' => MachineAddons::json($addons->remove($found))]);
+    }
+
     /** A new Administrator password for a stopped Windows machine: in this answer only, never stored or shown again. */
     public function resetPassword(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
@@ -130,7 +151,8 @@ final readonly class MachineController
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['size_id' => ['required', 'uuid'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'],
             'network_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
-            'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000'], 'coupon' => ['nullable', 'string', 'max:50']]);
+            'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000'], 'coupon' => ['nullable', 'string', 'max:50'],
+            'addons' => ['sometimes', 'array', 'max:10'], 'addons.*' => ['string', 'max:60']]);
         $size = Size::query()->offered()->find($request->string('size_id')->toString()) ?? throw new NotFoundHttpException;
         $image = $request->filled('image_id') ? Image::query()->with('licence')->find($request->string('image_id')->toString()) : null;
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
@@ -138,7 +160,7 @@ final readonly class MachineController
         $region = $request->filled('region_id') ? Region::query()->find($request->string('region_id')->toString()) : null;
         $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle, $network, $region,
             $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))), $this->project($request, $organization),
-            $request->boolean('paid_monthly'), $request->filled('coupon') ? trim($request->string('coupon')->toString()) : null);
+            $request->boolean('paid_monthly'), $request->filled('coupon') ? trim($request->string('coupon')->toString()) : null, array_values(array_map('strval', (array) $request->input('addons', []))));
 
         return new JsonResponse(['data' => ['object' => 'machine_estimate', 'coupon' => $estimate['coupon'] ?? null, 'total_after_coupon' => $estimate['total_after_coupon'] ?? null, 'billing_cycle' => $cycle->value, 'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(),
             'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true,

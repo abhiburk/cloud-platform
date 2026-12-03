@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Modules\Compute\Http;
 
 use App\Models\User;
+use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineEvent;
 use Modules\Marketplace\Application\Apps;
 use Modules\Marketplace\Domain\App;
@@ -54,6 +56,8 @@ final class MachineJson
             'price' => $price,
             // The marketplace app it was made from: in full on its own page (notes filled in), just the id in lists.
             'app' => $m->marketplace_app_id === null ? null : ($events ? self::app($m) : ['id' => $m->marketplace_app_id]),
+            // Its add-ons (docs/ADDONS.md), on its own page only; removed ones drop off.
+            'addons' => $events ? array_values($m->addons()->with('extra')->whereIn('status', ['pending', 'active'])->oldest()->get()->map(static fn (MachineAddon $a): array => MachineAddons::json($a))->all()) : null,
             'created_at' => $m->created_at->toIso8601ZuluString(), 'running_since' => $m->running_since?->toIso8601ZuluString(),
             'destroyed_at' => $m->destroyed_at?->toIso8601ZuluString(),
             'events' => $events ? array_values($m->events()->latest()->limit(30)->get()->map(static fn (MachineEvent $e): array => [

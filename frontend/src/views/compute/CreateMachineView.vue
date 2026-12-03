@@ -21,8 +21,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import AppTile from '@/components/marketplace/AppTile.vue'
+import { Checkbox } from '@/components/ui/checkbox'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { ALL_LIVE, computeApi, networkApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type Price, type SshKey } from '@/lib/compute'
+import { ALL_LIVE, computeApi, networkApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type CatalogAddon, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAccountStatus } from '@/lib/billing'
 import { quotaAmount, useQuotas } from '@/lib/quotas'
@@ -66,6 +67,8 @@ const defaultOffering = computed(() => catalog.value?.network_offerings.find((o)
 const imagesHere = computed(() => (catalog.value?.images ?? []).filter((i) => i.regions.some((r) => r.region_id === form.value.region)))
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
 const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image))
+// Add-on codes chosen (docs/ADDONS.md); an app's suggested one is added with it.
+const addons = ref<string[]>(route.query.addon ? [String(route.query.addon)] : [])
 // Marketplace apps (docs/MARKETPLACE.md): an app picks its image; sizes too small for it and "no public IP" are ruled out.
 const { data: apps } = useMarketplace(computed(() => auth.organization?.id))
 const imageTab = ref<'os' | 'apps'>(route.query.app ? 'apps' : 'os')
@@ -73,9 +76,13 @@ const appsHere = computed(() => (apps.value ?? []).filter((a) => a.images.some((
 const app = computed(() => appsHere.value.find((a) => a.slug === form.value.app) ?? null)
 const fitsApp = (s: { cpu: number; memory_mb: number }) => !app.value || ((app.value.requirements.vcpus ?? 0) <= s.cpu && (app.value.requirements.memory_mb ?? 0) <= s.memory_mb)
 function pickApp(slug: string): void {
+  const before = app.value
   form.value.app = slug
   const chosen = appsHere.value.find((a) => a.slug === slug)
   if (!chosen) return
+  // The app's suggested add-on comes with it (and goes when another app is picked); the customer can untick it.
+  if (before?.addon) addons.value = addons.value.filter((c) => c !== before.addon)
+  if (chosen.addon && !addons.value.includes(chosen.addon)) addons.value = [...addons.value, chosen.addon]
   form.value.image = chosen.images.find((n) => imagesHere.value.some((i) => i.name === n)) ?? form.value.image
   if (chosen.requirements.public_ip) form.value.ipv4 = true
   const current = catalog.value?.sizes.find((s) => s.id === form.value.size)
@@ -124,13 +131,24 @@ const volumes = ref<number[]>([])
 const diskPrice = computed(() => (disk.value ? optionPrice(disk.value.prices) : null))
 const diskOrder = computed(() => ({ boot_disk_gb: separateDisk.value ? bootGb.value : null, volumes: volumes.value }))
 
+// Add-ons (docs/ADDONS.md): those for this image's OS with a price for this billing (a year paid monthly takes the monthly one).
+const addonCycle = computed<BillingCycle>(() => (form.value.paidMonthly ? 'monthly' : form.value.cycle))
+const addonsHere = computed(() => (catalog.value?.addons ?? []).filter((a) => (!a.os_family || a.os_family === image.value?.os_family) && a.prices[addonCycle.value]))
+const addonPrice = (a: CatalogAddon) => a.prices[addonCycle.value] ?? null
+const addonPer = (a: CatalogAddon) => ({ vcpu: ' per vCPU', gb: ' per GB of boot disk', machine: '' })[a.per]
+const chosenAddons = computed(() => addonsHere.value.filter((a) => addons.value.includes(a.code)))
+watch(addonsHere, (list) => { addons.value = addons.value.filter((c) => list.some((a) => a.code === c)) })
+function toggleAddon(code: string, on: boolean): void {
+  addons.value = on ? [...new Set([...addons.value, code])] : addons.value.filter((c) => c !== code)
+}
+
 // A coupon code: checked with the estimate (CloudBill), redeemed with the order.
 const coupon = ref('')
 const couponError = ref('')
 const { data: estimate, isFetching: estimating, error: estimateError } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, diskOrder.value, coupon.value]),
+  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, diskOrder.value, coupon.value, addons.value]),
   queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
-    network_id: form.value.network || null, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value, coupon: coupon.value || undefined }),
+    network_id: form.value.network || null, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code) }),
   enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
   // A refused coupon (or any validation answer) won't change on retry: show it at once.
@@ -156,7 +174,7 @@ async function create(): Promise<void> {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
       app_id: app.value?.id ?? null, ssh_key_id: passwordLogin.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
-      network_id: form.value.network || null, project_id: projectId.value || null, ...diskOrder.value, coupon: coupon.value || undefined,
+      network_id: form.value.network || null, project_id: projectId.value || null, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code),
     })
     if (machine.coupon && !machine.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: machine.coupon.message })
     queries.invalidateQueries({ queryKey: ['machines', org.value] })
@@ -180,9 +198,10 @@ const appNotice = computed(() => {
   const a = app.value
   if (!a) return ''
   const r = a.requirements
+  const suggested = a.addon ? addonsHere.value.find((x) => x.code === a.addon && addons.value.includes(x.code)) : undefined
   const needs = [r.vcpus ? `${r.vcpus} vCPU${r.vcpus === 1 ? '' : 's'}` : null, r.memory_mb ? `${Math.round((r.memory_mb / 1024) * 10) / 10} GB of memory` : null,
     r.disk_gb ? `a ${r.disk_gb} GB boot disk` : null, r.public_ip ? 'a public IPv4 address' : null].filter(Boolean)
-  return `${a.name} installs on first boot${a.install_minutes ? ` (about ${a.install_minutes} minutes)` : ''}.${needs.length ? ` It needs at least ${needs.join(', ')}: sizes too small are greyed out.` : ''} Any licence it needs is your own.`
+  return `${a.name} installs on first boot${a.install_minutes ? ` (about ${a.install_minutes} minutes)` : ''}.${needs.length ? ` It needs at least ${needs.join(', ')}: sizes too small are greyed out.` : ''}${suggested ? ` ${suggested.name} is added below; untick it to bring your own.` : ' Any licence it needs is your own.'}`
 })
 </script>
 
@@ -342,6 +361,22 @@ const appNotice = computed(() => {
           </FormField>
         </section>
 
+        <section v-if="addonsHere.length" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Add-ons" hint="Extra services for this machine, billed with it. You can add or remove them later." />
+          <p v-if="errors.addons" class="text-sm text-destructive" role="alert">{{ errors.addons }}</p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label v-for="a in addonsHere" :key="a.code" class="flex cursor-pointer items-start gap-3 rounded-2xl border p-4" :class="choice(addons.includes(a.code))">
+              <Checkbox :model-value="addons.includes(a.code)" :aria-label="a.name" class="mt-0.5" @update:model-value="(v) => toggleAddon(a.code, v === true)" />
+              <span class="min-w-0 flex-1">
+                <span class="flex flex-wrap items-baseline justify-between gap-x-3"><span class="font-semibold">{{ a.name }}</span>
+                  <span v-if="addonPrice(a)" class="font-mono text-sm">{{ per(addonPrice(a)!) }}<span class="font-sans text-[12.5px] text-muted-foreground">{{ addonPer(a) }}</span></span></span>
+                <span v-if="a.description" class="mt-0.5 block text-[13px] text-muted-foreground">{{ a.description }}</span>
+                <span v-if="a.delivery === 'staff'" class="mt-1 block text-[12.5px] text-muted-foreground">Our team sets it up after the machine is ready; billed from then.</span>
+              </span>
+            </label>
+          </div>
+        </section>
+
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
           <SectionHeader title="Name" hint="Also the machine's hostname." />
           <FormField id="machine-name" label="Name" :error="errors.name" hint="Lowercase letters, numbers and hyphens, like web-prod-01.">
@@ -374,6 +409,7 @@ const appNotice = computed(() => {
           <div v-if="volumes.length" class="flex gap-3"><dt class="text-muted-foreground">Volumes</dt><dd class="ml-auto text-right font-mono">{{ volumes.map((v) => `${v} GB`).join(' + ') }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Network</dt><dd class="ml-auto text-right font-mono">{{ network?.name ?? `default-${region?.code ?? ''} (new)` }}
             <span v-if="(!network || network.status === 'allocated') && (network ? network.price : defaultOffering?.prices[form.cycle])" class="block font-sans text-[12px] text-muted-foreground">starts billing with this machine</span></dd></div>
+          <div v-for="a in chosenAddons" :key="a.code" class="flex gap-3"><dt class="text-muted-foreground">{{ a.name }}</dt><dd class="ml-auto text-right font-mono">{{ addonPrice(a) ? per(addonPrice(a)!) : '—' }}<span v-if="a.per !== 'machine'" class="block font-sans text-[12px] text-muted-foreground">{{ addonPer(a).trim() }}</span></dd></div>
           <div v-if="ipv4 && form.ipv4" class="flex gap-3"><dt class="text-muted-foreground">Public IPv4</dt><dd class="ml-auto font-mono">{{ optionPrice(ipv4.prices) ? per(optionPrice(ipv4.prices)!) : '—' }}</dd></div>
         </dl>
         <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="estimating" />

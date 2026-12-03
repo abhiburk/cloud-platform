@@ -27,6 +27,11 @@ export interface ListQuery { page?: number; per_page?: number; status?: string; 
 export const ALL_LIVE: ListQuery = { per_page: 100, status: 'live' }
 export type CyclePrices = { hourly: Price | null; monthly: Price | null; annual: Price | null }
 
+/** A machine add-on on offer: works at once (`automatic`), or staff set it up first and bill it from then. */
+export interface CatalogAddon { code: string; name: string; description: string | null; details: string | null; per: 'machine' | 'vcpu' | 'gb'; delivery: 'automatic' | 'staff'; os_family: 'linux' | 'windows' | null; prices: CyclePrices }
+/** An add-on on a machine: `pending` while staff set it up (not billed yet). */
+export interface MachineAddon { id: string; code: string; name: string; status: 'pending' | 'active'; per: 'machine' | 'vcpu' | 'gb'; note: string | null; delivered_at: string | null; created_at: string }
+
 export interface Catalog {
   currency: string | null
   prices_available: boolean
@@ -37,6 +42,8 @@ export interface Catalog {
   /** `paid_monthly`: CloudBill's rules for paying its yearly price monthly (null: not offered). */
   sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; prices: CyclePrices; price: Price; paid_monthly: PaidMonthlyRules | null }[]
   extras: { code: string; name: string; description: string | null; per: 'machine' | 'vcpu'; prices: CyclePrices }[]
+  /** Machine add-ons (docs/ADDONS.md): price per machine, vCPU or GB of boot disk, for each machine cycle. */
+  addons: CatalogAddon[]
   network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null }[]
   /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
   disk: { name: string; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null
@@ -93,6 +100,8 @@ export interface Machine {
   name: string
   /** The marketplace app it was made from: in full on its own page, only the id in lists. */
   app: MachineApp | { id: string } | null
+  /** Its add-ons, on its own page only. */
+  addons: MachineAddon[] | null
   /** The boot disk's size: chosen with the machine and billed as a volume (separate), or included in an older size. */
   boot_disk_gb: number
   boot_disk_separate: boolean
@@ -154,6 +163,8 @@ export const computeApi = {
   metrics: async (org: string, id: string, range: MetricsRange) => (await api.get<{ data: MachineMetrics }>(`${base(org)}/virtual-machines/${id}/metrics`, { params: { range } })).data.data,
   machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null; coupon: CouponOutcome } }>(`${base(org)}/virtual-machines`, body)).data.data,
+  addAddon: async (org: string, id: string, code: string) => (await api.post<{ data: MachineAddon }>(`${base(org)}/virtual-machines/${id}/addons`, { code })).data.data,
+  removeAddon: async (org: string, id: string, addon: string) => (await api.delete<{ data: MachineAddon }>(`${base(org)}/virtual-machines/${id}/addons/${addon}`)).data.data,
   resize: async (org: string, id: string, sizeId: string, timing: 'now' | 'term_end' = 'now') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId, timing })).data.data,
   resizePreview: async (org: string, id: string, sizeId: string) => (await api.get<{ data: ResizePreview }>(`${base(org)}/virtual-machines/${id}/resize-preview`, { params: { size_id: sizeId } })).data.data,
   cancelScheduledResize: async (org: string, id: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/scheduled-resize`)).data.data,
@@ -162,7 +173,7 @@ export const computeApi = {
   resetPassword: async (org: string, id: string) => (await api.post<{ data: { password: string } }>(`${base(org)}/virtual-machines/${id}/reset-password`)).data.data.password,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
-  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; paid_monthly?: boolean; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string; coupon?: string }) =>
+  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; paid_monthly?: boolean; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string; coupon?: string; addons?: string[] }) =>
     (await api.post<{ data: Estimate }>(`${base(org)}/virtual-machines/estimate`, body)).data.data,
   sshKeys: async (org: string, projectId?: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`, { params: { project_id: projectId || undefined } })).data.data,
   addSshKey: async (org: string, name: string, publicKey: string, projectId: string | null = null) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey, project_id: projectId })).data.data,

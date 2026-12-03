@@ -117,7 +117,7 @@ final class Apps
     {
         $offered = Image::query()->where('is_enabled', true)->whereNull('missing_at')->whereHas('region', fn ($q) => $q->where('is_enabled', true))->get();
         $apps = [];
-        foreach (App::query()->where('is_enabled', true)->orderBy('sort')->orderBy('name')->get() as $app) {
+        foreach (App::query()->with('addon')->where('is_enabled', true)->orderBy('sort')->orderBy('name')->get() as $app) {
             $images = array_values(array_filter($app->imageNames(), fn (string $name): bool => $offered->contains(fn (Image $i): bool => $i->name === $name && $i->userDataSupported())));
             if ($images === [] || $app->latestVersion() === null) {
                 continue;   // nothing it can be made on, or no script yet
@@ -138,6 +138,8 @@ final class Apps
             'category_name' => App::CATEGORIES[$app->category] ?? $app->category, 'logo_url' => $app->logoUrl(), 'images' => $images,
             'requirements' => ['vcpus' => $app->min_vcpus, 'memory_mb' => $app->min_memory_mb, 'disk_gb' => $app->min_disk_gb, 'public_ip' => $app->needs_public_ip],
             'ports' => $app->ports, 'install_minutes' => $app->install_minutes,
+            // A paid add-on suggested with it, when offered (its code; prices are in the catalog's add-ons).
+            'addon' => $app->addon?->is_enabled === true ? $app->addon->code : null,
             ...($full ? ['description' => $app->description, 'after_install' => $app->after_install] : [])];
     }
 

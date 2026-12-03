@@ -63,10 +63,10 @@ final readonly class Machines
     /** Scheduled billing changes happen this long before the term renews, so the next term is never charged. */
     public const int SWITCH_LEAD_MINUTES = 15;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps) {}
+    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps, private MachineAddons $addons) {}
 
     /**
-     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null}  $input
+     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null, addons?: list<string>}  $input
      * @return array{0: Machine, 1: string|null} the machine, and the Windows Administrator password (shown once, never stored)
      */
     public function create(Organization $organization, User $user, array $input): array
@@ -106,11 +106,13 @@ final readonly class Machines
         // A network this machine will implement (new, or never used) starts billing with it: part of the order.
         $networkPrice = $network === null ? $this->networks->defaultPrice($organization, $region, $cycle, $input['project_id'])
             : ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null);
-        $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices]));
+        // Add-ons (docs/ADDONS.md): priced with the machine, billed from when they work.
+        $addons = $this->addons->price($profile, $input['addons'] ?? [], $image->os_family, $size, $bootGb, $cycle, $paidMonthly);
+        $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices, ...array_column($addons, 1)]));
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle === BillingCycle::Hourly ? null : $cycle->unit());
         $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle, $input['project_id'], $paidMonthly);
 
-        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes, $app, $appVersion): Machine {
+        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes, $app, $appVersion, $addons): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();
             // Limits (docs/QUOTAS.md): the project's, the organization's in total and in the region.
@@ -133,6 +135,7 @@ final readonly class Machines
                 'marketplace_app_id' => $app?->id, 'marketplace_app_version' => $appVersion?->version,
             ]);
             $this->log($machine, 'create', 'requested', null, $user);
+            $this->addons->attach($machine, $addons, $user);
 
             return $machine;
         });
@@ -161,10 +164,11 @@ final readonly class Machines
      * for a prepaid fixed term, whether the wallet covers it.
      *
      * @param  list<int>  $volumes  extra volumes' sizes
+     * @param  list<string>  $addons  add-on codes
      * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null, instalments?: array{first: array{amount: string, currency: string}, total: array{amount: string, currency: string}, count: int, now: array{amount: string, currency: string}}|null, coupon?: array<string, mixed>, total_after_coupon?: array{amount: string, currency: string}}
      */
     public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, ?Network $network = null, ?Region $region = null,
-        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null, bool $paidMonthly = false, ?string $coupon = null): array
+        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null, bool $paidMonthly = false, ?string $coupon = null, array $addons = []): array
     {
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         if ($profile === null || ! $profile->isSetUp()) {
@@ -179,6 +183,9 @@ final readonly class Machines
             : ($region === null || $projectId === null ? null : $this->networks->defaultPrice($organization, $region, $cycle, $projectId));
         if ($networkPrice !== null) {
             $references[] = $networkPrice;
+        }
+        if ($addons !== [] && $image !== null) {
+            $references = [...$references, ...array_column($this->addons->price($profile, $addons, $image->os_family, $size, $size->disk_gb > 0 ? null : $bootDiskGb, $cycle, Commitments::paidMonthly($cycle, $paidMonthly)), 1)];
         }
         $total = $this->ordering->total($profile, $references);
         if (Commitments::paidMonthly($cycle, $paidMonthly)) {
@@ -415,6 +422,7 @@ final readonly class Machines
             }
         }
         $this->syncBilling($machine);
+        $this->addons->syncMachine($machine);
         if ($machine->pending_billing_change !== null && $machine->status !== MachineStatus::Destroyed) {
             $this->finishBillingChange($machine);
         }
@@ -633,6 +641,12 @@ final readonly class Machines
         $machine->forceFill(['billing_cycle' => $change['billing_cycle'], 'paid_monthly' => $paid, 'billing_version' => $change['version'], 'pending_billing_change' => null,
             'price_reference' => $change['price_reference'], 'ip_price_reference' => $change['ip_price_reference'], 'licence_price_reference' => $change['licence_price_reference']])->save();
         $this->log($machine, 'billing', 'succeeded', $label);
+        // Its add-ons follow (another cycle, a resize's vCPUs).
+        try {
+            $this->addons->follow($machine);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
         // Its boot disk is billed like the machine (a failure is reported; the disk keeps its billing until changed).
         $boot = Volume::query()->where('machine_id', $machine->id)->where('kind', 'boot')->whereNotIn('status', ['deleted', 'failed'])->first();
         if ($boot !== null) {

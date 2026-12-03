@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\User;
 use App\Support\OrganizationTeardown;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -18,8 +19,10 @@ use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\UserData;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
@@ -184,7 +187,7 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings',
-        'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
+        'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
     expect($registered['compute.instance']['offering_reference'])->toBe('compute.vm.starter')
@@ -203,13 +206,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(16);
+    expect(billingCalls())->toHaveCount(18);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 16))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 18))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -1243,4 +1246,108 @@ it('refuses an app on a machine that does not meet it, and sends the SSH key and
     $id = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'blog-02', 'app_id' => $app->id]))->assertCreated()->json('data.id');
     $data = DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($id)->provider_vm_id)->value('user_data');
     expect($data)->toStartWith('Content-Type: multipart/mixed')->toContain('text/cloud-config')->toContain(ED25519)->toContain('echo blog-02 > /etc/motd');
+});
+
+/** A machine add-on priced in CloudBill (docs/ADDONS.md): hourly, with a monthly term. */
+function addon(string $code, string $delivery = 'automatic', string $per = 'machine', ?string $os = null): Extra
+{
+    test()->rates += ["addon.{$code}.hourly|" => '2.00', "addon.{$code}.term|monthly" => '1200.00'];
+
+    return Extra::query()->create(['code' => $code, 'kind' => 'addon', 'name' => ucfirst(str_replace('_', ' ', $code)), 'quantity_basis' => $per, 'delivery' => $delivery, 'os_family' => $os,
+        'cloudbill_offering' => "addon.{$code}.hourly", 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'addon.hours', 'price_unit' => 'hour',
+        'term_offering' => "addon.{$code}.term", 'is_enabled' => true]);
+}
+
+/** @return list<Request> the CloudBill calls about add-ons */
+function addonCalls(): array
+{
+    return array_values(array_filter(test()->sent, fn (Request $r) => preg_match('#/resource(s|-events)$#', (string) parse_url($r->url(), PHP_URL_PATH)) === 1
+        && ($r['external_resource_type'] ?? null) === 'service.addon'));
+}
+
+it('sells add-ons with a machine, lists them in the catalog, and bills each from when the machine runs until it is gone', function (): void {
+    addon('monitoring');
+    addon('managed_backup', per: 'gb');
+    addon('windows_hardening', os: 'windows');
+    $catalog = $this->getJson("{$this->base}/catalog")->assertOk()->json('data.addons');
+    expect(collect($catalog)->pluck('code')->all())->toBe(['managed_backup', 'monitoring', 'windows_hardening'])
+        ->and($catalog[1]['prices']['hourly']['amount']['amount'])->toBe('2.00')->and($catalog[1]['prices']['monthly']['amount']['amount'])->toBe('1200.00');
+
+    // Checked on order: what is offered, and for this OS.
+    $this->postJson("{$this->base}/virtual-machines", order(['addons' => ['nope']]))->assertUnprocessable()->assertJsonValidationErrors('addons');
+    $this->postJson("{$this->base}/virtual-machines", order(['addons' => ['windows_hardening']]))->assertUnprocessable()
+        ->assertJsonPath('errors.addons.0', 'Windows hardening is only for Windows machines.');
+
+    // The estimate counts them: 1.50 + 0.41 + 0.80 (network) + 2.00 + 2.00 × 40 GB, an hour, × 730.
+    $estimate = $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => order()['size_id'], 'image_id' => order()['image_id'], 'public_ipv4' => true,
+        'addons' => ['monitoring']])->assertOk()->json('data.total.amount');
+    $without = $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => order()['size_id'], 'image_id' => order()['image_id'], 'public_ipv4' => true])->json('data.total.amount');
+    expect(bcsub($estimate, $without, 2))->toBe('1460.00');
+
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['addons' => ['monitoring', 'managed_backup']]))->assertCreated()->json('data.id');
+    $shown = $this->getJson("{$this->base}/virtual-machines/{$id}")->assertOk()->json('data.addons');
+    expect(collect($shown)->pluck('status', 'code')->all())->toBe(['monitoring' => 'active', 'managed_backup' => 'active'])
+        ->and(addonCalls())->toBe([]);   // nothing billed while it is built
+
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
+    $registered = collect(addonCalls())->keyBy(fn (Request $r) => $r['metadata']['addon']);
+    expect($registered)->toHaveCount(2)
+        ->and($registered['monitoring']['offering_reference'])->toBe('addon.monitoring.hourly')->and($registered['monitoring']['quantity'])->toBe('1')
+        ->and($registered['managed_backup']['quantity'])->toBe('40')   // per GB of the starter's 40 GB disk
+        ->and($registered['monitoring']['display_name'])->toBe('web-prod-01 Monitoring');
+
+    // Removed: its billing ends now; the other stays until the machine is destroyed.
+    $monitoring = MachineAddon::query()->where('machine_id', $id)->whereHas('extra', fn ($q) => $q->where('code', 'monitoring'))->sole();
+    $this->deleteJson("{$this->base}/virtual-machines/{$id}/addons/{$monitoring->id}")->assertOk()->assertJsonPath('data.status', 'removed');
+    expect(collect(addonCalls())->last()['type'])->toBe('terminated')->and(collect(addonCalls())->last()['external_resource_id'])->toBe($monitoring->id);
+    $this->postJson("{$this->base}/virtual-machines/{$id}/addons", ['code' => 'managed_backup'])->assertUnprocessable()
+        ->assertJsonPath('errors.code.0', 'web-prod-01 already has Managed backup.');
+
+    $this->deleteJson("{$this->base}/virtual-machines/{$id}", ['confirm_name' => 'web-prod-01'])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'destroyed');
+    $terminated = collect(addonCalls())->filter(fn (Request $r) => ($r['type'] ?? null) === 'terminated');
+    expect($terminated)->toHaveCount(2)->and(MachineAddon::query()->where('machine_id', $id)->pluck('status')->sort()->values()->all())->toBe(['removed', 'removed']);
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    expect(collect(addonCalls())->filter(fn (Request $r) => ($r['type'] ?? null) === 'terminated'))->toHaveCount(2);   // exactly once each
+});
+
+it('waits for staff to set up an add-on, billing it only from then, and tells the customer', function (): void {
+    addon('managed_os', 'staff');
+    $id = runningMachine();
+    $addon = $this->postJson("{$this->base}/virtual-machines/{$id}/addons", ['code' => 'managed_os'])->assertCreated()->assertJsonPath('data.status', 'pending')->json('data');
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    expect(addonCalls())->toBe([]);
+
+    $this->travel(2)->hours();
+    app(MachineAddons::class)->deliver(MachineAddon::query()->findOrFail($addon['id']), 'Asha (support)', 'Patching runs on Sundays at 02:00.');
+    $registered = addonCalls();
+    expect($registered)->toHaveCount(1)->and(CarbonImmutable::parse($registered[0]['started_at'])->diffInMinutes(now()))->toBeLessThan(1)
+        ->and($this->owner->notifications()->get()->pluck('data.title')->all())->toContain('Managed os is set up on web-prod-01');
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.addons.0.status', 'active')->assertJsonPath('data.addons.0.note', 'Patching runs on Sundays at 02:00.');
+
+    // One staff can't set up: cancelled, never billed, and the customer hears why.
+    addon('migration_help', 'staff');
+    $second = $this->postJson("{$this->base}/virtual-machines/{$id}/addons", ['code' => 'migration_help'])->assertCreated()->json('data.id');
+    app(MachineAddons::class)->decline(MachineAddon::query()->findOrFail($second), 'Asha (support)', 'Not available for this OS yet.');
+    expect(addonCalls())->toHaveCount(1)->and(MachineAddon::query()->find($second)->status)->toBe('cancelled');
+
+    // Billing-only members can't add or remove add-ons.
+    $viewer = User::factory()->create();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $viewer->id, 'role' => 'billing']);
+    $this->actingAs($viewer)->postJson("{$this->base}/virtual-machines/{$id}/addons", ['code' => 'managed_os'])->assertForbidden();
+});
+
+it('moves add-ons along when the machine changes billing cycle or size', function (): void {
+    addon('cpanel_licence', per: 'vcpu');
+    $id = runningMachine();
+    $this->postJson("{$this->base}/virtual-machines/{$id}/addons", ['code' => 'cpanel_licence'])->assertCreated();
+    expect(addonCalls()[0]['quantity'])->toBe('1');   // the starter's one vCPU
+
+    $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'monthly'])->assertOk();
+    $change = collect(addonCalls())->last();
+    expect($change['type'])->toBe('updated')->and($change['changes']['offering_reference'])->toBe('addon.cpanel_licence.term')->and($change['billing_cycle'])->toBe('monthly')
+        ->and($change['event_id'])->toStartWith('billing:addon:');
+    expect(MachineAddon::query()->where('machine_id', $id)->sole()->price_reference['offering'])->toBe('addon.cpanel_licence.term');
 });

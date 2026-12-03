@@ -17,6 +17,8 @@ export interface MarketplaceApp {
   requirements: { vcpus: number | null; memory_mb: number | null; disk_gb: number | null; public_ip: boolean }
   ports: { port: number; protocol: string; purpose: string }[]
   install_minutes: number | null
+  /** A paid add-on suggested with it (its code; the price is in the catalog's add-ons). */
+  addon: string | null
   description?: string | null
   /** Notes for once it is installed; {{public_ip}} etc. are filled in on the machine's page. */
   after_install?: string | null

@@ -22,6 +22,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\DB;
+use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Marketplace\Application\Apps;
 use Modules\Marketplace\Domain\App;
@@ -65,6 +66,9 @@ class AppResource extends Resource
                 TextInput::make('min_memory_mb')->label('Minimum memory (MB)')->integer()->minValue(256)->maxValue(4194304),
                 TextInput::make('min_disk_gb')->label('Minimum boot disk (GB)')->integer()->minValue(1)->maxValue(16384),
                 Toggle::make('needs_public_ip')->label('Needs a public IPv4 address'),
+                Select::make('addon_extra_id')->label('Suggested add-on')->nullable()->searchable()
+                    ->options(fn (): array => Extra::query()->where('kind', Extra::ADDON)->orderBy('name')->pluck('name', 'id')->all())
+                    ->helperText('A paid add-on chosen with the app on the create page (its licence, say); customers can drop it.'),
             ]),
             Section::make('Startup script')->columnSpanFull()->schema([
                 Textarea::make('script')->label('Script (user data)')->required()->rows(16)->extraAttributes(['class' => 'font-mono'])

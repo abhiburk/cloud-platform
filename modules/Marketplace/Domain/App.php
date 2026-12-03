@@ -8,9 +8,11 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Modules\Catalog\Domain\Extra;
 
 /**
  * A marketplace app: a ready machine made by staff (an image plus a startup script run on first boot).
@@ -31,6 +33,8 @@ use Illuminate\Support\Facades\Storage;
  * @property string|null $after_install
  * @property bool $is_enabled
  * @property int $sort
+ * @property string|null $addon_extra_id a paid add-on suggested with it (docs/ADDONS.md)
+ * @property-read Extra|null $addon
  * @property CarbonImmutable $created_at
  * @property-read Collection<int, AppVersion> $versions
  */
@@ -72,5 +76,11 @@ class App extends Model
     {
         return ['ports' => 'array', 'needs_public_ip' => 'boolean', 'is_enabled' => 'boolean', 'min_vcpus' => 'integer', 'min_memory_mb' => 'integer',
             'min_disk_gb' => 'integer', 'install_minutes' => 'integer', 'sort' => 'integer', 'created_at' => 'immutable_datetime'];
+    }
+
+    /** @return BelongsTo<Extra, $this> */
+    public function addon(): BelongsTo
+    {
+        return $this->belongsTo(Extra::class, 'addon_extra_id');
     }
 }

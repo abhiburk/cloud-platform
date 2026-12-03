@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import AppTile from '@/components/marketplace/AppTile.vue'
+import MachineAddonsPanel from '@/components/compute/MachineAddonsPanel.vue'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, cycleLabel, earlyTerminationText, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine, type MachineApp } from '@/lib/compute'
 import { formatMoney, type Money } from '@/lib/onboarding'
@@ -313,6 +314,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
                 <div><dt class="text-[12px] text-muted-foreground">Private IP</dt><dd class="font-mono font-medium">{{ machine.private_ip ?? '—' }}</dd></div>
               </dl>
             </section>
+
+            <MachineAddonsPanel :org="org" :machine="machine" :can-manage="canManage" />
 
             <section v-if="machineApp" aria-labelledby="app-panel" class="flex flex-col gap-3">
               <h2 id="app-panel" class="text-[12px] font-bold tracking-wider text-muted-foreground uppercase">App</h2>

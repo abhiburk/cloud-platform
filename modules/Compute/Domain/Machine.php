@@ -106,6 +106,12 @@ class Machine extends Model
         return $this->belongsTo(Size::class);
     }
 
+    /** @return HasMany<MachineAddon, $this> */
+    public function addons(): HasMany
+    {
+        return $this->hasMany(MachineAddon::class);
+    }
+
     /** @return HasMany<MachineEvent, $this> */
     public function events(): HasMany
     {
