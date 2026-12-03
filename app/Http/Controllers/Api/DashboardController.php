@@ -45,7 +45,7 @@ final readonly class DashboardController
             'max_volume_gb' => $quotas->limit($organization->id, 'storage.disk_gb'), 'max_networks' => $quotas->limit($organization->id, 'network.networks')];
         $latest = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', ['destroyed', 'failed'])
             ->when($project !== null, fn ($q) => $q->where('project_id', $project))->when($allowed !== null, fn ($q) => $q->whereIn('project_id', $allowed ?? []))
-            ->with(['size', 'region', 'image'])->latest()->orderByDesc('id')->limit(5)->get();
+            ->with(['size', 'region', 'image.operatingSystem'])->latest()->orderByDesc('id')->limit(5)->get();
 
         return new JsonResponse(['data' => ['object' => 'dashboard', 'project_id' => $project,
             'machines' => ['count' => (int) ($machines->n ?? 0), 'stopped' => (int) ($machines->stopped ?? 0), 'vcpus' => (int) ($machines->cpu ?? 0), 'max_vcpus' => $limits['max_vcpus'], 'max_machines' => $limits['max_machines']],

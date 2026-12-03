@@ -47,7 +47,7 @@ final readonly class MachineController
         $this->authorize($request, $organization, Permission::ViewResources);
         $gone = ['destroyed', 'failed'];
         $request->validate(['project_id' => ['nullable', 'uuid']]);
-        $page = FilteredPage::of($request, Machine::query()->where('organization_id', $organization->id)->when(Membership::of($request, $organization)->projectIds() !== null, fn ($q) => $q->whereIn('project_id', Membership::of($request, $organization)->projectIds() ?? []))->with(['region', 'image', 'size', 'project'])
+        $page = FilteredPage::of($request, Machine::query()->where('organization_id', $organization->id)->when(Membership::of($request, $organization)->projectIds() !== null, fn ($q) => $q->whereIn('project_id', Membership::of($request, $organization)->projectIds() ?? []))->with(['region', 'image.operatingSystem', 'size', 'project'])
             ->when($request->filled('project_id'), fn ($q) => $q->where('project_id', $request->string('project_id')->toString()))
             ->where(fn ($q) => $q->whereNotIn('status', $gone)->orWhere('updated_at', '>', now()->subDays(7)))->latest()->orderByDesc('id'), [
                 'live' => fn ($q) => $q->whereNotIn('status', $gone),
@@ -56,7 +56,7 @@ final readonly class MachineController
                 'gone' => fn ($q) => $q->whereIn('status', $gone),
             ]);
         // Only the rows on this page are brought up to date with the cloud.
-        $list = $page->items->map(fn (Machine $m): Machine => $m->status->isBusy() ? $this->machines->refresh($m)->load(['region', 'image', 'size']) : $m);
+        $list = $page->items->map(fn (Machine $m): Machine => $m->status->isBusy() ? $this->machines->refresh($m)->load(['region', 'image.operatingSystem', 'size']) : $m);
         $prices = $this->priced($organization, $list->values()->all());
         $live = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', $gone)->with('size')->get();
 
@@ -70,7 +70,7 @@ final readonly class MachineController
         $this->authorize($request, $organization, Permission::ManageResources);
         [[$machine, $password], $coupon] = app(Coupons::class)->atCheckout(BillingProfile::for($organization), $request->input('coupon'),
             fn (): array => $this->machines->create($organization, $this->user($request), [...$request->machine(), 'project_id' => $this->project($request, $organization)]));
-        $machine->load(['region', 'image', 'size']);
+        $machine->load(['region', 'image.operatingSystem', 'size']);
 
         // The password, for templates that set one (Windows by default): in this answer only, never stored or shown again.
         return new JsonResponse(['data' => [...MachineJson::of($machine, $this->priced($organization, [$machine])[$machine->id] ?? null, events: true), 'initial_password' => $password, 'coupon' => $coupon]], 201);
@@ -79,7 +79,7 @@ final readonly class MachineController
     public function show(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $found = $this->machines->refresh($this->find($organization, $virtualMachine))->load(['region', 'image', 'size']);
+        $found = $this->machines->refresh($this->find($organization, $virtualMachine))->load(['region', 'image.operatingSystem', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }
@@ -96,7 +96,7 @@ final readonly class MachineController
     public function act(Request $request, Organization $organization, string $virtualMachine, string $action): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $found = $this->machines->act($this->find($organization, $virtualMachine), $action, $this->user($request))->load(['region', 'image', 'size']);
+        $found = $this->machines->act($this->find($organization, $virtualMachine), $action, $this->user($request))->load(['region', 'image.operatingSystem', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, events: true)]);
     }
@@ -137,7 +137,7 @@ final readonly class MachineController
         if ($request->input('confirm_name') !== $found->name) {
             throw ValidationException::withMessages(['confirm_name' => "Type the machine's name, {$found->name}, to confirm."]);
         }
-        $found = $this->machines->act($found, 'destroy', $this->user($request))->load(['region', 'image', 'size']);
+        $found = $this->machines->act($found, 'destroy', $this->user($request))->load(['region', 'image.operatingSystem', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, events: true)]);
     }
@@ -180,7 +180,7 @@ final readonly class MachineController
         $machine = $this->find($organization, $virtualMachine);
         $size = $request->string('size_id')->toString();
         $found = ($request->input('timing') === 'term_end' ? $this->machines->scheduleResize($machine, $size, $this->user($request))
-            : $this->machines->resize($machine, $size, $this->user($request)))->load(['region', 'image', 'size']);
+            : $this->machines->resize($machine, $size, $this->user($request)))->load(['region', 'image.operatingSystem', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }
@@ -198,7 +198,7 @@ final readonly class MachineController
     public function cancelScheduledResize(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $found = $this->machines->cancelScheduledResize($this->find($organization, $virtualMachine), $this->user($request))->load(['region', 'image', 'size']);
+        $found = $this->machines->cancelScheduledResize($this->find($organization, $virtualMachine), $this->user($request))->load(['region', 'image.operatingSystem', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }
@@ -212,7 +212,7 @@ final readonly class MachineController
         // Now (prorated: unused time credited), or at the end of the current term (that term used in full, the next not charged).
         $found = ($request->input('timing') === 'term_end'
             ? $this->machines->scheduleBillingSwitch($machine, $to, $this->user($request))
-            : $this->machines->changeBillingCycle($this->machines->cancelBillingSwitch($machine, $this->user($request)), $to, $this->user($request), $request->boolean('paid_monthly')))->load(['region', 'image', 'size']);
+            : $this->machines->changeBillingCycle($this->machines->cancelBillingSwitch($machine, $this->user($request)), $to, $this->user($request), $request->boolean('paid_monthly')))->load(['region', 'image.operatingSystem', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }
@@ -221,7 +221,7 @@ final readonly class MachineController
     public function cancelBillingSwitch(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $found = $this->machines->cancelBillingSwitch($this->find($organization, $virtualMachine), $this->user($request))->load(['region', 'image', 'size']);
+        $found = $this->machines->cancelBillingSwitch($this->find($organization, $virtualMachine), $this->user($request))->load(['region', 'image.operatingSystem', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }

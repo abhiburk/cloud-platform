@@ -6,7 +6,6 @@ namespace App\Filament\Resources\Catalog;
 
 use BackedEnum;
 use Filament\Actions\EditAction;
-use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -21,6 +20,7 @@ use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\OperatingSystem;
 use Modules\Catalog\Domain\ProductOffering;
 
 /** Operating system images per region. Customers see an image by its name, in every region it is enabled in. */
@@ -35,21 +35,18 @@ class ImageResource extends Resource
     /** Shown under the list's title (as CloudBill's page descriptions). */
     public const string DESCRIPTION = 'Operating systems customers install, by OS family › OS › version, with sign-in details. Open an image to choose the template it uses in each region.';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 6;
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
             TextInput::make('name')->required()->maxLength(100)->unique(ignoreRecord: true)->placeholder('Ubuntu 24.04 LTS'),
-            Select::make('os_family')->label('OS family')->options(['linux' => 'Linux', 'windows' => 'Windows', 'bsd' => 'BSD', 'other' => 'Other'])->required()->default('linux')->native(false),
-            TextInput::make('os_name')->label('OS')->required()->maxLength(60)->placeholder('Ubuntu')->helperText('Customers pick the OS, then its version.'),
+            Select::make('operating_system_id')->label('Operating system')->required()->native(false)->searchable()
+                ->options(fn (): array => OperatingSystem::query()->orderBy('sort')->pluck('name', 'id')->all())
+                ->helperText('Customers pick the OS (its icon), then this version. Manage them in Catalog → Operating systems.'),
             TextInput::make('os_version')->label('Version')->maxLength(60)->placeholder('24.04 LTS'),
             TextInput::make('min_disk_gb')->label('Minimum disk (GB)')->required()->integer()->minValue(1)->default(10),
             TextInput::make('sort')->numeric()->default(0),
-            // PNG or WebP only: an SVG on the public disk could carry script.
-            FileUpload::make('icon_path')->label('Icon')->image()->acceptedFileTypes(['image/png', 'image/webp'])->maxSize(512)
-                ->disk('public')->directory('image-icons')->visibility('public')
-                ->helperText('Square PNG or WebP, at least 96 px. Without one, customers see a generic icon for its OS.'),
             Select::make('licence_extra_id')->label('Licence')->options(fn (): array => Extra::query()->where('kind', 'licence')->pluck('name', 'id')->all())->nullable()
                 ->helperText('Billed with every machine from this image, following its billing (e.g. Windows Server).'),
             Toggle::make('is_enabled')->label('Offered to customers'),
@@ -80,8 +77,9 @@ class ImageResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->defaultSort('sort')->paginated(false)->recordUrl(fn (Image $record): string => static::getUrl('view', ['record' => $record]))
-            ->defaultGroup(Group::make('os_name')->label('')->getTitleFromRecordUsing(fn (Image $i): string => ucfirst($i->os_family).' › '.($i->os_name ?? $i->name)))->columns([
-                ImageColumn::make('icon_path')->label('')->disk('public')->square()->imageSize(28),
+            ->modifyQueryUsing(fn ($query) => $query->with('operatingSystem')->orderBy(OperatingSystem::query()->select('sort')->whereColumn('catalog_operating_systems.id', 'catalog_images.operating_system_id')))
+            ->defaultGroup(Group::make('operating_system_id')->label('')->getTitleFromRecordUsing(fn (Image $i): string => ucfirst($i->os_family).' › '.($i->operatingSystem->name ?? $i->name)))->columns([
+                ImageColumn::make('icon')->label('')->state(fn (Image $i): ?string => $i->iconUrl())->imageSize(28),
                 TextColumn::make('name')->weight('semibold')->searchable()->description(fn (Image $i): ?string => $i->os_version),
                 TextColumn::make('licence.name')->label('Licence')->placeholder('—'),
                 TextColumn::make('min_disk_gb')->label('Min disk')->suffix(' GB'),

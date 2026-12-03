@@ -69,7 +69,8 @@ function price(Size $size, string $offering): void
 }
 
 it('imports the cloud\'s places as hidden regions once, imports plans and images hidden (one image per name, its template in each region), keeps staff names, and marks what the cloud dropped', function (): void {
-    expect(importCatalog())->toBe(['regions' => 2, 'regions_sync' => 0, 'images' => 4, 'sizes' => 10, 'network_offerings' => 2, 'missing' => 0])
+    // The simulator's four templates match seeded versions (Ubuntu 24.04 LTS…): mapped, no new images.
+    expect(importCatalog())->toBe(['regions' => 2, 'regions_sync' => 0, 'images' => 0, 'sizes' => 10, 'network_offerings' => 2, 'missing' => 0])
         ->and(importCatalog())->toBe(['regions' => 0, 'regions_sync' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0])
         ->and(Region::query()->where('is_enabled', true)->count() + Image::query()->where('is_enabled', true)->count() + Size::query()->where('is_enabled', true)->count())->toBe(0);
 

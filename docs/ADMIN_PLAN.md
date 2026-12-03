@@ -140,6 +140,11 @@ services → Bandwidth, minus a plan's included traffic).
     images** starts them from a connection; the sync no longer copies templates. Customers pick an OS card, then its
     version. Existing per-region copies merged by name (machines keep their image). ISOs customers attach come with
     the machine features (S4), as they need attach/detach on machines.
+    **Operating systems** (Catalog → Operating systems) own the icon: built-in logos (public/images/os, from Simple
+    Icons, CC0; Windows a neutral glyph) or an uploaded PNG/WebP. Seeded with popular systems and versions (Ubuntu,
+    Debian, Rocky, Alma, CentOS Stream, RHEL, Fedora, openSUSE Leap, FreeBSD, Windows Server), all hidden and
+    unmapped; staff map each version to a template per region and offer it. Templates imported by name join the
+    seeded version of that name, or a new version under its OS.
   - **S3d** ✓ backup plans (Catalog → Backup plans: Daily, Weekly…, priced per GB) → backup offerings per region
     (Suggest: the offering mentioning the plan, e.g. "daily"). They replace the Backups service's offering list and
     its per-GB charge. Customers choose a plan with the backups feature (S4).

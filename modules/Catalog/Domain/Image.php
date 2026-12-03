@@ -9,7 +9,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * An operating system image customers pick (OS family › OS › version), mapped per region to a template of that
@@ -18,10 +17,12 @@ use Illuminate\Support\Facades\Storage;
  * @property string $id
  * @property string|null $region_id former region (kept for history)
  * @property string|null $provider_template_id former template (kept for history)
- * @property string|null $os_name the OS customers pick first (Ubuntu, Windows Server)
+ * @property string|null $os_name its operating system's name (kept in step with it)
+ * @property string|null $operating_system_id
+ * @property-read OperatingSystem|null $operatingSystem
  * @property string $name
  * @property string $os_family
- * @property string|null $icon_path on the public disk; null: the portal's icon for its OS family
+ * @property string|null $icon_path unused: the icon belongs to the operating system
  * @property int $min_disk_gb
  * @property bool $is_enabled
  * @property int $sort
@@ -39,6 +40,20 @@ use Illuminate\Support\Facades\Storage;
 class Image extends Model
 {
     use HasUuids;
+
+    protected static function booted(): void
+    {
+        // The OS decides the family and the name customers see first.
+        static::saving(function (Image $image): void {
+            if ($image->operating_system_id !== null && $image->isDirty('operating_system_id')) {
+                $os = OperatingSystem::query()->find($image->operating_system_id);
+                if ($os !== null) {
+                    $image->os_family = $os->family;
+                    $image->os_name = $os->name;
+                }
+            }
+        });
+    }
 
     protected $table = 'catalog_images';
 
@@ -109,9 +124,19 @@ class Image extends Model
     }
 
     /** The icon's public URL, or null (the portal falls back to its OS family). */
+    /** The icon of its operating system (versions have none of their own). */
     public function iconUrl(): ?string
     {
-        return $this->icon_path === null ? null : Storage::disk('public')->url($this->icon_path);
+        $os = $this->relationLoaded('operatingSystem') ? $this->operatingSystem
+            : ($this->operating_system_id === null ? null : OperatingSystem::query()->find($this->operating_system_id));
+
+        return $os?->iconUrl();
+    }
+
+    /** @return BelongsTo<OperatingSystem, $this> */
+    public function operatingSystem(): BelongsTo
+    {
+        return $this->belongsTo(OperatingSystem::class);
     }
 
     /** @param  Builder<self>  $query */

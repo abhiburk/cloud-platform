@@ -7,6 +7,7 @@ namespace Modules\Catalog\Application;
 use Illuminate\Support\Facades\DB;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
+use Modules\Catalog\Domain\OperatingSystem;
 use Modules\Catalog\Domain\PlanTier;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
@@ -82,7 +83,8 @@ final readonly class CatalogSync
                 $image = Image::query()->firstOrNew(['name' => $template->name]);
                 if (! $image->exists) {
                     preg_match('/^(.*?)\s+(\d.*)$/', $template->name, $m);
-                    $image->fill(['os_family' => $template->osFamily, 'os_name' => $m[1] ?? $template->name, 'os_version' => $m[2] ?? null,
+                    $os = OperatingSystem::query()->firstOrCreate(['name' => $m[1] ?? $template->name], ['family' => $template->osFamily, 'sort' => 100]);
+                    $image->fill(['operating_system_id' => $os->id, 'os_family' => $template->osFamily, 'os_name' => $os->name, 'os_version' => $m[2] ?? null,
                         'min_disk_gb' => $template->minDiskGb, 'is_enabled' => false])->save();
                     $added++;
                 }

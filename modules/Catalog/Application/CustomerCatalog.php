@@ -32,7 +32,8 @@ final readonly class CustomerCatalog
     public function for(Organization $organization): array
     {
         $regions = Region::query()->offered()->orderBy('sort')->orderBy('name')->get();
-        $images = Image::query()->offered()->with('licence')->orderBy('sort')->orderBy('name')->get();
+        $images = Image::query()->offered()->with(['licence', 'operatingSystem'])->get()
+            ->sortBy(fn (Image $i): string => sprintf('%05d%05d%s', $i->operatingSystem->sort ?? 99999, $i->sort, $i->name))->values();
         // Where each image has a template (docs/ADMIN_PLAN.md S3c), among the offered regions.
         $templates = ProductOffering::query()->where('product_type', ProductOffering::IMAGE)->whereIn('product_id', $images->modelKeys())->whereIn('region_id', $regions->modelKeys())
             ->get(['product_id', 'region_id'])->groupBy('product_id');
@@ -90,7 +91,7 @@ final readonly class CustomerCatalog
             if ($needs === false || ($needs !== null && array_filter($needs['prices']) === [])) {
                 continue;   // its licence is not offered or not priced: it can't be billed
             }
-            $grouped[$image->name] = ['name' => $image->name, 'os_family' => $image->os_family, 'os_name' => $image->os_name ?? $image->name, 'os_version' => $image->os_version,
+            $grouped[$image->name] = ['name' => $image->name, 'os_family' => $image->os_family, 'os_name' => $image->operatingSystem->name ?? $image->os_name ?? $image->name, 'os_version' => $image->os_version,
                 'icon_url' => $image->iconUrl(), 'min_disk_gb' => $image->min_disk_gb, 'licence' => $needs, 'access' => $image->access(),
                 'regions' => array_values(($templates[$image->id] ?? collect())->map(fn (ProductOffering $t): array => ['region_id' => $t->region_id, 'image_id' => $image->id])->all())];
         }

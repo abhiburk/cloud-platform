@@ -75,7 +75,7 @@ final readonly class NetworkController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $found = $this->networks->refresh($this->find($organization, $network))->load(['region', 'offering']);
-        $machines = Machine::query()->where('network_id', $found->id)->with(['image', 'size'])->where(fn ($q) => $q->whereNotIn('status', ['destroyed', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))
+        $machines = Machine::query()->where('network_id', $found->id)->with(['image.operatingSystem', 'size'])->where(fn ($q) => $q->whereNotIn('status', ['destroyed', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))
             ->orderBy('name')->get();
         $live = $machines->filter(fn (Machine $m): bool => $m->status->isLive())->count();
 
