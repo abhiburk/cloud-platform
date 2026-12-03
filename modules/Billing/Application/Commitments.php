@@ -19,16 +19,16 @@ final readonly class Commitments
 {
     public function __construct(private CloudBillClient $cloudBill) {}
 
-    /** Whether any yearly offering can be paid monthly. */
+    /** Whether any long-term offering can be paid monthly. */
     public function offered(): bool
     {
         return $this->definitions() !== [];
     }
 
-    /** The commitment definition for paying a yearly offering monthly, or null where CloudBill has none. */
-    public function definitionFor(string $offering): ?string
+    /** The commitment definition for paying an offering's price of this cycle monthly, or null where CloudBill has none. */
+    public function definitionFor(string $offering, string $cycle = BillingCycle::ANNUAL): ?string
     {
-        return $this->definitions()[$offering]['code'] ?? null;
+        return $this->definitions()["{$offering}|{$cycle}"]['code'] ?? null;
     }
 
     /**
@@ -36,12 +36,29 @@ final readonly class Commitments
      *
      * @return array{downgrade: string, early_termination: string, early_termination_percent: string|null}|null
      */
-    public function rulesFor(?string $offering): ?array
+    public function rulesFor(?string $offering, string $cycle = BillingCycle::ANNUAL): ?array
     {
-        $d = $offering === null ? null : ($this->definitions()[$offering] ?? null);
+        $d = $offering === null ? null : ($this->definitions()["{$offering}|{$cycle}"] ?? null);
 
         return $d === null ? null : ['downgrade' => $d['downgrade'], 'early_termination' => $d['early_termination'],
             'early_termination_percent' => $d['early_termination_percent'] === null ? null : rtrim(rtrim(bcmul(self::number($d['early_termination_percent']), '100', 4), '0'), '.')];
+    }
+
+    /**
+     * The rules of paying each long term of an offering monthly, by cycle (null when none can be).
+     *
+     * @return array<string, array{downgrade: string, early_termination: string, early_termination_percent: string|null}>|null
+     */
+    public function rulesByCycle(?string $offering): ?array
+    {
+        $rules = [];
+        foreach (BillingCycle::cases() as $cycle) {
+            if ($cycle->payableMonthly() && ($r = $this->rulesFor($offering, $cycle->value)) !== null) {
+                $rules[$cycle->value] = $r;
+            }
+        }
+
+        return $rules === [] ? null : $rules;
     }
 
     /**
@@ -51,14 +68,16 @@ final readonly class Commitments
      */
     public function forReference(bool $paidMonthly, ?array $reference): ?string
     {
-        return $paidMonthly && $reference !== null && ($reference['billing_cycle'] ?? null) === 'annual' ? $this->definitionFor((string) $reference['offering']) : null;
+        $cycle = $reference === null ? null : BillingCycle::tryFrom(is_string($reference['billing_cycle'] ?? null) ? $reference['billing_cycle'] : null);
+
+        return $paidMonthly && $cycle?->payableMonthly() === true ? $this->definitionFor((string) $reference['offering'], $cycle->value) : null;
     }
 
-    /** "Yearly, paid monthly" applies to yearly billing only. */
+    /** Paying monthly applies to terms longer than a month (yearly, 6 months, 3 years…). */
     public static function paidMonthly(BillingCycle $cycle, bool $asked): bool
     {
-        if ($asked && $cycle !== BillingCycle::Annual) {
-            throw ValidationException::withMessages(['paid_monthly' => 'Only yearly billing can be paid monthly.']);
+        if ($asked && ! $cycle->payableMonthly()) {
+            throw ValidationException::withMessages(['paid_monthly' => 'Only a term longer than a month (such as yearly) can be paid monthly.']);
         }
 
         return $asked;
@@ -75,7 +94,7 @@ final readonly class Commitments
     {
         $items = [];
         foreach ($references as $r) {
-            if (($code = $this->definitionFor($r->offering)) !== null) {
+            if ($r->billingCycle !== null && ($code = $this->definitionFor($r->offering, $r->billingCycle)) !== null) {
                 $items[] = [...$r->quoteItem('1'), 'commitment' => $code];
             }
         }
@@ -106,8 +125,8 @@ final readonly class Commitments
     }
 
     /**
-     * CloudBill's active one-year commitments on an annual price collected in instalments, by offering (cached for ten
-     * minutes; staff changes appear within that).
+     * CloudBill's active fixed-term commitments collected in instalments, by offering and cycle: a term as long as the
+     * cycle (a year on the annual price, 3 years on a 3-year price…). Cached ten minutes; staff changes appear within that.
      *
      * @return array<string, array{code: string, downgrade: string, early_termination: string, early_termination_percent: string|null}>
      */
@@ -118,11 +137,19 @@ final readonly class Commitments
             $found = [];
             foreach ($this->cloudBill->get('pricing/commitment-definitions')['data'] ?? [] as $d) {
                 if (! is_array($d) || ($d['status'] ?? null) !== 'active' || ($d['commitment_type'] ?? null) !== 'fixed_term' || ! is_string($d['offering'] ?? null)
-                    || ($d['entitlement_cycle'] ?? null) !== 'annual' || ($d['collection']['mode'] ?? null) !== 'installments'
-                    || ($d['term']['unit'] ?? null) !== 'year' || (int) ($d['term']['count'] ?? 0) !== 1 || isset($found[$d['offering']])) {
+                    || ($d['collection']['mode'] ?? null) !== 'installments' || ! is_string($d['entitlement_cycle'] ?? null)) {
                     continue;
                 }
-                $found[$d['offering']] = ['code' => (string) $d['code'], 'downgrade' => (string) ($d['downgrade'] ?? 'keep_commitment'),
+                $cycle = BillingCycle::tryFrom($d['entitlement_cycle']);
+                $count = (int) ($d['term']['count'] ?? 0);
+                $termMonths = match ($d['term']['unit'] ?? null) {
+                    'year' => 12 * $count, 'month' => $count, default => null
+                };
+                $key = "{$d['offering']}|{$d['entitlement_cycle']}";
+                if ($cycle === null || ! $cycle->payableMonthly() || $termMonths !== $cycle->months() || isset($found[$key])) {
+                    continue;
+                }
+                $found[$key] = ['code' => (string) $d['code'], 'downgrade' => (string) ($d['downgrade'] ?? 'keep_commitment'),
                     'early_termination' => (string) ($d['early_termination'] ?? 'none'),
                     'early_termination_percent' => is_string($d['early_termination_percent'] ?? null) ? $d['early_termination_percent'] : null];
             }

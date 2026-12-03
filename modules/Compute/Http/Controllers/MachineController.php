@@ -149,7 +149,7 @@ final readonly class MachineController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_id' => ['required', 'uuid'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'],
+        $request->validate(['size_id' => ['required', 'uuid'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', BillingCycle::rule()], 'paid_monthly' => ['sometimes', 'boolean'],
             'network_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
             'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000'], 'coupon' => ['nullable', 'string', 'max:50'],
             'addons' => ['sometimes', 'array', 'max:10'], 'addons.*' => ['string', 'max:60']]);
@@ -162,10 +162,10 @@ final readonly class MachineController
             $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))), $this->project($request, $organization),
             $request->boolean('paid_monthly'), $request->filled('coupon') ? trim($request->string('coupon')->toString()) : null, array_values(array_map('strval', (array) $request->input('addons', []))));
 
-        return new JsonResponse(['data' => ['object' => 'machine_estimate', 'coupon' => $estimate['coupon'] ?? null, 'total_after_coupon' => $estimate['total_after_coupon'] ?? null, 'billing_cycle' => $cycle->value, 'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(),
-            'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true,
+        return new JsonResponse(['data' => ['object' => 'machine_estimate', 'coupon' => $estimate['coupon'] ?? null, 'total_after_coupon' => $estimate['total_after_coupon'] ?? null, 'billing_cycle' => $cycle->value, 'period' => $cycle->isHourly() ? 'month' : $cycle->unit(),
+            'hours' => $cycle->isHourly() ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true,
             // Yearly, paid monthly: the first instalment (charged now), the year's total and the number of instalments.
-            'instalments' => $estimate['instalments'] ?? null, 'paid_monthly' => app(Commitments::class)->rulesFor($size->term_offering)]]);
+            'instalments' => $estimate['instalments'] ?? null, 'paid_monthly' => app(Commitments::class)->rulesByCycle($size->term_offering)]]);
     }
 
     /** Moves the machine to hourly, monthly or yearly billing (prorated in CloudBill; unused prepaid time credited). */
@@ -206,7 +206,7 @@ final readonly class MachineController
     public function billing(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'timing' => ['sometimes', 'in:now,term_end']]);
+        $request->validate(['billing_cycle' => ['required', BillingCycle::rule()], 'paid_monthly' => ['sometimes', 'boolean'], 'timing' => ['sometimes', 'in:now,term_end']]);
         $machine = $this->find($organization, $virtualMachine);
         $to = $request->string('billing_cycle')->toString();
         // Now (prorated: unused time credited), or at the end of the current term (that term used in full, the next not charged).

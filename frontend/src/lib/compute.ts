@@ -18,14 +18,16 @@ export interface ImageAccess {
 
 export interface Price { unit: string; amount: Money; monthly: Money | null; excludes_tax: boolean }
 
-export type BillingCycle = 'hourly' | 'monthly' | 'annual'
+/** hourly, or one of CloudBill's recurring cycles: monthly, annual, semiannual… (catalog.billing_cycles). */
+export type BillingCycle = string
 
 /** One page of a resource list: the filter shown, and how many records each filter holds (the tab counts). */
 export interface ListMeta { page: number; per_page: number; total: number; last_page: number; status: string; counts: Record<string, number> }
 export interface ListQuery { page?: number; per_page?: number; status?: string; project_id?: string }
 /** For pickers (choose a machine, a network): every live one, up to 100. */
 export const ALL_LIVE: ListQuery = { per_page: 100, status: 'live' }
-export type CyclePrices = { hourly: Price | null; monthly: Price | null; annual: Price | null }
+/** A price per billing cycle (keys: hourly, monthly, annual, and any other cycle on offer). */
+export type CyclePrices = Record<string, Price | null | undefined>
 
 /** A machine add-on on offer: works at once (`automatic`), or staff set it up first and bill it from then. */
 export interface CatalogAddon { code: string; name: string; description: string | null; details: string | null; per: 'machine' | 'vcpu' | 'gb'; delivery: 'automatic' | 'staff'; os_family: 'linux' | 'windows' | null; prices: CyclePrices }
@@ -33,19 +35,19 @@ export interface CatalogAddon { code: string; name: string; description: string 
 export interface MachineAddon { id: string; code: string; name: string; status: 'pending' | 'active'; per: 'machine' | 'vcpu' | 'gb'; note: string | null; delivered_at: string | null; created_at: string }
 
 /** An account service on offer (support plan, managed service). */
-export interface CatalogService { code: string; name: string; description: string | null; details: string | null; group: string | null; delivery: 'automatic' | 'staff'; prices: { monthly?: Price | null; annual?: Price | null } }
+export interface CatalogService { code: string; name: string; description: string | null; details: string | null; group: string | null; delivery: 'automatic' | 'staff'; prices: CyclePrices }
 
 export interface Catalog {
   currency: string | null
   prices_available: boolean
-  billing_cycles: { code: BillingCycle; label: string; unit: string }[]
+  billing_cycles: CycleInfo[]
   regions: { id: string; code: string; name: string; location: string | null; country_code: string | null; icon_url?: string | null }[]
   /** `per`: the price is per machine, or per vCPU (billed × the machine's vCPUs). Prices per cycle of the machine. */
   /** OS family › OS (os_name) › version (docs/ADMIN_PLAN.md S3c). */
   images: { name: string; os_family: string; os_name: string; os_version: string | null; icon_url: string | null; min_disk_gb: number; access: ImageAccess; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
   /** `paid_monthly`: CloudBill's rules for paying its yearly price monthly (null: not offered). */
   /** region_ids: the regions where the plan has a compute offering. */
-  sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; region_ids: string[]; prices: CyclePrices; price: Price; paid_monthly: PaidMonthlyRules | null }[]
+  sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; region_ids: string[]; prices: CyclePrices; price: Price; paid_monthly: PaidMonthlyByCycle | null }[]
   extras: { code: string; name: string; description: string | null; per: 'machine' | 'vcpu'; prices: CyclePrices }[]
   /** Machine add-ons (docs/ADDONS.md): price per machine, vCPU or GB of boot disk, for each machine cycle. */
   addons: CatalogAddon[]
@@ -53,14 +55,18 @@ export interface Catalog {
   services: CatalogService[]
   /** One-time services (docs/ADDONS.md §3): the price of one (an hour, a machine migrated…), charged once the work is done. */
   one_time: { code: string; name: string; description: string | null; details: string | null; price: Price }[]
-  network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null }[]
+  network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null }[]
   /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
   /** Storage classes for volumes (SSD, HDD…), per GB, in the regions with a disk offering for them. */
-  storage_classes: { id: string; code: string; name: string; description: string | null; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null; region_ids: string[] }[]
-  disk: { name: string; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null
+  storage_classes: { id: string; code: string; name: string; description: string | null; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[] }[]
+  disk: { name: string; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null
 }
 
 /** Staff's rules for "Yearly, paid monthly" (null: not offered). */
+/** A billing option: months per period (null: hourly, days, weeks); payable_monthly: a long term that can be paid in monthly instalments. */
+export interface CycleInfo { code: BillingCycle; label: string; unit: string; months?: number | null; payable_monthly?: boolean }
+/** Paying a long term monthly, by cycle (where CloudBill has a commitment for it). */
+export type PaidMonthlyByCycle = Record<string, PaidMonthlyRules>
 export interface PaidMonthlyRules { downgrade: 'keep_commitment' | 'term_end' | 'reduce'; early_termination: 'none' | 'remaining_installments' | 'percent_of_remaining'; early_termination_percent: string | null }
 /** Yearly, paid monthly: the first instalment, the year's total, how many, and what is charged now (first instalments plus any monthly part). */
 export interface Instalments { first: Money; total: Money; count: number; now?: Money }
@@ -78,16 +84,31 @@ export interface ResizePreview {
 export interface CouponPreview { code: string; name: string; kind: 'percentage' | 'fixed_amount'; percent_off: string | null; duration: 'once' | 'repeating' | 'forever'; duration_periods: number | null; discount: Money; applies: boolean }
 /** What redeeming the code at order time did (null without a code). */
 export type CouponOutcome = { applied: true; name: string } | { applied: false; message: string } | null
-export interface Estimate { billing_cycle: BillingCycle; period: string; hours: number | null; total: Money | null; wallet_covers: boolean | null; instalments?: Instalments | null; paid_monthly?: PaidMonthlyRules | null; coupon?: CouponPreview | null; total_after_coupon?: Money | null }
+export interface Estimate { billing_cycle: BillingCycle; period: string; hours: number | null; total: Money | null; wallet_covers: boolean | null; instalments?: Instalments | null; paid_monthly?: PaidMonthlyByCycle | null; coupon?: CouponPreview | null; total_after_coupon?: Money | null }
 
-/** What leaving a year paid monthly early costs, in words. */
+/** What leaving a term paid monthly early costs, in words. */
 export function earlyTerminationText(rules: PaidMonthlyRules | null | undefined): string {
-  if (!rules || rules.early_termination === 'none') return 'Deleting before the year ends costs nothing more.'
-  return rules.early_termination === 'percent_of_remaining' ? `Deleting before the year ends costs ${rules.early_termination_percent}% of the remaining instalments.` : 'Deleting before the year ends costs the remaining instalments.'
+  if (!rules || rules.early_termination === 'none') return 'Deleting before the term ends costs nothing more.'
+  return rules.early_termination === 'percent_of_remaining' ? `Deleting before the term ends costs ${rules.early_termination_percent}% of the remaining instalments.` : 'Deleting before the term ends costs the remaining instalments.'
 }
 
-export const cycleLabel: Record<BillingCycle, string> = { hourly: 'Hourly', monthly: 'Monthly', annual: 'Yearly' }
-export const unitShort: Record<string, string> = { hour: 'h', month: 'mo', year: 'yr' }
+// Cycle names: the standard ones, then CloudBill's others as the catalogue lists them (rememberCycles); else the code.
+const cycleNames: Record<string, string> = { hourly: 'Hourly', monthly: 'Monthly', annual: 'Yearly' }
+const cycleUnits: Record<string, string> = { hourly: 'hour', monthly: 'month', annual: 'year' }
+const cycleMonthCounts: Record<string, number | null> = { hourly: null, monthly: 1, annual: 12 }
+export function rememberCycles(cycles: CycleInfo[]): void {
+  for (const c of cycles) { cycleNames[c.code] = c.label; cycleUnits[c.code] = c.unit; cycleMonthCounts[c.code] = c.months ?? null }
+}
+/** Whole months in one period of a cycle (null: hourly, days, weeks). */
+export const cycleMonths = (code: BillingCycle): number | null => cycleMonthCounts[code] ?? null
+/** One period of a cycle: hour, month, year, "6 months"… */
+export const cycleUnit = (code: BillingCycle): string => cycleUnits[code] ?? 'month'
+export const cycleLabel = (code: BillingCycle): string => cycleNames[code] ?? code
+/** Price units, short: h, mo, yr, and "6 mo", "3 yr" for longer periods. */
+const shortUnits: Record<string, string> = { hour: 'h', month: 'mo', year: 'yr', week: 'wk', day: 'd' }
+export const unitShort = (unit: string): string => shortUnits[unit] ?? unit.replace(/^(\d+) (hour|day|week|month|year)s$/, (_m, n: string, u: string) => `${n} ${shortUnits[u] ?? u}`)
+/** "Yearly, paid monthly", "Every 3 years, paid monthly". */
+export const paidMonthlyLabel = (cycle: BillingCycle) => `${cycleLabel(cycle)}, paid monthly`
 
 export type MachineStatus = 'provisioning' | 'running' | 'starting' | 'stopping' | 'stopped' | 'rebooting' | 'destroying' | 'destroyed' | 'failed' | 'resizing'
 
@@ -169,7 +190,11 @@ export interface SshKey { id: string; name: string; type: string; fingerprint: s
 const base = (org: string) => `/api/v1/organizations/${org}`
 
 export const computeApi = {
-  catalog: async (org: string) => (await api.get<{ data: Catalog }>(`${base(org)}/catalog`)).data.data,
+  catalog: async (org: string) => {
+    const catalog = (await api.get<{ data: Catalog }>(`${base(org)}/catalog`)).data.data
+    rememberCycles(catalog.billing_cycles)
+    return catalog
+  },
   machines: async (org: string, query: ListQuery = {}) => (await api.get<{ data: Machine[]; meta: ListMeta; limits: Limits }>(`${base(org)}/virtual-machines`, { params: query })).data,
   metrics: async (org: string, id: string, range: MetricsRange) => (await api.get<{ data: MachineMetrics }>(`${base(org)}/virtual-machines/${id}/metrics`, { params: { range } })).data.data,
   machine: async (org: string, id: string) => (await api.get<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`)).data.data,

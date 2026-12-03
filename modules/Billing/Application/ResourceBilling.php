@@ -39,10 +39,10 @@ final readonly class ResourceBilling
         }
         $profile = BillingProfile::query()->where('organization_id', $resource->getAttribute('organization_id'))->firstOrFail();
         if ($resource->getAttribute('paid_monthly') && ! $termEnd && ($until = $this->committedUntil($profile, $key)) !== null) {
-            throw new ConflictHttpException("It is paid monthly for a year, until {$until->toFormattedDayDateString()}: change its billing when that year ends.");
+            throw new ConflictHttpException("It is paid monthly over its term, until {$until->toFormattedDayDateString()}: change its billing when that term ends.");
         }
         if (! $termEnd) {
-            $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$to]) : $this->ordering->check($profile, [$to], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+            $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$to]) : $this->ordering->check($profile, [$to], $cycle->isHourly() ? null : $cycle->unit());
         }
         /** @var array{offering: string, billing_cycle: string|null} $old */
         $old = $resource->getAttribute('price_reference');
@@ -71,7 +71,7 @@ final readonly class ResourceBilling
     public function schedule(Model $resource, string $key, BillingCycle $cycle, bool $paidMonthly): void
     {
         $paidMonthly = Commitments::paidMonthly($cycle, $paidMonthly);
-        if ($resource->getAttribute('billing_cycle') === BillingCycle::Hourly->value) {
+        if ($resource->getAttribute('billing_cycle') === BillingCycle::HOURLY) {
             throw ValidationException::withMessages(['timing' => 'It is billed hourly: there is no term to wait for.']);
         }
         if ($resource->getAttribute('billing_cycle') === $cycle->value && (bool) $resource->getAttribute('paid_monthly') === $paidMonthly) {

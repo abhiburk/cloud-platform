@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { billingApi } from '@/lib/billing'
-import { computeApi, cycleLabel, networkApi, serviceLabel, type BillingCycle } from '@/lib/compute'
+import { computeApi, cycleLabel, paidMonthlyLabel, networkApi, serviceLabel, type BillingCycle } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -45,7 +45,7 @@ const offering = computed(() => catalog.value?.network_offerings.find((o) => o.i
 const { data: terms } = useQuery({ queryKey: computed(() => ['billing-terms', org.value]), queryFn: () => billingApi.terms(org.value),
   enabled: computed(() => !!network.value?.paid_monthly && auth.can('billing.view')) })
 const commitment = computed(() => terms.value?.find((t) => t.key === `network:${id.value}`)?.commitment ?? null)
-const billingLabel = computed(() => (network.value?.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[network.value?.billing_cycle ?? 'hourly']))
+const billingLabel = computed(() => (network.value?.paid_monthly ? paidMonthlyLabel(network.value.billing_cycle) : cycleLabel(network.value?.billing_cycle ?? 'hourly')))
 async function changeBilling(cycle: BillingCycle, paid: boolean, timing: 'now' | 'term_end'): Promise<void> {
   billingBusy.value = true
   billingError.value = ''
@@ -150,7 +150,7 @@ async function copy(text: string): Promise<void> {
           </p>
           <p v-if="commitment" class="text-[13px] text-muted-foreground">Month {{ Math.max(1, commitment.installments.invoiced) }} of {{ commitment.installments.count }}<template v-if="commitment.term">, until {{ dateText(commitment.term.end) }}</template>.</p>
           <p v-if="network.billing_switch" class="flex flex-wrap items-center gap-2 rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
-            {{ network.billing_switch.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[network.billing_switch.to] }} when this term ends{{ network.billing_switch.at ? ` (${dateTimeText(network.billing_switch.at)})` : '' }}.
+            {{ network.billing_switch.paid_monthly ? paidMonthlyLabel(network.billing_switch.to) : cycleLabel(network.billing_switch.to) }} when this term ends{{ network.billing_switch.at ? ` (${dateTimeText(network.billing_switch.at)})` : '' }}.
             <button v-if="canChangeBilling" type="button" class="font-semibold underline" @click="keepBilling">Keep current billing</button>
           </p>
           <SpendSoFar kind="network" :id="network.id" />

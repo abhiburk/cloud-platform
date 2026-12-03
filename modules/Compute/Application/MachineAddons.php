@@ -64,7 +64,7 @@ final readonly class MachineAddons
                 'gb' => $bootDiskGb ?? $size->disk_gb,
                 default => 1,
             };
-            $reference = $this->ordering->first($profile, $extra->candidates($paidMonthly ? BillingCycle::Monthly : $cycle, $units))
+            $reference = $this->ordering->first($profile, $extra->candidates($paidMonthly ? BillingCycle::monthly() : $cycle, $units))
                 ?? throw ValidationException::withMessages([$field => "{$extra->name} can't be billed for your account right now."]);
             $priced[] = [$extra, $reference];
         }

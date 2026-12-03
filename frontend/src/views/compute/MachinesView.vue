@@ -101,7 +101,7 @@ const tabs = computed(() => [
           <p v-if="m.failure_message && gone(m)" class="text-[13px] text-destructive">{{ m.failure_message }}</p>
           <div class="mt-auto flex items-center justify-between gap-3 text-[13px] text-muted-foreground">
             <span class="min-w-0 flex-1 truncate" :title="dateTimeText(m.created_at)">Created {{ dateText(m.created_at) }} · {{ sinceText(m.created_at) }}</span>
-            <span v-if="m.price" class="shrink-0"><span class="font-mono font-semibold text-foreground">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}</span>/{{ unitShort[m.price.unit] ?? m.price.unit }}</span>
+            <span v-if="m.price" class="shrink-0"><span class="font-mono font-semibold text-foreground">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}</span>/{{ unitShort(m.price.unit) ?? m.price.unit }}</span>
             <MachineActions v-if="auth.can('resources.manage')" :org="org" :machine="m" variant="menu" class="-mr-2" />
           </div>
         </article>
@@ -118,7 +118,7 @@ const tabs = computed(() => [
               <td class="whitespace-nowrap"><span class="font-mono">{{ m.size.cpu }} vCPU · {{ memory(m.size.memory_mb) }}</span><span class="sub">{{ m.boot_disk_gb }} GB disk</span></td>
               <td class="font-mono">{{ m.public_ip ?? m.private_ip ?? '—' }}<span v-if="m.public_ip && m.private_ip" class="sub font-mono">{{ m.private_ip }}</span></td>
               <td class="whitespace-nowrap" :title="dateTimeText(m.created_at)">{{ dateText(m.created_at) }}<span class="sub">{{ sinceText(m.created_at) }}</span></td>
-              <td class="text-right whitespace-nowrap"><template v-if="m.price"><span class="font-mono font-semibold">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}</span><span class="sub">per {{ m.price.unit }} · {{ m.paid_monthly ? 'yearly, paid monthly' : cycleLabel[m.billing_cycle].toLowerCase() }}</span></template><span v-else class="text-muted-foreground">—</span></td>
+              <td class="text-right whitespace-nowrap"><template v-if="m.price"><span class="font-mono font-semibold">{{ formatMoney(m.price.amount.amount, m.price.amount.currency) }}</span><span class="sub">per {{ m.price.unit }} · {{ m.paid_monthly ? 'yearly, paid monthly' : cycleLabel(m.billing_cycle).toLowerCase() }}</span></template><span v-else class="text-muted-foreground">—</span></td>
               <td class="w-12 text-right"><MachineActions v-if="auth.can('resources.manage')" :org="org" :machine="m" variant="menu" /></td>
             </tr>
           </tbody>

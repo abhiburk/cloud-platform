@@ -23,7 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import MachineAddonsPanel from '@/components/compute/MachineAddonsPanel.vue'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import { computeApi, cycleLabel, earlyTerminationText, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine, type MachineApp } from '@/lib/compute'
+import { computeApi, cycleLabel, cycleUnit, earlyTerminationText, paidMonthlyLabel, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine, type MachineApp } from '@/lib/compute'
 import { formatMoney, type Money } from '@/lib/onboarding'
 import { billingApi, useSpend, useAccountStatus } from '@/lib/billing'
 import { addAmounts } from '@/lib/money'
@@ -132,7 +132,7 @@ const canChangeBilling = computed(() => canManage.value && ['running', 'stopped'
 const { data: spend } = useSpend(computed(() => auth.organization?.id), computed(() => auth.can('billing.view')))
 const spentOn = (kind: 'machine' | 'volume', rid: string) => spend.value?.resources.find((r) => r.kind === kind && r.id === rid)
 const money = (amount: string) => formatMoney(amount, spend.value?.currency ?? machine.value?.price?.amount.currency ?? 'INR')
-const rateText = (p: { amount: { amount: string; currency: string }; unit: string } | null | undefined, suffix = '') => (p ? `${formatMoney(p.amount.amount, p.amount.currency)}/${unitShort[p.unit] ?? p.unit}${suffix}` : '—')
+const rateText = (p: { amount: { amount: string; currency: string }; unit: string } | null | undefined, suffix = '') => (p ? `${formatMoney(p.amount.amount, p.amount.currency)}/${unitShort(p.unit) ?? p.unit}${suffix}` : '—')
 const cyclePrice = (prices: CyclePrices | undefined) => prices?.[machine.value!.billing_cycle] ?? prices?.monthly ?? null
 // On a fixed term, CloudBill's terms hold the exact price of each part's next term (the catalog may no longer sell it).
 const { data: terms } = useQuery({
@@ -142,17 +142,17 @@ const { data: terms } = useQuery({
 })
 // A year paid monthly while it runs (CloudBill's commitment): instalments, the rules, what leaving now costs.
 const commitment = computed(() => terms.value?.find((t) => t.key === `machine:${id.value}`)?.commitment ?? null)
-const billingLabel = (m: Machine) => (m.paid_monthly ? 'Yearly, paid monthly' : cycleLabel[m.billing_cycle])
+const billingLabel = (m: Machine) => (m.paid_monthly ? paidMonthlyLabel(m.billing_cycle) : cycleLabel(m.billing_cycle))
 const termPrice = (key: string, part: string, unit: string) => {
   const found = terms.value?.find((t) => t.key === key)?.parts.find((x) => x.part === part)
   const p = found?.next_amount
   // Each part's own cycle: an IPv4 without a yearly price renews monthly on a yearly machine.
-  return p ? `${formatMoney(p.amount, p.currency)}/${found?.cycle === 'annual' ? 'yr' : found?.cycle === 'monthly' ? 'mo' : unit}` : null
+  return p ? `${formatMoney(p.amount, p.currency)}/${found?.cycle ? unitShort(cycleUnit(found.cycle)) : unit}` : null
 }
 const costRows = computed(() => {
   const m = machine.value
   if (!m) return []
-  const unit = m.billing_cycle === 'annual' ? 'yr' : 'mo'
+  const unit = m.billing_cycle === 'hourly' ? 'mo' : unitShort(cycleUnit(m.billing_cycle))
   const own = spentOn('machine', m.id)
   const part = (name: string) => { const p = own?.parts.find((x) => x.part === name); return p ? money(p.amount) : (spend.value ? money('0.00') : null) }
   const licence = catalog.value?.images.find((i) => i.name === m.image.name)?.licence
@@ -186,19 +186,26 @@ const grandTotal = computed(() => {
 const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'addons', label: 'Add-ons' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
 const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
-// The billing choices: the cycles, and a year paid monthly (when offered and the size has a yearly price).
-type Choice = BillingCycle | 'annual_monthly'
+// The billing choices: each cycle the size is priced for, and "<cycle>+monthly" for a long term paid monthly (where offered).
+type Choice = string
+const MONTHLY = '+monthly'
 const choice = ref<Choice>('hourly')
-const currentChoice = computed<Choice>(() => (machine.value?.paid_monthly ? 'annual_monthly' : machine.value?.billing_cycle ?? 'hourly'))
-const newCycle = computed<BillingCycle>(() => (choice.value === 'annual_monthly' ? 'annual' : choice.value))
-const newPaid = computed(() => choice.value === 'annual_monthly')
+const currentChoice = computed<Choice>(() => (machine.value?.paid_monthly ? machine.value.billing_cycle + MONTHLY : machine.value?.billing_cycle ?? 'hourly'))
+const newCycle = computed<BillingCycle>(() => choice.value.replace(MONTHLY, ''))
+const newPaid = computed(() => choice.value.endsWith(MONTHLY))
+const sizeRules = computed(() => catalog.value?.sizes.find((x) => x.id === machine.value?.size.id)?.paid_monthly ?? null)
 const choices = computed(() => {
-  const list: Choice[] = (['hourly', 'monthly', 'annual'] as const).filter((x) => sizePrices.value?.[x])
-  if (sizePrices.value?.annual && catalog.value?.sizes.find((x) => x.id === machine.value?.size.id)?.paid_monthly) list.push('annual_monthly')
-  // During a year paid monthly the change waits for the year's end, and yearly upfront can't be scheduled from it.
-  return commitment.value ? list.filter((c) => c !== 'annual') : list
+  const list: Choice[] = []
+  for (const [c, p] of Object.entries(sizePrices.value ?? {})) {
+    if (!p) continue
+    // During a term paid monthly the change waits for its end, and a long term upfront can't be scheduled from it.
+    if (!commitment.value || c === 'hourly' || c === 'monthly') list.push(c)
+    if (sizeRules.value?.[c]) list.push(c + MONTHLY)
+  }
+  return list
 })
-const choiceLabel = (c: Choice) => (c === 'annual_monthly' ? 'Yearly, paid monthly' : cycleLabel[c])
+const choiceLabel = (c: Choice) => (c.endsWith(MONTHLY) ? paidMonthlyLabel(c.replace(MONTHLY, '')) : cycleLabel(c))
+const choicePrice = (c: Choice) => sizePrices.value?.[c.replace(MONTHLY, '')]
 const billingError = ref('')
 watch(billingOpen, (open) => { if (open && machine.value) { choice.value = currentChoice.value; billingError.value = '' } })
 const { data: billingEstimate } = useQuery({
@@ -446,7 +453,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
             <p v-if="machine.price?.monthly && machine.billing_cycle === 'hourly'" class="text-[13px] text-muted-foreground">The machine alone is about {{ formatMoney(machine.price.monthly.amount, machine.price.monthly.currency) }} for a month of use.</p>
             <p v-if="machine.billing_change_pending" class="text-[13px] text-warning-foreground">A billing change is being finished.</p>
             <p v-if="machine.billing_switch" class="flex flex-wrap items-center gap-2 rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
-              Switches to {{ cycleLabel[machine.billing_switch.to].toLowerCase() }} when this term ends{{ machine.billing_switch.at ? ` (${dateTimeText(machine.billing_switch.at)})` : '' }}: the next term won't be charged.
+              Switches to {{ cycleLabel(machine.billing_switch.to).toLowerCase() }} when this term ends{{ machine.billing_switch.at ? ` (${dateTimeText(machine.billing_switch.at)})` : '' }}: the next term won't be charged.
               <button v-if="canManage" type="button" class="font-semibold underline" @click="keepRenewing">Keep renewing</button>
             </p>
             <p v-if="machine.scheduled_resize" class="flex flex-wrap items-center gap-2 rounded-xl bg-warning px-3 py-2 text-[13px] text-warning-foreground">
@@ -489,13 +496,13 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
             >
               <span class="font-semibold">{{ choiceLabel(c) }}</span>
               <span v-if="c === currentChoice" class="text-[13px] text-muted-foreground">current</span>
-              <span class="ml-auto text-right font-mono">{{ formatMoney(sizePrices![c === 'annual_monthly' ? 'annual' : c]!.amount.amount, sizePrices![c === 'annual_monthly' ? 'annual' : c]!.amount.currency) }}/{{ unitShort[sizePrices![c === 'annual_monthly' ? 'annual' : c]!.unit] }}
-                <span v-if="c === 'annual_monthly'" class="block font-sans text-[12px] text-muted-foreground">in 12 instalments</span></span>
+              <span class="ml-auto text-right font-mono">{{ formatMoney(choicePrice(c)!.amount.amount, choicePrice(c)!.amount.currency) }}/{{ unitShort(choicePrice(c)!.unit) }}
+                <span v-if="c.endsWith(MONTHLY)" class="block font-sans text-[12px] text-muted-foreground">in monthly instalments</span></span>
             </button>
           </div>
-          <p v-if="newPaid && choice !== currentChoice" class="text-[13px] text-muted-foreground">You commit to a year. {{ earlyTerminationText(catalog?.sizes.find((x) => x.id === machine.size.id)?.paid_monthly) }}</p>
+          <p v-if="newPaid && choice !== currentChoice" class="text-[13px] text-muted-foreground">You commit to the term. {{ earlyTerminationText(sizeRules?.[newCycle]) }}</p>
           <p v-if="commitment && choice !== currentChoice" class="text-[13px] text-muted-foreground">
-            Paid monthly for a year<template v-if="commitment.term"> until {{ dateText(commitment.term.end) }}</template>: the change happens when that year ends, and the year's instalments stay due.
+            Paid monthly over its term<template v-if="commitment.term"> until {{ dateText(commitment.term.end) }}</template>: the change happens when that term ends, and the term's instalments stay due.
           </p>
           <div v-else-if="machine.billing_cycle !== 'hourly' && choice !== currentChoice && !newPaid" role="radiogroup" aria-label="When" class="grid gap-2 sm:grid-cols-2">
             <button v-for="w in (['term_end', 'now'] as const)" :key="w" type="button" role="radio" :aria-checked="timing === w" class="rounded-xl border p-3 text-left text-sm"
@@ -532,7 +539,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
               class="flex items-center gap-3 rounded-xl border p-3 text-left text-sm disabled:opacity-50" :class="resizeTo === s.id ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="resizeTo = s.id">
               <span class="font-semibold">{{ s.name }}</span><span class="font-mono text-muted-foreground">{{ s.cpu }} vCPU · {{ memory(s.memory_mb) }}</span>
               <span v-if="s.id === machine.size.id" class="text-[12px] text-muted-foreground">current</span>
-              <span class="ml-auto font-mono">{{ s.prices[machine.billing_cycle] ? `${formatMoney(s.prices[machine.billing_cycle]!.amount.amount, s.prices[machine.billing_cycle]!.amount.currency)}/${unitShort[s.prices[machine.billing_cycle]!.unit]}` : '' }}</span>
+              <span class="ml-auto font-mono">{{ s.prices[machine.billing_cycle] ? `${formatMoney(s.prices[machine.billing_cycle]!.amount.amount, s.prices[machine.billing_cycle]!.amount.currency)}/${unitShort(s.prices[machine.billing_cycle]!.unit)}` : '' }}</span>
             </button>
           </div>
           <div v-if="resizeTo && machine.paid_monthly && resizePreview?.committed" class="rounded-xl bg-muted p-3 text-[13px]" :class="previewing ? 'opacity-60' : ''">

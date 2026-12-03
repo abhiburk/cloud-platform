@@ -71,7 +71,7 @@ final readonly class Machines
      */
     public function create(Organization $organization, User $user, array $input): array
     {
-        $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $image = Image::query()->offered()->with('licence')->find($input['image_id']);
@@ -112,7 +112,7 @@ final readonly class Machines
         // Add-ons (docs/ADDONS.md): priced with the machine, billed from when they work.
         $addons = $this->addons->price($profile, $input['addons'] ?? [], $image->os_family, $size, $bootGb, $cycle, $paidMonthly);
         $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices, ...array_column($addons, 1)]));
-        $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle->isHourly() ? null : $cycle->unit());
         $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle, $input['project_id'], $paidMonthly);
 
         $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes, $app, $appVersion, $addons): Machine {
@@ -200,7 +200,7 @@ final readonly class Machines
         }
         $withCoupon = $this->coupons->estimatePart($profile, $coupon, $references, $total);
 
-        return ['total' => $total, 'wallet_covers' => $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total), ...$withCoupon];
+        return ['total' => $total, 'wallet_covers' => $cycle->isHourly() || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $total), ...$withCoupon];
     }
 
     /**
@@ -209,7 +209,7 @@ final readonly class Machines
      */
     public function changeBillingCycle(Machine $machine, string $to, ?User $user, bool $paidMonthly = false, bool $termEnd = false): Machine
     {
-        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         $paidMonthly = Commitments::paidMonthly($cycle, $paidMonthly);
         $machine = $this->refresh($machine);
         if ($machine->pending_billing_change !== null) {
@@ -223,17 +223,17 @@ final readonly class Machines
         }
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         if ($machine->paid_monthly && ! $termEnd && ($until = $this->committedUntil($machine, $profile)) !== null) {
-            throw new ConflictHttpException("This machine is paid monthly for a year, until {$until->toFormattedDayDateString()}: change its billing when that year ends.");
+            throw new ConflictHttpException("This machine is paid monthly over its term, until {$until->toFormattedDayDateString()}: change its billing when that term ends.");
         }
         $machine->loadMissing(['size', 'image.licence']);
         [$price, $ipPrice, $licencePrice] = $this->references($machine->size, $machine->image, $machine->public_ipv4, $cycle, $profile);
         $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice]));
-        $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle->isHourly() ? null : $cycle->unit());
 
         $machine->forceFill(['pending_billing_change' => ['billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'version' => $machine->billing_version + 1, 'at' => now()->toIso8601ZuluString(),
             'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
             'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice)]])->save();
-        $this->log($machine, 'billing', 'requested', $paidMonthly ? 'Yearly, paid monthly' : $cycle->label(), $user);
+        $this->log($machine, 'billing', 'requested', $paidMonthly ? "{$cycle->label()}, paid monthly" : $cycle->label(), $user);
         if (! $this->finishBillingChange($machine)) {
             throw new ConflictHttpException('CloudBill could not be reached. The change is saved and finishes automatically within a few minutes.');
         }
@@ -248,8 +248,8 @@ final readonly class Machines
      */
     public function scheduleBillingSwitch(Machine $machine, string $to, User $user): Machine
     {
-        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
-        if ($machine->billing_cycle === BillingCycle::Hourly->value) {
+        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
+        if ($machine->billing_cycle === BillingCycle::HOURLY) {
             throw ValidationException::withMessages(['timing' => 'This machine is billed hourly: there is no term to wait for.']);
         }
         if ($cycle->value === $machine->billing_cycle) {
@@ -335,7 +335,7 @@ final readonly class Machines
         if ($machine->paid_monthly) {
             $this->checkCommittedResize($machine, $profile, $price);
             $this->ordering->checkPaidMonthly($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])));
-        } elseif ($cycle !== BillingCycle::Hourly) {
+        } elseif (! $cycle->isHourly()) {
             $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle->unit());
         }
         try {
@@ -646,7 +646,7 @@ final readonly class Machines
 
             return false;
         }
-        $label = $paid ? 'Yearly, paid monthly' : BillingCycle::from($change['billing_cycle'])->label();
+        $label = BillingCycle::from($change['billing_cycle'])->label().($paid ? ', paid monthly' : '');
         $machine->forceFill(['billing_cycle' => $change['billing_cycle'], 'paid_monthly' => $paid, 'billing_version' => $change['version'], 'pending_billing_change' => null,
             'price_reference' => $change['price_reference'], 'ip_price_reference' => $change['ip_price_reference'], 'licence_price_reference' => $change['licence_price_reference']])->save();
         $this->log($machine, 'billing', 'succeeded', $label);
@@ -689,7 +689,7 @@ final readonly class Machines
         if (! is_array($commitment)) {
             return ['committed' => false];
         }
-        $to = $size->reference(BillingCycle::from($machine->billing_cycle)) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not offered yearly."]);
+        $to = $size->reference(BillingCycle::from($machine->billing_cycle)) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not offered on this machine's billing ({$machine->billing_cycle})."]);
         $from = PriceReference::fromArray($machine->price_reference);
         $prices = $from === null ? [] : app(Prices::class)->quote($profile, ['from' => $from, 'to' => $to]);
         $compare = isset($prices['from'], $prices['to']) ? bccomp(Commitments::number($prices['to']['amount']['amount']), Commitments::number($prices['from']['amount']['amount']), 4) : 0;
@@ -725,7 +725,7 @@ final readonly class Machines
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         $until = $machine->paid_monthly ? $this->committedUntil($machine, $profile) : null;
         if ($until === null) {
-            throw new ConflictHttpException('This machine is not paid monthly for a year: resize it now.');
+            throw new ConflictHttpException('This machine is not paid monthly over a term: resize it now.');
         }
         // Stop, resize and start take a run of the scheduler each (every five minutes): begin half an hour before the end.
         $at = $until->subMinutes(30);
@@ -739,7 +739,7 @@ final readonly class Machines
     {
         if ($machine->scheduled_size_id !== null) {
             $machine->forceFill(['scheduled_size_id' => null, 'scheduled_resize_at' => null, 'scheduled_restart' => false, 'scheduled_by' => null])->save();
-            $this->log($machine, 'resize', 'cancelled', 'The resize scheduled for the end of the year', $user);
+            $this->log($machine, 'resize', 'cancelled', 'The resize scheduled for the end of the term', $user);
         }
 
         return $machine;
@@ -818,7 +818,7 @@ final readonly class Machines
         $prices = $from === null ? [] : app(Prices::class)->quote($profile, ['from' => $from, 'to' => $to]);
         if (isset($prices['from'], $prices['to']) && bccomp(Commitments::number($prices['to']['amount']['amount']), Commitments::number($prices['from']['amount']['amount']), 4) < 0) {
             $until = CarbonImmutable::parse((string) $commitment['term']['end'])->toFormattedDayDateString();
-            throw ValidationException::withMessages(['size_id' => "This machine is paid monthly for a year, until {$until}: a smaller size can be chosen when that year ends."]);
+            throw ValidationException::withMessages(['size_id' => "This machine is paid monthly over its term, until {$until}: a smaller size can be chosen when that term ends."]);
         }
     }
 

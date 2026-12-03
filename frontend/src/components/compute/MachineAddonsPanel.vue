@@ -10,7 +10,7 @@ import PurchaseDialog from '@/components/marketplace/PurchaseDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import { computeApi, type BillingCycle, type CatalogAddon, type Machine, type MachineAddon } from '@/lib/compute'
+import { cycleLabel, computeApi, type BillingCycle, type CatalogAddon, type Machine, type MachineAddon } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 
 /** The machine's add-ons tab (docs/ADDONS.md): what it has, and what can be added, priced at the machine's billing. */
@@ -109,7 +109,7 @@ async function remove(): Promise<void> {
   <section aria-labelledby="addons-panel" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
     <div>
       <h2 id="addons-panel" class="text-[17px] font-bold">Add-ons</h2>
-      <p class="text-sm text-muted-foreground">Extra services for this machine, billed with it ({{ cycle === 'hourly' ? 'hourly machines pay add-ons monthly' : `billed ${cycle === 'annual' ? 'yearly' : 'monthly'}` }}).</p>
+      <p class="text-sm text-muted-foreground">Extra services for this machine, billed with it ({{ cycle === 'hourly' ? 'hourly machines pay add-ons monthly' : `billed ${cycleLabel(cycle).toLowerCase()}` }}).</p>
     </div>
 
     <ul v-if="has.length" class="flex flex-col divide-y rounded-2xl border">

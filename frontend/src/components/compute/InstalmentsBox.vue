@@ -2,7 +2,7 @@
 import type { Instalments } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 
-/** Yearly, paid monthly, in an order summary: what is charged now, then the instalments and the year's total (CloudBill's quote). */
+/** A long term paid monthly, in an order summary: what is charged now, then the instalments and the term's total (CloudBill's quote). */
 defineProps<{ instalments: Instalments; fetching?: boolean }>()
 </script>
 
@@ -12,7 +12,7 @@ defineProps<{ instalments: Instalments; fetching?: boolean }>()
     <p class="font-mono text-2xl font-bold" :class="fetching ? 'opacity-60' : ''">{{ formatMoney((instalments.now ?? instalments.first).amount, instalments.first.currency) }}</p>
     <p class="mt-1 text-[13px] text-muted-foreground">
       Then {{ instalments.count - 1 }} monthly instalments of about {{ formatMoney(instalments.first.amount, instalments.first.currency) }}:
-      {{ formatMoney(instalments.total.amount, instalments.total.currency) }} for the year.
+      {{ formatMoney(instalments.total.amount, instalments.total.currency) }} for the term.
     </p>
   </div>
 </template>

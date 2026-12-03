@@ -80,10 +80,12 @@ class Extra extends Model
         // $units: the machine's vCPUs for a per-vCPU option, the volume's GB for a per-GB one; a per-machine option is 1.
         $quantity = in_array($this->quantity_basis, ['vcpu', 'gb'], true) ? max(1, $units) : 1;
         $term = fn (BillingCycle $c): ?PriceReference => $this->term_offering === null ? null : new PriceReference($this->term_offering, 'recurring', null, $c->cloudBillCycle(), $c->unit());
-        $order = match ($cycle) {
-            BillingCycle::Hourly => [$this->priceReference(), $term(BillingCycle::Monthly)],
-            BillingCycle::Monthly => [$term(BillingCycle::Monthly), $this->priceReference()],
-            BillingCycle::Annual => [$term(BillingCycle::Annual), $term(BillingCycle::Monthly)],
+        // Hourly: the hourly price, else monthly. Monthly: monthly, else hourly. A longer term (yearly, 6 months…): its
+        // own rate, else monthly (e.g. an IPv4 without a yearly price stays monthly on a yearly machine).
+        $order = match (true) {
+            $cycle->isHourly() => [$this->priceReference(), $term(BillingCycle::monthly())],
+            $cycle->is(BillingCycle::MONTHLY) => [$term(BillingCycle::monthly()), $this->priceReference()],
+            default => [$term($cycle), $term(BillingCycle::monthly())],
         };
 
         return array_values(array_map(static fn (PriceReference $r): PriceReference => $r->times($quantity), array_filter($order)));

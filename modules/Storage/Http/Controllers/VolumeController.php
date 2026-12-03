@@ -106,7 +106,7 @@ final readonly class VolumeController
     public function billing(Request $request, Organization $organization, string $volume): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'timing' => ['sometimes', 'in:now,term_end']]);
+        $request->validate(['billing_cycle' => ['required', BillingCycle::rule()], 'paid_monthly' => ['sometimes', 'boolean'], 'timing' => ['sometimes', 'in:now,term_end']]);
         $found = $this->volumes->changeBilling($this->find($organization, $volume), $request->string('billing_cycle')->toString(), $request->boolean('paid_monthly'),
             $request->input('timing') === 'term_end' ? 'term_end' : 'now');
 
@@ -144,7 +144,7 @@ final readonly class VolumeController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'region_id' => ['sometimes', 'uuid'], 'storage_class_id' => ['sometimes', 'nullable', 'uuid'], 'paid_monthly' => ['sometimes', 'boolean'], 'coupon' => ['nullable', 'string', 'max:50']]);
+        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', BillingCycle::rule()], 'region_id' => ['sometimes', 'uuid'], 'storage_class_id' => ['sometimes', 'nullable', 'uuid'], 'paid_monthly' => ['sometimes', 'boolean'], 'coupon' => ['nullable', 'string', 'max:50']]);
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         // The class asked for in the region (or its first one); without a region: the first class offered anywhere.
@@ -154,17 +154,17 @@ final readonly class VolumeController
         $total = $profile !== null && $price !== null ? $this->ordering->total($profile, [$price]) : null;
 
         // Yearly, paid monthly: what is charged now is the first instalment.
-        $instalments = $cycle === BillingCycle::Annual && $request->boolean('paid_monthly') && $profile?->isSetUp() && $price !== null ? $this->ordering->paidMonthly($profile, [$price]) : null;
+        $instalments = $cycle->payableMonthly() && $request->boolean('paid_monthly') && $profile?->isSetUp() && $price !== null ? $this->ordering->paidMonthly($profile, [$price]) : null;
 
         $coupon = app(Coupons::class)->estimatePart($profile, $request->input('coupon'), $price === null ? [] : [$price], $total, $instalments);
 
         return new JsonResponse(['data' => ['object' => 'volume_estimate', 'billing_cycle' => $cycle->value, 'offered' => $price !== null,
             'coupon' => $coupon['coupon'] ?? null, 'total_after_coupon' => $coupon['total_after_coupon'] ?? null,
-            'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(), 'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null,
+            'period' => $cycle->isHourly() ? 'month' : $cycle->unit(), 'hours' => $cycle->isHourly() ? (int) Prices::HOURS_PER_MONTH : null,
             'unit_price' => $price === null ? null : ($this->prices->quote($profile, ['u' => $price->times(1)])['u'] ?? null),
-            'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
+            'total' => $total, 'wallet_covers' => $total === null || $cycle->isHourly() || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
             // Yearly, paid monthly (when offered): the first instalment, the year's total and how many.
-            'paid_monthly' => app(Commitments::class)->rulesFor($class?->term_offering),
+            'paid_monthly' => app(Commitments::class)->rulesByCycle($class?->term_offering),
             'instalments' => $instalments,
             'excludes_tax' => true]]);
     }

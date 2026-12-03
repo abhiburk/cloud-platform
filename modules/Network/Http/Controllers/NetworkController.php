@@ -88,7 +88,7 @@ final readonly class NetworkController
     public function billing(Request $request, Organization $organization, string $network): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $request->validate(['billing_cycle' => ['required', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'timing' => ['sometimes', 'in:now,term_end']]);
+        $request->validate(['billing_cycle' => ['required', BillingCycle::rule()], 'paid_monthly' => ['sometimes', 'boolean'], 'timing' => ['sometimes', 'in:now,term_end']]);
         $found = $this->networks->changeBilling($this->find($organization, $network), $request->string('billing_cycle')->toString(), $request->boolean('paid_monthly'),
             $request->input('timing') === 'term_end' ? 'term_end' : 'now');
 
@@ -125,7 +125,7 @@ final readonly class NetworkController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['offering_id' => ['required', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'project_id' => ['nullable', 'uuid'], 'coupon' => ['nullable', 'string', 'max:50']]);
+        $request->validate(['offering_id' => ['required', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'billing_cycle' => ['sometimes', BillingCycle::rule()], 'paid_monthly' => ['sometimes', 'boolean'], 'project_id' => ['nullable', 'uuid'], 'coupon' => ['nullable', 'string', 'max:50']]);
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $offering = NetworkOffering::query()->offered()->find($request->string('offering_id')->toString()) ?? throw new NotFoundHttpException;
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
@@ -135,16 +135,16 @@ final readonly class NetworkController
             ->when($request->filled('region_id'), fn ($q) => $q->where('region_id', $request->string('region_id')->toString()))->pluck('cidr')->all();
 
         // Yearly, paid monthly: what is charged now is the first instalment.
-        $instalments = $cycle === BillingCycle::Annual && $request->boolean('paid_monthly') && $profile?->isSetUp() && $price !== null ? $this->ordering->paidMonthly($profile, [$price]) : null;
+        $instalments = $cycle->payableMonthly() && $request->boolean('paid_monthly') && $profile?->isSetUp() && $price !== null ? $this->ordering->paidMonthly($profile, [$price]) : null;
 
         $coupon = app(Coupons::class)->estimatePart($profile, $request->input('coupon'), $price === null ? [] : [$price], $total, $instalments);
 
         return new JsonResponse(['data' => ['object' => 'network_estimate', 'billing_cycle' => $cycle->value, 'offered' => $price !== null,
             'coupon' => $coupon['coupon'] ?? null, 'total_after_coupon' => $coupon['total_after_coupon'] ?? null,
-            'period' => $cycle === BillingCycle::Hourly ? 'month' : $cycle->unit(), 'hours' => $cycle === BillingCycle::Hourly ? (int) Prices::HOURS_PER_MONTH : null,
-            'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
+            'period' => $cycle->isHourly() ? 'month' : $cycle->unit(), 'hours' => $cycle->isHourly() ? (int) Prices::HOURS_PER_MONTH : null,
+            'total' => $total, 'wallet_covers' => $total === null || $cycle->isHourly() || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
             // Yearly, paid monthly (when offered): the first instalment, the year's total and how many.
-            'paid_monthly' => app(Commitments::class)->rulesFor($offering->term_offering),
+            'paid_monthly' => app(Commitments::class)->rulesByCycle($offering->term_offering),
             'instalments' => $instalments,
             'suggested_cidr' => Networks::suggestCidr(array_values(array_map(strval(...), $taken))), 'excludes_tax' => true]]);
     }

@@ -69,7 +69,7 @@ final readonly class Ordering
     }
 
     /**
-     * CloudBill's instalments for paying these prices monthly over a year, and what is charged now (`now`: the first
+     * CloudBill's instalments for paying these prices monthly over their term, and what is charged now (`now`: the first
      * instalments plus a month of any part only priced monthly).
      *
      * @param  list<PriceReference>  $references
@@ -79,11 +79,11 @@ final readonly class Ordering
     {
         // The first reference is what is ordered (the machine, volume or network): CloudBill must offer it paid monthly.
         $main = $references[0] ?? null;
-        if ($main === null || $main->billingCycle !== 'annual' || $this->commitments->definitionFor($main->offering) === null) {
+        if ($main === null || $main->billingCycle === null || $this->commitments->definitionFor($main->offering, $main->billingCycle) === null) {
             throw ValidationException::withMessages(['paid_monthly' => 'This can\'t be paid monthly. Choose another billing option.']);
         }
         // Parts with a commitment are paid monthly; any other part is charged for its own period now (a month, or a year).
-        $committed = array_values(array_filter($references, fn (PriceReference $r): bool => $r->billingCycle === 'annual' && $this->commitments->definitionFor($r->offering) !== null));
+        $committed = array_values(array_filter($references, fn (PriceReference $r): bool => $r->billingCycle !== null && $this->commitments->definitionFor($r->offering, $r->billingCycle) !== null));
         $others = array_values(array_filter($references, fn (PriceReference $r): bool => ! in_array($r, $committed, true)));
         try {
             $quote = $this->commitments->quote((string) $profile->cloudbill_billing_account_id, $committed);

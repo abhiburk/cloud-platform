@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Support\OrganizationTeardown;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -80,6 +81,7 @@ beforeEach(function (): void {
 
     $this->ready = true;
     $this->sent = [];
+    $this->cycles = [];
     $this->cloudBillDown = false;
     $this->eventsDown = false;
     Http::fake(function (Request $request) {
@@ -110,8 +112,9 @@ beforeEach(function (): void {
                     // Yearly, paid monthly: CloudBill's 12 instalments (the fake: equal twelfths).
                     if (isset($i['commitment'])) {
                         $year = bcmul($rate, $i['quantity'], 2);
+                        $months = ['annual' => 12, 'triennial' => 36, 'semiannual' => 6][$i['billing_cycle']] ?? 12;
                         $commitments[] = ['code' => $i['commitment'], 'total' => ['amount' => $year, 'currency' => 'INR'],
-                            'collection' => ['installments' => array_fill(0, 12, ['amount' => ['amount' => bcdiv($year, '12', 2), 'currency' => 'INR']])]];
+                            'collection' => ['installments' => array_fill(0, $months, ['amount' => ['amount' => bcdiv($year, (string) $months, 2), 'currency' => 'INR']])]];
                     }
                 }
 
@@ -131,7 +134,12 @@ beforeEach(function (): void {
             str_ends_with($path, '/pricing/commitment-definitions') => Http::response(['data' => array_map(fn (string $offering) => ['code' => "{$offering}.monthly", 'status' => 'active',
                 'commitment_type' => 'fixed_term', 'offering' => $offering, 'entitlement_cycle' => 'annual', 'term' => ['unit' => 'year', 'count' => 1],
                 'collection' => ['mode' => 'installments', 'installment_template' => 'monthly-12'], 'downgrade' => 'keep_commitment', 'early_termination' => 'remaining_installments',
-                'early_termination_percent' => null], ['compute.vm.starter.term', 'network.isolated.term', 'compute.std.basic.term', 'compute.std.standard.term'])]),
+                'early_termination_percent' => null], ['compute.vm.starter.term', 'network.isolated.term', 'compute.std.basic.term', 'compute.std.standard.term'])
+                + ($this->cycles === [] ? [] : [99 => ['code' => 'compute.vm.starter.term.3y', 'status' => 'active', 'commitment_type' => 'fixed_term', 'offering' => 'compute.vm.starter.term',
+                    'entitlement_cycle' => 'triennial', 'term' => ['unit' => 'year', 'count' => 3], 'collection' => ['mode' => 'installments'], 'downgrade' => 'keep_commitment',
+                    'early_termination' => 'remaining_installments', 'early_termination_percent' => null]])]),
+            // CloudBill's billing cycles (empty: the standard monthly and annual).
+            str_ends_with($path, '/pricing/billing-cycles') => Http::response(['data' => $this->cycles]),
             str_contains($path, '/resource-types/') => Http::response(['data' => ['object' => 'resource_type']]),
             str_ends_with($path, '/catalog/mappings') => Http::response(['data' => ['object' => 'catalog_mapping']], 201),
             str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
@@ -794,6 +802,41 @@ it('switches a machine to hourly at the end of its term, not before, and lets th
     $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.billing_cycle', 'hourly')->assertJsonPath('data.billing_switch', null);
 });
 
+it('offers any of CloudBill\'s billing cycles: every 6 months, and 3 years paid monthly', function (): void {
+    $this->cycles = [['code' => 'monthly', 'name' => 'Monthly', 'interval_unit' => 'month', 'interval_count' => 1, 'status' => 'active'],
+        ['code' => 'annual', 'name' => 'Annual', 'interval_unit' => 'year', 'interval_count' => 1, 'status' => 'active'],
+        ['code' => 'triennial', 'name' => 'Every 3 years', 'interval_unit' => 'year', 'interval_count' => 3, 'status' => 'active'],
+        ['code' => 'semiannual', 'name' => 'Every 6 months', 'interval_unit' => 'month', 'interval_count' => 6, 'status' => 'active'],
+        ['code' => 'hourly', 'name' => 'Hourly', 'interval_unit' => 'hour', 'interval_count' => 1, 'status' => 'active']];   // hourly is the portal's own
+    Cache::flush();
+    $this->rates += ['compute.vm.starter.term|semiannual' => '5500.00', 'compute.vm.starter.term|triennial' => '29990.00'];
+
+    $catalog = $this->getJson("{$this->base}/catalog")->assertOk()->json('data');
+    expect(collect($catalog['billing_cycles'])->map(fn (array $c) => "{$c['code']}:{$c['label']}:{$c['unit']}")->all())
+        ->toBe(['hourly:Hourly:hour', 'monthly:Monthly:month', 'semiannual:Every 6 months:6 months', 'annual:Yearly:year', 'triennial:Every 3 years:3 years']);
+    $starter = collect($catalog['sizes'])->firstWhere('code', 'starter');
+    expect($starter['prices']['semiannual']['amount']['amount'])->toBe('5500.00')
+        ->and(array_keys($starter['paid_monthly']))->toBe(['annual', 'triennial']);
+
+    // Every 6 months: the machine's own rate; the IPv4 (no such price) stays monthly.
+    $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => $starter['id'], 'billing_cycle' => 'semiannual', 'public_ipv4' => true])
+        ->assertOk()->assertJsonPath('data.period', '6 months')->assertJsonPath('data.total.amount', '5800.00');
+    $six = $this->postJson("{$this->base}/virtual-machines", order(['billing_cycle' => 'semiannual', 'public_ipv4' => false]))->assertCreated()->assertJsonPath('data.billing_cycle', 'semiannual')->json('data.id');
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02', 'billing_cycle' => 'semiannual', 'paid_monthly' => true]))->assertUnprocessable()->assertJsonValidationErrors(['paid_monthly']);   // no commitment for it
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-03', 'billing_cycle' => 'every-decade']))->assertUnprocessable()->assertJsonValidationErrors(['billing_cycle']);
+
+    // Three years paid monthly: 36 instalments, registered under the 3-year commitment.
+    $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => $starter['id'], 'billing_cycle' => 'triennial', 'paid_monthly' => true, 'public_ipv4' => false])
+        ->assertOk()->assertJsonPath('data.instalments.count', 36)->assertJsonPath('data.instalments.first.amount', '833.05');
+    $three = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-04', 'billing_cycle' => 'triennial', 'paid_monthly' => true, 'public_ipv4' => false]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$six}")->assertJsonPath('data.status', 'running');
+    $this->getJson("{$this->base}/virtual-machines/{$three}")->assertJsonPath('data.status', 'running');
+    $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'compute.instance')->keyBy(fn (Request $r) => $r['external_resource_id']);
+    expect($registered[$six]['billing_cycle'])->toBe('semiannual')->and($registered[$six]->data())->not->toHaveKey('commitment')
+        ->and($registered[$three]['billing_cycle'])->toBe('triennial')->and($registered[$three]['commitment'])->toBe('compute.vm.starter.term.3y');
+});
+
 it('bills a year paid monthly: each yearly part committed, the first instalment checked, left only when the year ends', function (): void {
     $this->postJson("{$this->base}/virtual-machines", order(['billing_cycle' => 'monthly', 'paid_monthly' => true]))->assertUnprocessable()->assertJsonValidationErrors(['paid_monthly']);
     // Now: the machine's and its new network's first instalments (10990 / 12, 4990 / 12) and a month of the IPv4 (no yearly price).
@@ -802,7 +845,7 @@ it('bills a year paid monthly: each yearly part committed, the first instalment 
         ->assertJsonValidationErrors(['billing_cycle' => 'first monthly instalment is charged now: INR 1631.66']);
     $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'billing_cycle' => 'annual', 'paid_monthly' => true, 'public_ipv4' => false])
         ->assertOk()->assertJsonPath('data.instalments.first.amount', '915.83')->assertJsonPath('data.instalments.total.amount', '10990.00')->assertJsonPath('data.instalments.count', 12)
-        ->assertJsonPath('data.paid_monthly.early_termination', 'remaining_installments')->assertJsonPath('data.instalments.now.amount', '915.83');
+        ->assertJsonPath('data.paid_monthly.annual.early_termination', 'remaining_installments')->assertJsonPath('data.instalments.now.amount', '915.83');
 
     $this->wallet = '20000.00';
     $id = $this->postJson("{$this->base}/virtual-machines", order(['billing_cycle' => 'annual', 'paid_monthly' => true]))->assertCreated()->assertJsonPath('data.paid_monthly', true)->json('data.id');
@@ -813,7 +856,7 @@ it('bills a year paid monthly: each yearly part committed, the first instalment 
         ->and($registered['network.network']['commitment'])->toBe('network.isolated.term.monthly')
         ->and($registered['network.ip_address']->data())->not->toHaveKey('commitment');   // monthly: no yearly IPv4 price
     $sizes = collect($this->getJson("{$this->base}/catalog")->json('data.sizes'))->keyBy('code');
-    expect($sizes['starter']['paid_monthly']['early_termination'])->toBe('remaining_installments')->and($sizes['standard']['paid_monthly'])->toBeNull();
+    expect($sizes['starter']['paid_monthly']['annual']['early_termination'])->toBe('remaining_installments')->and($sizes['standard']['paid_monthly'])->toBeNull();
 
     // During the year it changes billing only when the year ends.
     $this->terms = [['subscription_item_id' => 'si_1', 'resource' => ['type' => 'compute.instance', 'external_id' => $id, 'name' => 'web-prod-01'], 'cycle' => ['code' => 'annual'],
@@ -821,7 +864,7 @@ it('bills a year paid monthly: each yearly part committed, the first instalment 
         'ends_at' => null, 'next_amount' => ['amount' => '10990.00', 'currency' => 'INR'], 'commitment' => ['term' => ['start' => now()->toIso8601ZuluString(), 'end' => now()->addYear()->toIso8601ZuluString()],
             'total' => ['amount' => '10990.00', 'currency' => 'INR'], 'installments' => ['count' => 12, 'invoiced' => 1, 'next' => null], 'downgrade' => 'keep_commitment',
             'early_termination' => 'remaining_installments', 'early_termination_fee_now' => ['amount' => '10074.17', 'currency' => 'INR'], 'auto_renew' => true]]];
-    $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'hourly'])->assertStatus(409)->assertJsonPath('message', fn (string $m) => str_contains($m, 'paid monthly for a year'));
+    $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'hourly'])->assertStatus(409)->assertJsonPath('message', fn (string $m) => str_contains($m, 'paid monthly over its term'));
     $this->getJson("{$this->base}/billing/terms")->assertJsonPath('data.0.commitment.early_termination_fee_now.amount', '10074.17');
     $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'hourly', 'timing' => 'term_end'])->assertOk();
     expect(Machine::query()->find($id)->billing_switch_at->isAfter(now()->addMonths(11)))->toBeTrue();   // the year's end, not a monthly renewal

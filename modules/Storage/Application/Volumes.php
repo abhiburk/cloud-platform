@@ -61,7 +61,7 @@ final readonly class Volumes
      */
     public function create(Organization $organization, User $user, array $input, bool $prechecked = false): Volume
     {
-        $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $machine = $input['virtual_machine_id'] === null ? null : $this->attachable($organization->id, $input['virtual_machine_id'], $region->id, $input['project_id']);
@@ -69,7 +69,7 @@ final readonly class Volumes
         $class = Extra::storageClass($input['storage_class_id'] ?? null, $region->id);
         $price = $this->price($profile, $input['size_gb'], $cycle, $class) ?? throw ValidationException::withMessages(['billing_cycle' => "{$class->name} is not offered {$cycle->label()} right now."]);
         if (! $prechecked) {   // ordered with a machine: the wallet and the limit were checked with that order
-            $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+            $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle->isHourly() ? null : $cycle->unit());
         }
 
         $volume = DB::transaction(function () use ($organization, $user, $input, $region, $machine, $price, $cycle, $paidMonthly, $prechecked, $class): Volume {
@@ -139,7 +139,7 @@ final readonly class Volumes
         $cycle = BillingCycle::from($volume->billing_cycle);
         $profile = BillingProfile::query()->where('organization_id', $volume->organization_id)->firstOrFail();
         $price = $this->price($profile, $sizeGb, $cycle, $this->classOf($volume)) ?? throw ValidationException::withMessages(['size_gb' => 'Disks are not offered right now.']);
-        if ($cycle !== BillingCycle::Hourly) {
+        if (! $cycle->isHourly()) {
             $this->ordering->check($profile, [$price], $cycle->unit());
         }
 
@@ -155,7 +155,7 @@ final readonly class Volumes
         if (! $withMachine && $volume->kind === 'boot') {
             throw new ConflictHttpException('A boot disk is billed like its machine: change the machine\'s billing.');
         }
-        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         if (! $volume->status->isLive()) {
             throw new ConflictHttpException("This volume is {$volume->status->value}; its billing can't change now.");
         }

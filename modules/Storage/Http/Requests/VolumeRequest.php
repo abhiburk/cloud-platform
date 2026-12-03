@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Storage\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Modules\Catalog\Domain\BillingCycle;
 use Modules\Storage\Application\Volumes;
 
 /** A new volume: a name, a region, a size in GB, how it is billed, and optionally a machine to attach it to. */
@@ -19,7 +20,7 @@ final class VolumeRequest extends FormRequest
             'size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB],
             /** The storage class (SSD, HDD…); the region's first one when left out. */
             'storage_class_id' => ['nullable', 'uuid'],
-            'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            'billing_cycle' => ['sometimes', BillingCycle::rule()],
             'coupon' => ['nullable', 'string', 'max:50'],
             /** Yearly billing collected in 12 monthly instalments (a one-year commitment). */
             'paid_monthly' => ['sometimes', 'boolean'],

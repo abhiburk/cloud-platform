@@ -25,7 +25,7 @@ export interface MarketplaceApp {
 }
 
 /** One of the organization's account services: `pending` while staff set it up (not billed yet), `ended` once cancelled. */
-export interface ServiceSubscription { id: string; code: string; name: string; group: string | null; status: 'pending' | 'active' | 'ended' | 'cancelled'; billing_cycle: 'monthly' | 'annual'; note: string | null; delivered_at: string | null; ended_at: string | null; created_at: string }
+export interface ServiceSubscription { id: string; code: string; name: string; group: string | null; status: 'pending' | 'active' | 'ended' | 'cancelled'; billing_cycle: string; note: string | null; delivered_at: string | null; ended_at: string | null; created_at: string }
 
 /** A one-time service ordered: `requested` until our team has done it (then charged), or `cancelled` (never charged). */
 export interface ServiceOrder { id: string; code: string; name: string; quantity: number; details: string | null; status: 'requested' | 'done' | 'cancelled'; note: string | null; done_at: string | null; cancelled_at: string | null; created_at: string }
@@ -35,7 +35,7 @@ export const marketplaceApi = {
   apps: async (org: string) => (await api.get<{ data: MarketplaceApp[] }>(`${base(org)}/apps`)).data.data,
   app: async (org: string, slug: string) => (await api.get<{ data: MarketplaceApp }>(`${base(org)}/apps/${slug}`)).data.data,
   services: async (org: string) => (await api.get<{ data: ServiceSubscription[] }>(`${base(org)}/services`)).data.data,
-  subscribe: async (org: string, code: string, billing_cycle: 'monthly' | 'annual') => (await api.post<{ data: ServiceSubscription }>(`${base(org)}/services`, { code, billing_cycle })).data.data,
+  subscribe: async (org: string, code: string, billing_cycle: string) => (await api.post<{ data: ServiceSubscription }>(`${base(org)}/services`, { code, billing_cycle })).data.data,
   orders: async (org: string) => (await api.get<{ data: ServiceOrder[] }>(`${base(org)}/orders`)).data.data,
   order: async (org: string, body: { code: string; quantity: number; details: string | null }) => (await api.post<{ data: ServiceOrder }>(`${base(org)}/orders`, body)).data.data,
   cancelOrder: async (org: string, id: string) => (await api.delete<{ data: ServiceOrder }>(`${base(org)}/orders/${id}`)).data.data,

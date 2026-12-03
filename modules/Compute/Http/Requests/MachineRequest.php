@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Compute\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Modules\Catalog\Domain\BillingCycle;
 
 /** A new machine: a hostname-style name, the catalog choices, an SSH key and whether it gets a public IPv4 address. */
 final class MachineRequest extends FormRequest
@@ -19,7 +20,7 @@ final class MachineRequest extends FormRequest
             'size_id' => ['required', 'uuid'],
             'ssh_key_id' => ['nullable', 'uuid'],
             'public_ipv4' => ['boolean'],
-            'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            'billing_cycle' => ['sometimes', BillingCycle::rule()],
             'coupon' => ['nullable', 'string', 'max:50'],
             /** Yearly billing collected in 12 monthly instalments (a one-year commitment). */
             'paid_monthly' => ['sometimes', 'boolean'],

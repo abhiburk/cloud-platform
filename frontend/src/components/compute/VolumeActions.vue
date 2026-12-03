@@ -15,7 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '@/components/ui/input'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { billingApi } from '@/lib/billing'
-import { computeApi, cycleLabel, storageApi, type BillingCycle, type Volume } from '@/lib/compute'
+import { computeApi, cycleLabel, paidMonthlyLabel, storageApi, type BillingCycle, type Volume } from '@/lib/compute'
 import { useAuth } from '@/stores/auth'
 
 /** A volume's actions in a "⋯" menu: grow, attach (choose a machine), detach and delete (both confirmed). A boot disk can only grow. */
@@ -45,7 +45,7 @@ async function changeBilling(cycle: BillingCycle, paid: boolean, timing: 'now' |
     await refresh()
     queries.invalidateQueries({ queryKey: ['billing-terms', props.org] })
     billingOpen.value = false
-    toast.success(timing === 'term_end' ? `${props.volume.name}: ${paid ? 'yearly, paid monthly' : cycleLabel[cycle].toLowerCase()} from the end of its term` : `${props.volume.name} is billed ${paid ? 'yearly, paid monthly' : cycleLabel[cycle].toLowerCase()}`)
+    toast.success(timing === 'term_end' ? `${props.volume.name}: ${(paid ? paidMonthlyLabel(cycle) : cycleLabel(cycle)).toLowerCase()} from the end of its term` : `${props.volume.name} is billed ${(paid ? paidMonthlyLabel(cycle) : cycleLabel(cycle)).toLowerCase()}`)
   } catch (e) {
     billingError.value = fieldErrors(e)?.billing_cycle ?? fieldErrors(e)?.paid_monthly ?? errorMessage(e)
   } finally {

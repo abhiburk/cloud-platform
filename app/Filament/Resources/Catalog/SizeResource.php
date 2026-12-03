@@ -83,13 +83,13 @@ class SizeResource extends Resource
         }
     }
 
-    /** @return array<string, string> offerings with a recurring monthly or annual price → label */
+    /** @return array<string, string> offerings with recurring prices (any of CloudBill's cycles) → label */
     public static function termOfferings(): array
     {
         $terms = [];
         foreach (self::priceOptions() as $option) {
             $r = $option['reference'];
-            if ($r->chargeType === 'recurring' && in_array($r->billingCycle, ['monthly', 'annual'], true)) {
+            if ($r->chargeType === 'recurring' && $r->billingCycle !== null) {
                 // one entry per offering: its name once, then each rate ("per month · INR 999 …")
                 $terms[$r->offering] = isset($terms[$r->offering]) ? $terms[$r->offering].'  |  '.Str::after($option['label'], $r->offering.' · ') : $option['label'];
             }

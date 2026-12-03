@@ -56,7 +56,7 @@ class Size extends Model
     /** The price this size is sold at for a billing cycle: its hourly usage price, or its fixed-term offering per period. */
     public function reference(BillingCycle $cycle): ?PriceReference
     {
-        if ($cycle === BillingCycle::Hourly) {
+        if ($cycle->isHourly()) {
             return $this->priceReference();
         }
 

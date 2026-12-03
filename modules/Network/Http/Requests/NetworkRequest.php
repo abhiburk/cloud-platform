@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Network\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Modules\Catalog\Domain\BillingCycle;
 
 /** A new network: a name, a region, a network offering, optionally its private range, and how it is billed. */
 final class NetworkRequest extends FormRequest
@@ -17,7 +18,7 @@ final class NetworkRequest extends FormRequest
             'region_id' => ['required', 'uuid'],
             'offering_id' => ['required', 'uuid'],
             'cidr' => ['nullable', 'string', 'max:18'],
-            'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
+            'billing_cycle' => ['sometimes', BillingCycle::rule()],
             'coupon' => ['nullable', 'string', 'max:50'],
             /** Yearly billing collected in 12 monthly instalments (a one-year commitment). */
             'paid_monthly' => ['sometimes', 'boolean'],

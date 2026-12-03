@@ -51,7 +51,7 @@ const tabs = computed(() => [
   { value: 'unused' as const, label: 'Not in use', count: data.value?.meta.counts.unused },
   { value: 'gone' as const, label: 'Deleted', count: data.value?.meta.counts.gone },
 ])
-const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amount, n.price.amount.currency)}/${unitShort[n.price.unit] ?? n.price.unit}` : null)
+const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amount, n.price.amount.currency)}/${unitShort(n.price.unit) ?? n.price.unit}` : null)
 </script>
 
 <template>
@@ -116,7 +116,7 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
               <td class="font-mono">{{ n.cidr }}<span v-if="n.source_nat_ip" class="sub font-mono">out {{ n.source_nat_ip }}</span></td>
               <td class="font-mono">{{ n.machine_count ?? 0 }}</td>
               <td class="whitespace-nowrap" :title="dateTimeText(n.created_at)">{{ dateText(n.created_at) }}<span class="sub">{{ sinceText(n.created_at) }}</span></td>
-              <td class="text-right whitespace-nowrap"><template v-if="n.status === 'allocated'"><span class="text-muted-foreground">Not billed yet</span></template><template v-else-if="priceText(n)"><span class="font-mono font-semibold">{{ priceText(n) }}</span><span class="sub">{{ n.paid_monthly ? 'yearly, paid monthly' : cycleLabel[n.billing_cycle].toLowerCase() }}</span></template></td>
+              <td class="text-right whitespace-nowrap"><template v-if="n.status === 'allocated'"><span class="text-muted-foreground">Not billed yet</span></template><template v-else-if="priceText(n)"><span class="font-mono font-semibold">{{ priceText(n) }}</span><span class="sub">{{ n.paid_monthly ? 'yearly, paid monthly' : cycleLabel(n.billing_cycle).toLowerCase() }}</span></template></td>
               <td class="w-12 text-right"><NetworkActions v-if="auth.can('resources.manage')" :org="org" :network="n" /></td>
             </tr>
           </tbody>

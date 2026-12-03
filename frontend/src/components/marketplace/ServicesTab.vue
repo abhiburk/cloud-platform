@@ -9,7 +9,7 @@ import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import type { CatalogService, Price } from '@/lib/compute'
+import { cycleLabel, cycleMonths, cycleUnit, type BillingCycle, type CatalogService, type Price } from '@/lib/compute'
 import { marketplaceApi, type ServiceSubscription } from '@/lib/marketplace'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
@@ -32,19 +32,22 @@ const has = (code: string) => live.value.find((s) => s.code === code)
 const sameGroup = (s: CatalogService) => (s.group ? live.value.find((m) => m.group === s.group && m.code !== s.code) : undefined)
 
 // Subscribing opens the purchase dialog: what is charged now, what it renews at, what it replaces.
-const asking = ref<{ service: CatalogService; cycle: 'monthly' | 'annual' } | null>(null)
+const asking = ref<{ service: CatalogService; cycle: BillingCycle } | null>(null)
 const askOpen = computed({ get: () => asking.value !== null, set: (v) => { if (!v) asking.value = null } })
 const busy = ref(false)
 const error = ref('')
-const period = (c: 'monthly' | 'annual') => (c === 'annual' ? 'year' : 'month')
-/** What a year costs less than twelve months, when both are offered. */
-function saving(s: CatalogService): string | null {
+const period = (c: BillingCycle) => cycleUnit(c)
+/** What a long term costs less than paying monthly for as long, when both are offered (a display hint, not billing). */
+function saving(s: CatalogService, c: BillingCycle): string | null {
   const m = s.prices.monthly
-  const y = s.prices.annual
-  if (!m || !y) return null
-  const saved = Number(m.amount.amount) * 12 - Number(y.amount.amount)
-  return saved > 0 ? formatMoney(saved.toFixed(2), y.amount.currency) : null
+  const t = s.prices[c]
+  const months = cycleMonths(c)
+  if (!m || !t || !months || months < 2) return null
+  const saved = Number(m.amount.amount) * months - Number(t.amount.amount)
+  return saved > 0 ? formatMoney(saved.toFixed(2), t.amount.currency) : null
 }
+/** The cycles a service is priced for, shortest first (the catalogue's order). */
+const cyclesOf = (s: CatalogService) => Object.keys(s.prices).filter((c) => s.prices[c])
 const rows = computed(() => {
   const a = asking.value
   if (!a) return []
@@ -52,7 +55,7 @@ const rows = computed(() => {
   const replaces = sameGroup(a.service)
   return [
     { label: 'Service', value: a.service.name },
-    { label: 'Billed', value: a.cycle === 'annual' ? 'Yearly' : 'Monthly' },
+    { label: 'Billed', value: cycleLabel(a.cycle) },
     { label: 'Price', value: `${money(p)} / ${period(a.cycle)}`, strong: true },
     { label: 'Tax', value: 'Added on the invoice' },
     { label: 'First charge', value: money(p), strong: true },
@@ -63,14 +66,14 @@ const rows = computed(() => {
 const notes = computed(() => {
   const a = asking.value
   if (!a) return []
-  const save = a.cycle === 'annual' ? saving(a.service) : null
+  const save = saving(a.service, a.cycle)
   return [
     `Renews every ${period(a.cycle)} until you cancel. Cancel anytime; the unused part is credited to your account.`,
-    ...(save ? [`Yearly saves ${save} compared with paying monthly.`] : []),
+    ...(save ? [`${cycleLabel(a.cycle)} saves ${save} compared with paying monthly.`] : []),
     ...(sameGroup(a.service) ? [`${sameGroup(a.service)!.name} ends now and its unused time is credited.`] : []),
   ]
 })
-function choose(service: CatalogService, cycle: 'monthly' | 'annual'): void {
+function choose(service: CatalogService, cycle: BillingCycle): void {
   error.value = ''
   asking.value = { service, cycle }
 }
@@ -119,7 +122,7 @@ async function cancel(s: ServiceSubscription | null): Promise<void> {
         <div class="min-w-0 flex-1">
           <p class="font-semibold">{{ s.name }}</p>
           <p class="text-[13px]" :class="s.status === 'pending' ? 'text-warning-foreground' : 'text-muted-foreground'">
-            {{ s.status === 'pending' ? 'Being set up by our team · not billed yet' : `Active · billed ${s.billing_cycle === 'annual' ? 'yearly' : 'monthly'}` }}</p>
+            {{ s.status === 'pending' ? 'Being set up by our team · not billed yet' : `Active · billed ${cycleLabel(s.billing_cycle).toLowerCase()}` }}</p>
           <p v-if="s.note" class="mt-1 text-[13px] whitespace-pre-line text-foreground/80">{{ s.note }}</p>
         </div>
         <Button v-if="canManage" variant="outline" size="sm" @click="ending = s; endOpen = true">Cancel</Button>
@@ -141,11 +144,11 @@ async function cancel(s: ServiceSubscription | null): Promise<void> {
         <p v-if="s.delivery === 'staff'" class="text-[12.5px] text-muted-foreground">Our team sets it up; billed from when it's ready.</p>
         <p v-if="has(s.code)" class="rounded-[10px] bg-secondary py-2.5 text-center text-sm font-semibold text-primary">{{ has(s.code)!.status === 'pending' ? 'Being set up' : 'Active' }}</p>
         <div v-else class="flex flex-col divide-y rounded-2xl border">
-          <div v-for="c in (['monthly', 'annual'] as const).filter((c) => s.prices[c])" :key="c" class="flex items-center gap-3 px-4 py-3">
+          <div v-for="c in cyclesOf(s)" :key="c" class="flex items-center gap-3 px-4 py-3">
             <div class="min-w-0 flex-1">
-              <p class="text-[12px] text-muted-foreground">{{ c === 'annual' ? 'Yearly' : 'Monthly' }}</p>
+              <p class="text-[12px] text-muted-foreground">{{ cycleLabel(c) }}</p>
               <p class="whitespace-nowrap"><span class="font-mono font-semibold">{{ money(s.prices[c]!) }}</span><span class="text-[13px] text-muted-foreground"> / {{ period(c) }}</span></p>
-              <p v-if="c === 'annual' && saving(s)" class="text-[12px] font-medium text-primary">Save {{ saving(s) }} a year</p>
+              <p v-if="saving(s, c)" class="text-[12px] font-medium text-primary">Save {{ saving(s, c) }} per {{ period(c) }}</p>
             </div>
             <Button variant="outline" size="sm" class="rounded-[10px] border-primary text-primary hover:bg-secondary" :disabled="!canManage" :title="canManage ? undefined : 'Only those who manage billing can subscribe.'" @click="choose(s, c)">Subscribe</Button>
           </div>

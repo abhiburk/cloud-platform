@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cycleLabel, paidMonthlyLabel } from '@/lib/compute'
 import { useQuery } from '@tanstack/vue-query'
 import { Plus, ReceiptText, Wallet } from 'lucide-vue-next'
 import { computed } from 'vue'
@@ -80,14 +81,14 @@ const split = computed(() => {
 const top = computed(() => [...(spend.value?.resources ?? [])].sort((a, b) => (paise(b.amount.amount) > paise(a.amount.amount) ? 1 : -1)).slice(0, 3))
 
 // The next 45 days: renewals and instalments, by date.
-const renewal = (t: Term) => `${t.cycle === 'annual' ? 'Yearly' : t.cycle === 'monthly' ? 'Monthly' : 'Fixed term'}${t.parts.length > 1 ? `, with ${t.parts.map((p) => partLabel(p.part ?? '')).filter(Boolean).slice(1).join(', ').toLowerCase()}` : ''}`
+const renewal = (t: Term) => `${t.cycle ? cycleLabel(t.cycle) : 'Fixed term'}${t.parts.length > 1 ? `, with ${t.parts.map((p) => partLabel(p.part ?? '')).filter(Boolean).slice(1).join(', ').toLowerCase()}` : ''}`
 const coming = computed(() => {
   const until = Date.now() + 45 * 86_400_000
   const rows: { at: string; what: string; note: string; amount: Money | null }[] = []
   for (const t of terms.value ?? []) {
     const c = t.commitment
     const next = c?.installments.next
-    if (c && next?.due_at && Date.parse(next.due_at) <= until) rows.push({ at: next.due_at, what: `${t.name ?? 'Plan'} · instalment ${c.installments.invoiced + 1} of ${c.installments.count}`, note: 'Yearly, paid monthly', amount: next.amount })
+    if (c && next?.due_at && Date.parse(next.due_at) <= until) rows.push({ at: next.due_at, what: `${t.name ?? 'Plan'} · instalment ${c.installments.invoiced + 1} of ${c.installments.count}`, note: t.cycle ? paidMonthlyLabel(t.cycle) : 'Paid monthly', amount: next.amount })
     else if (t.renews_at && Date.parse(t.renews_at) <= until) rows.push({ at: t.renews_at, what: `${t.name ?? 'Plan'} renews`, note: renewal(t), amount: t.next_amount })
   }
   return rows.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 5)

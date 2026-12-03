@@ -127,7 +127,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
               <span class="text-[13px] text-muted-foreground">{{ o.description }}</span>
               <span class="flex flex-wrap gap-1.5"><span v-for="s in o.services" :key="s" class="rounded-full bg-muted px-2 py-0.5 text-[12px]">{{ serviceLabel[s] ?? s }}</span>
                 <span class="rounded-full bg-muted px-2 py-0.5 text-[12px]">Outbound: {{ o.egress_default_allow ? 'allowed' : 'blocked by default' }}</span></span>
-              <span v-if="o.prices[form.cycle]" class="mt-1"><span class="font-mono font-bold">{{ formatMoney(o.prices[form.cycle]!.amount.amount, o.prices[form.cycle]!.amount.currency) }}</span><span class="text-[13px] text-muted-foreground">/{{ unitShort[o.prices[form.cycle]!.unit] }} · incl. outbound address</span></span>
+              <span v-if="o.prices[form.cycle]" class="mt-1"><span class="font-mono font-bold">{{ formatMoney(o.prices[form.cycle]!.amount.amount, o.prices[form.cycle]!.amount.currency) }}</span><span class="text-[13px] text-muted-foreground">/{{ unitShort(o.prices[form.cycle]!.unit) }} · incl. outbound address</span></span>
             </button>
           </div>
         </section>
@@ -151,7 +151,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto"><CountryFlag v-if="region" :code="region.country_code" :icon="region.icon_url" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region?.name ?? '—' }}</dd></div>
-          <div class="flex gap-3"><dt class="text-muted-foreground">{{ offering?.name ?? 'Type' }}</dt><dd class="ml-auto font-mono">{{ offering?.prices[form.cycle] ? `${formatMoney(offering.prices[form.cycle]!.amount.amount, offering.prices[form.cycle]!.amount.currency)}/${unitShort[offering.prices[form.cycle]!.unit]}` : '—' }}</dd></div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">{{ offering?.name ?? 'Type' }}</dt><dd class="ml-auto font-mono">{{ offering?.prices[form.cycle] ? `${formatMoney(offering.prices[form.cycle]!.amount.amount, offering.prices[form.cycle]!.amount.currency)}/${unitShort(offering.prices[form.cycle]!.unit)}` : '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Range</dt><dd class="ml-auto font-mono">{{ form.cidr || '—' }}</dd></div>
         </dl>
         <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching" />

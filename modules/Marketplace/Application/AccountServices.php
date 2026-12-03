@@ -40,8 +40,8 @@ final readonly class AccountServices
         $extra = Extra::query()->where('kind', Extra::SERVICE)->where('is_enabled', true)->where('code', $code)->first()
             ?? throw ValidationException::withMessages(['code' => 'Choose one of the services on offer.']);
         $billingCycle = BillingCycle::tryFrom($cycle);
-        if (! in_array($billingCycle, [BillingCycle::Monthly, BillingCycle::Annual], true)) {
-            throw ValidationException::withMessages(['billing_cycle' => 'Choose monthly or yearly.']);
+        if ($billingCycle === null || $billingCycle->isHourly()) {
+            throw ValidationException::withMessages(['billing_cycle' => 'Choose how often it is billed: monthly, yearly or another period on offer.']);
         }
         if (ServiceSubscription::query()->where('organization_id', $organization->id)->where('extra_id', $extra->id)->whereIn('status', ['pending', 'active'])->exists()) {
             throw ValidationException::withMessages(['code' => "You already have {$extra->name}."]);

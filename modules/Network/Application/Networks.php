@@ -44,13 +44,13 @@ final readonly class Networks
     /** @param  array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string, paid_monthly?: bool, project_id: string}  $input */
     public function create(Organization $organization, User $user, array $input): Network
     {
-        $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $offering = NetworkOffering::query()->offered()->find($input['offering_id']) ?? throw ValidationException::withMessages(['offering_id' => 'Choose one of the offered network types.']);
         $price = $offering->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "{$offering->name} is not offered {$cycle->label()}."]);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
-        $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle === BillingCycle::Hourly ? null : $cycle->unit());
+        $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle->isHourly() ? null : $cycle->unit());
 
         return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $price, $cycle, $paidMonthly): Network {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
@@ -93,10 +93,11 @@ final readonly class Networks
         if ($existing !== null) {
             return $existing;
         }
-        $offering = NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get()->first(fn (NetworkOffering $o): bool => $o->reference($cycle) !== null)
-            ?? throw ValidationException::withMessages(['network_id' => 'Networks are not offered right now.']);
+        [$offering, $price] = $this->defaultOffering($organization, $cycle) ?? throw ValidationException::withMessages(['network_id' => 'Networks are not offered right now.']);
+        // Billed like the machine, or monthly when its type has no price for the machine's term (every 6 months…).
+        $own = $price->billingCycle === $cycle->cloudBillCycle();
 
-        return $this->create($organization, $user, ['name' => $name, 'region_id' => $region->id, 'offering_id' => $offering->id, 'cidr' => null, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'project_id' => $projectId]);
+        return $this->create($organization, $user, ['name' => $name, 'region_id' => $region->id, 'offering_id' => $offering->id, 'cidr' => null, 'billing_cycle' => $own ? $cycle->value : BillingCycle::MONTHLY, 'paid_monthly' => $own && $paidMonthly, 'project_id' => $projectId]);
     }
 
     /**
@@ -110,13 +111,32 @@ final readonly class Networks
             return $existing->status === NetworkStatus::Allocated ? PriceReference::fromArray($existing->price_reference) : null;
         }
 
-        return NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get()->map(fn (NetworkOffering $o): ?PriceReference => $o->reference($cycle))->filter()->first();
+        return $this->defaultOffering($organization, $cycle)[1] ?? null;
+    }
+
+    /**
+     * The first offered network type priced for this account on the cycle (or monthly, for a long term it has no rate
+     * for), with that price.
+     *
+     * @return array{0: NetworkOffering, 1: PriceReference}|null
+     */
+    private function defaultOffering(Organization $organization, BillingCycle $cycle): ?array
+    {
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        foreach (NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get() as $offering) {
+            $price = $profile === null ? ($offering->candidates($cycle)[0] ?? null) : $this->ordering->first($profile, $offering->candidates($cycle));
+            if ($price !== null) {
+                return [$offering, $price];
+            }
+        }
+
+        return null;
     }
 
     /** Changes a network's billing: now (prorated; unused prepaid time credited) or at the end of its term. */
     public function changeBilling(Network $network, string $to, bool $paidMonthly, string $timing = 'now', bool $scheduled = false): Network
     {
-        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
+        $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         if (! in_array($network->status, [NetworkStatus::Allocated, NetworkStatus::Implemented], true)) {
             throw new ConflictHttpException("This network is {$network->status->value}; its billing can't change now.");
         }

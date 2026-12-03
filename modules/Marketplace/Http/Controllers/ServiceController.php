@@ -7,6 +7,7 @@ namespace Modules\Marketplace\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Catalog\Domain\BillingCycle;
 use Modules\Marketplace\Application\AccountServices;
 use Modules\Marketplace\Application\OneTimeServices;
 use Modules\Marketplace\Domain\ServiceOrder;
@@ -38,7 +39,7 @@ final class ServiceController
     public function store(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageBilling);
-        $request->validate(['code' => ['required', 'string', 'max:60'], 'billing_cycle' => ['required', 'in:monthly,annual']]);
+        $request->validate(['code' => ['required', 'string', 'max:60'], 'billing_cycle' => ['required', BillingCycle::rule(recurringOnly: true)]]);
         $user = $request->user();
         if (! $user instanceof User) {
             throw new AccessDeniedHttpException;

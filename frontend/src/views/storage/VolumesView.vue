@@ -101,7 +101,7 @@ const tabs = computed(() => [
           <p v-if="v.failure_message" class="text-[13px] text-destructive">{{ v.failure_message }}</p>
           <div class="mt-auto flex items-center justify-between gap-3 text-[13px] text-muted-foreground">
             <span class="min-w-0 flex-1 truncate" :title="dateTimeText(v.created_at)">Created {{ dateText(v.created_at) }} · {{ sinceText(v.created_at) }}</span>
-            <span v-if="v.price" class="shrink-0"><span class="font-mono font-semibold text-foreground">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span>/{{ unitShort[v.price.unit] ?? v.price.unit }}</span>
+            <span v-if="v.price" class="shrink-0"><span class="font-mono font-semibold text-foreground">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span>/{{ unitShort(v.price.unit) ?? v.price.unit }}</span>
             <VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" class="-mr-2" />
           </div>
         </article>
@@ -117,7 +117,7 @@ const tabs = computed(() => [
               <td class="font-mono whitespace-nowrap">{{ v.size_gb }} GB<span class="sub">{{ [v.storage_class?.name, v.device].filter(Boolean).join(' · ') }}</span></td>
               <td><RouterLink v-if="v.virtual_machine" :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="font-mono hover:underline">{{ v.virtual_machine.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
               <td class="whitespace-nowrap" :title="dateTimeText(v.created_at)">{{ dateText(v.created_at) }}<span class="sub">{{ sinceText(v.created_at) }}</span></td>
-              <td class="text-right whitespace-nowrap"><template v-if="v.price"><span class="font-mono font-semibold">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span><span class="sub">per {{ v.price.unit }} · {{ v.paid_monthly ? 'yearly, paid monthly' : cycleLabel[v.billing_cycle].toLowerCase() }}</span></template><span v-else class="text-muted-foreground">—</span></td>
+              <td class="text-right whitespace-nowrap"><template v-if="v.price"><span class="font-mono font-semibold">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span><span class="sub">per {{ v.price.unit }} · {{ v.paid_monthly ? 'yearly, paid monthly' : cycleLabel(v.billing_cycle).toLowerCase() }}</span></template><span v-else class="text-muted-foreground">—</span></td>
               <td class="w-12 text-right"><VolumeActions v-if="auth.can('resources.manage')" :org="org" :volume="v" /></td>
             </tr>
           </tbody>

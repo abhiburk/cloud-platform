@@ -24,7 +24,7 @@ import { Switch } from '@/components/ui/switch'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { ALL_LIVE, computeApi, networkApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type CatalogAddon, type Price, type SshKey } from '@/lib/compute'
+import { ALL_LIVE, computeApi, networkApi, cycleLabel, cycleUnit, memory, unitShort, type BillingCycle, type CyclePrices, type CatalogAddon, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAccountStatus } from '@/lib/billing'
 import { quotaAmount, useQuotas } from '@/lib/quotas'
@@ -119,7 +119,7 @@ const regionImageId = computed(() => image.value?.regions.find((r) => r.region_i
 const cycles = computed(() => (catalog.value?.billing_cycles ?? []).filter((c) => size.value?.prices[c.code]))
 /** An option's price for the machine's billing choice (CloudBill's; may be monthly on a yearly machine). */
 const optionPrice = (prices: CyclePrices | undefined): Price | null => prices?.[form.value.cycle] ?? null
-const per = (p: Price) => `${formatMoney(p.amount.amount, p.amount.currency)}/${unitShort[p.unit] ?? p.unit}`
+const per = (p: Price) => `${formatMoney(p.amount.amount, p.amount.currency)}/${unitShort(p.unit) ?? p.unit}`
 
 // Sensible first choices, kept valid as the catalog and the region change.
 watch(catalog, (c) => {
@@ -309,10 +309,10 @@ const appNotice = computed(() => {
               <span class="font-semibold">{{ s.name }}</span>
               <span class="flex gap-3 font-mono text-[13px] text-muted-foreground"><span>{{ s.cpu }} vCPU</span><span>{{ memory(s.memory_mb) }}</span><span v-if="s.disk_gb">{{ s.disk_gb }} GB SSD</span></span>
               <template v-if="s.prices[form.cycle]">
-                <span class="mt-1"><span class="font-mono text-lg font-bold">{{ formatMoney(s.prices[form.cycle]!.amount.amount, s.prices[form.cycle]!.amount.currency) }}</span><span class="text-sm text-muted-foreground">/{{ unitShort[s.prices[form.cycle]!.unit] }}</span></span>
+                <span class="mt-1"><span class="font-mono text-lg font-bold">{{ formatMoney(s.prices[form.cycle]!.amount.amount, s.prices[form.cycle]!.amount.currency) }}</span><span class="text-sm text-muted-foreground">/{{ unitShort(s.prices[form.cycle]!.unit) }}</span></span>
                 <span v-if="form.cycle === 'hourly' && s.prices.hourly?.monthly" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(s.prices.hourly.monthly.amount, s.prices.hourly.monthly.currency) }}/mo</span>
               </template>
-              <span v-else class="mt-1 text-[13px] text-muted-foreground">Not offered {{ cycleLabel[form.cycle].toLowerCase() }}</span>
+              <span v-else class="mt-1 text-[13px] text-muted-foreground">Not offered {{ cycleLabel(form.cycle).toLowerCase() }}</span>
             </button>
           </div>
         </section>
@@ -439,7 +439,7 @@ const appNotice = computed(() => {
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
           <p v-if="estimate?.coupon?.applies && estimate.total && estimate.total_after_coupon" class="font-mono text-[13px] text-muted-foreground line-through">{{ formatMoney(estimate.total.amount, estimate.total.currency) }}</p>
           <p class="font-mono text-2xl font-bold" :class="estimating ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
-          <p v-if="form.cycle === 'annual' && ipv4 && form.ipv4 && ipv4.prices.annual?.unit === 'month'" class="mt-1 text-[13px] text-muted-foreground">Includes the IPv4's first month: it is billed monthly.</p>
+          <p v-if="form.cycle !== 'hourly' && form.cycle !== 'monthly' && ipv4 && form.ipv4 && ipv4.prices[form.cycle]?.unit === 'month'" class="mt-1 text-[13px] text-muted-foreground">Includes the IPv4's first month: it is billed monthly.</p>
         </div>
         <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="estimating" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
         <p class="text-[13px] text-muted-foreground">
@@ -449,7 +449,7 @@ const appNotice = computed(() => {
         </p>
         <Alert v-if="estimateError && !estimating && !fieldErrors(estimateError)?.coupon" variant="destructive"><AlertDescription>{{ form.paidMonthly ? 'Paying monthly can\'t be priced right now. Pay upfront or try again later.' : errorMessage(estimateError) }}</AlertDescription></Alert>
         <Alert v-if="estimate?.wallet_covers === false" variant="destructive">
-          <AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription>
+          <AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : cycleUnit(form.cycle) }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription>
         </Alert>
         <Button class="h-11" :disabled="busy || !ready || blocked || !form.size || !form.image || estimate?.wallet_covers === false || (!!estimateError && form.paidMonthly)" @click="create">
           <Check v-if="!busy" class="size-4" aria-hidden="true" />{{ busy ? 'Creating…' : 'Create machine' }}

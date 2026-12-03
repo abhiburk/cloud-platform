@@ -21,7 +21,7 @@ use Modules\Organizations\Domain\Organization;
 /**
  * What an organization can choose: enabled regions, images enabled in them (grouped by name, with each region's image
  * id and the licence an image needs), and enabled sizes with CloudBill's price for this organization's billing
- * account at every billing cycle CloudBill can price (hourly, monthly, yearly). Anything CloudBill can't price is left
+ * account at every billing cycle CloudBill can price (hourly, and CloudBill's recurring cycles: monthly, yearly, …). Anything CloudBill can't price is left
  * out rather than shown without a price: a size with no cycle, an image whose licence has none.
  */
 final readonly class CustomerCatalog
@@ -96,9 +96,9 @@ final readonly class CustomerCatalog
                 'regions' => array_values(($templates[$image->id] ?? collect())->map(fn (ProductOffering $t): array => ['region_id' => $t->region_id, 'image_id' => $image->id])->all())];
         }
 
-        // Yearly, paid monthly, per item: the rules of CloudBill's commitment for its yearly offering (null: not offered).
         $commitments = app(Commitments::class);
-        $paidMonthly = static fn (?string $termOffering, array $prices): ?array => ($prices['annual'] ?? null) === null ? null : $commitments->rulesFor($termOffering);
+        // Paying a long term monthly, by cycle, where it is priced and CloudBill has a commitment for it.
+        $paidMonthly = static fn (?string $termOffering, array $prices): ?array => ($r = array_filter($commitments->rulesByCycle($termOffering) ?? [], static fn (string $c): bool => ($prices[$c] ?? null) !== null, ARRAY_FILTER_USE_KEY)) === [] ? null : $r;
         $offeredRegions = $regions->pluck('id')->all();
         $mapped = ProductOffering::query()->where('product_type', ProductOffering::PLAN)->whereIn('product_id', $sizes->pluck('id'))->get(['product_id', 'region_id'])
             ->groupBy('product_id')->map(fn ($rows): array => $rows->pluck('region_id')->all())->all();
@@ -122,7 +122,7 @@ final readonly class CustomerCatalog
             'currency' => $profile?->currency,
             'prices_available' => $profile?->isSetUp() === true,
             'billing_cycles' => array_values(array_filter(array_map(static fn (BillingCycle $c): ?array => collect($sizeList)->contains(fn (array $s): bool => $s['prices'][$c->value] !== null)
-                ? ['code' => $c->value, 'label' => $c->label(), 'unit' => $c->unit()] : null, BillingCycle::cases()))),
+                ? ['code' => $c->value, 'label' => $c->label(), 'unit' => $c->unit(), 'months' => $c->months(), 'payable_monthly' => $c->payableMonthly()] : null, BillingCycle::cases()))),
             'regions' => array_values($regions->map(static fn (Region $r): array => ['id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'location' => $r->location, 'country_code' => $r->country_code,
                 // Shown instead of the country's flag when the tenant set one.
                 'icon_url' => $r->icon_path === null ? null : Storage::disk('public')->url($r->icon_path)])->all()),
@@ -153,11 +153,11 @@ final readonly class CustomerCatalog
                 'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'details' => $e->details, 'per' => $e->quantity_basis,
                 'delivery' => $e->delivery, 'os_family' => $e->os_family, 'prices' => $option($e),
             ])->filter(static fn (array $e): bool => array_filter($e['prices']) !== [])->all()),
-            // Account services (docs/ADDONS.md §2): monthly and yearly prices for the organization.
+            // Account services (docs/ADDONS.md §2): their own price for each recurring cycle (monthly, yearly, …).
             'services' => array_values($extras->where('kind', Extra::SERVICE)->sortBy([['sort', 'asc'], ['name', 'asc']])->map(static fn (Extra $e): array => [
                 'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'details' => $e->details, 'group' => $e->service_group, 'delivery' => $e->delivery,
-                'prices' => array_intersect_key($option($e), ['monthly' => true, 'annual' => true]),
-            ])->filter(static fn (array $e): bool => array_filter($e['prices']) !== [])->all()),
+                'prices' => array_filter($option($e), static fn (?array $p, string $c): bool => $c !== BillingCycle::HOURLY && $p !== null && $p['unit'] === BillingCycle::from($c)->unit(), ARRAY_FILTER_USE_BOTH),
+            ])->filter(static fn (array $e): bool => $e['prices'] !== [])->all()),
             // One-time services (docs/ADDONS.md §3): the price of one (an hour, a machine migrated…).
             'one_time' => array_values($extras->where('kind', Extra::ONE_TIME)->sortBy([['sort', 'asc'], ['name', 'asc']])
                 ->filter(static fn (Extra $e): bool => isset($priced["{$e->id}:once"]))->map(static fn (Extra $e): array => [

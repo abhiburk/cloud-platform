@@ -53,11 +53,22 @@ class NetworkOffering extends Model
 
     public function reference(BillingCycle $cycle): ?PriceReference
     {
-        if ($cycle === BillingCycle::Hourly) {
+        if ($cycle->isHourly()) {
             return $this->priceReference();
         }
 
         return $this->term_offering === null ? null : new PriceReference($this->term_offering, 'recurring', null, $cycle->cloudBillCycle(), $cycle->unit());
+    }
+
+    /**
+     * Prices to try, in order, for a network billed with a resource on this cycle: its own rate; for a long term without
+     * one (every 6 months…), monthly.
+     *
+     * @return list<PriceReference>
+     */
+    public function candidates(BillingCycle $cycle): array
+    {
+        return array_values(array_filter($cycle->isHourly() || $cycle->is(BillingCycle::MONTHLY) ? [$this->reference($cycle)] : [$this->reference($cycle), $this->reference(BillingCycle::monthly())]));
     }
 
     public function priceReference(): ?PriceReference

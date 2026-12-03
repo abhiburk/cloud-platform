@@ -148,8 +148,12 @@ services → Bandwidth, minus a plan's included traffic).
   - **S3d** ✓ backup plans (Catalog → Backup plans: Daily, Weekly…, priced per GB) → backup offerings per region
     (Suggest: the offering mentioning the plan, e.g. "daily"). They replace the Backups service's offering list and
     its per-GB charge. Customers choose a plan with the backups feature (S4).
-  - **Next**: billing cycles of any length (6 months, 3 years…) read from CloudBill instead of hourly/monthly/yearly
-    in code; the fixed-term offering keeps one price per cycle, so the admin form does not change.
+  - ✓ **Billing cycles of any length**: hourly (the portal's usage price) plus every active recurring cycle CloudBill
+    has (monthly, annual, and any staff add there: every 6 months, every 3 years…; read from `pricing/billing-cycles`,
+    cached ten minutes, monthly and annual when CloudBill can't be reached). A plan's fixed-term offering carries one
+    price per cycle; customers see the cycles it is priced for. Any term longer than a month can be paid monthly where
+    CloudBill has a commitment on that offering and cycle whose term equals the cycle (3 years → 36 instalments).
+    Options (IPv4, licence) and a new default network without a price for that term are billed monthly.
   - Network and VPC plans only if the tenant sells several kinds; they then join this list with no code change.
 - **Internal to CloudStack → a default per region** (the service's Configure on the region page): default network
   offering, VPC offering and VPC tier offering, LB-capable network offering, root disk offering when a plan has no disk.

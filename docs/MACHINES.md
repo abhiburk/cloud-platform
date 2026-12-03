@@ -50,7 +50,7 @@ choice, not a service, so it sits with the price, not among the service sections
 | Cycle | CloudBill price | Charged |
 |---|---|---|
 | Hourly | the size's usage price on `compute.instance.hours` (e.g. `compute.vm.starter`) | per hour of existence |
-| Monthly / Yearly | the size's **fixed-term offering** (`compute.vm.starter.term`), a recurring price with monthly and annual rates | in advance per period; prepaid: from the wallet |
+| Monthly / Yearly / any other cycle | the size's **fixed-term offering** (`compute.vm.starter.term`), a recurring price with a rate per cycle (monthly, annual, every 6 months… as CloudBill's billing cycles) | in advance per period; prepaid: from the wallet |
 
 - Hourly and fixed-term prices live on **separate offerings**: CloudBill bills a resource for every price its offering
   has, so one offering with both would charge twice. Staff set a size's fixed-term offering in admin → Catalog → Sizes.
