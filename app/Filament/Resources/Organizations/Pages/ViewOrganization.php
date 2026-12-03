@@ -6,8 +6,10 @@ namespace App\Filament\Resources\Organizations\Pages;
 
 use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Filament\Resources\Quotas\QuotaOptions;
+use App\Filament\Support\CloudBillLinks;
 use App\Models\Staff;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -16,6 +18,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 use Modules\Billing\Application\Enforcement;
 use Modules\Billing\Application\OrganizationClosure;
 use Modules\Billing\Application\Readiness;
@@ -33,10 +36,24 @@ class ViewOrganization extends ViewRecord
 {
     protected static string $resource = OrganizationResource::class;
 
-    /** @return list<Action> */
+    public function getTitle(): string
+    {
+        return (string) $this->getRecord()->getAttribute('name');
+    }
+
+    /** Account number, customer type, payment model, currency and owner under the name (canvas "Organization detail"). */
+    public function getSubheading(): string
+    {
+        $o = $this->getRecord();
+
+        return collect([$o->getAttribute('account_number'), ucfirst((string) $o->getAttribute('customer_type')), OrganizationResource::status($o instanceof Organization ? $o : new Organization),
+            $o->getAttribute('currency'), $o->getAttribute('owner_name') === null ? null : 'Owner '.$o->getAttribute('owner_name')])->filter()->join(' · ');
+    }
+
+    /** @return list<Action|ActionGroup> the review and closing decisions when they are due, Open in CloudBill, the rest under More */
     protected function getHeaderActions(): array
     {
-        return [
+        $actions = [
             // Quotas (docs/QUOTAS.md): the organization's tier, and its own limits in place of the tier's.
             Action::make('limits')->label('Limits')->icon(Heroicon::OutlinedAdjustmentsHorizontal)
                 ->fillForm(fn (Quotas $quotas): array => ['tier' => $quotas->tier($this->organizationId())->id,
@@ -134,6 +151,14 @@ class ViewOrganization extends ViewRecord
                     }
                     $this->record = OrganizationResource::getEloquentQuery()->whereKey($this->getRecord()->getKey())->firstOrFail();
                 }),
+        ];
+        $named = static fn (string $name): Action => collect($actions)->first(fn (Action $a): bool => $a->getName() === $name) ?? throw new LogicException("No action {$name}");
+
+        return [
+            $named('approveIdentity'), $named('rejectIdentity'), $named('keepOrganization'), $named('terminate'), $named('finalRefund'),
+            Action::make('openCloudBill')->label('Open in CloudBill')->icon(Heroicon::OutlinedArrowTopRightOnSquare)->color('gray')
+                ->url(fn (): string => CloudBillLinks::customer($this->getRecord()->getAttribute('cloudbill_customer_id')), shouldOpenInNewTab: true),
+            ActionGroup::make([$named('limits'), $named('refreshReadiness')])->label('More')->icon(Heroicon::OutlinedEllipsisHorizontal)->button()->color('gray'),
         ];
     }
 

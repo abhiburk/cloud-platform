@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Widgets;
 
 use App\Filament\Resources\Organizations\OrganizationResource;
+use App\Filament\Support\CloudBillLinks;
 use Modules\Billing\Domain\BillingProfile;
 
 /**
@@ -19,7 +20,7 @@ class BillingCard extends GlanceCard
     {
         $profiles = BillingProfile::query();
 
-        return ['heading' => 'Billing', 'description' => null, 'link' => ['label' => 'Open CloudBill', 'url' => config()->string('cloudbill.url').'/admin', 'external' => true],
+        return ['heading' => 'Billing', 'description' => null, 'link' => ['label' => 'Open CloudBill', 'url' => CloudBillLinks::home(), 'external' => true],
             'rows' => [
                 ['label' => 'Wallets below the minimum', 'value' => (string) (clone $profiles)->whereNotNull('onboarded_at')->where('readiness_reason', 'awaiting_top_up')->count(), 'url' => OrganizationResource::getUrl('index')],
                 ['label' => 'Setting up billing', 'value' => (string) (clone $profiles)->whereNull('onboarded_at')->count()],

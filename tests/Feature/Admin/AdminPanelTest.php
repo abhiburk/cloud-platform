@@ -14,6 +14,7 @@ use App\Filament\Resources\Organizations\RelationManagers\MembersRelationManager
 use App\Filament\Resources\Quotas\Pages\ManageQuotaRequests;
 use App\Filament\Resources\Quotas\Pages\ManageQuotaTiers;
 use App\Filament\Resources\Quotas\QuotaRequestResource;
+use App\Filament\Support\CloudBillLinks;
 use App\Filament\Widgets\BillingCard;
 use App\Filament\Widgets\CatalogCard;
 use App\Filament\Widgets\KpiOverview;
@@ -263,4 +264,32 @@ it('shows the dashboard: figures, the work queues and the glance cards, with the
     Livewire::test(BillingCard::class)->assertSee('Wallets below the minimum');
     Livewire::test(CatalogCard::class)->assertSee('Sizes offered');
     Livewire::test(RegionsCard::class)->assertOk();
+});
+
+it('shows an organization page in tabs, with billing read from CloudBill and quick views on the list', function (): void {
+    config(['cloudbill.key' => 'cbk_test_key', 'cloudbill.tenant_slug' => 'jeev-demo']);
+    app()->forgetInstance(CloudBillClient::class);
+    $money = fn (string $a) => ['amount' => $a, 'currency' => 'INR'];
+    Http::fake([
+        '*/billing-accounts/ba_9/credit' => Http::response(['data' => ['payment_model' => 'prepaid', 'currency' => 'INR', 'wallet' => ['available' => $money('0.00'), 'cash' => $money('0.00'), 'reserved' => $money('0.00')]]]),
+        '*/billing-accounts/ba_9/wallet' => Http::response(['data' => ['currency' => 'INR', 'low_balance_threshold' => null]]),
+        '*/billing-accounts/ba_9/unbilled-charges' => Http::response(['data' => ['currency' => 'INR', 'resources' => []]]),
+        '*/invoices*' => Http::response(['data' => [['id' => 'in_1', 'number' => 'INV/26-27/00034', 'status' => 'paid', 'kind' => 'periodic', 'currency' => 'INR', 'issue_date' => '2026-12-03', 'total' => '2948.82',
+            'billing_account_id' => 'ba_9']], 'meta' => ['has_more' => false]]),
+        '*' => Http::response(['data' => []]),
+    ]);
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops-org@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $owner = User::factory()->create(['name' => 'Ravi Menon'])->fresh();
+    $org = app(OrganizationService::class)->create($owner, 'Globex');
+    BillingProfile::for($org)->forceFill(['cloudbill_customer_id' => 'cus_9', 'cloudbill_billing_account_id' => 'ba_9', 'payment_model' => 'prepaid', 'currency' => 'INR',
+        'ready_for_service' => false, 'readiness_reason' => 'awaiting_top_up', 'onboarded_at' => now()])->save();
+    $this->actingAs($staff, 'staff');
+
+    Livewire::test(ListOrganizations::class)->assertSee('Ravi Menon')->assertSee('Waiting for funds')
+        ->set('activeTab', 'funds')->assertCanSeeTableRecords([$org])
+        ->set('activeTab', 'setting_up')->assertCanNotSeeTableRecords([$org]);
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])
+        ->assertSee('Globex')->assertSee('Owner Ravi Menon')->assertSee('Billing')->assertSee('₹0.00')->assertSee('INV/26-27/00034')->assertSee('₹2,948.82')
+        ->assertActionVisible('openCloudBill');
+    expect(CloudBillLinks::customer('cus_9'))->toEndWith('/jeev-demo/customers/cus_9');
 });

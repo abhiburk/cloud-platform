@@ -7,13 +7,20 @@ namespace App\Filament\Resources\Organizations;
 use App\Filament\Resources\Organizations\Pages\ListOrganizations;
 use App\Filament\Resources\Organizations\Pages\ViewOrganization;
 use App\Filament\Resources\Organizations\RelationManagers\MembersRelationManager;
+use App\Filament\Support\CloudBillLinks;
+use App\Models\User;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -26,7 +33,9 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Compute\Domain\Machine;
+use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Domain\Organization;
+use Modules\Organizations\Domain\Role;
 use Modules\Quotas\Application\Quotas;
 
 /**
@@ -49,10 +58,13 @@ class OrganizationResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $columns = ['customer_type', 'payment_model', 'currency', 'country_code', 'cloudbill_customer_id', 'cloudbill_billing_account_id',
-            'ready_for_service', 'readiness_reason', 'readiness_changed_at', 'restricted_at', 'suspended_at', 'terminate_requested_at', 'enforcement_reason'];
+            'ready_for_service', 'readiness_reason', 'readiness_changed_at', 'restricted_at', 'suspended_at', 'terminate_requested_at', 'enforcement_reason', 'onboarded_at'];
+        $owner = fn (string $column) => User::query()->select($column)->whereIn('id', Member::query()->select('user_id')->whereColumn('organization_id', 'organizations.id')->where('role', Role::Owner))->limit(1);
 
         return parent::getEloquentQuery()->select('organizations.*')
             ->addSelect(collect($columns)->mapWithKeys(fn (string $c): array => [$c => BillingProfile::query()->select($c)->whereColumn('organization_id', 'organizations.id')->limit(1)])->all())
+            ->addSelect(['owner_name' => $owner('name'), 'owner_email' => $owner('email'),
+                'machines_count' => Machine::query()->selectRaw('count(*)')->whereColumn('organization_id', 'organizations.id')->whereNotIn('status', ['destroyed', 'destroying'])])
             ->withCount('members');
     }
 
@@ -60,18 +72,19 @@ class OrganizationResource extends Resource
     {
         return $table
             ->defaultSort('created_at', 'desc')
+            ->recordUrl(fn (Organization $record): string => self::getUrl('view', ['record' => $record]))
             ->columns([
-                TextColumn::make('name')->searchable()->weight('semibold'),
-                TextColumn::make('members_count')->label('Members'),
-                TextColumn::make('billing')->label('Billing')->badge()->state(fn (Organization $record): string => self::billingState($record))
-                    ->color(fn (string $state): string => match ($state) {
-                        'Ready' => 'success', 'Not set up' => 'gray', 'Suspended' => 'danger', default => 'warning'
-                    }),
-                TextColumn::make('enforcement')->label('Enforcement')->badge()->state(fn (Organization $record): ?string => self::enforcementState($record))
-                    ->color(fn (string $state): string => $state === 'Restricted' ? 'warning' : 'danger')->placeholder('—'),
-                TextColumn::make('payment_model')->label('Model')->formatStateUsing(fn (?string $state): string => self::model($state))->placeholder('—'),
-                TextColumn::make('country_code')->label('Country')->placeholder('—'),
-                TextColumn::make('created_at')->label('Created')->dateTime('j M Y')->sortable(),
+                TextColumn::make('name')->label('Organization')->weight('semibold')->wrap()
+                    ->description(fn (Organization $record): string => collect([$record->account_number, ucfirst((string) $record->getAttribute('customer_type'))])->filter()->join(' · '))
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(fn (Builder $q) => $q->where('name', 'ilike', "%{$search}%")
+                        ->orWhere('account_number', 'ilike', "%{$search}%")
+                        ->orWhereIn('id', Member::query()->where('role', Role::Owner)->whereIn('user_id', User::query()->where('email', 'ilike', "%{$search}%")->select('id'))->select('organization_id')))),
+                TextColumn::make('owner_name')->label('Owner')->placeholder('—')->description(fn (Organization $record): ?string => $record->getAttribute('owner_email')),
+                TextColumn::make('payment_model')->label('Billing')->formatStateUsing(fn (?string $state): string => self::model($state))->placeholder('Not set up')
+                    ->description(fn (Organization $record): ?string => $record->getAttribute('currency')),
+                TextColumn::make('status')->label('Status')->badge()->state(fn (Organization $record): string => self::status($record))->color(fn (string $state): string => self::statusColor($state)),
+                TextColumn::make('machines_count')->label('Machines')->numeric()->alignEnd()->sortable(),
+                TextColumn::make('created_at')->label('Created')->dateTime('j M Y, H:i')->sortable(),
             ])
             ->filters([
                 TernaryFilter::make('ready_for_service')->label('Ready for service')
@@ -82,57 +95,83 @@ class OrganizationResource extends Resource
                         ->whereIn('id', KycCheck::query()->where('status', 'pending')->select('organization_id'))),
                 Filter::make('termination_waiting')->label('Termination waiting for staff')
                     ->query(fn (Builder $q) => $q->whereIn('id', EnforcementDirective::query()->whereIn('status', ['awaiting_staff', 'deleting'])->select('organization_id'))),
-                Filter::make('enforced')->label('Restricted or suspended')
-                    ->query(fn (Builder $q) => $q->whereIn('id', self::profiles()->where(fn (Builder $p) => $p->whereNotNull('restricted_at')->orWhereNotNull('suspended_at')))),
-                SelectFilter::make('payment_model')->options(['prepaid' => 'Prepaid wallet', 'postpaid' => 'Pay later by invoice'])
+                SelectFilter::make('payment_model')->label('Payment')->options(['prepaid' => 'Prepaid wallet', 'postpaid' => 'Pay later by invoice'])
                     ->query(fn (Builder $q, array $data) => filled($data['value']) ? $q->whereIn('id', self::profiles()->where('payment_model', $data['value'])) : $q),
+                SelectFilter::make('customer_type')->label('Customer type')->options(['business' => 'Business', 'individual' => 'Individual'])
+                    ->query(fn (Builder $q, array $data) => filled($data['value']) ? $q->whereIn('id', self::profiles()->where('customer_type', $data['value'])) : $q),
             ])
             ->recordActions([ViewAction::make()]);
     }
 
     public static function infolist(Schema $schema): Schema
     {
-        return $schema->columns(2)->components([
-            Section::make('Organization')->columns(2)->schema([
-                TextEntry::make('name'),
-                TextEntry::make('id')->label('ID')->fontFamily('mono')->copyable(),
-                TextEntry::make('created_at')->label('Created')->dateTime('j M Y, H:i'),
-                // Closing: asked for (closes after the grace period), closed, and the billing account closed (after any refund).
-                TextEntry::make('closing')->label('Closing')->badge()->state(fn (Organization $record): string => match (true) {
-                    $record->closed_at !== null && $record->billing_closed_at === null => 'Closed: wallet refund pending',
-                    $record->closed_at !== null => 'Closed on '.$record->closed_at->format('j M Y'),
-                    $record->isClosing() => 'Closes on '.$record->close_after?->format('j M Y'),
-                    default => 'Open',
-                })->color(fn (string $state): string => str_starts_with($state, 'Open') ? 'gray' : (str_contains($state, 'pending') ? 'warning' : 'danger')),
-                TextEntry::make('members_count')->label('Members'),
-                TextEntry::make('tier')->label('Quota tier')->badge()->state(fn (Organization $record): string => app(Quotas::class)->tier($record->id)->name),
+        return $schema->columns(1)->components([
+            Tabs::make('organization')->persistTabInQueryString()->columnSpanFull()->tabs([
+                Tab::make('Overview')->schema(self::overview()),
+                Tab::make('Members')->badge(fn (Organization $record): int => (int) $record->getAttribute('members_count'))->schema([
+                    Livewire::make(MembersRelationManager::class, fn (Organization $record): array => ['ownerRecord' => $record, 'pageClass' => ViewOrganization::class])->key('members'),
+                ]),
+                Tab::make('Resources')->badge(fn (Organization $record): int => OrganizationTabs::resourceCount($record))->schema([OrganizationTabs::resources()]),
+                Tab::make('Billing')->schema(OrganizationTabs::billing()),
+                Tab::make('Tickets')->schema([OrganizationTabs::tickets()]),
+                Tab::make('Orders')->schema([OrganizationTabs::orders()]),
+                Tab::make('Activity')->schema(self::activity()),
             ]),
-            Section::make('Billing (CloudBill)')->columns(2)->schema([
-                TextEntry::make('billing')->label('Status')->badge()->state(fn (Organization $record): string => self::billingState($record))
-                    ->color(fn (string $state): string => match ($state) {
-                        'Ready' => 'success', 'Not set up' => 'gray', 'Suspended' => 'danger', default => 'warning'
-                    }),
-                TextEntry::make('readiness_reason')->label('CloudBill reason')->placeholder('—')->fontFamily('mono'),
-                TextEntry::make('payment_model')->label('Payment model')->formatStateUsing(fn (?string $state): string => self::model($state))->placeholder('—'),
-                TextEntry::make('customer_type')->label('Customer type')->placeholder('—'),
-                TextEntry::make('currency')->placeholder('—'),
-                TextEntry::make('country_code')->label('Country')->placeholder('—'),
-                TextEntry::make('kyc')->label('Identity check')->placeholder('—')
-                    ->state(fn (Organization $record): ?string => ($kyc = KycCheck::query()->where('organization_id', $record->id)->latest()->first()) === null ? null : ucfirst($kyc->status).' · '.$kyc->method),
-                TextEntry::make('readiness_changed_at')->label('Status changed')->dateTime('j M Y, H:i')->placeholder('—'),
-                TextEntry::make('cloudbill_customer_id')->label('CloudBill customer')->fontFamily('mono')->copyable()->placeholder('—'),
-                TextEntry::make('cloudbill_billing_account_id')->label('CloudBill billing account')->fontFamily('mono')->copyable()->placeholder('—'),
-                IconEntry::make('ready_for_service')->label('Can create resources')->boolean(),
+        ]);
+    }
+
+    /** @return list<Component> */
+    private static function overview(): array
+    {
+        return [
+            Grid::make(['default' => 1, 'lg' => 2])->schema([
+                Section::make('Organization')->columns(2)->schema([
+                    TextEntry::make('account_number')->label('Account')->fontFamily('mono')->copyable()->placeholder('—'),
+                    TextEntry::make('id')->label('ID')->fontFamily('mono')->copyable()->limit(13),
+                    TextEntry::make('owner_name')->label('Owner')->placeholder('—'),
+                    TextEntry::make('owner_email')->label('Owner email')->copyable()->placeholder('—'),
+                    TextEntry::make('created_at')->label('Created')->dateTime('j M Y, H:i'),
+                    // Closing: asked for (closes after the grace period), closed, and the billing account closed (after any refund).
+                    TextEntry::make('closing')->label('Closing')->badge()->state(fn (Organization $record): string => match (true) {
+                        $record->closed_at !== null && $record->billing_closed_at === null => 'Closed: wallet refund pending',
+                        $record->closed_at !== null => 'Closed on '.$record->closed_at->format('j M Y'),
+                        $record->isClosing() => 'Closes on '.$record->close_after?->format('j M Y'),
+                        default => 'Open',
+                    })->color(fn (string $state): string => str_starts_with($state, 'Open') ? 'gray' : (str_contains($state, 'pending') ? 'warning' : 'danger')),
+                    TextEntry::make('tier')->label('Quota tier')->badge()->state(fn (Organization $record): string => app(Quotas::class)->tier($record->id)->name),
+                ]),
+                Section::make('Billing setup')->columns(2)->schema([
+                    TextEntry::make('billing')->label('Status')->badge()->state(fn (Organization $record): string => self::status($record))
+                        ->color(fn (string $state): string => self::statusColor($state)),
+                    TextEntry::make('readiness_reason')->label('CloudBill reason')->placeholder('—')->fontFamily('mono'),
+                    TextEntry::make('payment_model')->label('Payment model')->formatStateUsing(fn (?string $state): string => self::model($state))->placeholder('—'),
+                    TextEntry::make('customer_type')->label('Customer type')->formatStateUsing(fn (?string $state): string => ucfirst((string) $state))->placeholder('—'),
+                    TextEntry::make('currency')->placeholder('—'),
+                    TextEntry::make('country_code')->label('Country')->placeholder('—'),
+                    TextEntry::make('kyc')->label('Identity check')->placeholder('—')
+                        ->state(fn (Organization $record): ?string => ($kyc = KycCheck::query()->where('organization_id', $record->id)->latest()->first()) === null ? null : ucfirst($kyc->status).' · '.$kyc->method),
+                    TextEntry::make('readiness_changed_at')->label('Status changed')->dateTime('j M Y, H:i')->placeholder('—'),
+                    TextEntry::make('cloudbill_customer_id')->label('CloudBill customer')->fontFamily('mono')->copyable()->placeholder('—')
+                        ->url(fn (Organization $record): ?string => $record->getAttribute('cloudbill_customer_id') === null ? null : CloudBillLinks::customer($record->getAttribute('cloudbill_customer_id')), shouldOpenInNewTab: true),
+                    TextEntry::make('cloudbill_billing_account_id')->label('CloudBill billing account')->fontFamily('mono')->copyable()->placeholder('—'),
+                    IconEntry::make('ready_for_service')->label('Can create resources')->boolean(),
+                ]),
             ]),
             // Use against limits (Quotas): the tier's, or the organization's own (override); per region where one is set.
-            Section::make('Limits')->columnSpanFull()->schema([
+            Section::make('Limits')->schema([
                 TextEntry::make('quota_usage')->hiddenLabel()->listWithLineBreaks()
                     ->state(fn (Organization $record): array => array_map(fn (array $r): string => "{$r['label']}: {$r['used']} of ".($r['limit'] ?? 'no limit')
                         .($r['source'] === 'override' ? ' (own limit)' : '')
                         .implode('', array_map(fn (array $g): string => " · {$g['region']}: {$g['used']} of {$g['limit']}", $r['regions'])), app(Quotas::class)->usage($record->id))),
             ]),
-            // What CloudBill's enforcement asked of the portal and how it was carried out (CUSTOMER_PLAN "Enforcement").
-            Section::make('Enforcement (CloudBill)')->columnSpanFull()->columns(3)->schema([
+        ];
+    }
+
+    /** @return list<Component> what CloudBill's enforcement asked of the portal and how it was carried out */
+    private static function activity(): array
+    {
+        return [
+            Section::make('Enforcement (CloudBill)')->columns(3)->schema([
                 TextEntry::make('enforcement')->label('State')->badge()->state(fn (Organization $record): string => self::enforcementState($record) ?? 'Not enforced')
                     ->color(fn (string $state): string => match ($state) {
                         'Not enforced' => 'success', 'Restricted' => 'warning', default => 'danger'
@@ -148,7 +187,30 @@ class OrganizationResource extends Resource
                         ->map(fn (EnforcementDirective $d): string => $d->received_at->format('j M Y, H:i').' · '.str_replace('_', ' ', $d->action).' · '.str_replace('_', ' ', $d->status)
                             .($d->message !== null ? " · {$d->message}" : ''))->all()),
             ]),
-        ]);
+        ];
+    }
+
+    /** One word for where the organization stands, from what CloudBill last told us (the list's Status column and quick views). */
+    public static function status(Organization $record): string
+    {
+        return match (true) {
+            $record->closed_at !== null => 'Closed',
+            $record->isClosing() => 'Closing',
+            $record->getAttribute('suspended_at') !== null => 'Suspended',
+            $record->getAttribute('restricted_at') !== null => 'Restricted',
+            (bool) $record->getAttribute('ready_for_service') => 'Ready',
+            $record->getAttribute('onboarded_at') !== null && $record->getAttribute('readiness_reason') === 'awaiting_top_up' => 'Waiting for funds',
+            $record->getAttribute('onboarded_at') !== null => 'On hold',
+            $record->getAttribute('cloudbill_billing_account_id') !== null => 'Setting up',
+            default => 'Not set up',
+        };
+    }
+
+    public static function statusColor(string $status): string
+    {
+        return match ($status) {
+            'Ready' => 'success', 'Waiting for funds', 'Restricted', 'Closing', 'On hold' => 'warning', 'Suspended' => 'danger', 'Setting up' => 'info', default => 'gray',
+        };
     }
 
     public static function billingState(Organization $record): string
@@ -187,7 +249,7 @@ class OrganizationResource extends Resource
 
     public static function getRelations(): array
     {
-        return [MembersRelationManager::class];
+        return [];   // Members is a tab of the page (OrganizationResource::infolist)
     }
 
     public static function canCreate(): bool

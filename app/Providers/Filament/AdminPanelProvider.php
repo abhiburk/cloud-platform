@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Support\CloudBillLinks;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -55,7 +56,7 @@ class AdminPanelProvider extends PanelProvider
             ->navigationItems([
                 // Deep links and one-time sign-in come with A3 (docs/ADMIN_PLAN.md §6).
                 NavigationItem::make('Open CloudBill')->group('Billing')->icon(Heroicon::OutlinedArrowTopRightOnSquare)
-                    ->url(static fn (): string => config()->string('cloudbill.url').'/admin', shouldOpenInNewTab: true),
+                    ->url(static fn (): string => CloudBillLinks::home(), shouldOpenInNewTab: true),
             ])
             ->multiFactorAuthentication([AppAuthentication::make()->recoverable()], isRequired: static fn (): bool => config()->boolean('platform.admin.mfa_required'))
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')

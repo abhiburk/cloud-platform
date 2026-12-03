@@ -165,7 +165,7 @@ Billing emails stay in CloudBill.
 |---|---|---|
 | A0 | **Design canvas** | dashboard, navigation, a table, Organization detail, catalog plan editor, image catalogue: variants to choose |
 | A1 | Admin foundation | ✓ navigation groups, dark sidebar, dashboard (option B); staff roles still to do |
-| A2 | Organizations | new detail page with tabs, Billing tab from CloudBill, *New organization and customer* |
+| A2 | Organizations | ✓ list with quick views, owner and status; detail page with tabs and a Billing tab read from CloudBill; *New organization and customer* still to do |
 | A3 | CloudBill access | deep links everywhere; SSO hand-off (CloudBill ADR + endpoint + scope) |
 | A4 | Clouds and regions | cloud connections, region → cloud, capabilities, resolver by region (simulator) |
 | A5 | Compute catalog | categories, tiers, plans, availability per region; migrate today's sizes; customer Create machine |
