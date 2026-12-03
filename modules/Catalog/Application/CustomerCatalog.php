@@ -53,6 +53,9 @@ final readonly class CustomerCatalog
                 }
             }
         }
+        foreach ($extras->where('kind', Extra::ONE_TIME) as $extra) {
+            $this->add($references, "{$extra->id}:once", $extra->priceReference());
+        }
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         $priced = $profile === null ? [] : $this->prices->quote($profile, $references);
         $at = static fn (string $id, array $cycles): array => array_combine(
@@ -129,6 +132,12 @@ final readonly class CustomerCatalog
                 'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'details' => $e->details, 'group' => $e->service_group, 'delivery' => $e->delivery,
                 'prices' => array_intersect_key($option($e), ['monthly' => true, 'annual' => true]),
             ])->filter(static fn (array $e): bool => array_filter($e['prices']) !== [])->all()),
+            // One-time services (docs/ADDONS.md §3): the price of one (an hour, a machine migrated…).
+            'one_time' => array_values($extras->where('kind', Extra::ONE_TIME)->sortBy([['sort', 'asc'], ['name', 'asc']])
+                ->filter(static fn (Extra $e): bool => isset($priced["{$e->id}:once"]))->map(static fn (Extra $e): array => [
+                    'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'details' => $e->details,
+                    'price' => $priced["{$e->id}:once"] + ['excludes_tax' => true],
+                ])->all()),
             'extras' => array_values($extras->where('kind', 'public_ipv4')->map(static fn (Extra $e): array => [
                 'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'per' => $e->quantity_basis, 'prices' => $option($e),
             ])->filter(static fn (array $e): bool => array_filter($e['prices']) !== [])->all()),

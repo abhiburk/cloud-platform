@@ -49,6 +49,8 @@ export interface Catalog {
   addons: CatalogAddon[]
   /** Account services (docs/ADDONS.md §2): monthly and yearly prices; one per `group` at a time (support plans). */
   services: CatalogService[]
+  /** One-time services (docs/ADDONS.md §3): the price of one (an hour, a machine migrated…), charged once the work is done. */
+  one_time: { code: string; name: string; description: string | null; details: string | null; price: Price }[]
   network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null }[]
   /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
   disk: { name: string; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null

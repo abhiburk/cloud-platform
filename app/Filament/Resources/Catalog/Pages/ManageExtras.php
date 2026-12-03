@@ -17,6 +17,6 @@ class ManageExtras extends ManageRecords
     protected function getHeaderActions(): array
     {
         return [CreateAction::make()->label('New add-on or service')->mutateDataUsing(fn (array $data): array => [...SizeResource::fromForm($data), 'quantity_basis' => $data['quantity_basis'] ?? 'machine',
-            'kind' => ($data['kind'] ?? null) === Extra::SERVICE ? Extra::SERVICE : Extra::ADDON])];
+            'kind' => in_array($data['kind'] ?? null, [Extra::SERVICE, Extra::ONE_TIME], true) ? $data['kind'] : Extra::ADDON])];
     }
 }

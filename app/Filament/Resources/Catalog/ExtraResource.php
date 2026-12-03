@@ -42,12 +42,14 @@ class ExtraResource extends Resource
     {
         // What staff create: a machine add-on or an account service (docs/ADDONS.md); the other options come with the platform.
         $kind = fn (?Extra $record, Get $get): ?string => $record->kind ?? $get('kind');
-        $sold = fn (?Extra $record, Get $get): bool => in_array($kind($record, $get), [Extra::ADDON, Extra::SERVICE], true);
+        $sold = fn (?Extra $record, Get $get): bool => in_array($kind($record, $get), [Extra::ADDON, Extra::SERVICE, Extra::ONE_TIME], true);
+        $once = fn (?Extra $record, Get $get): bool => $kind($record, $get) === Extra::ONE_TIME;
         $addon = fn (?Extra $record, Get $get): bool => $kind($record, $get) === Extra::ADDON;
         $service = fn (?Extra $record, Get $get): bool => $kind($record, $get) === Extra::SERVICE;
 
         return $schema->components([
-            Select::make('kind')->options([Extra::ADDON => 'Machine add-on (sold per machine)', Extra::SERVICE => 'Account service (sold to the organization, monthly or yearly)'])
+            Select::make('kind')->options([Extra::ADDON => 'Machine add-on (sold per machine)', Extra::SERVICE => 'Account service (sold to the organization, monthly or yearly)',
+                Extra::ONE_TIME => 'One-time service (a setup, a migration, hours of help)'])
                 ->default(Extra::ADDON)->required()->live()->native(false)->visibleOn('create'),
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)
                 ->helperText('Lowercase letters, numbers, dots, dashes and underscores; it never changes.')->visibleOn('create'),
@@ -59,11 +61,11 @@ class ExtraResource extends Resource
             TextInput::make('service_group')->label('Group')->maxLength(40)->visible($service)
                 ->helperText('Services in one group replace each other, e.g. "support" for support plans. Leave empty otherwise.'),
             TextInput::make('sort')->integer()->default(0)->visible($sold),
-            Select::make('price')->label('Hourly price')->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
-                ->searchable()->live()->helperText('A usage price on an hours meter, for hourly machines.'),
-            Select::make('term_offering')->label('Fixed-term offering (monthly / yearly)')->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
+            Select::make('price')->label(fn (?Extra $record, Get $get): string => $once($record, $get) ? 'One-time price' : 'Hourly price')->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
+                ->searchable()->live()->helperText(fn (?Extra $record, Get $get): string => $once($record, $get) ? 'A one_time price in CloudBill; customers choose how many (hours, machines…).' : 'A usage price on an hours meter, for hourly machines.'),
+            Select::make('term_offering')->label('Fixed-term offering (monthly / yearly)')->hidden($once)->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
                 ->helperText('For monthly and yearly machines. A separate offering from the hourly one, or CloudBill would charge both.'),
-            Select::make('quantity_basis')->label('Priced per')->default('machine')->visible(fn (?Extra $record, Get $get): bool => ! $service($record, $get))->options(['machine' => 'Machine', 'vcpu' => 'vCPU (quantity = the machine\'s vCPUs)', 'gb' => 'GB (quantity = the volume\'s or the boot disk\'s size)'])->required()->native(false),
+            Select::make('quantity_basis')->label('Priced per')->default('machine')->visible(fn (?Extra $record, Get $get): bool => ! $service($record, $get) && ! $once($record, $get))->options(['machine' => 'Machine', 'vcpu' => 'vCPU (quantity = the machine\'s vCPUs)', 'gb' => 'GB (quantity = the volume\'s or the boot disk\'s size)'])->required()->native(false),
             Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering')))->helperText('Needs a CloudBill price.'),
         ]);
     }
@@ -72,7 +74,7 @@ class ExtraResource extends Resource
     {
         return $table->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (Extra $e) => $e->description),
-            TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => ['licence' => 'Licence', 'volume' => 'Block storage', 'snapshot' => 'Snapshots', 'addon' => 'Add-on', 'service' => 'Account service'][$state] ?? 'Public IPv4'),
+            TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => ['licence' => 'Licence', 'volume' => 'Block storage', 'snapshot' => 'Snapshots', 'addon' => 'Add-on', 'service' => 'Account service', 'one_time' => 'One-time service'][$state] ?? 'Public IPv4'),
             TextColumn::make('cloudbill_offering')->label('CloudBill price')->placeholder('No price yet')->fontFamily('mono')
                 ->description(fn (Extra $e) => $e->price_unit === null ? null : 'per '.$e->price_unit),
             TextColumn::make('term_offering')->label('Fixed term')->placeholder('—')->fontFamily('mono'),

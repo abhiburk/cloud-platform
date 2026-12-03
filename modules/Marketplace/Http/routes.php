@@ -14,5 +14,9 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     // Account services (docs/ADDONS.md §2).
     Route::get('/services', [ServiceController::class, 'index'])->name('api.v1.marketplace.services.index');
     Route::post('/services', [ServiceController::class, 'store'])->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.marketplace.services.store');
+    // One-time services (docs/ADDONS.md §3).
+    Route::get('/orders', [ServiceController::class, 'orders'])->name('api.v1.marketplace.orders.index');
+    Route::post('/orders', [ServiceController::class, 'order'])->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.marketplace.orders.store');
+    Route::delete('/orders/{order}', [ServiceController::class, 'cancelOrder'])->whereUuid('order')->middleware('throttle:20,1')->name('api.v1.marketplace.orders.destroy');
     Route::delete('/services/{service}', [ServiceController::class, 'destroy'])->whereUuid('service')->middleware('throttle:20,1')->name('api.v1.marketplace.services.destroy');
 });

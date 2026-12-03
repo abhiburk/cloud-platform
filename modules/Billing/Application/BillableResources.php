@@ -90,6 +90,21 @@ final readonly class BillableResources
         ], static fn (mixed $v): bool => $v !== null), ...($commitment === null ? [] : ['commitment' => $commitment === '' ? null : $commitment])], $eventId);
     }
 
+    /**
+     * A one-time charge on the organization's subscription (ADR-0061 in CloudBill): priced from its one_time price,
+     * on the next invoice, from a prepaid wallet at the next charge cycle. `$reference` (the order) makes it
+     * idempotent: the same reference returns the charge already made.
+     *
+     * @return string CloudBill's charge id
+     */
+    public function charge(BillingProfile $profile, string $offering, int $quantity, string $description, string $reference): string
+    {
+        $subscription = $this->subscription($profile);
+
+        return (string) $this->cloudBill->post("subscriptions/{$subscription}/charges", ['offering' => $offering, 'quantity' => (string) $quantity,
+            'description' => $description, 'external_reference' => $reference], "charge:{$reference}")['data']['id'];
+    }
+
     /** The organization's subscription resources attach to, created once (same idempotency key every time). */
     private function subscription(BillingProfile $profile): string
     {

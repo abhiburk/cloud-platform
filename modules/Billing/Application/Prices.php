@@ -142,7 +142,7 @@ final readonly class Prices
             foreach ($cycles as $cycle) {
                 $cycle = is_string($cycle) ? $cycle : (is_array($cycle) && is_string($cycle['code'] ?? null) ? $cycle['code'] : null);
                 $unit = $meter !== null ? ($units[$meter] ??= $this->meterUnit($meter)) : match ($cycle) {
-                    'hourly' => 'hour', 'daily' => 'day', 'monthly' => 'month', 'annual' => 'year', default => (string) $cycle
+                    'hourly' => 'hour', 'daily' => 'day', 'monthly' => 'month', 'annual' => 'year', default => $charge === 'one_time' ? 'once' : (string) $cycle
                 };
                 $reference = new PriceReference($price['offering'], $charge, $meter, $cycle, $unit);
                 $rates = array_map(static fn (array $r): string => ($r['currency'] ?? '').' '.($r['unit_amount'] ?? $r['flat_amount'] ?? '?'),

@@ -40,6 +40,8 @@ class Extra extends Model
 
     public const string SERVICE = 'service';
 
+    public const string ONE_TIME = 'one_time';
+
     protected $table = 'catalog_extras';
 
     protected $guarded = ['id'];

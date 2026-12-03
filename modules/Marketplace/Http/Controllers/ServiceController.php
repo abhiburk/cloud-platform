@@ -8,6 +8,8 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Marketplace\Application\AccountServices;
+use Modules\Marketplace\Application\OneTimeServices;
+use Modules\Marketplace\Domain\ServiceOrder;
 use Modules\Marketplace\Domain\ServiceSubscription;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -53,6 +55,40 @@ final class ServiceController
         $found = ServiceSubscription::query()->where('organization_id', $organization->id)->findOrFail($service);
 
         return new JsonResponse(['data' => AccountServices::json($this->services->cancel($found))]);
+    }
+
+    /** The organization's one-time orders (docs/ADDONS.md §3), newest first: waiting, and those of the last 90 days. */
+    public function orders(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewBilling);
+        $list = ServiceOrder::query()->with('extra')->where('organization_id', $organization->id)
+            ->where(fn ($q) => $q->where('status', 'requested')->orWhere('updated_at', '>=', now()->subDays(90)))->latest()->get();
+
+        return new JsonResponse(['data' => array_values($list->map(fn (ServiceOrder $o): array => OneTimeServices::json($o))->all())]);
+    }
+
+    /** Orders a one-time service; charged once staff have done it (a prepaid wallet must cover it now). */
+    public function order(Request $request, Organization $organization, OneTimeServices $services): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBilling);
+        $request->validate(['code' => ['required', 'string', 'max:60'], 'quantity' => ['sometimes', 'integer', 'between:1,1000'], 'details' => ['nullable', 'string', 'max:2000']]);
+        $user = $request->user();
+        if (! $user instanceof User) {
+            throw new AccessDeniedHttpException;
+        }
+        $order = $services->order($organization, $request->string('code')->toString(), $request->integer('quantity', 1),
+            $request->filled('details') ? trim($request->string('details')->toString()) : null, $user);
+
+        return new JsonResponse(['data' => OneTimeServices::json($order)], 201);
+    }
+
+    /** Cancels an order we haven't done yet; it is never charged. */
+    public function cancelOrder(Request $request, Organization $organization, string $order, OneTimeServices $services): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageBilling);
+        $found = ServiceOrder::query()->where('organization_id', $organization->id)->findOrFail($order);
+
+        return new JsonResponse(['data' => OneTimeServices::json($services->cancel($found))]);
     }
 
     private function authorize(Request $request, Organization $organization, Permission $permission): void

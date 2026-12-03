@@ -28,7 +28,9 @@ use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
 use Modules\Marketplace\Application\AccountServices;
 use Modules\Marketplace\Application\Apps;
+use Modules\Marketplace\Application\OneTimeServices;
 use Modules\Marketplace\Domain\App;
+use Modules\Marketplace\Domain\ServiceOrder;
 use Modules\Marketplace\Domain\ServiceSubscription;
 use Modules\Network\Domain\Network;
 use Modules\Organizations\Domain\Member;
@@ -120,6 +122,7 @@ beforeEach(function (): void {
             str_ends_with($path, '/pricing/currencies') => Http::response(['data' => [['currency' => 'INR', 'status' => 'active']]]),
             str_ends_with($path, '/settings') => Http::response(['data' => ['settings' => ['billing_accounts.ready_minimum_balance' => ['INR' => '500.00']]]]),
             str_ends_with($path, '/subscriptions') => Http::response(['data' => ['id' => 'sub_1']], 201),
+            str_ends_with($path, '/subscriptions/sub_1/charges') => Http::response(['data' => ['id' => 'chg_'.substr(md5((string) $request['external_reference']), 0, 8), 'object' => 'subscription_charge']], 201),
             // Staff's commitments in CloudBill: the starter machine's and the network's yearly prices, paid monthly.
             str_ends_with($path, '/changes/preview') => Http::response(['data' => ['object' => 'subscription_change', 'commitments' => [['total' => ['amount' => '13490.00', 'currency' => 'INR'],
                 'installments' => [['status' => 'invoiced', 'amount' => ['amount' => '832.49', 'currency' => 'INR']], ['status' => 'scheduled', 'amount' => ['amount' => '1150.69', 'currency' => 'INR']]]]]]]),
@@ -1419,4 +1422,43 @@ it('charges an account service upfront from a prepaid wallet, and keeps it to th
     $member = User::factory()->create();
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
     $this->actingAs($member)->postJson("{$this->base}/marketplace/services", ['code' => 'premium_support', 'billing_cycle' => 'monthly'])->assertForbidden();
+});
+
+it('takes one-time orders, charges them once when staff mark them done, and never when cancelled', function (): void {
+    $this->rates['service.migration|'] = '4999.00';
+    Extra::query()->create(['code' => 'migration', 'kind' => 'one_time', 'name' => 'Server migration', 'quantity_basis' => 'machine', 'delivery' => 'staff',
+        'cloudbill_offering' => 'service.migration', 'cloudbill_charge_type' => 'one_time', 'price_unit' => 'once', 'is_enabled' => true]);
+    expect($this->getJson("{$this->base}/catalog")->json('data.one_time.0'))->toMatchArray(['code' => 'migration', 'name' => 'Server migration'])
+        ->and($this->getJson("{$this->base}/catalog")->json('data.one_time.0.price.amount.amount'))->toBe('4999.00');
+    $charges = fn () => array_values(array_filter($this->sent, fn (Request $r) => str_ends_with($r->url(), '/charges')));
+
+    // A prepaid wallet must cover it (charged once the work is done).
+    $this->wallet = '9000.00';
+    $this->postJson("{$this->base}/marketplace/orders", ['code' => 'migration', 'quantity' => 2])->assertUnprocessable()->assertJsonValidationErrors('quantity');
+    $order = $this->postJson("{$this->base}/marketplace/orders", ['code' => 'migration', 'quantity' => 1, 'details' => 'Two WordPress sites from shared hosting.'])
+        ->assertCreated()->assertJsonPath('data.status', 'requested')->json('data');
+    expect($charges())->toBe([]);
+
+    // Done by staff: charged once, with the order as its reference; a retry by the sync changes nothing.
+    $done = app(OneTimeServices::class)->done(ServiceOrder::query()->findOrFail($order['id']), 'Asha (support)', 'Both sites are live on web-01.');
+    expect($charges())->toHaveCount(1)->and($charges()[0]['offering'])->toBe('service.migration')->and($charges()[0]['quantity'])->toBe('1')
+        ->and($charges()[0]['external_reference'])->toBe("service-order:{$order['id']}")->and($charges()[0]->header('Idempotency-Key')[0])->toBe("charge:service-order:{$order['id']}")
+        ->and($done->charged_at)->not->toBeNull()->and($this->owner->notifications()->get()->pluck('data.title')->all())->toContain('Server migration is done');
+    $this->artisan('platform:services:sync')->assertSuccessful();
+    expect($charges())->toHaveCount(1);
+
+    // CloudBill down when staff finish: the sync charges it later, with the same reference.
+    $second = $this->postJson("{$this->base}/marketplace/orders", ['code' => 'migration'])->assertCreated()->json('data');
+    $this->cloudBillDown = true;
+    app(OneTimeServices::class)->done(ServiceOrder::query()->findOrFail($second['id']), 'Asha (support)', null);
+    $this->cloudBillDown = false;
+    $this->artisan('platform:services:sync')->assertSuccessful();
+    expect(collect($charges())->pluck('external_reference')->all())->toBe(["service-order:{$order['id']}", "service-order:{$second['id']}"]);
+
+    // Cancelled before the work: never charged; a done order can't be cancelled.
+    $third = $this->postJson("{$this->base}/marketplace/orders", ['code' => 'migration'])->assertCreated()->json('data');
+    $this->deleteJson("{$this->base}/marketplace/orders/{$third['id']}")->assertOk()->assertJsonPath('data.status', 'cancelled');
+    $this->deleteJson("{$this->base}/marketplace/orders/{$order['id']}")->assertUnprocessable();
+    expect($charges())->toHaveCount(2)
+        ->and(collect($this->getJson("{$this->base}/marketplace/orders")->assertOk()->json('data'))->pluck('status')->all())->toBe(['cancelled', 'done', 'done']);
 });

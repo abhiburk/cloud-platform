@@ -4,7 +4,7 @@ Products the cloud doesn't provide, sold through the Marketplace. Three kinds, b
 
 1. **Machine add-ons**: tied to one machine (managed backup, a cPanel licence, monitoring, managed OS). Built.
 2. **Account services**: not tied to a resource (support plans, managed services). Built.
-3. **One-time services**: setup, migration, hours of help. After that.
+3. **One-time services**: setup, migration, hours of help. Built.
 
 Every price lives in CloudBill; the portal only says which offering an add-on is sold at.
 
@@ -107,3 +107,32 @@ told) or *Can't set up* (cancelled with a reason, never billed).
 | `GET …/marketplace/services` | the organization's services (live, and those ended in the last 90 days) |
 | `POST …/marketplace/services` | `{ code, billing_cycle: monthly \| annual }` |
 | `DELETE …/marketplace/services/{id}` | ends it now |
+
+## 3. One-time services
+
+Done once by staff: a migration, engineer hours, a setup. Charged once when the work is done, never if cancelled.
+
+### Setting one up (staff)
+
+1. In **CloudBill**: an offering in the `addons` service with a **one-time** price (charge type `one_time`) per
+   currency. CloudBill bills it through one-time subscription charges (its ADR-0061).
+2. In the portal admin, *New add-on or service* → *One-time service*: code, name, summary, details, and its CloudBill
+   one-time price. Customers choose how many (hours, machines…), so describe the unit in the details.
+
+### Flow and billing
+
+- The customer orders it with a quantity and what they need. A prepaid wallet must cover it now (it is charged later).
+- Admin → Orders → **One-time services**: *Mark as done* (with a note) charges it: `POST /subscriptions/{id}/charges`
+  in CloudBill on the organization's subscription, `external_reference` = `service-order:{id}` (and the same
+  `Idempotency-Key`), so it is never charged twice. *Can't do it* cancels it with a reason.
+- CloudBill puts it on the next invoice with tax; a prepaid wallet pays it at the next charge cycle.
+- The customer can cancel until it is done. `platform:services:sync` retries a charge CloudBill missed.
+
+### API
+
+| | |
+|---|---|
+| `GET /organizations/{org}/catalog` | `one_time[]`: code, name, description, details, price (of one) |
+| `GET …/marketplace/orders` | the organization's orders (waiting, and those of the last 90 days) |
+| `POST …/marketplace/orders` | `{ code, quantity?, details? }` |
+| `DELETE …/marketplace/orders/{id}` | cancels one not done yet |

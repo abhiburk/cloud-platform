@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import SearchBox from '@/components/compute/SearchBox.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import AppTile from '@/components/marketplace/AppTile.vue'
+import OneTimeServices from '@/components/marketplace/OneTimeServices.vue'
 import ServicesTab from '@/components/marketplace/ServicesTab.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { computeApi, unitShort, type CatalogAddon } from '@/lib/compute'
@@ -58,7 +59,10 @@ const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' :
         class="rounded-[9px] px-4 py-2 text-sm font-semibold" :class="tab === t[0] ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'" @click="tab = t[0]">{{ t[1] }}</button>
     </div>
 
-    <ServicesTab v-if="tab === 'services'" :services="catalog?.services ?? []" :search="search" />
+    <template v-if="tab === 'services'">
+      <ServicesTab :services="catalog?.services ?? []" :search="search" />
+      <OneTimeServices :services="catalog?.one_time ?? []" :search="search" />
+    </template>
 
     <template v-else-if="tab === 'addons'">
       <p class="text-sm text-muted-foreground">Paid services for a machine, billed with it. Choose them when you create a machine, or add them from a machine's page.</p>
