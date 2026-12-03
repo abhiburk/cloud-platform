@@ -40,18 +40,26 @@ class StorageClassResource extends Resource
     /** Shown under the list's title (as CloudBill's page descriptions). */
     public const string DESCRIPTION = 'Kinds of disk customers choose for volumes (SSD, HDD…), priced per GB. Open a class to choose the disk offering it uses in each region.';
 
+    /** The kind of priced item, and its type in product_offerings (Backup plans reuse this page with their own). */
+    public const string KIND = Extra::VOLUME;
+
+    public const string PRODUCT_TYPE = ProductOffering::STORAGE_CLASS;
+
+    /** Form hints. */
+    protected const array EXAMPLES = ['name' => 'SSD', 'summary' => 'Fast SSD storage, 3000 IOPS', 'sort' => 'Smaller first; the first is used for boot disks.'];
+
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->where('kind', Extra::VOLUME);
+        return parent::getEloquentQuery()->where('kind', static::KIND);
     }
 
     public static function form(Schema $schema): Schema
     {
         return $schema->columns(2)->components([
-            TextInput::make('name')->required()->maxLength(100)->placeholder('SSD'),
+            TextInput::make('name')->required()->maxLength(100)->placeholder(static::EXAMPLES['name']),
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
-            TextInput::make('description')->label('Summary customers see')->maxLength(255)->columnSpanFull()->placeholder('Fast SSD storage, 3000 IOPS'),
-            TextInput::make('sort')->integer()->default(0)->helperText('Smaller first; the first is used for boot disks.'),
+            TextInput::make('description')->label('Summary customers see')->maxLength(255)->columnSpanFull()->placeholder(static::EXAMPLES['summary']),
+            TextInput::make('sort')->integer()->default(0)->helperText(static::EXAMPLES['sort']),
             Select::make('price')->columnSpanFull()->label('Hourly price (pay as you go), per GB')->searchable()->live()
                 ->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
                 ->helperText('A usage price on the GB-hours meter, from CloudBill\'s default price book.'),
@@ -69,7 +77,7 @@ class StorageClassResource extends Resource
             TextColumn::make('term_offering')->label('Fixed term')->placeholder('Hourly only')->fontFamily('mono'),
             ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Extra $e) => $e->priceReference() === null && $e->term_offering === null),
             TextColumn::make('regions')->label('Regions')->badge()
-                ->state(fn (Extra $e): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::STORAGE_CLASS)->where('product_id', $e->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
+                ->state(fn (Extra $e): string => ($n = ProductOffering::query()->where('product_type', static::PRODUCT_TYPE)->where('product_id', $e->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
                 ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
         ])->recordActions([
             EditAction::make()

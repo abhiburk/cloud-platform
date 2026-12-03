@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
  * later a storage class's disk offering, an image's template, a backup plan's backup offering.
  *
  * @property string $id
- * @property 'plan'|'storage_class'|'image' $product_type
+ * @property 'plan'|'storage_class'|'image'|'backup_plan' $product_type
  * @property string $product_id
  * @property string $region_id
  * @property string $offering_id the offering's ID in the cloud
@@ -27,6 +27,8 @@ final class ProductOffering extends Model
     public const string STORAGE_CLASS = 'storage_class';
 
     public const string IMAGE = 'image';
+
+    public const string BACKUP_PLAN = 'backup_plan';
 
     protected $guarded = ['id'];
 

@@ -40,6 +40,9 @@ class Extra extends Model
     /** A storage class (SSD, HDD…): volumes and boot disks, per GB (docs/ADMIN_PLAN.md S3b). */
     public const string VOLUME = 'volume';
 
+    /** A backup plan (daily, weekly…): machine backups, per GB (docs/ADMIN_PLAN.md S3d). */
+    public const string BACKUP_PLAN = 'backup_plan';
+
     public const string ADDON = 'addon';
 
     public const string SERVICE = 'service';

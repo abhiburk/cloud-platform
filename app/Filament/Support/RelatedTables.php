@@ -88,6 +88,7 @@ final class RelatedTables
             ], 'empty' => 'No regions on this connection yet'],
             'region.services' => RegionServices::table($owner),
             'plan.regions' => ProductAvailability::plan(Size::query()->findOrFail($owner))->table(),
+            'backup_plan.regions' => ProductAvailability::backupPlan(Extra::query()->where('kind', Extra::BACKUP_PLAN)->findOrFail($owner))->table(),
             'image.regions' => ProductAvailability::image(Image::query()->findOrFail($owner))->table(),
             'storage_class.regions' => ProductAvailability::storageClass(Extra::query()->where('kind', Extra::VOLUME)->findOrFail($owner))->table(),
             default => throw new InvalidArgumentException("Unknown related table {$scope}."),

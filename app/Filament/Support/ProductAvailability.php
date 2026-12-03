@@ -59,6 +59,16 @@ final class ProductAvailability
             static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => $custom($i) && $mentions($i))));
     }
 
+    public static function backupPlan(Extra $plan): self
+    {
+        $words = array_filter(preg_split('/[^a-z0-9]+/', strtolower($plan->name.' '.$plan->code)) ?: [], static fn (string $w): bool => strlen($w) >= 3 && ! in_array($w, ['backup', 'backups', 'plan'], true));
+
+        return new self(ProductOffering::BACKUP_PLAN, $plan->id, $plan->name, InventoryKind::BackupOfferings, 'backups', 'backup offering',
+            static fn (InventoryItem $i): string => $i->name.(filled($p = $i->details['Provider'] ?? '') ? " · {$p}" : ''),
+            static fn (InventoryItem $i): string => 'Ready',
+            static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => array_filter($words, static fn (string $w): bool => str_contains(strtolower($i->name.' '.($i->details['Description'] ?? '')), $w)) !== [])));
+    }
+
     public static function image(Image $image): self
     {
         $same = static fn (InventoryItem $i): bool => mb_strtolower(trim($i->name)) === mb_strtolower(trim($image->name));
@@ -166,10 +176,10 @@ final class ProductAvailability
                 return [];
             }
             $items = app(Connections::class)->inventory($region->connection, $this->kind);
-            if ($this->kind !== InventoryKind::Templates) {
+            if (! in_array($this->kind, [InventoryKind::Templates, InventoryKind::BackupOfferings], true)) {
                 return $items;
             }
-            // Templates are listed per zone: only the region's.
+            // Templates and backup offerings are listed per zone: only the region's.
             $zone = collect(app(Connections::class)->inventory($region->connection, InventoryKind::Zones))->firstWhere('id', $region->provider_zone_id)?->name;
 
             return array_values(array_filter($items, static fn (InventoryItem $i): bool => ($i->details['Zone'] ?? $zone) === $zone));

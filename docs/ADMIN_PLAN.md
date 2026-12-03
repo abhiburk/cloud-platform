@@ -140,7 +140,9 @@ services → Bandwidth, minus a plan's included traffic).
     images** starts them from a connection; the sync no longer copies templates. Customers pick an OS card, then its
     version. Existing per-region copies merged by name (machines keep their image). ISOs customers attach come with
     the machine features (S4), as they need attach/detach on machines.
-  - **S3d** backup plans → backup offerings.
+  - **S3d** ✓ backup plans (Catalog → Backup plans: Daily, Weekly…, priced per GB) → backup offerings per region
+    (Suggest: the offering mentioning the plan, e.g. "daily"). They replace the Backups service's offering list and
+    its per-GB charge. Customers choose a plan with the backups feature (S4).
   - **Next**: billing cycles of any length (6 months, 3 years…) read from CloudBill instead of hourly/monthly/yearly
     in code; the fixed-term offering keeps one price per cycle, so the admin form does not change.
   - Network and VPC plans only if the tenant sells several kinds; they then join this list with no code change.

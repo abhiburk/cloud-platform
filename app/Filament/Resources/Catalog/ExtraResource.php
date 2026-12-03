@@ -37,10 +37,10 @@ class ExtraResource extends Resource
     protected static ?int $navigationSort = 4;
 
     /** Staff create add-ons (docs/ADDONS.md); the other options come with the platform. */
-    /** Storage classes have their own page (Catalog → Storage classes). */
+    /** Storage classes and backup plans have their own pages. */
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->where('kind', '!=', Extra::VOLUME);
+        return parent::getEloquentQuery()->whereNotIn('kind', [Extra::VOLUME, Extra::BACKUP_PLAN]);
     }
 
     public static function canCreate(): bool
