@@ -25,7 +25,7 @@ class PlanCategoryResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleGroup;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
+    protected static string|\UnitEnum|null $navigationGroup = 'Products';
 
     protected static ?string $navigationLabel = 'Plan categories';
 
@@ -36,7 +36,10 @@ class PlanCategoryResource extends Resource
     /** Shown under the list's title (as CloudBill's page descriptions). */
     public const string DESCRIPTION = 'How compute plans are grouped for customers: a category (General purpose, CPU-optimised…) with its tiers (Regular, Premium AMD…).';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 2;
+
+    /** Shown under Compute plans in the menu. */
+    protected static ?string $navigationParentItem = 'Compute plans';
 
     public static function form(Schema $schema): Schema
     {

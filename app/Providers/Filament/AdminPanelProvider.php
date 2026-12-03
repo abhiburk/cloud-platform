@@ -66,11 +66,13 @@ class AdminPanelProvider extends PanelProvider
             ->sidebarCollapsibleOnDesktop()
             ->renderHook(PanelsRenderHook::HEAD_END, static fn (): string => view('filament.admin-styles')->render())
             ->navigationGroups([
+                // Daily work first; what is sold, then where it runs; billing and settings last.
                 NavigationGroup::make('Customers'),
-                NavigationGroup::make('Infrastructure'),
-                NavigationGroup::make('Catalog'),
                 NavigationGroup::make('Orders'),
                 NavigationGroup::make('Support'),
+                NavigationGroup::make('Products'),
+                NavigationGroup::make('Services & pricing'),
+                NavigationGroup::make('Infrastructure'),
                 NavigationGroup::make('Billing'),
                 NavigationGroup::make('Settings')->collapsed(),
             ])

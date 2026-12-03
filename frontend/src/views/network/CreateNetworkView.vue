@@ -37,10 +37,12 @@ const { blocked } = useAccountStatus()   // restricted or suspended: the banner 
 const form = ref({ region: '', offering: '', name: '', cidr: '', cycle: 'hourly' as BillingCycle, paidMonthly: false })
 watch(catalog, (c) => {
   form.value.region ||= c?.regions[0]?.id ?? ''
-  form.value.offering ||= c?.network_offerings[0]?.id ?? ''
 }, { immediate: true })
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
-const offering = computed(() => catalog.value?.network_offerings.find((o) => o.id === form.value.offering))
+// Network types with a network offering in the chosen region (docs/ADMIN_PLAN.md S3e).
+const typesHere = computed(() => (catalog.value?.network_offerings ?? []).filter((o) => o.region_ids.includes(form.value.region)))
+watch(typesHere, (list) => { if (!list.some((o) => o.id === form.value.offering)) form.value.offering = list[0]?.id ?? '' })
+const offering = computed(() => typesHere.value.find((o) => o.id === form.value.offering))
 const cycles = computed(() => (catalog.value?.billing_cycles ?? []).filter((c) => offering.value?.prices[c.code]))
 watch(cycles, (list) => { if (list.length && !list.some((c) => c.code === form.value.cycle)) form.value.cycle = list[0]!.code })
 
@@ -122,7 +124,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
             <span v-if="offering" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ {{ offering.name }}</span>
           </SectionHeader>
           <div role="radiogroup" aria-label="Network type" class="grid gap-3 sm:grid-cols-2">
-            <button v-for="o in catalog.network_offerings" :key="o.id" type="button" role="radio" :aria-checked="form.offering === o.id" class="flex flex-col gap-2 rounded-2xl border p-4 text-left" :class="choice(form.offering === o.id)" @click="form.offering = o.id">
+            <button v-for="o in typesHere" :key="o.id" type="button" role="radio" :aria-checked="form.offering === o.id" class="flex flex-col gap-2 rounded-2xl border p-4 text-left" :class="choice(form.offering === o.id)" @click="form.offering = o.id">
               <span class="font-semibold">{{ o.name }}</span>
               <span class="text-[13px] text-muted-foreground">{{ o.description }}</span>
               <span class="flex flex-wrap gap-1.5"><span v-for="s in o.services" :key="s" class="rounded-full bg-muted px-2 py-0.5 text-[12px]">{{ serviceLabel[s] ?? s }}</span>

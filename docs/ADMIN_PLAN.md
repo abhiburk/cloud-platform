@@ -154,7 +154,15 @@ services → Bandwidth, minus a plan's included traffic).
     price per cycle; customers see the cycles it is priced for. Any term longer than a month can be paid monthly where
     CloudBill has a commitment on that offering and cycle whose term equals the cycle (3 years → 36 instalments).
     Options (IPv4, licence) and a new default network without a price for that term are billed monthly.
-  - Network and VPC plans only if the tenant sells several kinds; they then join this list with no code change.
+  - **S3e** ✓ network types (Products → Network types: Standard, Locked-down outbound…, priced per network) → isolated
+    network offerings per region; **Import network types** from a connection; the sync no longer copies network
+    offerings from a global cloud. Private networks are priced by type (its own per-network charge went). VPC stays
+    internal: a default VPC offering and tier network offering per region (the region's VPCs service settings).
+
+**Admin menu** (after S3): Customers · Orders · Support · Products (Compute plans › Plan categories, Storage classes,
+Backup plans, Network types, Operating systems › OS versions, Marketplace apps) · Services & pricing (Cloud services,
+Options and licences) · Infrastructure (Providers, Connections, Regions) · Billing (Open CloudBill, CloudBill
+webhooks) · Settings. Every table uses one row height (10px cell padding).
 - **Internal to CloudStack → a default per region** (the service's Configure on the region page): default network
   offering, VPC offering and VPC tier offering, LB-capable network offering, root disk offering when a plan has no disk.
   They are billed per unit or free under Cloud services.

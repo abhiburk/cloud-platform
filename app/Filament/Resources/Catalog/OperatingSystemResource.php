@@ -25,14 +25,14 @@ class OperatingSystemResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedComputerDesktop;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
+    protected static string|\UnitEnum|null $navigationGroup = 'Products';
 
     protected static ?string $navigationLabel = 'Operating systems';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 6;
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
-    public const string DESCRIPTION = 'What customers pick first on Create machine, with its icon. Its versions are the images (Catalog → Images), each with its template per region.';
+    public const string DESCRIPTION = 'What customers pick first on Create machine, with its icon. Its versions (Products → OS versions) each have their template per region.';
 
     public static function form(Schema $schema): Schema
     {
@@ -53,7 +53,7 @@ class OperatingSystemResource extends Resource
             ImageColumn::make('icon_url')->label('')->state(fn (OperatingSystem $os): ?string => $os->iconUrl())->imageSize(28),
             TextColumn::make('name')->weight('semibold')->searchable(),
             TextColumn::make('family')->badge()->formatStateUsing(fn (string $state): string => $state === 'bsd' ? 'BSD' : ucfirst($state)),
-            TextColumn::make('versions_count')->label('Versions')->alignEnd()->description(fn (OperatingSystem $os): string => $os->getAttribute('offered_count').' offered'),
+            TextColumn::make('versions_count')->label('Versions')->formatStateUsing(fn (int $state, OperatingSystem $os): string => $state === 0 ? 'None yet' : $os->getAttribute('offered_count')." of {$state} offered"),
         ])->recordUrl(fn (OperatingSystem $record): string => ImageResource::getUrl('index', ['tableSearch' => $record->name]))
             ->recordActions([EditAction::make(), DeleteAction::make()->visible(fn (OperatingSystem $os): bool => (int) $os->getAttribute('versions_count') === 0)]);
     }

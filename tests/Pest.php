@@ -30,10 +30,11 @@ function importCatalog(): array
     $added = app(CatalogSync::class)->import($connection);
     $plans = app(CatalogSync::class)->importPlans($connection, PlanTier::query()->whereHas('category', fn ($q) => $q->where('name', 'General purpose'))->where('name', 'Regular')->firstOrFail());
     $images = app(CatalogSync::class)->importImages($connection);
+    $networkTypes = app(CatalogSync::class)->importNetworkTypes($connection);
     $synced = app(CatalogSync::class)->sync();
     foreach (Extra::query()->where('kind', Extra::VOLUME)->get() as $class) {   // storage classes: the simulator's SSD offering, as staff would map it
         ProductAvailability::storageClass($class)->suggest();
     }
 
-    return ['regions' => $added, 'regions_sync' => $synced['regions'], 'images' => $images, 'sizes' => $plans, 'network_offerings' => $synced['network_offerings'], 'missing' => $synced['missing']];
+    return ['regions' => $added, 'regions_sync' => $synced['regions'], 'images' => $images, 'sizes' => $plans, 'network_offerings' => $networkTypes, 'missing' => $synced['missing']];
 }

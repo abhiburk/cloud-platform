@@ -48,11 +48,12 @@ final readonly class Networks
         $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $offering = NetworkOffering::query()->offered()->find($input['offering_id']) ?? throw ValidationException::withMessages(['offering_id' => 'Choose one of the offered network types.']);
+        $mapped = $offering->offeringIn($region->id) ?? throw ValidationException::withMessages(['offering_id' => "{$offering->name} is not offered in {$region->name}."]);
         $price = $offering->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "{$offering->name} is not offered {$cycle->label()}."]);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle->isHourly() ? null : $cycle->unit());
 
-        return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $price, $cycle, $paidMonthly): Network {
+        return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $mapped, $price, $cycle, $paidMonthly): Network {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $live = Network::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')->get();
             $this->quotas->check($organization->id, $input['project_id'], $region->id, ['network.networks' => 1], 'name');
@@ -69,7 +70,7 @@ final readonly class Networks
                 }
             }
             try {
-                $created = $this->connections->forRegion($region->id, 'isolated_networks')->createNetwork($input['name'], $region->provider_zone_id, $offering->provider_offering_id, long2ip($range[0]).'/'.$range[1]);
+                $created = $this->connections->forRegion($region->id, 'isolated_networks')->createNetwork($input['name'], $region->provider_zone_id, $mapped->offering_id, long2ip($range[0]).'/'.$range[1]);
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
             }
@@ -93,7 +94,7 @@ final readonly class Networks
         if ($existing !== null) {
             return $existing;
         }
-        [$offering, $price] = $this->defaultOffering($organization, $cycle) ?? throw ValidationException::withMessages(['network_id' => 'Networks are not offered right now.']);
+        [$offering, $price] = $this->defaultOffering($organization, $region, $cycle) ?? throw ValidationException::withMessages(['network_id' => 'Networks are not offered right now.']);
         // Billed like the machine, or monthly when its type has no price for the machine's term (every 6 months…).
         $own = $price->billingCycle === $cycle->cloudBillCycle();
 
@@ -111,19 +112,19 @@ final readonly class Networks
             return $existing->status === NetworkStatus::Allocated ? PriceReference::fromArray($existing->price_reference) : null;
         }
 
-        return $this->defaultOffering($organization, $cycle)[1] ?? null;
+        return $this->defaultOffering($organization, $region, $cycle)[1] ?? null;
     }
 
     /**
-     * The first offered network type priced for this account on the cycle (or monthly, for a long term it has no rate
+     * The first offered network type available in the region and priced for this account on the cycle (or monthly, for a long term it has no rate
      * for), with that price.
      *
      * @return array{0: NetworkOffering, 1: PriceReference}|null
      */
-    private function defaultOffering(Organization $organization, BillingCycle $cycle): ?array
+    private function defaultOffering(Organization $organization, Region $region, BillingCycle $cycle): ?array
     {
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
-        foreach (NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get() as $offering) {
+        foreach (NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get()->filter(fn (NetworkOffering $o): bool => $o->offeringIn($region->id) !== null) as $offering) {
             $price = $profile === null ? ($offering->candidates($cycle)[0] ?? null) : $this->ordering->first($profile, $offering->candidates($cycle));
             if ($price !== null) {
                 return [$offering, $price];

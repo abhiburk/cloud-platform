@@ -493,6 +493,10 @@ it('creates networks with a private range of their own, and bills one only once 
 
     $network = $this->postJson("{$this->base}/networks", ['name' => 'backend-prod', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.20.0.0/22'])
         ->assertCreated()->assertJsonPath('data.status', 'allocated')->assertJsonPath('data.gateway', '10.20.0.1')->assertJsonPath('data.source_nat_ip', null)->json('data');
+    // A network type without a network offering in the region (docs/ADMIN_PLAN.md S3e) is refused there.
+    $pune = Region::query()->where('code', 'in-pnq-1')->value('id');
+    ProductOffering::query()->where('product_type', ProductOffering::NETWORK_TYPE)->where('product_id', standardOffering())->where('region_id', $pune)->delete();
+    $this->postJson("{$this->base}/networks", ['name' => 'pnq', 'region_id' => $pune, 'offering_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors(['offering_id' => 'not offered in Pune 1']);
     $this->postJson("{$this->base}/networks", ['name' => 'other', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.20.2.0/24'])
         ->assertUnprocessable()->assertJsonValidationErrors(['cidr' => 'overlaps backend-prod']);
     foreach (['8.8.8.0/24', '10.0.0.0/8', '10.1.1.0/29', 'banana'] as $bad) {

@@ -16,6 +16,10 @@
     .dark .fi-ta-table td.fi-ta-cell:has(> .fi-ta-actions) { background-color: var(--gray-900); box-shadow: inset 1px 0 0 rgb(255 255 255 / .1); }
     .dark .fi-ta-table tr:hover td.fi-ta-cell:has(> .fi-ta-actions) { background-color: var(--gray-800); }
     .fi-ta-table th, .fi-ta-table td { white-space: nowrap; }
+    /* One row height for every table: 10px above and below each cell's content (Filament's default is 16px). */
+    .fi-ta-table .fi-ta-text, .fi-ta-table .fi-ta-image, .fi-ta-table .fi-ta-icon, .fi-ta-table .fi-ta-toggle,
+    .fi-ta-table .fi-ta-text-input, .fi-ta-table .fi-ta-checkbox, .fi-ta-table .fi-ta-color, .fi-ta-table .fi-ta-select { padding-top: .625rem; padding-bottom: .625rem; }
+    .fi-ta-table td.fi-ta-cell > .fi-ta-actions { padding-top: .5rem; padding-bottom: .5rem; }
 
     /* Customer profile card */
     .cb-card { background: #fff; border: 1px solid var(--gray-200); border-radius: .75rem; overflow: hidden; }

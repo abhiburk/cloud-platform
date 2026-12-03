@@ -76,7 +76,7 @@ class ViewConnection extends DetailRecordPage
                 ['API endpoint', (string) ($c->endpoint ?? ($c->simulated ? 'Simulator' : '—'))],
                 ['Parent domain', $this->domain()],
                 ['Last checked', $c->last_checked_at?->timezone(config()->string('app.timezone'))->format('j M Y, H:i') ?? 'Never'],
-                // Per category, e.g. "Compute 9 of 9"; the full list is in Edit and in Catalog → Cloud services.
+                // Per category, e.g. "Compute 9 of 9"; the full list is in Edit and in Services & pricing → Cloud services.
                 ['Services', array_values(collect(ServiceCatalog::all())->filter(fn ($d): bool => in_array($c->provider->code, $d->providers, true))->groupBy(fn ($d): string => $d->category)
                     ->map(fn ($group, string $category): string => ServiceCatalog::CATEGORIES[$category].' '.$group->filter(fn ($d): bool => in_array($d->key, $c->services, true))->count().' of '.$group->count())->all())],
                 ['Settings', [...array_map(static fn (Setting $s): string => $s->label.': '.$value($s, $c->setting($s->key)), $definition->settings),

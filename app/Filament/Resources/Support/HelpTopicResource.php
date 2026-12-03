@@ -33,6 +33,9 @@ class HelpTopicResource extends Resource
 
     protected static ?int $navigationSort = 5;
 
+    /** Shown under Help guides in the menu. */
+    protected static ?string $navigationParentItem = 'Help guides';
+
     public static function form(Schema $schema): Schema
     {
         return $schema->components([

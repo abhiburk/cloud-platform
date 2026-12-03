@@ -57,7 +57,7 @@ class ViewRegion extends DetailRecordPage
     protected function sections(): array
     {
         return [['scope' => 'region.services', 'title' => 'Services in this region', 'icon' => 'heroicon-o-square-3-stack-3d',
-            'description' => 'What the region\'s connection provides here, whether you offer it (Catalog → Cloud services), and its choices in this zone.']];
+            'description' => 'What the region\'s connection provides here, whether you offer it (Services & pricing → Cloud services), and its choices in this zone.']];
     }
 
     protected function getHeaderActions(): array

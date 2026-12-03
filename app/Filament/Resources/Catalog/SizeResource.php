@@ -41,12 +41,12 @@ class SizeResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Compute plans';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
+    protected static string|\UnitEnum|null $navigationGroup = 'Products';
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
     public const string DESCRIPTION = 'Machine plans customers choose from, by category and tier, with their CloudBill price. Open a plan to choose the compute offering it uses in each region.';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 1;
 
     public static function form(Schema $schema): Schema
     {
@@ -54,7 +54,7 @@ class SizeResource extends Resource
             Select::make('tier_id')->label('Category › tier')->required()->native(false)->searchable()
                 ->options(fn (): array => PlanTier::query()->with('category')->get()->sortBy(fn (PlanTier $t): string => sprintf('%05d%05d', $t->category->sort, $t->sort))
                     ->groupBy(fn (PlanTier $t): string => $t->category->name)->map(fn ($tiers) => $tiers->mapWithKeys(fn (PlanTier $t): array => [$t->id => $t->label()])->all())->all())
-                ->helperText('Manage categories and tiers in Catalog → Plan categories.'),
+                ->helperText('Manage categories and tiers in Products → Compute plans → Plan categories.'),
             TextInput::make('name')->required()->maxLength(100),
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
             TextInput::make('cpu')->label('vCPU')->required()->integer()->minValue(1)->maxValue(512)->disabledOn('edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),

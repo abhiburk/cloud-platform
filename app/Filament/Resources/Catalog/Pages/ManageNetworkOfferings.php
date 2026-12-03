@@ -5,9 +5,16 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog\Pages;
 
 use App\Filament\Resources\Catalog\NetworkOfferingResource;
-use App\Filament\Resources\Catalog\SyncFromCloud;
+use App\Filament\Resources\Catalog\SizeResource;
 use App\Filament\Resources\Concerns\DescribedList;
+use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
+use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ManageRecords;
+use Modules\Catalog\Application\CatalogSync;
+use Modules\Infrastructure\Domain\Connection;
+use Throwable;
 
 class ManageNetworkOfferings extends ManageRecords
 {
@@ -17,6 +24,21 @@ class ManageNetworkOfferings extends ManageRecords
 
     protected function getHeaderActions(): array
     {
-        return [SyncFromCloud::make()];
+        return [
+            Action::make('importNetworkTypes')->label('Import network types')->icon('heroicon-o-arrow-down-tray')->color('gray')
+                ->modalDescription('Adds a hidden type for each isolated network offering of the connection that no type uses yet, available in the connection\'s regions. Then price and offer them.')
+                ->schema([Select::make('connection_id')->label('Connection')->required()->native(false)
+                    ->options(fn (): array => Connection::query()->where('status', 'connected')->orderBy('name')->pluck('name', 'id')->all())])
+                ->action(function (array $data, CatalogSync $sync): void {
+                    try {
+                        $added = $sync->importNetworkTypes(Connection::query()->with('provider')->whereKey($data['connection_id'])->firstOrFail());
+                        Notification::make()->success()->title($added === 0 ? 'Nothing new' : "{$added} network type(s) added, hidden")->send();
+                    } catch (Throwable $exception) {
+                        report($exception);
+                        Notification::make()->danger()->title('The cloud could not be reached')->send();
+                    }
+                }),
+            CreateAction::make()->label('New network type')->mutateDataUsing(fn (array $data): array => [...SizeResource::fromForm($data), 'services' => []]),
+        ];
     }
 }

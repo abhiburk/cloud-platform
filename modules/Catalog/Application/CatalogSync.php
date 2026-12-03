@@ -13,17 +13,15 @@ use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Application\Connections;
-use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Domain\Connection;
 
 /**
- * Checks each region's place in its cloud (a dropped zone hides its region) and brings network offerings from the
- * configured cloud. Plans and images are the tenant's: Import as plans / Import images start them, hidden, from a
- * connection; their region rows show when the cloud drops what they use. Nothing is deleted.
+ * Checks each region's place in its cloud (a dropped zone hides its region). Plans, images and network types are the
+ * tenant's: Import as plans / Import images / Import network types start them, hidden, from a connection; their region rows show when the cloud drops what they use. Nothing is deleted.
  */
 final readonly class CatalogSync
 {
-    public function __construct(private CloudProvider $provider, private Connections $connections) {}
+    public function __construct(private Connections $connections) {}
 
     /**
      * Import from cloud: a hidden region for each of the cloud's places that is not a region yet, named after it, so
@@ -98,12 +96,37 @@ final readonly class CatalogSync
         return $added;
     }
 
+    /**
+     * Import network types: a hidden type for each isolated network offering of the connection that no type uses yet in
+     * its regions, mapped in every region of the connection (docs/ADMIN_PLAN.md S3e). Staff then price and offer them.
+     */
+    public function importNetworkTypes(Connection $connection): int
+    {
+        $regions = Region::query()->where('connection_id', $connection->id)->pluck('id');
+        $used = ProductOffering::query()->where('product_type', ProductOffering::NETWORK_TYPE)->whereIn('region_id', $regions)->pluck('offering_id')->all();
+        $added = 0;
+        foreach ($this->connections->for($connection)->networkOfferings() as $offering) {
+            if (in_array($offering->id, $used, true)) {
+                continue;
+            }
+            $code = NetworkOffering::query()->where('code', $offering->code)->exists() ? "{$offering->code}-".substr($connection->id, -4) : $offering->code;
+            $type = NetworkOffering::query()->create(['code' => $code, 'name' => $offering->name, 'description' => $offering->description, 'services' => $offering->services,
+                'egress_default_allow' => $offering->egressDefaultAllow, 'is_enabled' => false]);
+            foreach ($regions as $region) {
+                ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $region, 'offering_id' => $offering->id, 'details' => ['name' => $offering->name]]);
+            }
+            $added++;
+        }
+
+        return $added;
+    }
+
     /** @return array{regions: int, images: int, sizes: int, network_offerings: int, missing: int} new items, and items newly missing */
     public function sync(): array
     {
         // Regions are created by staff (ADMIN_PLAN §3); for each, whether its cloud still has its place. A cloud without
         // a connector, or one that cannot be reached, is skipped. Images (S3c) and plans (S3a) are the tenant's: the
-        // Import actions start them from a connection; their region rows show when the cloud drops what they use.
+        // Import actions start them, as do network types; their region rows show when the cloud drops what they use.
         $places = [];
         $present = [];
         foreach (Region::query()->whereNull('missing_at')->get() as $region) {
@@ -115,30 +138,15 @@ final readonly class CatalogSync
             $places[$connection->id] ??= array_map(static fn ($zone): string => $zone->id, $connector->zones());
             $present[$region->id] = in_array($region->provider_zone_id, $places[$connection->id], true) ? [] : null;
         }
-        // shortcut: network offerings still come from the configured cloud until networks are per region (S3d). Plans are
-        // the tenant's (S3a): Import as plans starts them from a connection's compute offerings.
-        $networkOfferings = $this->provider->networkOfferings();
 
-        return DB::transaction(function () use ($present, $networkOfferings): array {
+        return DB::transaction(function () use ($present): array {
             $count = ['regions' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0];
             $now = now();
             foreach ($present as $regionId => $list) {
                 if ($list === null) {   // the cloud no longer has this region's place
                     $count['missing'] += Region::query()->whereKey($regionId)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
-
-                    continue;
                 }
             }
-
-            $seenNetworks = [];
-            foreach ($networkOfferings as $offering) {
-                $model = NetworkOffering::query()->firstOrNew(['provider_offering_id' => $offering->id]);
-                $count['network_offerings'] += $model->exists ? 0 : 1;
-                $model->fill(['code' => $offering->code, 'services' => $offering->services, 'egress_default_allow' => $offering->egressDefaultAllow, 'missing_at' => null]
-                    + ($model->exists ? [] : ['name' => $offering->name, 'description' => $offering->description]))->save();
-                $seenNetworks[] = $model->id;
-            }
-            $count['missing'] += NetworkOffering::query()->whereNotIn('id', $seenNetworks)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
 
             return $count;
         });

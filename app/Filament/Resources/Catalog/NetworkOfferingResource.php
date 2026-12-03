@@ -19,6 +19,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 use Modules\Catalog\Domain\NetworkOffering;
+use Modules\Catalog\Domain\ProductOffering;
 
 /**
  * Network offerings (CloudStack): what a network's router does, and the CloudBill price a network of it is sold at,
@@ -30,22 +31,26 @@ class NetworkOfferingResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShare;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
+    protected static string|\UnitEnum|null $navigationGroup = 'Products';
+
+    protected static ?string $navigationLabel = 'Network types';
+
+    protected static ?string $modelLabel = 'network type';
+
+    protected static ?string $pluralModelLabel = 'Network types';
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
-    public const string DESCRIPTION = 'Network types customers can create, and the CloudBill price each is sold at.';
+    public const string DESCRIPTION = 'Private network types customers create (Standard, Locked-down outbound…) with their CloudBill price. Open a type to choose the network offering it uses in each region.';
 
-    protected static ?int $navigationSort = 4;
-
-    public static function canCreate(): bool
-    {
-        return false;
-    }
+    protected static ?int $navigationSort = 5;
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('name')->required()->maxLength(100),
+            TextInput::make('name')->required()->maxLength(100)->placeholder('Standard network'),
+            TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
+            Toggle::make('egress_default_allow')->label('Outbound traffic allowed by default')->default(true)
+                ->helperText('As its network offering in the cloud: customers add egress rules to limit (allowed) or open (denied) outbound traffic.'),
             Textarea::make('description')->maxLength(500)->rows(2),
             TextInput::make('sort')->numeric()->default(0),
             Select::make('price')->columnSpanFull()->label('Hourly price (pay as you go)')->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
@@ -58,13 +63,16 @@ class NetworkOfferingResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('sort')->columns([
+        return $table->defaultSort('sort')->paginated(false)->recordUrl(fn (NetworkOffering $record): string => static::getUrl('view', ['record' => $record]))->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (NetworkOffering $o) => $o->code),
-            TextColumn::make('services')->badge()->separator(','),
+            TextColumn::make('services')->badge()->separator(',')->limitList(4),
             IconColumn::make('egress_default_allow')->label('Outbound allowed')->boolean(),
             TextColumn::make('cloudbill_offering')->label('Hourly price')->placeholder('—')->fontFamily('mono'),
             TextColumn::make('term_offering')->label('Fixed term')->placeholder('—')->fontFamily('mono'),
-            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (NetworkOffering $o) => $o->missing_at !== null || ($o->priceReference() === null && $o->term_offering === null)),
+            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (NetworkOffering $o) => $o->priceReference() === null && $o->term_offering === null),
+            TextColumn::make('regions')->label('Regions')->badge()
+                ->state(fn (NetworkOffering $o): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::NETWORK_TYPE)->where('product_id', $o->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
+                ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
         ])->recordActions([
             EditAction::make()
                 ->mutateRecordDataUsing(fn (array $data, NetworkOffering $record): array => [...$data, 'price' => $record->priceReference()?->key()])
@@ -74,6 +82,6 @@ class NetworkOfferingResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ManageNetworkOfferings::route('/')];
+        return ['index' => Pages\ManageNetworkOfferings::route('/'), 'view' => Pages\ViewNetworkOffering::route('/{record}')];
     }
 }

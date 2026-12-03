@@ -38,7 +38,7 @@ class CloudServiceResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSquare3Stack3d;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
+    protected static string|\UnitEnum|null $navigationGroup = 'Services & pricing';
 
     protected static ?string $navigationLabel = 'Cloud services';
 
@@ -49,7 +49,7 @@ class CloudServiceResource extends Resource
     /** Shown under the list's title (as CloudBill's page descriptions). */
     public const string DESCRIPTION = 'Everything customers can use in the cloud. Offer a service or not, and for each billable part choose free or a price. Machines and volumes are priced by their plans and storage classes.';
 
-    protected static ?int $navigationSort = 0;
+    protected static ?int $navigationSort = 1;
 
     public static function form(Schema $schema): Schema
     {

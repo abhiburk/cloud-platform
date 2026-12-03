@@ -27,14 +27,14 @@ class ExtraResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPuzzlePiece;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
+    protected static string|\UnitEnum|null $navigationGroup = 'Services & pricing';
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
     public const string DESCRIPTION = 'Options and licences sold with machines or on their own: add-ons, account services and one-time services, each with its CloudBill price.';
 
     protected static ?string $navigationLabel = 'Options and licences';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 2;
 
     /** Staff create add-ons (docs/ADDONS.md); the other options come with the platform. */
     /** Storage classes and backup plans have their own pages. */

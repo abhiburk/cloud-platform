@@ -12,6 +12,7 @@ use Filament\Tables\Columns\TextColumn;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
@@ -67,6 +68,17 @@ final class ProductAvailability
             static fn (InventoryItem $i): string => $i->name.(filled($p = $i->details['Provider'] ?? '') ? " · {$p}" : ''),
             static fn (InventoryItem $i): string => 'Ready',
             static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => array_filter($words, static fn (string $w): bool => str_contains(strtolower($i->name.' '.($i->details['Description'] ?? '')), $w)) !== [])));
+    }
+
+    public static function networkType(NetworkOffering $type): self
+    {
+        $isolated = static fn (InventoryItem $i): bool => strcasecmp((string) ($i->details['Type'] ?? 'Isolated'), 'Isolated') === 0 && in_array($i->details['For VPC'] ?? false, [false, 'false', 'no', ''], true);
+
+        return new self(ProductOffering::NETWORK_TYPE, $type->id, $type->name, InventoryKind::NetworkOfferings, 'isolated_networks', 'network offering',
+            static fn (InventoryItem $i): string => $i->name.(filled($s = $i->details['Services'] ?? '') ? " · {$s}" : ''),
+            static fn (InventoryItem $i): string => $isolated($i) ? 'Ready' : 'Not an isolated network offering',
+            static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => $isolated($i)
+                && (mb_strtolower($i->name) === mb_strtolower($type->name) || $i->id === $type->provider_offering_id))));
     }
 
     public static function image(Image $image): self

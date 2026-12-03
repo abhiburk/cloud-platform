@@ -30,12 +30,17 @@ class ImageResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCommandLine;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
+    protected static string|\UnitEnum|null $navigationGroup = 'Products';
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
     public const string DESCRIPTION = 'Operating systems customers install, by OS family › OS › version, with sign-in details. Open an image to choose the template it uses in each region.';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 7;
+
+    /** Shown under Operating systems in the menu. */
+    protected static ?string $navigationParentItem = 'Operating systems';
+
+    protected static ?string $navigationLabel = 'OS versions';
 
     public static function form(Schema $schema): Schema
     {
@@ -43,7 +48,7 @@ class ImageResource extends Resource
             TextInput::make('name')->required()->maxLength(100)->unique(ignoreRecord: true)->placeholder('Ubuntu 24.04 LTS'),
             Select::make('operating_system_id')->label('Operating system')->required()->native(false)->searchable()
                 ->options(fn (): array => OperatingSystem::query()->orderBy('sort')->pluck('name', 'id')->all())
-                ->helperText('Customers pick the OS (its icon), then this version. Manage them in Catalog → Operating systems.'),
+                ->helperText('Customers pick the OS (its icon), then this version. Manage them in Products → Operating systems.'),
             TextInput::make('os_version')->label('Version')->maxLength(60)->placeholder('24.04 LTS'),
             TextInput::make('min_disk_gb')->label('Minimum disk (GB)')->required()->integer()->minValue(1)->default(10),
             TextInput::make('sort')->numeric()->default(0),

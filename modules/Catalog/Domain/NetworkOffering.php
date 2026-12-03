@@ -15,7 +15,7 @@ use Modules\Billing\Application\PriceReference;
  * of it is sold at (hourly usage price and/or a fixed-term offering, like sizes).
  *
  * @property string $id
- * @property string $provider_offering_id
+ * @property string|null $provider_offering_id former global offering (kept for history); the offering per region is a ProductOffering
  * @property string $code
  * @property string $name
  * @property string|null $description
@@ -75,5 +75,11 @@ class NetworkOffering extends Model
     {
         return $this->cloudbill_offering === null || $this->cloudbill_charge_type === null || $this->price_unit === null ? null
             : new PriceReference($this->cloudbill_offering, $this->cloudbill_charge_type, $this->cloudbill_meter, $this->cloudbill_billing_cycle, $this->price_unit);
+    }
+
+    /** The network offering this type uses in a region (null: not available there; docs/ADMIN_PLAN.md S3e). */
+    public function offeringIn(string $regionId): ?ProductOffering
+    {
+        return ProductOffering::for(ProductOffering::NETWORK_TYPE, $this->id, $regionId);
     }
 }

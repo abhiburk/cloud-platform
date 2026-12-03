@@ -24,7 +24,7 @@ class CloudBillEventResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedInboxArrowDown;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Settings';
+    protected static string|\UnitEnum|null $navigationGroup = 'Billing';
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
     public const string DESCRIPTION = 'Webhooks CloudBill sent and how each was handled. Duplicates and failures are kept for checking.';

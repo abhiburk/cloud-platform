@@ -18,6 +18,8 @@ class BackupPlanResource extends StorageClassResource
 
     protected const array EXAMPLES = ['name' => 'Daily, kept 7 days', 'summary' => 'A backup of the whole machine every night, the last 7 kept', 'sort' => 'Smaller first.'];
 
+    protected static string|\UnitEnum|null $navigationGroup = 'Products';
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
     protected static ?string $navigationLabel = 'Backup plans';
