@@ -35,22 +35,22 @@ it('seeds the providers; only those with a connector can be enabled', function (
 it('creates a CloudStack connection only with its parent domain, verifies the domain, and keeps keys encrypted', function (): void {
     Http::fake(['cs.example.com/*' => Http::response(['listzonesresponse' => ['errorcode' => 401, 'errortext' => 'unable to verify user credentials']], 401)]);
     Livewire::test(ListConnections::class)->callAction('create', data: ['provider_id' => $this->cloudstack->id, 'name' => 'Mumbai CloudStack', 'code' => 'cs-mum',
-        'endpoint' => 'https://cs.example.com/client/api', 'services' => ['compute']])
+        'endpoint' => 'https://cs.example.com/client/api', 'services' => ['virtual_machines']])
         ->assertHasActionErrors(['parent_domain_id', 'credentials_input.cloudstack.api_key', 'credentials_input.cloudstack.secret_key']);
     Livewire::test(ListConnections::class)->callAction('create', data: ['provider_id' => $this->cloudstack->id, 'name' => 'Mumbai CloudStack', 'code' => 'cs-mum',
-        'endpoint' => 'https://cs.example.com/client/api', 'parent_domain_id' => 'dom-1', 'services' => ['compute', 'block_storage'],
+        'endpoint' => 'https://cs.example.com/client/api', 'parent_domain_id' => 'dom-1', 'services' => ['virtual_machines', 'volumes'],
         'credentials_input' => ['cloudstack' => ['api_key' => 'AK-1', 'secret_key' => 'SK-secret']], 'is_active' => true])->assertHasNoActionErrors();
     $real = Connection::query()->where('code', 'cs-mum')->sole();
     expect($real->credentials)->toBe(['api_key' => 'AK-1', 'secret_key' => 'SK-secret'])->and($real->status)->toBe('error')->and($real->last_error)->toBe('CloudStack refused these API keys.')
         ->and(DB::table('connections')->where('id', $real->id)->value('credentials'))->not->toContain('SK-secret');
     Livewire::test(ViewConnection::class, ['record' => $real->id])->assertDontSee('SK-secret')
-        ->callAction('edit', data: ['name' => 'Mumbai CS', 'code' => 'cs-mum', 'endpoint' => 'https://cs.example.com/client/api', 'parent_domain_id' => 'dom-1', 'services' => ['compute'],
+        ->callAction('edit', data: ['name' => 'Mumbai CS', 'code' => 'cs-mum', 'endpoint' => 'https://cs.example.com/client/api', 'parent_domain_id' => 'dom-1', 'services' => ['virtual_machines'],
             'credentials_input' => ['cloudstack' => ['api_key' => 'AK-2', 'secret_key' => '']]])->assertHasNoActionErrors();
     expect($real->refresh()->credentials)->toBe(['api_key' => 'AK-2', 'secret_key' => 'SK-secret']);
 
     // The simulator: a wrong parent domain fails the check; the right one connects.
     Livewire::test(ListConnections::class)->callAction('create', data: ['provider_id' => $this->cloudstack->id, 'name' => 'Sim', 'code' => 'sim', 'simulated' => true,
-        'parent_domain_id' => 'no-such-domain', 'services' => ['compute', 'networks'], 'is_active' => true])->assertHasNoActionErrors();
+        'parent_domain_id' => 'no-such-domain', 'services' => ['virtual_machines', 'isolated_networks'], 'is_active' => true])->assertHasNoActionErrors();
     $sim = Connection::query()->where('code', 'sim')->sole();
     expect($sim->status)->toBe('error')->and($sim->last_error)->toContain('parent domain');
     $sim->update(['parent_domain_id' => 'sim-domain-jeev']);
@@ -59,7 +59,7 @@ it('creates a CloudStack connection only with its parent domain, verifies the do
 
 it('lists the inventory from the cloud within the parent domain, and saves settings chosen from it', function (): void {
     $sim = Connection::query()->create(['provider_id' => $this->cloudstack->id, 'name' => 'Sim', 'code' => 'sim', 'simulated' => true, 'parent_domain_id' => 'sim-domain-jeev',
-        'services' => ['compute', 'networks']]);
+        'services' => ['virtual_machines', 'isolated_networks']]);
     app(Connections::class)->check($sim->load('provider'));
     foreach (InventoryKind::cases() as $kind) {
         expect(app(Connections::class)->inventory($sim, $kind))->not->toBeEmpty();
@@ -67,18 +67,18 @@ it('lists the inventory from the cloud within the parent domain, and saves setti
     expect(collect(app(Connections::class)->inventory($sim, InventoryKind::Domains))->pluck('name')->all())->toBe(['jeev']);   // only the parent domain and below
     Livewire::test(InventoryTable::class, ['connectionId' => $sim->id, 'kind' => 'compute_offerings'])->assertSee('Starter');
 
-    $offering = array_key_first(app(Connections::class)->options($sim, InventoryKind::NetworkOfferings));
+    $offering = array_key_first(app(Connections::class)->options($sim, InventoryKind::DiskOfferings));
     Livewire::test(ViewConnection::class, ['record' => $sim->id])->assertSee('Inventory')
-        ->callAction('settings', data: ['settings' => ['default_network_offering' => $offering, 'expunge_on_delete' => false, 'hypervisor' => 'KVM'], 'extra_settings' => ['vm_ha' => 'true']])
+        ->callAction('settings', data: ['settings' => ['volume_disk_offering' => $offering, 'expunge_on_delete' => false, 'template_filter' => 'featured'], 'extra_settings' => ['vm_ha' => 'true']])
         ->assertHasNoActionErrors();
     $sim->refresh();
-    expect($sim->setting('default_network_offering'))->toBe($offering)->and($sim->setting('expunge_on_delete'))->toBeFalse()
+    expect($sim->setting('volume_disk_offering'))->toBe($offering)->and($sim->setting('template_filter'))->toBe('featured')->and($sim->setting('expunge_on_delete'))->toBeFalse()
         ->and($sim->setting('api_timeout'))->toBe(30)->and($sim->extra_settings)->toBe(['vm_ha' => 'true']);
 });
 
 it('creates a region on a free zone of a connection, imports the rest hidden, and routes work to it', function (): void {
     $sim = Connection::query()->create(['provider_id' => $this->cloudstack->id, 'name' => 'Sim', 'code' => 'sim', 'simulated' => true, 'parent_domain_id' => 'sim-domain-root',
-        'services' => ['compute']]);
+        'services' => ['virtual_machines']]);
     app(Connections::class)->check($sim->load('provider'));
     [$first, $second] = array_keys(app(Connections::class)->places($sim));
 

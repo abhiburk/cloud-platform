@@ -42,6 +42,9 @@ class Extra extends Model
 
     public const string ONE_TIME = 'one_time';
 
+    /** A price for a billable unit of a cloud service (load balancer per hour, backup per GB…; docs/ADMIN_PLAN.md §3a). */
+    public const string CLOUD_UNIT = 'cloud_unit';
+
     protected $table = 'catalog_extras';
 
     protected $guarded = ['id'];

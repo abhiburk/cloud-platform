@@ -74,7 +74,7 @@ class ConnectionResource extends Resource
                 ->visible(fn (Get $get): bool => $provider($get)?->definition()->requiresParentDomain ?? false)
                 ->required(fn (Get $get): bool => $provider($get)?->definition()->requiresParentDomain ?? false)
                 ->helperText('The domain these keys work in (ROOT\'s ID for root keys). Everything is listed and created in it and below it.'),
-            CheckboxList::make('services')->label('Services offered through this connection')->columns(2)->columnSpanFull()->required()
+            CheckboxList::make('services')->label('Services this connection provides')->columns(2)->columnSpanFull()->required()->bulkToggleable()
                 ->options(fn (Get $get): array => $provider($get)?->definition()->services ?? []),
             Toggle::make('is_active')->label('Active: new resources can be created through it')->default(true),
         ]);

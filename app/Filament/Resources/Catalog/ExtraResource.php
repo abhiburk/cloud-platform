@@ -52,7 +52,8 @@ class ExtraResource extends Resource
 
         return $schema->components([
             Select::make('kind')->options([Extra::ADDON => 'Machine add-on (sold per machine)', Extra::SERVICE => 'Account service (sold to the organization, monthly or yearly)',
-                Extra::ONE_TIME => 'One-time service (a setup, a migration, hours of help)'])
+                Extra::ONE_TIME => 'One-time service (a setup, a migration, hours of help)',
+                Extra::CLOUD_UNIT => 'Cloud service price (e.g. load balancer per hour, backup per GB), used in Cloud services'])
                 ->default(Extra::ADDON)->required()->live()->native(false)->visibleOn('create'),
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)
                 ->helperText('Lowercase letters, numbers, dots, dashes and underscores; it never changes.')->visibleOn('create'),
@@ -77,7 +78,7 @@ class ExtraResource extends Resource
     {
         return $table->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (Extra $e) => $e->description),
-            TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => ['licence' => 'Licence', 'volume' => 'Block storage', 'snapshot' => 'Snapshots', 'addon' => 'Add-on', 'service' => 'Account service', 'one_time' => 'One-time service'][$state] ?? 'Public IPv4'),
+            TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => ['licence' => 'Licence', 'volume' => 'Block storage', 'snapshot' => 'Snapshots', 'addon' => 'Add-on', 'service' => 'Account service', 'one_time' => 'One-time service', 'cloud_unit' => 'Cloud service price'][$state] ?? 'Public IPv4'),
             TextColumn::make('cloudbill_offering')->label('CloudBill price')->placeholder('No price yet')->fontFamily('mono')
                 ->description(fn (Extra $e) => $e->price_unit === null ? null : 'per '.$e->price_unit),
             TextColumn::make('term_offering')->label('Fixed term')->placeholder('—')->fontFamily('mono'),

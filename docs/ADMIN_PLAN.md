@@ -86,6 +86,35 @@ Steps: (1) ✓ providers and connections with parent domain, services, status, s
 region → service → connection mapping, routing by service; (3) ✓ the real CloudStack connector (signed API, all of the
 above lists, jobs; checked live against a CloudStack 4.21 simulator); then A5.
 
+## 3a. Cloud services: switch on, price, place (agreed 2026-12-03)
+
+The platform implements each cloud feature once; the tenant then decides, without development, which are **offered**,
+whether each billable unit is **free or billed** (and at which CloudBill price), and **where** (regions → connection).
+
+- **Service catalogue in code** (`Infrastructure\Services\Definitions`): every CloudStack feature with its category,
+  how it can be billed, its units, what it depends on, and which providers support it.
+  - *Through plans*: virtual machines (compute plans), volumes (storage classes).
+  - *Per unit* (free or billed): VM snapshots, volume snapshots, custom templates and ISO uploads (GB-month),
+    backups (GB-month), object storage (GB-month), isolated networks, VPCs, public IPs, load balancers, VPNs (per hour),
+    outbound traffic (per GB), Kubernetes clusters (per hour).
+  - *Always free* (configuration only): firewall and egress rules, port forwarding, static NAT, network ACLs, VPC
+    tiers, security groups, IPv6, SSH keys, user data, console, password reset, affinity groups, snapshot schedules.
+- **Tenant's choices** (`cloud_services`, `cloud_service_charges`): offered or not, name and description shown to
+  customers, and per unit Free / Billed with a CloudBill price (a billed unit needs a price; database check).
+- **Connections** tick the services they provide (from the catalogue, for their provider).
+- **Regions = CloudStack zones** (one to one; CloudStack's "Region" object is informational). A region maps each
+  service to the connection that serves it in that zone, with the service's choices there (S2).
+- **Connection settings** keep only what concerns the connection: expunge on delete, template filter, API timeout,
+  job interval, free key/values. Service choices move to the services (default network offering → Networks in the
+  region; disk offering for volumes → storage classes in A6; public IP handling → Public IPs). Hypervisor (the
+  template decides) and POST for user data (always) are dropped.
+
+Order: **S1** ✓ catalogue + tenant choices + connections' services (admin → Catalog → Cloud services; a billed unit
+points to a priced item in Options and licences, new kind "Cloud service price"; today's public IPv4 and snapshot prices
+carried over); **S2** regions = zones with flag/icon and the
+region → service → connection mapping; **S3** plans, storage classes, images (A5–A7); **S4** the VM lifecycle end to
+end on CloudStack, then each smaller feature.
+
 ## 4. What we sell: categories, plans and classes
 
 **Compute (virtual machines)**

@@ -21,7 +21,7 @@ function importCatalog(): array
 {
     $connection = Connection::query()->firstOrCreate(['code' => 'sim'], ['name' => 'Simulated CloudStack', 'simulated' => true,
         'provider_id' => Provider::query()->where('code', 'cloudstack')->value('id'), 'parent_domain_id' => 'sim-domain-root',
-        'services' => ['compute', 'block_storage', 'snapshots', 'networks', 'public_ips']]);
+        'services' => ['virtual_machines', 'vm_snapshots', 'ssh_keys', 'user_data', 'password_reset', 'volumes', 'volume_snapshots', 'isolated_networks', 'public_ips']]);
     app(Connections::class)->check($connection->load('provider'));
     $added = app(CatalogSync::class)->import($connection);
     $synced = app(CatalogSync::class)->sync();

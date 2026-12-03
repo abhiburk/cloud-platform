@@ -25,8 +25,8 @@ use Modules\Infrastructure\Contracts\Zone;
 /**
  * A real Apache CloudStack (4.18+) behind a connection (docs/ADMIN_PLAN.md §3). Everything is listed in the
  * connection's parent domain; long operations return CloudStack's async job, read back with queryAsyncJobResult.
- * Settings come from the connection: template filter, hypervisor, expunge on delete, disk offering for volumes, POST
- * for user data.
+ * Settings come from the connection: template filter, expunge on delete, disk offering for volumes (until storage
+ * classes, A6). The template decides the hypervisor; user data always goes by POST.
  *
  * shortcut: a machine's own public IPv4 (associateIpAddress + static NAT) arrives with networking N2; until then
  * machines reach the internet through their network's source NAT.
@@ -129,9 +129,9 @@ final readonly class CloudStackCloud implements CloudProvider
         $r = $this->api->call('deployVirtualMachine', [
             'zoneid' => $request->zoneId, 'templateid' => $request->templateId, 'serviceofferingid' => $request->computeOfferingId,
             'name' => Str::slug($request->name), 'displayname' => $request->name, 'networkids' => $request->networkId,
-            'rootdisksize' => $request->rootDiskGb, 'password' => $request->password, 'hypervisor' => ($h = $this->setting('hypervisor', '')) === '' ? null : $h,
+            'rootdisksize' => $request->rootDiskGb, 'password' => $request->password,
             'userdata' => $request->userData === null ? null : base64_encode($request->userData),
-        ], post: (bool) $this->setting('userdata_post', true));
+        ], post: true);   // POST: user data can be larger than a URL allows
 
         return new AsyncJob((string) $r['jobid'], 'deploy', 'pending', (string) $r['id']);
     }

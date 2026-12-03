@@ -42,8 +42,8 @@ class RegionResource extends Resource
             // Where it runs (ADMIN_PLAN §3): the connection, then its zone, read live from the cloud. Fixed once created.
             Select::make('connection_id')->label('Connection')->required()->live()->native(false)
                 ->options(fn (): array => Connection::query()->with('provider')->where('is_active', true)->where('status', 'connected')->orderBy('name')->get()
-                    ->filter(fn (Connection $c): bool => $c->offers('compute'))->mapWithKeys(fn (Connection $c): array => [$c->id => $c->name.' · '.$c->provider->name])->all())
-                ->helperText('Active, connected connections that offer compute.')
+                    ->filter(fn (Connection $c): bool => $c->offers('virtual_machines'))->mapWithKeys(fn (Connection $c): array => [$c->id => $c->name.' · '.$c->provider->name])->all())
+                ->helperText('Active, connected connections that provide virtual machines.')
                 ->afterStateUpdated(fn (Set $set) => $set('provider_zone_id', null))
                 ->disabled(fn (string $operation): bool => $operation === 'edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
             Select::make('provider_zone_id')->label(fn (Get $get): string => is_string($get('connection_id')) ? (Connection::query()->with('provider')->whereKey($get('connection_id'))->first()?->provider->definition()->placeLabel ?? 'Zone') : 'Zone')

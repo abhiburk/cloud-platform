@@ -16,7 +16,7 @@ use Modules\Infrastructure\Domain\Provider;
 beforeEach(function (): void {
     $this->connection = Connection::query()->create(['provider_id' => Provider::query()->where('code', 'cloudstack')->value('id'), 'name' => 'QA', 'code' => 'qa',
         'endpoint' => 'https://cs.test/client/api', 'credentials' => ['api_key' => 'KEY', 'secret_key' => 'SECRET'], 'parent_domain_id' => 'dom-1',
-        'services' => ['compute', 'block_storage']])->load('provider');
+        'services' => ['virtual_machines', 'volumes']])->load('provider');
 });
 
 function answer(string $command, array $content): array
