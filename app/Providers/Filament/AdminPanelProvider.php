@@ -39,9 +39,7 @@ class AdminPanelProvider extends PanelProvider
             ->brandName('Jeev Cloud admin')
             ->colors(['primary' => Color::Teal])
             ->font('IBM Plex Sans')
-            // Canvas option B with option A's menu: Filament's layout, the portal's dark green sidebar holding the brand,
-            // notifications and the user menu (no top bar).
-            ->topbar(false)
+            // Canvas option B with option A's menu: Filament's layout and top bar (notifications, profile), the portal's dark green sidebar.
             ->sidebarCollapsibleOnDesktop()
             ->renderHook(PanelsRenderHook::HEAD_END, static fn (): string => view('filament.admin-styles')->render())
             ->navigationGroups([
