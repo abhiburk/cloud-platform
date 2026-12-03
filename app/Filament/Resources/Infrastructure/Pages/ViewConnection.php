@@ -43,8 +43,13 @@ class ViewConnection extends DetailRecordPage
         $c = $this->connection();
         $definition = $c->provider->definition();
         $regions = Region::query()->where('connection_id', $c->id)->pluck('id');
-        $value = static fn (Setting $s, mixed $v): string => match ($s->type) {
-            'boolean' => $v ? 'Yes' : 'No', 'choice' => (string) ($s->choices[(string) $v] ?? $v), default => $v === null || $v === '' ? 'Not set' : (string) $v,
+        $value = fn (Setting $s, mixed $v): string => match (true) {
+            $v === null || $v === '' => $s->type === 'choice' ? (string) ($s->choices[''] ?? 'Not set') : 'Not set',
+            $s->type === 'boolean' => $v ? 'Yes' : 'No',
+            $s->type === 'choice' => (string) ($s->choices[(string) $v] ?? $v),
+            // A choice from the cloud: its name there (the inventory is cached), else its ID.
+            $s->type === 'inventory' && $s->inventory !== null && $c->status === 'connected' => app(Connections::class)->options($c, $s->inventory)[(string) $v] ?? (string) $v,
+            default => (string) $v,
         };
 
         return [

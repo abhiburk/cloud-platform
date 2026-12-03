@@ -1,0 +1,367 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Infrastructure\CloudStack;
+
+use Illuminate\Support\Str;
+use Modules\Infrastructure\Contracts\AsyncJob;
+use Modules\Infrastructure\Contracts\Capabilities;
+use Modules\Infrastructure\Contracts\CloudProvider;
+use Modules\Infrastructure\Contracts\ComputeOffering;
+use Modules\Infrastructure\Contracts\DeployVirtualMachine;
+use Modules\Infrastructure\Contracts\InventoryItem;
+use Modules\Infrastructure\Contracts\InventoryKind;
+use Modules\Infrastructure\Contracts\Network;
+use Modules\Infrastructure\Contracts\NetworkOffering;
+use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Infrastructure\Contracts\Snapshot;
+use Modules\Infrastructure\Contracts\Template;
+use Modules\Infrastructure\Contracts\VirtualMachine;
+use Modules\Infrastructure\Contracts\VirtualMachineMetrics;
+use Modules\Infrastructure\Contracts\Volume;
+use Modules\Infrastructure\Contracts\Zone;
+
+/**
+ * A real Apache CloudStack (4.18+) behind a connection (docs/ADMIN_PLAN.md §3). Everything is listed in the
+ * connection's parent domain; long operations return CloudStack's async job, read back with queryAsyncJobResult.
+ * Settings come from the connection: template filter, hypervisor, expunge on delete, disk offering for volumes, POST
+ * for user data.
+ *
+ * shortcut: a machine's own public IPv4 (associateIpAddress + static NAT) arrives with networking N2; until then
+ * machines reach the internet through their network's source NAT.
+ */
+final readonly class CloudStackCloud implements CloudProvider
+{
+    /** @param  array<string, mixed>  $settings  the connection's typed settings (with defaults) */
+    public function __construct(private CloudStackClient $api, private string $domainId, private array $settings) {}
+
+    public function capabilities(): Capabilities
+    {
+        return new Capabilities('offerings', 'disk_offerings', true, ['isolated', 'vpc'], true, false);
+    }
+
+    public function zones(): array
+    {
+        return array_map(static fn (array $z): Zone => new Zone((string) $z['id'], Str::slug((string) $z['name']), (string) $z['name']),
+            $this->api->list('listZones', 'zone', ['available' => true]));
+    }
+
+    public function templates(string $zoneId): array
+    {
+        $seen = [];
+        $templates = [];
+        foreach ($this->api->list('listTemplates', 'template', ['templatefilter' => $this->setting('template_filter', 'executable'), 'zoneid' => $zoneId]) as $t) {
+            if (isset($seen[$t['id']]) || ($t['isready'] ?? true) === false) {
+                continue;
+            }
+            $seen[$t['id']] = true;
+            $templates[] = new Template((string) $t['id'], (string) $t['name'], self::osFamily((string) ($t['ostypename'] ?? '')), self::gb($t['size'] ?? 0));
+        }
+
+        return $templates;
+    }
+
+    public function computeOfferings(): array
+    {
+        $offerings = [];
+        foreach ($this->api->list('listServiceOfferings', 'serviceoffering') as $o) {
+            if (! isset($o['cpunumber'], $o['memory'])) {
+                continue;   // custom offerings (CPU and memory chosen per machine) arrive with plans (A5)
+            }
+            $offerings[] = new ComputeOffering((string) $o['id'], Str::slug((string) $o['name']), (string) $o['name'], (int) $o['cpunumber'], (int) $o['memory'], (int) ($o['rootdisksize'] ?? 0));
+        }
+
+        return $offerings;
+    }
+
+    public function networkOfferings(): array
+    {
+        $offerings = [];
+        foreach ($this->api->list('listNetworkOfferings', 'networkoffering', ['state' => 'Enabled', 'guestiptype' => 'Isolated', 'forvpc' => false]) as $o) {
+            $offerings[] = new NetworkOffering((string) $o['id'], Str::slug((string) $o['name']), (string) $o['name'], (string) ($o['displaytext'] ?? ''),
+                array_values(array_map(static fn (array $s): string => (string) $s['name'], array_filter((array) ($o['service'] ?? []), 'is_array'))),
+                ($o['egressdefaultpolicy'] ?? false) === true);
+        }
+
+        return $offerings;
+    }
+
+    public function inventory(InventoryKind $kind, ?string $domainId = null): array
+    {
+        $domain = $domainId ?? $this->domainId;
+        $item = static fn (array $r, array $details): InventoryItem => new InventoryItem((string) $r['id'], (string) ($r['name'] ?? $r['displaytext'] ?? $r['id']),
+            array_filter(array_map(static fn (mixed $v): string => is_bool($v) ? ($v ? 'yes' : 'no') : (string) $v, $details), static fn (string $v): bool => $v !== ''));
+
+        return match ($kind) {
+            InventoryKind::Regions => array_map(fn (array $r): InventoryItem => $item($r, ['Endpoint' => $r['endpoint'] ?? '']), $this->api->list('listRegions', 'region')),
+            InventoryKind::Zones => array_map(fn (array $z): InventoryItem => $item($z, ['Network' => $z['networktype'] ?? '', 'Security groups' => $z['securitygroupsenabled'] ?? false,
+                'Type' => $z['type'] ?? '', 'Allocation' => $z['allocationstate'] ?? '']), $this->api->list('listZones', 'zone', ['available' => true])),
+            InventoryKind::PrimaryStorage => array_map(fn (array $p): InventoryItem => $item($p, ['Zone' => $p['zonename'] ?? '', 'Type' => $p['type'] ?? '', 'Tags' => $p['tags'] ?? '',
+                'Capacity' => self::gb($p['disksizetotal'] ?? 0).' GB', 'State' => $p['state'] ?? '']), $this->api->list('listStoragePools', 'storagepool')),
+            InventoryKind::ObjectStorage => array_map(fn (array $o): InventoryItem => $item($o, ['Provider' => $o['providername'] ?? '', 'URL' => $o['url'] ?? '']),
+                $this->api->list('listObjectStoragePools', 'objectstore')),
+            InventoryKind::Domains => array_map(fn (array $d): InventoryItem => $item($d, ['Path' => $d['path'] ?? '', 'Level' => $d['level'] ?? '']),
+                [...$this->api->list('listDomains', 'domain', ['id' => $domain, 'listall' => true]), ...$this->api->list('listDomainChildren', 'domain', ['id' => $domain, 'isrecursive' => true])]),
+            InventoryKind::ComputeOfferings => array_map(fn (array $o): InventoryItem => $item($o, ['CPU' => $o['cpunumber'] ?? 'custom', 'Speed' => isset($o['cpuspeed']) ? $o['cpuspeed'].' MHz' : '',
+                'Memory' => isset($o['memory']) ? ($o['memory'] / 1024).' GB' : 'custom', 'Root disk' => isset($o['rootdisksize']) ? $o['rootdisksize'].' GB' : '',
+                'Storage tags' => $o['storagetags'] ?? '', 'Host tags' => $o['hosttags'] ?? '', 'Domain' => $o['domain'] ?? 'public']), $this->api->list('listServiceOfferings', 'serviceoffering')),
+            InventoryKind::DiskOfferings => array_map(fn (array $o): InventoryItem => $item($o, ['Size' => ($o['iscustomized'] ?? false) ? 'custom' : ($o['disksize'] ?? '?').' GB',
+                'Storage tags' => $o['tags'] ?? '', 'IOPS' => isset($o['miniops']) ? $o['miniops'].'–'.($o['maxiops'] ?? '') : '', 'Domain' => $o['domain'] ?? 'public']),
+                $this->api->list('listDiskOfferings', 'diskoffering')),
+            InventoryKind::NetworkOfferings => array_map(fn (array $o): InventoryItem => $item($o, ['Type' => $o['guestiptype'] ?? '', 'For VPC' => $o['forvpc'] ?? false,
+                'Services' => implode(', ', array_map(static fn (array $s): string => (string) $s['name'], array_filter((array) ($o['service'] ?? []), 'is_array')))]),
+                $this->api->list('listNetworkOfferings', 'networkoffering', ['state' => 'Enabled'])),
+            InventoryKind::VpcOfferings => array_map(fn (array $o): InventoryItem => $item($o, ['Services' => implode(', ', array_map(static fn (array $s): string => (string) $s['name'], array_filter((array) ($o['service'] ?? []), 'is_array')))]),
+                $this->api->list('listVPCOfferings', 'vpcoffering', ['state' => 'Enabled'])),
+            InventoryKind::Templates => array_map(fn (array $t): InventoryItem => $item($t, ['Zone' => $t['zonename'] ?? '', 'OS' => $t['ostypename'] ?? '', 'Size' => self::gb($t['size'] ?? 0).' GB',
+                'Hypervisor' => $t['hypervisor'] ?? '', 'Arch' => $t['arch'] ?? '', 'Ready' => $t['isready'] ?? false]),
+                $this->api->list('listTemplates', 'template', ['templatefilter' => $this->setting('template_filter', 'executable')])),
+            InventoryKind::Isos => array_map(fn (array $i): InventoryItem => $item($i, ['Zone' => $i['zonename'] ?? '', 'OS' => $i['ostypename'] ?? '', 'Bootable' => $i['bootable'] ?? false]),
+                $this->api->list('listIsos', 'iso', ['isofilter' => 'executable'])),
+            InventoryKind::BackupOfferings => array_map(fn (array $b): InventoryItem => $item($b, ['Zone' => $b['zonename'] ?? '', 'Provider' => $b['provider'] ?? '', 'Description' => $b['description'] ?? '']),
+                $this->api->list('listBackupOfferings', 'backupoffering')),
+        };
+    }
+
+    public function deployVirtualMachine(DeployVirtualMachine $request): AsyncJob
+    {
+        $r = $this->api->call('deployVirtualMachine', [
+            'zoneid' => $request->zoneId, 'templateid' => $request->templateId, 'serviceofferingid' => $request->computeOfferingId,
+            'name' => Str::slug($request->name), 'displayname' => $request->name, 'networkids' => $request->networkId,
+            'rootdisksize' => $request->rootDiskGb, 'password' => $request->password, 'hypervisor' => ($h = $this->setting('hypervisor', '')) === '' ? null : $h,
+            'userdata' => $request->userData === null ? null : base64_encode($request->userData),
+        ], post: (bool) $this->setting('userdata_post', true));
+
+        return new AsyncJob((string) $r['jobid'], 'deploy', 'pending', (string) $r['id']);
+    }
+
+    public function startVirtualMachine(string $virtualMachineId): AsyncJob
+    {
+        return $this->vmJob('startVirtualMachine', 'start', $virtualMachineId);
+    }
+
+    public function stopVirtualMachine(string $virtualMachineId, bool $forced = false): AsyncJob
+    {
+        return $this->vmJob('stopVirtualMachine', 'stop', $virtualMachineId, ['forced' => $forced]);
+    }
+
+    public function rebootVirtualMachine(string $virtualMachineId): AsyncJob
+    {
+        return $this->vmJob('rebootVirtualMachine', 'reboot', $virtualMachineId);
+    }
+
+    public function destroyVirtualMachine(string $virtualMachineId): AsyncJob
+    {
+        return $this->vmJob('destroyVirtualMachine', 'destroy', $virtualMachineId, ['expunge' => (bool) $this->setting('expunge_on_delete', true)]);
+    }
+
+    public function virtualMachine(string $virtualMachineId): ?VirtualMachine
+    {
+        $vm = $this->api->list('listVirtualMachines', 'virtualmachine', ['id' => $virtualMachineId, 'listall' => true])[0] ?? null;
+        if ($vm === null) {
+            return null;
+        }
+        $nic = array_values(array_filter((array) ($vm['nic'] ?? []), 'is_array'))[0] ?? [];
+        $root = $this->api->list('listVolumes', 'volume', ['virtualmachineid' => $virtualMachineId, 'type' => 'ROOT', 'listall' => true])[0] ?? null;
+
+        return new VirtualMachine((string) $vm['id'], (string) ($vm['displayname'] ?? $vm['name']), self::vmState((string) $vm['state']), (string) $vm['zoneid'],
+            (string) ($vm['templateid'] ?? ''), (string) ($vm['serviceofferingid'] ?? ''), isset($vm['publicip']) ? (string) $vm['publicip'] : null,
+            isset($nic['ipaddress']) ? (string) $nic['ipaddress'] : null, isset($nic['networkid']) ? (string) $nic['networkid'] : null, $root === null ? null : (string) $root['id']);
+    }
+
+    public function createNetwork(string $name, string $zoneId, string $offeringId, string $cidr): Network
+    {
+        [$address, $bits] = explode('/', $cidr);
+        $base = ip2long($address) & (-1 << (32 - (int) $bits));
+        $netmask = long2ip(-1 << (32 - (int) $bits));
+        $n = $this->api->call('createNetwork', ['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'networkofferingid' => $offeringId,
+            'gateway' => long2ip($base + 1), 'netmask' => $netmask])['network'] ?? throw new ProviderError('CloudStack did not return the network.');
+
+        return self::toNetwork($n);
+    }
+
+    public function network(string $networkId): ?Network
+    {
+        $n = $this->api->list('listNetworks', 'network', ['id' => $networkId, 'listall' => true])[0] ?? null;
+
+        return $n === null ? null : self::toNetwork($n);
+    }
+
+    public function deleteNetwork(string $networkId): AsyncJob
+    {
+        return $this->startJob('deleteNetwork', 'delete_network', ['id' => $networkId], resourceId: $networkId);
+    }
+
+    public function createVolume(string $name, string $zoneId, int $sizeGb): AsyncJob
+    {
+        $offering = $this->setting('volume_disk_offering', null) ?? throw new ProviderError('Choose the disk offering for volumes in the connection\'s settings first.');
+        $r = $this->api->call('createVolume', ['name' => $name, 'zoneid' => $zoneId, 'diskofferingid' => $offering, 'size' => $sizeGb]);
+
+        return new AsyncJob((string) $r['jobid'], 'create_volume', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function attachVolume(string $volumeId, string $virtualMachineId): AsyncJob
+    {
+        return $this->startJob('attachVolume', 'attach', ['id' => $volumeId, 'virtualmachineid' => $virtualMachineId], $virtualMachineId, $volumeId);
+    }
+
+    public function detachVolume(string $volumeId): AsyncJob
+    {
+        return $this->startJob('detachVolume', 'detach', ['id' => $volumeId], resourceId: $volumeId);
+    }
+
+    public function deleteVolume(string $volumeId): AsyncJob
+    {
+        // deleteVolume answers at once (no job): reported as a finished job so callers settle it the same way.
+        $this->api->call('deleteVolume', ['id' => $volumeId]);
+
+        return new AsyncJob('sync-'.Str::uuid7(), 'delete_volume', 'succeeded', null, null, $volumeId);
+    }
+
+    public function volume(string $volumeId): ?Volume
+    {
+        $v = $this->api->list('listVolumes', 'volume', ['id' => $volumeId, 'listall' => true])[0] ?? null;
+
+        return $v === null ? null : new Volume((string) $v['id'], (string) $v['name'], (string) $v['state'], (string) $v['zoneid'], self::gb($v['size'] ?? 0),
+            isset($v['virtualmachineid']) ? (string) $v['virtualmachineid'] : null, isset($v['deviceid']) ? (int) $v['deviceid'] : null);
+    }
+
+    public function resizeVolume(string $volumeId, int $sizeGb): AsyncJob
+    {
+        return $this->startJob('resizeVolume', 'resize', ['id' => $volumeId, 'size' => $sizeGb], resourceId: $volumeId);
+    }
+
+    public function createSnapshot(string $volumeId, string $name): AsyncJob
+    {
+        $r = $this->api->call('createSnapshot', ['volumeid' => $volumeId, 'name' => $name]);
+
+        return new AsyncJob((string) $r['jobid'], 'create_snapshot', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function deleteSnapshot(string $snapshotId): AsyncJob
+    {
+        return $this->startJob('deleteSnapshot', 'delete_snapshot', ['id' => $snapshotId], resourceId: $snapshotId);
+    }
+
+    public function revertSnapshot(string $snapshotId): AsyncJob
+    {
+        return $this->startJob('revertSnapshot', 'revert_snapshot', ['id' => $snapshotId], resourceId: $snapshotId);
+    }
+
+    public function snapshot(string $snapshotId): ?Snapshot
+    {
+        $s = $this->api->list('listSnapshots', 'snapshot', ['id' => $snapshotId, 'listall' => true])[0] ?? null;
+        if ($s !== null) {
+            return new Snapshot((string) $s['id'], (string) ($s['volumeid'] ?? ''), (string) $s['state'], self::gb($s['virtualsize'] ?? $s['physicalsize'] ?? 0));
+        }
+        $vm = $this->api->list('listVMSnapshot', 'vmSnapshot', ['vmsnapshotid' => $snapshotId, 'listall' => true])[0] ?? null;
+
+        return $vm === null ? null : new Snapshot((string) $vm['id'], '', (string) $vm['state'], 0);
+    }
+
+    public function createVmSnapshot(string $virtualMachineId, string $name): AsyncJob
+    {
+        $r = $this->api->call('createVMSnapshot', ['virtualmachineid' => $virtualMachineId, 'name' => $name, 'snapshotmemory' => false]);
+
+        return new AsyncJob((string) $r['jobid'], 'create_vm_snapshot', 'pending', $virtualMachineId, null, isset($r['id']) ? (string) $r['id'] : null);
+    }
+
+    public function revertToVmSnapshot(string $vmSnapshotId): AsyncJob
+    {
+        return $this->startJob('revertToVMSnapshot', 'revert_vm_snapshot', ['vmsnapshotid' => $vmSnapshotId], resourceId: $vmSnapshotId);
+    }
+
+    public function deleteVmSnapshot(string $vmSnapshotId): AsyncJob
+    {
+        return $this->startJob('deleteVMSnapshot', 'delete_vm_snapshot', ['vmsnapshotid' => $vmSnapshotId], resourceId: $vmSnapshotId);
+    }
+
+    public function resetPassword(string $virtualMachineId, #[\SensitiveParameter] string $password): AsyncJob
+    {
+        return $this->vmJob('resetPasswordForVirtualMachine', 'reset_password', $virtualMachineId, ['password' => $password]);
+    }
+
+    public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId): AsyncJob
+    {
+        return $this->vmJob('scaleVirtualMachine', 'scale', $virtualMachineId, ['serviceofferingid' => $computeOfferingId]);
+    }
+
+    public function virtualMachineMetrics(string $virtualMachineId): ?VirtualMachineMetrics
+    {
+        $m = $this->api->list('listVirtualMachinesMetrics', 'virtualmachine', ['id' => $virtualMachineId, 'listall' => true])[0] ?? null;
+        if ($m === null) {
+            return null;
+        }
+        $root = $this->api->list('listVolumes', 'volume', ['virtualmachineid' => $virtualMachineId, 'type' => 'ROOT', 'listall' => true])[0] ?? null;
+
+        return new VirtualMachineMetrics((float) rtrim((string) ($m['cpuused'] ?? '0'), '%'), (int) ($m['memorykbs'] ?? 0), (int) ($m['memoryintfreekbs'] ?? 0),
+            (int) ($m['diskkbsread'] ?? 0), (int) ($m['diskkbswrite'] ?? 0), (int) ($m['networkkbsread'] ?? 0), (int) ($m['networkkbswrite'] ?? 0),
+            isset($root['physicalsize']) ? (int) $root['physicalsize'] : null);
+    }
+
+    public function job(string $jobId): AsyncJob
+    {
+        if (str_starts_with($jobId, 'sync-')) {
+            return new AsyncJob($jobId, 'sync', 'succeeded', null);
+        }
+        $j = $this->api->call('queryAsyncJobResult', ['jobid' => $jobId]);
+        $status = match ((int) ($j['jobstatus'] ?? 0)) {
+            1 => 'succeeded', 2 => 'failed', default => 'pending'
+        };
+        $result = is_array($j['jobresult'] ?? null) ? $j['jobresult'] : [];
+        $instance = isset($j['jobinstanceid']) ? (string) $j['jobinstanceid'] : null;
+        $isVm = ($j['jobinstancetype'] ?? '') === 'VirtualMachine';
+
+        return new AsyncJob($jobId, self::operation((string) ($j['cmd'] ?? '')), $status, $isVm ? $instance : (isset($result['virtualmachine']['id']) ? (string) $result['virtualmachine']['id'] : null),
+            $status === 'failed' ? (string) ($result['errortext'] ?? 'CloudStack reported the job failed.') : null, $isVm ? null : $instance);
+    }
+
+    /** @param  array<string, scalar|null>  $params */
+    private function vmJob(string $command, string $operation, string $virtualMachineId, array $params = []): AsyncJob
+    {
+        return $this->startJob($command, $operation, ['id' => $virtualMachineId, ...$params], $virtualMachineId);
+    }
+
+    /** @param  array<string, scalar|null>  $params */
+    private function startJob(string $command, string $operation, array $params, ?string $virtualMachineId = null, ?string $resourceId = null): AsyncJob
+    {
+        $r = $this->api->call($command, $params);
+
+        return new AsyncJob((string) ($r['jobid'] ?? throw new ProviderError("CloudStack gave no job for {$command}.")), $operation, 'pending', $virtualMachineId, null, $resourceId);
+    }
+
+    private function setting(string $key, mixed $default): mixed
+    {
+        return $this->settings[$key] ?? $default;
+    }
+
+    /** @param  array<string, mixed>  $n */
+    private static function toNetwork(array $n): Network
+    {
+        return new Network((string) $n['id'], (string) $n['name'], (string) $n['zoneid'], (string) ($n['networkofferingid'] ?? ''), (string) ($n['cidr'] ?? ''),
+            (string) ($n['gateway'] ?? ''), (string) $n['state'], null);
+    }
+
+    /** CloudStack's VM states as the platform knows them (Running, Stopped, Starting, Stopping, Destroyed, Error…). */
+    private static function vmState(string $state): string
+    {
+        return $state === 'Expunging' ? 'Destroyed' : $state;
+    }
+
+    private static function operation(string $cmd): string
+    {
+        // DeployVMCmd → deploy_vm, StartVMCmd → start_vm (acronyms stay one word).
+        return strtolower((string) preg_replace('/(?<=[a-z])(?=[A-Z])/', '_', Str::beforeLast(Str::afterLast($cmd, '.'), 'Cmd')));
+    }
+
+    private static function osFamily(string $osType): string
+    {
+        return str_contains(strtolower($osType), 'windows') ? 'windows' : 'linux';
+    }
+
+    private static function gb(mixed $bytes): int
+    {
+        return (int) ceil(((float) (is_numeric($bytes) ? $bytes : 0)) / 1073741824);
+    }
+}

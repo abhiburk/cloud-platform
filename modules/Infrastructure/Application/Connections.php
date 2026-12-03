@@ -6,7 +6,10 @@ namespace Modules\Infrastructure\Application;
 
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Http\Client\Factory as Http;
 use Illuminate\Support\Facades\DB;
+use Modules\Infrastructure\CloudStack\CloudStackClient;
+use Modules\Infrastructure\CloudStack\CloudStackCloud;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\InventoryItem;
 use Modules\Infrastructure\Contracts\InventoryKind;
@@ -32,6 +35,12 @@ final class Connections
     {
         return $this->connectors[$connection->id] ??= match (true) {
             $connection->simulated && $connection->provider->code === 'cloudstack' => $this->app->make(SimulatedCloudStack::class),
+            $connection->provider->code === 'cloudstack' => new CloudStackCloud(
+                new CloudStackClient($this->app->make(Http::class), (string) $connection->endpoint, (string) ($connection->credentials['api_key'] ?? ''),
+                    (string) ($connection->credentials['secret_key'] ?? ''), (int) $connection->setting('api_timeout')),
+                (string) $connection->parent_domain_id,
+                collect($connection->provider->definition()->settings)->mapWithKeys(fn ($s): array => [$s->key => $connection->setting($s->key)])->all(),
+            ),
             default => throw new RuntimeException($connection->provider->name.' has no connector in this release yet.'),
         };
     }
@@ -48,8 +57,7 @@ final class Connections
     /** Reaches the cloud and checks the parent domain exists there; records status, error and time. */
     public function check(Connection $connection): bool
     {
-        if (! $connection->provider->definition()->hasConnector || (! $connection->simulated && $connection->provider->code === 'cloudstack')) {
-            // shortcut: the real CloudStack connector arrives in step 3; until then only the simulator can be reached.
+        if (! $connection->provider->definition()->hasConnector) {
             $connection->forceFill(['status' => 'unsupported', 'last_error' => 'No connector for '.$connection->provider->name.' in this release yet.', 'last_checked_at' => now()])->save();
 
             return false;

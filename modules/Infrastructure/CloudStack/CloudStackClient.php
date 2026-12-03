@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Infrastructure\CloudStack;
+
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory as Http;
+use Modules\Infrastructure\Contracts\ProviderError;
+
+/**
+ * CloudStack's API (signed requests, docs: "Signing API Requests"): parameters sorted, URL-encoded, lower-cased and
+ * signed with HMAC-SHA1 of the secret key. Errors come back as CloudStack's own message (ProviderError).
+ */
+final readonly class CloudStackClient
+{
+    public function __construct(
+        private Http $http,
+        private string $endpoint,
+        private string $apiKey,
+        #[\SensitiveParameter] private string $secretKey,
+        private int $timeoutSeconds = 30,
+    ) {}
+
+    /**
+     * Calls a command and returns its response object (e.g. listzonesresponse's content).
+     *
+     * @param  array<string, scalar|null>  $params
+     * @return array<string, mixed>
+     */
+    public function call(string $command, array $params = [], bool $post = false): array
+    {
+        $params = array_filter(['command' => $command, 'response' => 'json', 'apikey' => $this->apiKey, ...$params], static fn (mixed $v): bool => $v !== null && $v !== '');
+        $params = array_map(static fn (mixed $v): string => is_bool($v) ? ($v ? 'true' : 'false') : (string) $v, $params);
+        ksort($params);
+        $query = implode('&', array_map(static fn (string $k, string $v): string => $k.'='.rawurlencode($v), array_keys($params), $params));
+        $signature = base64_encode(hash_hmac('sha1', strtolower($query), $this->secretKey, true));
+        $request = $this->http->timeout($this->timeoutSeconds)->acceptJson();
+        try {
+            $response = $post
+                ? $request->asForm()->post($this->endpoint, [...$params, 'signature' => $signature])
+                : $request->get($this->endpoint.'?'.$query.'&signature='.rawurlencode($signature));
+        } catch (ConnectionException $exception) {
+            throw new ProviderError('CloudStack could not be reached: '.$exception->getMessage(), 0, $exception);
+        }
+        $body = $response->json();
+        $content = is_array($body) ? (reset($body) ?: []) : [];
+        if (! is_array($content)) {
+            $content = [];
+        }
+        if (isset($content['errortext'])) {
+            $code = (int) ($content['errorcode'] ?? $response->status());
+            throw new ProviderError(match ($code) {
+                401 => 'CloudStack refused these API keys.',
+                432 => "{$command} is not available to these keys (it needs a root administrator).",
+                default => (string) $content['errortext'],
+            }, $code);
+        }
+        if ($response->failed()) {
+            throw new ProviderError("CloudStack answered HTTP {$response->status()} to {$command}.", $response->status());
+        }
+
+        /** @var array<string, mixed> $content */
+        return $content;
+    }
+
+    /**
+     * A list command's items, all pages (CloudStack pages at 500 by default).
+     *
+     * @param  array<string, scalar|null>  $params
+     * @return list<array<string, mixed>>
+     */
+    public function list(string $command, string $key, array $params = []): array
+    {
+        $items = [];
+        for ($page = 1; $page <= 20; $page++) {
+            $content = $this->call($command, [...$params, 'page' => $page, 'pagesize' => 500]);
+            $chunk = is_array($content[$key] ?? null) ? array_values(array_filter($content[$key], 'is_array')) : [];
+            $items = [...$items, ...$chunk];
+            if (count($chunk) < 500) {
+                break;
+            }
+        }
+
+        /** @var list<array<string, mixed>> $items */
+        return $items;
+    }
+}

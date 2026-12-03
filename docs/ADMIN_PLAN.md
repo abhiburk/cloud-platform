@@ -75,10 +75,16 @@ Cloud Provider   CloudStack · Proxmox · OpenStack · Ceph    the kind of cloud
 - **Regions**: flag from the country, or an uploaded icon; a table *region → service → connection + place*; every
   action asks for the connection that serves that service in that region.
 - The simulator is a CloudStack connection in **simulator mode** (development and tests only).
+- **Real CloudStack connector** (`modules/Infrastructure/CloudStack`): signed requests (HMAC-SHA1), all pages of list
+  commands, CloudStack's own error messages; lists that need a root administrator (primary storage, image stores) say
+  so for domain keys. Settings used: template filter, hypervisor (default: from the template), expunge on delete,
+  disk offering for volumes (custom size, required for volumes), POST for user data, API timeout. A machine's own
+  public IPv4 (associateIpAddress + static NAT) comes with networking N2. For development, a real simulator's keys
+  live only in `.env` (`CLOUDSTACK_QA_*`) and in the encrypted connection.
 
 Steps: (1) ✓ providers and connections with parent domain, services, status, settings and inventory; (2) region icon and
-region → service → connection mapping, routing by service; (3) the real CloudStack connector (signed API, all of the
-above lists, jobs); then A5.
+region → service → connection mapping, routing by service; (3) ✓ the real CloudStack connector (signed API, all of the
+above lists, jobs; checked live against a CloudStack 4.21 simulator); then A5.
 
 ## 4. What we sell: categories, plans and classes
 

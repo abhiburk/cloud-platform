@@ -22,8 +22,9 @@ final class Definitions
                 placeLabel: 'Zone',
                 settings: [
                     new Setting('default_network_offering', 'Default network offering', 'inventory', null, 'Used for a customer\'s first network in a zone.', inventory: InventoryKind::NetworkOfferings),
+                    new Setting('volume_disk_offering', 'Disk offering for volumes', 'inventory', null, 'A custom-size disk offering; volumes are created with it at the size the customer asks.', inventory: InventoryKind::DiskOfferings),
                     new Setting('expunge_on_delete', 'Expunge machines when deleted', 'boolean', true, 'Off: deleted machines stay recoverable in CloudStack until its own expunge delay.'),
-                    new Setting('hypervisor', 'Hypervisor', 'choice', 'KVM', 'Used when deploying machines.', ['KVM' => 'KVM', 'XenServer' => 'XenServer', 'VMware' => 'VMware']),
+                    new Setting('hypervisor', 'Hypervisor', 'choice', '', 'Leave on "From the template" unless the zone mixes hypervisors.', ['' => 'From the template', 'KVM' => 'KVM', 'XenServer' => 'XenServer', 'VMware' => 'VMware', 'Simulator' => 'Simulator']),
                     new Setting('template_filter', 'Templates to list', 'choice', 'executable', 'Which templates the inventory shows.',
                         ['featured' => 'Featured', 'executable' => 'Executable (usable by the domain)', 'community' => 'Community', 'self' => 'Own']),
                     new Setting('userdata_post', 'Send user data with POST', 'boolean', true, 'Needed for cloud-init scripts over 2 KB.'),

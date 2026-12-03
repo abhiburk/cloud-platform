@@ -8,6 +8,7 @@ use App\Filament\Resources\Infrastructure\Pages\ManageProviders;
 use App\Filament\Resources\Infrastructure\Pages\ViewConnection;
 use App\Filament\Widgets\InventoryTable;
 use App\Models\Staff;
+use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Modules\Catalog\Domain\Region;
 use Modules\Infrastructure\Application\Connections;
@@ -32,6 +33,7 @@ it('seeds the providers; only those with a connector can be enabled', function (
 });
 
 it('creates a CloudStack connection only with its parent domain, verifies the domain, and keeps keys encrypted', function (): void {
+    Http::fake(['cs.example.com/*' => Http::response(['listzonesresponse' => ['errorcode' => 401, 'errortext' => 'unable to verify user credentials']], 401)]);
     Livewire::test(ListConnections::class)->callAction('create', data: ['provider_id' => $this->cloudstack->id, 'name' => 'Mumbai CloudStack', 'code' => 'cs-mum',
         'endpoint' => 'https://cs.example.com/client/api', 'services' => ['compute']])
         ->assertHasActionErrors(['parent_domain_id', 'credentials_input.cloudstack.api_key', 'credentials_input.cloudstack.secret_key']);
@@ -39,7 +41,7 @@ it('creates a CloudStack connection only with its parent domain, verifies the do
         'endpoint' => 'https://cs.example.com/client/api', 'parent_domain_id' => 'dom-1', 'services' => ['compute', 'block_storage'],
         'credentials_input' => ['cloudstack' => ['api_key' => 'AK-1', 'secret_key' => 'SK-secret']], 'is_active' => true])->assertHasNoActionErrors();
     $real = Connection::query()->where('code', 'cs-mum')->sole();
-    expect($real->credentials)->toBe(['api_key' => 'AK-1', 'secret_key' => 'SK-secret'])->and($real->status)->toBe('unsupported')   // the real connector is step 3
+    expect($real->credentials)->toBe(['api_key' => 'AK-1', 'secret_key' => 'SK-secret'])->and($real->status)->toBe('error')->and($real->last_error)->toBe('CloudStack refused these API keys.')
         ->and(DB::table('connections')->where('id', $real->id)->value('credentials'))->not->toContain('SK-secret');
     Livewire::test(ViewConnection::class, ['record' => $real->id])->assertDontSee('SK-secret')
         ->callAction('edit', data: ['name' => 'Mumbai CS', 'code' => 'cs-mum', 'endpoint' => 'https://cs.example.com/client/api', 'parent_domain_id' => 'dom-1', 'services' => ['compute'],
