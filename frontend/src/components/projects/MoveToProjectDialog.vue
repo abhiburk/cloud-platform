@@ -25,7 +25,7 @@ watch(open, (o) => { if (o) target.value = others.value[0]?.id ?? '' })
       </DialogHeader>
       <p v-if="!others.length" class="text-sm text-muted-foreground">There is no other project yet. Create one in Projects first.</p>
       <Select v-else v-model="target">
-        <SelectTrigger class="h-10 w-full" aria-label="Project"><SelectValue placeholder="Choose a project" /></SelectTrigger>
+        <SelectTrigger class="data-[size=default]:h-10 w-full" aria-label="Project"><SelectValue placeholder="Choose a project" /></SelectTrigger>
         <SelectContent>
           <SelectItem v-for="p in others" :key="p.id" :value="p.id">{{ p.name }}</SelectItem>
         </SelectContent>

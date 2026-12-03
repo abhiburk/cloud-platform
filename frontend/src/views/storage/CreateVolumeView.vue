@@ -126,7 +126,7 @@ async function create(): Promise<void> {
           <SectionHeader title="Attach and name" hint="Optional: attach it to a machine as soon as it exists." />
           <FormField id="volume-machine" label="Attach to" :error="errors.virtual_machine_id">
             <Select v-model="form.machine">
-              <SelectTrigger id="volume-machine" class="h-10 w-full"><SelectValue placeholder="Don't attach yet" /></SelectTrigger>
+              <SelectTrigger id="volume-machine" class="data-[size=default]:h-10 w-full"><SelectValue placeholder="Don't attach yet" /></SelectTrigger>
               <SelectContent empty="No running or stopped machines in this region."><SelectItem v-for="m in machinesHere" :key="m.id" :value="m.id">{{ m.name }}</SelectItem></SelectContent>
             </Select>
           </FormField>

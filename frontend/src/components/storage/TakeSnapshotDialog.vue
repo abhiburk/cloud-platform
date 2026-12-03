@@ -78,7 +78,7 @@ const { blocked } = useAccountStatus()   // restricted or suspended: the banner 
         <p v-if="failure" class="text-sm font-medium text-destructive">{{ failure }}</p>
         <FormField id="snapshot-of" :label="kind === 'machine' ? 'Machine' : 'Volume'" :error="errors.virtual_machine_id ?? errors.volume_id">
           <Select v-model="chosen">
-            <SelectTrigger id="snapshot-of" class="h-10 w-full"><SelectValue :placeholder="kind === 'machine' ? 'Choose a machine' : 'Choose a volume'" /></SelectTrigger>
+            <SelectTrigger id="snapshot-of" class="data-[size=default]:h-10 w-full"><SelectValue :placeholder="kind === 'machine' ? 'Choose a machine' : 'Choose a volume'" /></SelectTrigger>
             <SelectContent :empty="kind === 'machine' ? 'No running or stopped machines.' : 'No volumes yet.'">
               <SelectItem v-for="c in choices" :key="c.id" :value="c.id"><span class="font-mono">{{ c.label }}</span> <span class="text-muted-foreground">· {{ c.hint }}</span></SelectItem>
             </SelectContent>

@@ -27,7 +27,7 @@ watch(machines, (list) => { if (!list.some((m) => m.id === chosen.value)) chosen
       </DialogHeader>
       <p v-if="data && !machines.length" class="text-sm text-muted-foreground">No running or stopped machines in this region.</p>
       <Select v-else v-model="chosen">
-        <SelectTrigger class="h-10 w-full" aria-label="Machine"><SelectValue placeholder="Choose a machine" /></SelectTrigger>
+        <SelectTrigger class="data-[size=default]:h-10 w-full" aria-label="Machine"><SelectValue placeholder="Choose a machine" /></SelectTrigger>
         <SelectContent empty="No machines in this region to attach to."><SelectItem v-for="m in machines" :key="m.id" :value="m.id">{{ m.name }} · {{ m.status }}</SelectItem></SelectContent>
       </Select>
       <p v-if="error" class="text-sm font-medium text-destructive">{{ error }}</p>

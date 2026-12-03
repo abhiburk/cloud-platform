@@ -167,7 +167,7 @@ async function submit(): Promise<void> {
         </FormField>
         <FormField v-if="country?.subdivisions.length" id="state" label="State" :optional="!country.subdivision_required" :error="err('address.subdivision_code')" class="sm:col-span-2">
           <Select v-model="form.subdivision">
-            <SelectTrigger id="state" class="h-10 w-full" :aria-invalid="!!err('address.subdivision_code')"><SelectValue placeholder="Choose a state" /></SelectTrigger>
+            <SelectTrigger id="state" class="data-[size=default]:h-10 w-full" :aria-invalid="!!err('address.subdivision_code')"><SelectValue placeholder="Choose a state" /></SelectTrigger>
             <SelectContent class="max-h-72">
               <SelectItem v-for="s in country.subdivisions" :key="s.code" :value="s.code">{{ s.name }}</SelectItem>
             </SelectContent>
@@ -184,7 +184,7 @@ async function submit(): Promise<void> {
       <div class="grid gap-3.5" :class="taxTypes.length > 1 ? 'sm:grid-cols-[180px_minmax(0,1fr)]' : ''">
         <FormField v-if="taxTypes.length > 1" id="tax-type" label="Type">
           <Select v-model="form.tax_type">
-            <SelectTrigger id="tax-type" class="h-10 w-full"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="tax-type" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem v-for="t in taxTypes" :key="t.type" :value="t.type">{{ t.label }}</SelectItem></SelectContent>
           </Select>
         </FormField>
@@ -202,7 +202,7 @@ async function submit(): Promise<void> {
       <p v-if="err('billing_account.payment_model')" class="text-sm font-medium text-destructive">{{ err('billing_account.payment_model') }}</p>
       <FormField v-if="currencies.length > 1" id="currency" label="Currency" :error="err('billing_account.currency')" hint="Invoices and your wallet use this currency. It cannot be changed later.">
         <Select v-model="form.currency">
-          <SelectTrigger id="currency" class="h-10 w-40"><SelectValue /></SelectTrigger>
+          <SelectTrigger id="currency" class="data-[size=default]:h-10 w-40"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem v-for="c in currencies" :key="c" :value="c">{{ c }}</SelectItem></SelectContent>
         </Select>
       </FormField>

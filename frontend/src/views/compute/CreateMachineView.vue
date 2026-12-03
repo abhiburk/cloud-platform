@@ -353,7 +353,7 @@ const appNotice = computed(() => {
           <FormField v-else id="ssh-key" label="SSH key" :error="errors.ssh_key_id" :hint="`You sign in as ${loginUser} with this key. No password is set.`">
             <div class="flex flex-wrap gap-2">
               <Select v-model="form.key">
-                <SelectTrigger id="ssh-key" class="h-10 min-w-64 flex-1" :aria-invalid="!!errors.ssh_key_id"><SelectValue placeholder="Add a key first" /></SelectTrigger>
+                <SelectTrigger id="ssh-key" class="data-[size=default]:h-10 min-w-64 flex-1" :aria-invalid="!!errors.ssh_key_id"><SelectValue placeholder="Add a key first" /></SelectTrigger>
                 <SelectContent empty="No SSH keys yet. Use “Add a new key”."><SelectItem v-for="k in keys ?? []" :key="k.id" :value="k.id">{{ k.name }} ({{ k.type.replace('ssh-', '') }})</SelectItem></SelectContent>
               </Select>
               <Button type="button" variant="outline" class="h-10" @click="adding = true"><Plus class="size-4" aria-hidden="true" />Add a new key</Button>

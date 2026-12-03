@@ -44,7 +44,8 @@ const typed = refDebounced(subject, 400)
 const { data: suggestions } = useQuery({ queryKey: computed(() => ['help-guides', 'suggest', category.value, typed.value]),
   queryFn: async () => (typed.value.trim().length >= 4 ? await helpApi.guides({ q: typed.value, limit: 4 }) : []).concat(await helpApi.guides({ category: category.value, limit: 4 })) })
 const suggested = computed(() => [...new Map((suggestions.value ?? []).map((g) => [g.slug, g])).values()].slice(0, 4))
-const choice = (on: boolean) => (on ? 'border-2 border-primary bg-secondary' : 'border bg-card hover:bg-muted/50')
+// Selected: the same 1px border plus a ring (drawn outside the layout), so choosing never moves anything.
+const choice = (on: boolean) => (on ? 'border border-primary bg-accent ring-1 ring-primary' : 'border bg-card hover:bg-muted/50')
 
 async function send(): Promise<void> {
   busy.value = true
@@ -83,7 +84,7 @@ async function send(): Promise<void> {
 
         <FormField v-if="aboutMachine" id="ticket-machine" label="Which machine?" :error="errors.machine_id">
           <Select v-model="machine">
-            <SelectTrigger id="ticket-machine" class="h-10 w-full"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="ticket-machine" class="w-full data-[size=default]:h-10"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Not about one machine</SelectItem>
               <SelectItem v-for="m in machines?.data ?? []" :key="m.id" :value="m.id">{{ m.name }} · {{ m.region.name }}</SelectItem>

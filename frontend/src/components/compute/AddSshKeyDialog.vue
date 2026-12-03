@@ -72,7 +72,7 @@ async function save(): Promise<void> {
         </FormField>
         <FormField v-if="projects.length > 1" id="ssh-key-scope" label="Use in" :error="errors.project_id" hint="One project's key is offered only for that project's machines.">
           <Select v-model="scope">
-            <SelectTrigger id="ssh-key-scope" class="h-10 w-full"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="ssh-key-scope" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All projects</SelectItem>
               <SelectItem v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</SelectItem>

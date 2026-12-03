@@ -169,7 +169,7 @@ const label = (model: string | null) => (model === 'prepaid' ? 'Prepaid wallet' 
               </FormField>
               <FormField v-if="country?.subdivisions.length" id="state" label="State" :optional="!country.subdivision_required" :error="err('address.subdivision_code')" class="sm:col-span-2">
                 <Select v-model="form.subdivision" :disabled="!canEdit">
-                  <SelectTrigger id="state" class="h-10 w-full" :aria-invalid="!!err('address.subdivision_code')"><SelectValue placeholder="Choose a state" /></SelectTrigger>
+                  <SelectTrigger id="state" class="data-[size=default]:h-10 w-full" :aria-invalid="!!err('address.subdivision_code')"><SelectValue placeholder="Choose a state" /></SelectTrigger>
                   <SelectContent class="max-h-72"><SelectItem v-for="s in country.subdivisions" :key="s.code" :value="s.code">{{ s.name }}</SelectItem></SelectContent>
                 </Select>
               </FormField>
@@ -184,7 +184,7 @@ const label = (model: string | null) => (model === 'prepaid' ? 'Prepaid wallet' 
             <div class="grid gap-3.5" :class="taxTypes.length > 1 ? 'sm:grid-cols-[180px_minmax(0,1fr)]' : ''">
               <FormField v-if="taxTypes.length > 1" id="tax-type" label="Type">
                 <Select v-model="form.tax_type" :disabled="!canEdit">
-                  <SelectTrigger id="tax-type" class="h-10 w-full"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="tax-type" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem v-for="t in taxTypes" :key="t.type" :value="t.type">{{ t.label }}</SelectItem></SelectContent>
                 </Select>
               </FormField>

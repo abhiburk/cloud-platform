@@ -151,7 +151,7 @@ const expired = (t: ApiToken) => !!t.expires_at && new Date(t.expires_at) < new 
             <p v-if="errors.abilities" class="text-sm text-destructive">{{ errors.abilities }}</p>
             <FormField id="token-expiry" label="Expires">
               <Select v-model="form.expires">
-                <SelectTrigger id="token-expiry" class="h-10 w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="token-expiry" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem v-for="d in ['7', '30', '90', '365']" :key="d" :value="d">In {{ d === '365' ? 'a year' : `${d} days` }}</SelectItem><SelectItem value="never">Never</SelectItem></SelectContent>
               </Select>
             </FormField>
