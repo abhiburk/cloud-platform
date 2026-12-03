@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Support\AdminSearch;
 use App\Filament\Support\CloudBillLinks;
 use App\Http\Controllers\Admin\OpenCloudBillController;
 use Filament\Actions\Action;
@@ -67,6 +68,8 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::HEAD_END, static fn (): string => view('filament.admin-styles')->render())
             // The bell: staff alerts (cloud health and others; docs/ADMIN_PLAN.md §7.7).
             ->databaseNotifications()->databaseNotificationsPolling('60s')
+            // Top-bar search: organizations, machines (name or IP), tickets, invoices (docs/ADMIN_PLAN.md §7.8).
+            ->globalSearch(AdminSearch::class)->globalSearchKeyBindings(['command+k', 'ctrl+k'])
             ->navigationGroups([
                 // Daily work first; what is sold, then where it runs; billing and settings last.
                 NavigationGroup::make('Customers'),
