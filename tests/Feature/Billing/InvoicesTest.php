@@ -242,7 +242,7 @@ it('sums costs per month by kind and project from invoices (never top-ups), with
     $months = collect($this->getJson("{$this->base}/billing/costs")->assertOk()->json('data.months'))->keyBy('month');
     expect($months)->toHaveCount(12)->and($months->keys()->first())->toBe('2026-01')
         ->and($months['2026-11']['total'])->toBe('415.00')
-        ->and($months['2026-11']['kinds'])->toBe(['compute' => '250.00', 'storage' => '40.00', 'network' => '25.00', 'licences' => '100.00', 'other' => '0.00'])
+        ->and($months['2026-11']['kinds'])->toBe(['compute' => '250.00', 'storage' => '40.00', 'network' => '25.00', 'licences' => '100.00', 'services' => '0.00', 'other' => '0.00'])
         ->and(array_map(fn ($p) => [$p['name'], $p['amount']], $months['2026-11']['projects']))->toBe([[null, '375.00'], ['Default', '40.00']])
         ->and($months['2026-12']['estimate'])->toBeTrue()->and($months['2026-12']['kinds']['compute'])->toBe('6.00')
         ->and($months['2026-12']['kinds']['network'])->toBe('1.86')->and($months['2026-10']['total'])->toBe('0.00');

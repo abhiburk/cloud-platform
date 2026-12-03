@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Billing\Application\Enforcement;
+use Modules\Billing\Application\Spend;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Application\CatalogSync;
@@ -1304,6 +1305,9 @@ it('sells add-ons with a machine, lists them in the catalog, and bills each from
 
     // Removed: its billing ends now; the other stays until the machine is destroyed.
     $monitoring = MachineAddon::query()->where('machine_id', $id)->whereHas('extra', fn ($q) => $q->where('code', 'monitoring'))->sole();
+    // Billing pages file an add-on under its machine, and an account service as a service of its own.
+    expect(Spend::owner('service.addon', $monitoring->id))->toBe(['machine', $id, 'addon'])
+        ->and(Spend::owner('service.account', 'sub-1'))->toBe(['service', 'sub-1', 'service']);
     $this->deleteJson("{$this->base}/virtual-machines/{$id}/addons/{$monitoring->id}")->assertOk()->assertJsonPath('data.status', 'removed');
     expect(collect(addonCalls())->last()['type'])->toBe('terminated')->and(collect(addonCalls())->last()['external_resource_id'])->toBe($monitoring->id);
     $this->postJson("{$this->base}/virtual-machines/{$id}/addons", ['code' => 'managed_backup'])->assertUnprocessable()

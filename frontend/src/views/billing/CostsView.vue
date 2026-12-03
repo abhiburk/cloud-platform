@@ -27,6 +27,7 @@ const kinds: { key: CostKind; label: string; color: string }[] = [
   { key: 'storage', label: 'Storage', color: 'var(--series-2)' },
   { key: 'network', label: 'Network', color: 'var(--series-3)' },
   { key: 'licences', label: 'Licences', color: 'var(--series-4)' },
+  { key: 'services', label: 'Add-ons & services', color: 'var(--series-5)' },
   { key: 'other', label: 'Other', color: 'var(--series-other)' },
 ]
 const money = (amount: string) => formatMoney(amount, data.value?.currency ?? 'INR')

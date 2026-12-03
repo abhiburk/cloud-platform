@@ -30,7 +30,7 @@ final readonly class Terms
             }
             $resource = is_array($t['resource'] ?? null) ? $t['resource'] : [];
             $external = is_string($resource['external_id'] ?? null) ? $resource['external_id'] : null;
-            [$kind, $part] = $external !== null && is_string($resource['type'] ?? null) ? Spend::kindOf($resource['type']) : ['other', null];
+            [$kind, $external, $part] = $external !== null && is_string($resource['type'] ?? null) ? Spend::owner($resource['type'], $external) : ['other', $external, null];
             $key = $kind === 'other' || $external === null ? 'item:'.($t['subscription_item_id'] ?? '') : "{$kind}:{$external}";
             $currency = (string) ($t['next_amount']['currency'] ?? $t['charged']['currency'] ?? $profile->currency);
             $groups[$key] ??= ['key' => $key, 'kind' => $kind, 'id' => $kind === 'other' ? null : $external, 'name' => $resource['name'] ?? null, 'project' => null,

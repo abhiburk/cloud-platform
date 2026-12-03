@@ -86,10 +86,10 @@ final readonly class Invoices
         $groups = [];
         foreach ($lines as $n => $line) {
             $resource = $line['resource'];
-            [$kind, $part] = is_array($resource) && is_string($resource['type'] ?? null) && is_string($resource['external_id'] ?? null)
-                ? Spend::kindOf($resource['type']) : ['other', null];
-            $key = $kind === 'other' ? 'other' : "{$kind}:{$resource['external_id']}";
-            $groups[$key] ??= ['key' => $key, 'kind' => $kind, 'id' => $kind === 'other' ? null : $resource['external_id'],
+            [$kind, $id, $part] = is_array($resource) && is_string($resource['type'] ?? null) && is_string($resource['external_id'] ?? null)
+                ? Spend::owner($resource['type'], $resource['external_id']) : ['other', '', null];
+            $key = $kind === 'other' ? 'other' : "{$kind}:{$id}";
+            $groups[$key] ??= ['key' => $key, 'kind' => $kind, 'id' => $kind === 'other' ? null : $id,
                 'name' => $kind === 'other' ? null : ($resource['name'] ?? null), 'project' => null, 'amount' => '0.00', 'total' => '0.00', 'lines' => []];
             $groups[$key]['amount'] = bcadd($groups[$key]['amount'], self::decimal($line['amount']), 2);
             $groups[$key]['total'] = bcadd($groups[$key]['total'], self::decimal($line['total']), 2);

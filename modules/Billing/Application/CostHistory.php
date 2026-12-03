@@ -18,7 +18,7 @@ final readonly class CostHistory
 {
     public const int MONTHS = 12;
 
-    public const array KINDS = ['compute', 'storage', 'network', 'licences', 'other'];
+    public const array KINDS = ['compute', 'storage', 'network', 'licences', 'services', 'other'];
 
     public function __construct(private CloudBillClient $cloudBill, private Cache $cache, private Spend $spend, private Invoices $invoices) {}
 
@@ -48,8 +48,8 @@ final readonly class CostHistory
             $detail = $this->cache->remember("billing.invoice.{$i['id']}.".($i['version'] ?? 0), 86400, fn (): array => $this->cloudBill->get("invoices/{$i['id']}")['data'] ?? []);
             foreach (is_array($detail['items'] ?? null) ? $detail['items'] : [] as $item) {
                 $resource = is_array($item['resource'] ?? null) ? $item['resource'] : [];
-                [$kind, $part] = is_string($resource['type'] ?? null) && is_string($resource['external_id'] ?? null) ? Spend::kindOf($resource['type']) : ['other', null];
-                $key = $kind === 'other' ? null : "{$kind}:{$resource['external_id']}";
+                [$kind, $id, $part] = is_string($resource['type'] ?? null) && is_string($resource['external_id'] ?? null) ? Spend::owner($resource['type'], $resource['external_id']) : ['other', '', null];
+                $key = $kind === 'other' ? null : "{$kind}:{$id}";
                 $net = bcsub(self::decimal($item['amount'] ?? null), self::decimal($item['discount_amount'] ?? null), 2);
                 $lines[] = [$month, self::category($kind, $part), $key, $net];
                 if ($key !== null) {
@@ -98,6 +98,7 @@ final readonly class CostHistory
     {
         return match (true) {
             $part === 'licence' => 'licences',
+            $part === 'addon', $kind === 'service' => 'services',
             $part === 'public_ipv4', $kind === 'network' => 'network',
             $kind === 'volume' => 'storage',
             $kind === 'machine' => 'compute',

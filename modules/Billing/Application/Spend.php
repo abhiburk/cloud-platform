@@ -39,10 +39,10 @@ final readonly class Spend
                 continue;
             }
             $type = (string) ($r['external_resource_type'] ?? '');
-            [$kind, $part] = self::kindOf($type);
-            $key = "{$kind}:{$r['external_resource_id']}";
+            [$kind, $id, $part] = self::owner($type, $r['external_resource_id']);
+            $key = "{$kind}:{$id}";
             $amount = self::decimal($r['amount']['amount'] ?? null);
-            $grouped[$key] ??= ['kind' => $kind, 'id' => $r['external_resource_id'], 'name' => null, 'total' => '0.00', 'parts' => []];
+            $grouped[$key] ??= ['kind' => $kind, 'id' => $id, 'name' => null, 'total' => '0.00', 'parts' => []];
             $grouped[$key]['total'] = bcadd($grouped[$key]['total'], $amount, 2);
             $grouped[$key]['parts'][] = ['part' => $part, 'amount' => bcadd($amount, '0', 2)];
             // A machine is named by its instance; other parts' names describe the part ("… public IPv4").
@@ -97,6 +97,31 @@ final readonly class Spend
             $type === 'network.network' => ['network', 'network'],
             default => ['other', $type],
         };
+    }
+
+    /**
+     * What a billed CloudBill resource belongs to in the portal: [kind, id, part]. A machine add-on (docs/ADDONS.md) is
+     * part of its machine; an account service is a service of its own; the rest as kindOf().
+     *
+     * shortcut: reads machine_addons directly (one query per add-on, memoised); move behind a contract if Compute leaves this database.
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    public static function owner(string $type, string $externalId): array
+    {
+        static $machines = [];
+        if ($type === 'service.addon') {
+            $machines[$externalId] ??= Str::isUuid($externalId) ? DB::table('machine_addons')->where('id', $externalId)->value('machine_id') : null;
+            $machine = $machines[$externalId];
+
+            return is_string($machine) ? ['machine', $machine, 'addon'] : ['other', $externalId, $type];
+        }
+        if ($type === 'service.account') {
+            return ['service', $externalId, 'service'];
+        }
+        [$kind, $part] = self::kindOf($type);
+
+        return [$kind, $externalId, $part];
     }
 
     /** @return numeric-string */

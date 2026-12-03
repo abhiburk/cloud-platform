@@ -52,7 +52,7 @@ export interface InvoiceDetail extends Invoice {
   tax_withholdings: { id: string; amount: Money; section: string | null; deducted_on: string; status: 'claimed' | 'certificate_received' | 'reversed'; certificate_number: string | null; certificate_received_on: string | null }[]
   tds_available: boolean
   /** The lines by resource (a machine with its IPv4 and licence, a volume, a network) with its project; "other" last. */
-  groups: { key: string; kind: 'machine' | 'volume' | 'network' | 'other'; id: string | null; name: string | null; project: { id: string; name: string } | null; amount: string; total: string; lines: number[] }[]
+  groups: { key: string; kind: 'machine' | 'volume' | 'network' | 'service' | 'other'; id: string | null; name: string | null; project: { id: string; name: string } | null; amount: string; total: string; lines: number[] }[]
   taxes: { name: string; taxable: string; amount: string }[]
   tax_status: string | null
   seller: { legal_name?: string; trade_name?: string | null; address_line1?: string; city?: string; country_code?: string; tax_id?: string | { type?: string; value?: string } | null } | null
@@ -72,11 +72,11 @@ export interface Spend {
   currency: string
   total: Money
   other: Money
-  resources: { kind: 'machine' | 'volume' | 'network' | 'other'; id: string; name: string | null; project_id: string | null; amount: Money; parts: { part: string; amount: string }[] }[]
+  resources: { kind: 'machine' | 'volume' | 'network' | 'service' | 'other'; id: string; name: string | null; project_id: string | null; amount: Money; parts: { part: string; amount: string }[] }[]
   projects: { id: string; name: string; amount: Money }[]
 }
 
-export const partText: Record<string, string> = { machine: 'Machine', public_ipv4: 'Public IPv4', licence: 'Licence', volume: 'Volume', network: 'Network' }
+export const partText: Record<string, string> = { machine: 'Machine', public_ipv4: 'Public IPv4', licence: 'Licence', addon: 'Add-on', volume: 'Volume', network: 'Network', service: 'Service' }
 
 /** What a billing document is: a top-up's tax invoice, a usage statement (prepaid usage; not a tax invoice), an instalment, or an invoice. */
 export const documentKind: Record<string, string> = { prepayment: 'Top-up · tax invoice', statement: 'Usage statement · not a tax invoice', installment: 'Instalment', periodic: 'Invoice' }
@@ -155,7 +155,7 @@ const org$ = (org: string) => `/api/v1/organizations/${org}`
 /** A fixed term (monthly, yearly) by resource: a machine's instance, IPv4 and licence share one. Amounts before tax. */
 export interface Term {
   key: string
-  kind: 'machine' | 'volume' | 'network' | 'other'
+  kind: 'machine' | 'volume' | 'network' | 'service' | 'other'
   id: string | null
   name: string | null
   project: { id: string; name: string } | null
@@ -186,7 +186,7 @@ export interface Commitment {
 /** Something the organization has bought and is billed for now: a machine (with its IPv4 and licence), volume, network or plan. Before tax. */
 export interface Subscription {
   key: string
-  kind: 'machine' | 'volume' | 'network' | 'other'
+  kind: 'machine' | 'volume' | 'network' | 'service' | 'other'
   id: string | null
   name: string | null
   project: { id: string; name: string } | null
@@ -207,7 +207,7 @@ export interface Subscription {
 }
 
 /** A month's costs before tax, by kind and project; the current month is CloudBill's estimate so far. */
-export type CostKind = 'compute' | 'storage' | 'network' | 'licences' | 'other'
+export type CostKind = 'compute' | 'storage' | 'network' | 'licences' | 'services' | 'other'
 export interface CostMonth { month: string; estimate: boolean; total: string; kinds: Record<CostKind, string>; projects: { id: string | null; name: string | null; amount: string }[] }
 export interface CostHistory { currency: string; timezone: string; months: CostMonth[] }
 
