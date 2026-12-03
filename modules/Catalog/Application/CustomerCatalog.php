@@ -134,7 +134,7 @@ final readonly class CustomerCatalog
                 $regionIds = array_values(array_intersect(ProductOffering::query()->where('product_type', ProductOffering::NETWORK_TYPE)->where('product_id', $o->id)->pluck('region_id')->all(), $offeredRegions));
 
                 return array_filter($prices) === [] || $regionIds === [] ? null : ['id' => $o->id, 'code' => $o->code, 'name' => $o->name, 'description' => $o->description,
-                    'services' => $o->services, 'egress_default_allow' => $o->egress_default_allow, 'prices' => $prices, 'paid_monthly' => $paidMonthly($o->term_offering, $prices), 'region_ids' => $regionIds];
+                    'kind' => $o->kind, 'services' => $o->services, 'egress_default_allow' => $o->egress_default_allow, 'prices' => $prices, 'paid_monthly' => $paidMonthly($o->term_offering, $prices), 'region_ids' => $regionIds];
             }, $networkOfferings->all()))),
             // Disks (boot disks of sizes without one, and volumes): price per GB for each cycle, and the bounds.
             'disk' => ($storage = $extras->where('kind', Extra::VOLUME)->sortBy('sort')->first()) === null ? null : ['name' => $storage->name, 'prices' => $option($storage),

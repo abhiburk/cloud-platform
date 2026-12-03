@@ -15,6 +15,7 @@ use Modules\Billing\Application\PriceReference;
  * of it is sold at (hourly usage price and/or a fixed-term offering, like sizes).
  *
  * @property string $id
+ * @property 'isolated'|'vpc' $kind a private network, or a VPC (its tiers use the region's tier offering)
  * @property string|null $provider_offering_id former global offering (kept for history); the offering per region is a ProductOffering
  * @property string $code
  * @property string $name
@@ -34,6 +35,10 @@ use Modules\Billing\Application\PriceReference;
 class NetworkOffering extends Model
 {
     use HasUuids;
+
+    public const string ISOLATED = 'isolated';
+
+    public const string VPC = 'vpc';
 
     protected $table = 'catalog_network_offerings';
 

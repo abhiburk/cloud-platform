@@ -47,7 +47,7 @@ final readonly class Networks
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
-        $offering = NetworkOffering::query()->offered()->find($input['offering_id']) ?? throw ValidationException::withMessages(['offering_id' => 'Choose one of the offered network types.']);
+        $offering = NetworkOffering::query()->offered()->where('kind', NetworkOffering::ISOLATED)->find($input['offering_id']) ?? throw ValidationException::withMessages(['offering_id' => 'Choose one of the offered network types.']);
         $mapped = $offering->offeringIn($region->id) ?? throw ValidationException::withMessages(['offering_id' => "{$offering->name} is not offered in {$region->name}."]);
         $price = $offering->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "{$offering->name} is not offered {$cycle->label()}."]);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
@@ -124,7 +124,7 @@ final readonly class Networks
     private function defaultOffering(Organization $organization, Region $region, BillingCycle $cycle): ?array
     {
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
-        foreach (NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get()->filter(fn (NetworkOffering $o): bool => $o->offeringIn($region->id) !== null) as $offering) {
+        foreach (NetworkOffering::query()->offered()->where('kind', NetworkOffering::ISOLATED)->orderBy('sort')->orderBy('name')->get()->filter(fn (NetworkOffering $o): bool => $o->offeringIn($region->id) !== null) as $offering) {
             $price = $profile === null ? ($offering->candidates($cycle)[0] ?? null) : $this->ordering->first($profile, $offering->candidates($cycle));
             if ($price !== null) {
                 return [$offering, $price];

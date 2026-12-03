@@ -103,12 +103,12 @@ it('turns a zone into a region from the connection page, and keeps each service\
     expect($region->provider_zone_id)->toBe($zone)->and($region->country_code)->toBe('IN')->and($region->is_enabled)->toBeFalse();
     Livewire::test(InventoryTable::class, ['connectionId' => $sim->id, 'kind' => 'zones'])->assertSee('Mumbai 7 (hidden)');
 
-    $vpcs = app(Connections::class)->options($sim, InventoryKind::VpcOfferings);
-    $vpc = array_key_first($vpcs);
+    $tiers = app(Connections::class)->options($sim, InventoryKind::NetworkOfferings);
+    $tier = array_key_first($tiers);
     Livewire::test(RelatedRecordsTable::class, ['scope' => 'region.services', 'ownerId' => $region->id])
         ->assertSee('Volumes')->assertDontSee('Load balancers')   // only what the connection provides
-        ->callTableAction('configure', CloudService::query()->findOrFail('vpc'), data: ['settings' => ['vpc_offering' => $vpc, 'tier_network_offering' => null]])->assertHasNoTableActionErrors()
-        ->assertSee('VPC offering: '.$vpcs[$vpc]);
-    expect(app(Connections::class)->regionSetting($region->id, 'vpc', 'vpc_offering'))->toBe($vpc);
+        ->callTableAction('configure', CloudService::query()->findOrFail('vpc'), data: ['settings' => ['tier_network_offering' => $tier]])->assertHasNoTableActionErrors()
+        ->assertSee('Tier network offering: '.$tiers[$tier]);
+    expect(app(Connections::class)->regionSetting($region->id, 'vpc', 'tier_network_offering'))->toBe($tier);
     Livewire::test(ViewRegion::class, ['record' => $region->id])->assertSee('Services in this region')->assertSee('Mumbai 7');
 });

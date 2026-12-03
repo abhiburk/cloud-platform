@@ -19,6 +19,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\ProductOffering;
@@ -44,13 +45,15 @@ class NetworkOfferingResource extends Resource
     protected static ?string $pluralModelLabel = 'Network types';
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
-    public const string DESCRIPTION = 'Private network types customers create (Standard, Locked-down outbound…) with their CloudBill price. Open a type to choose the network offering it uses in each region.';
+    public const string DESCRIPTION = 'What customers create: private network types (Standard, Locked-down outbound…) and VPC types, each with its CloudBill price. Open a type to choose the cloud offering it uses in each region.';
 
     protected static ?int $navigationSort = 5;
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
+            Select::make('kind')->label('Kind')->options(['isolated' => 'Private network', 'vpc' => 'VPC (with tiers)'])->default('isolated')->required()->native(false)->visibleOn('create')
+                ->helperText('A VPC type is priced per VPC; its tiers use the region\'s tier offering (VPCs service settings) and are free unless billed in Cloud services → VPC tiers.'),
             TextInput::make('name')->required()->maxLength(100)->placeholder('Standard network'),
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
             Toggle::make('egress_default_allow')->label('Outbound traffic allowed by default')->default(true)
@@ -69,6 +72,7 @@ class NetworkOfferingResource extends Resource
     {
         return $table->defaultSort('sort')->paginated(false)->recordUrl(fn (NetworkOffering $record): string => static::getUrl('view', ['record' => $record]))->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (NetworkOffering $o) => $o->code),
+            TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => $state === 'vpc' ? 'VPC' : 'Private network')->color(fn (string $state): string => $state === 'vpc' ? 'info' : 'gray'),
             TextColumn::make('services')->badge()->separator(',')->limitList(4),
             IconColumn::make('egress_default_allow')->label('Outbound allowed')->boolean(),
             TextColumn::make('cloudbill_offering')->label('Hourly price')->placeholder('—')->fontFamily('mono'),
@@ -77,7 +81,7 @@ class NetworkOfferingResource extends Resource
             TextColumn::make('regions')->label('Regions')->badge()
                 ->state(fn (NetworkOffering $o): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::NETWORK_TYPE)->where('product_id', $o->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
                 ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
-        ])->toolbarActions([ProductBulkActions::group()])->recordActions([
+        ])->filters([SelectFilter::make('kind')->options(['isolated' => 'Private network', 'vpc' => 'VPC'])])->toolbarActions([ProductBulkActions::group()])->recordActions([
             EditAction::make()
                 ->mutateRecordDataUsing(fn (array $data, NetworkOffering $record): array => [...$data, 'price' => $record->priceReference()?->key()])
                 ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),

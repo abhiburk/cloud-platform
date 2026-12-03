@@ -38,3 +38,15 @@ it('shows each region\'s network offering, and suggests the one of the same name
     Livewire::test(ViewNetworkOffering::class, ['record' => $type->id])->assertSee('Not available here');
     expect(ProductAvailability::networkType($type)->suggest())->toBe(Region::query()->count());
 });
+
+it('imports VPC offerings as VPC types mapped to the zone\'s VPC offering, kept apart from private networks', function (): void {
+    $connection = Region::query()->first()->connection;
+    $connection->update(['services' => [...$connection->services, 'vpc']]);
+    Livewire::test(ManageNetworkOfferings::class)->callAction('importNetworkTypes', data: ['connection_id' => $connection->id])->assertHasNoActionErrors();
+    $vpc = NetworkOffering::query()->where('kind', NetworkOffering::VPC)->sole();
+    expect($vpc->name)->toBe('Default VPC offering')
+        ->and(ProductOffering::query()->where('product_id', $vpc->id)->pluck('offering_id')->unique()->all())->toBe(['vpc-default']);
+    Livewire::test(ViewNetworkOffering::class, ['record' => $vpc->id])->assertSee('VPC offering')->assertSee('Ready');
+    Livewire::test(ManageNetworkOfferings::class)->filterTable('kind', 'vpc')->assertCanSeeTableRecords([$vpc])
+        ->assertCanNotSeeTableRecords(NetworkOffering::query()->where('kind', NetworkOffering::ISOLATED)->get());
+});

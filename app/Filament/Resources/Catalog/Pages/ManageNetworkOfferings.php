@@ -26,7 +26,7 @@ class ManageNetworkOfferings extends ManageRecords
     {
         return [
             Action::make('importNetworkTypes')->label('Import network types')->icon('heroicon-o-arrow-down-tray')->color('gray')
-                ->modalDescription('Adds a hidden type for each isolated network offering of the connection that no type uses yet, available in the connection\'s regions. Then price and offer them.')
+                ->modalDescription('Adds a hidden type for each isolated network offering and VPC offering of the connection that no type uses yet, available in the connection\'s regions. Then price and offer them.')
                 ->schema([Select::make('connection_id')->label('Connection')->required()->native(false)
                     ->options(fn (): array => Connection::query()->where('status', 'connected')->orderBy('name')->pluck('name', 'id')->all())])
                 ->action(function (array $data, CatalogSync $sync): void {
@@ -38,7 +38,7 @@ class ManageNetworkOfferings extends ManageRecords
                         Notification::make()->danger()->title('The cloud could not be reached')->send();
                     }
                 }),
-            CreateAction::make()->label('New network type')->mutateDataUsing(fn (array $data): array => [...SizeResource::fromForm($data), 'services' => []]),
+            CreateAction::make()->label('New network type')->mutateDataUsing(fn (array $data): array => [...SizeResource::fromForm($data), 'services' => [], 'kind' => $data['kind'] ?? 'isolated']),
         ];
     }
 }

@@ -40,7 +40,7 @@ watch(catalog, (c) => {
 }, { immediate: true })
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
 // Network types with a network offering in the chosen region (docs/ADMIN_PLAN.md S3e).
-const typesHere = computed(() => (catalog.value?.network_offerings ?? []).filter((o) => o.region_ids.includes(form.value.region)))
+const typesHere = computed(() => (catalog.value?.network_offerings ?? []).filter((o) => o.kind === 'isolated' && o.region_ids.includes(form.value.region)))
 watch(typesHere, (list) => { if (!list.some((o) => o.id === form.value.offering)) form.value.offering = list[0]?.id ?? '' })
 const offering = computed(() => typesHere.value.find((o) => o.id === form.value.offering))
 const cycles = computed(() => (catalog.value?.billing_cycles ?? []).filter((c) => offering.value?.prices[c.code]))

@@ -86,6 +86,13 @@ final class ProductAvailability
 
     public static function networkType(NetworkOffering $type): self
     {
+        // A VPC type maps to the zone's VPC offerings; a private network type to its isolated network offerings.
+        if ($type->kind === NetworkOffering::VPC) {
+            return new self(ProductOffering::NETWORK_TYPE, $type->id, $type->name, InventoryKind::VpcOfferings, 'vpc', 'VPC offering',
+                static fn (InventoryItem $i): string => $i->name.(filled($s = $i->details['Services'] ?? '') ? " · {$s}" : ''),
+                static fn (InventoryItem $i): string => 'Ready',
+                static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => mb_strtolower($i->name) === mb_strtolower($type->name) || count($items) === 1)));
+        }
         $isolated = static fn (InventoryItem $i): bool => strcasecmp((string) ($i->details['Type'] ?? 'Isolated'), 'Isolated') === 0 && in_array($i->details['For VPC'] ?? false, [false, 'false', 'no', ''], true);
 
         return new self(ProductOffering::NETWORK_TYPE, $type->id, $type->name, InventoryKind::NetworkOfferings, 'isolated_networks', 'network offering',

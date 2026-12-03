@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Catalog\Application;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\OperatingSystem;
@@ -13,6 +14,7 @@ use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Domain\Connection;
 
 /**
@@ -112,6 +114,23 @@ final readonly class CatalogSync
             $code = NetworkOffering::query()->where('code', $offering->code)->exists() ? "{$offering->code}-".substr($connection->id, -4) : $offering->code;
             $type = NetworkOffering::query()->create(['code' => $code, 'name' => $offering->name, 'description' => $offering->description, 'services' => $offering->services,
                 'egress_default_allow' => $offering->egressDefaultAllow, 'is_enabled' => false]);
+            foreach ($regions as $region) {
+                ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $region, 'offering_id' => $offering->id, 'details' => ['name' => $offering->name]]);
+            }
+            $added++;
+        }
+        // VPC offerings become VPC types (docs/NETWORKING.md, VPCs), when the connection provides VPCs.
+        if (! $connection->offers('vpc')) {
+            return $added;
+        }
+        foreach ($this->connections->inventory($connection, InventoryKind::VpcOfferings) as $offering) {
+            if (in_array($offering->id, $used, true)) {
+                continue;
+            }
+            $slug = Str::slug($offering->name);
+            $code = NetworkOffering::query()->where('code', $slug)->exists() ? "{$slug}-".substr($connection->id, -4) : $slug;
+            $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => $code, 'name' => $offering->name, 'description' => 'A virtual private cloud with tiers.',
+                'services' => array_values(array_filter(array_map('trim', explode(',', (string) ($offering->details['Services'] ?? ''))))), 'egress_default_allow' => true, 'is_enabled' => false]);
             foreach ($regions as $region) {
                 ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $region, 'offering_id' => $offering->id, 'details' => ['name' => $offering->name]]);
             }
