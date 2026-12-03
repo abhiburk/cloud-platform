@@ -44,6 +44,9 @@ class LegalDocumentResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Settings';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Terms, privacy and other documents customers accept. A published version never changes; publish a new one instead.';
+
     protected static ?string $navigationLabel = 'Legal documents';
 
     protected static ?string $recordTitleAttribute = 'title';

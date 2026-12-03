@@ -32,6 +32,9 @@ class HelpArticleResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Support';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Guides customers read in Support before they open a ticket.';
+
     protected static ?string $navigationLabel = 'Help guides';
 
     protected static ?string $modelLabel = 'help guide';

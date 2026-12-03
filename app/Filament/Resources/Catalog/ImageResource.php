@@ -31,6 +31,9 @@ class ImageResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Operating systems customers can install, per region. Templates arrive hidden from the cloud; show, rename and set sign-in details here.';
+
     protected static ?int $navigationSort = 2;
 
     public static function form(Schema $schema): Schema

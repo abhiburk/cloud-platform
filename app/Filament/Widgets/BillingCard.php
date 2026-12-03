@@ -26,7 +26,7 @@ class BillingCard extends GlanceCard
         $totals = app(StaffAccess::class)->summary($currency);
         $money = static fn (?string $amount): string => $amount === null ? '—' : Money::format($amount, $currency);
 
-        return ['heading' => 'Billing', 'description' => null, 'link' => ['label' => 'Open CloudBill', 'url' => CloudBillLinks::home(), 'external' => true],
+        return ['icon' => 'heroicon-o-banknotes', 'heading' => 'Billing', 'description' => null, 'link' => ['label' => 'Open CloudBill', 'url' => CloudBillLinks::home(), 'external' => true],
             'rows' => [
                 ['label' => 'Collected this month', 'value' => $money($totals['collected'] ?? null), 'url' => CloudBillLinks::home(), 'external' => true],
                 ['label' => 'Overdue', 'hint' => $totals === null ? null : $totals['overdue_invoices'].' invoice(s) · '.$money($totals['receivables']).' open in all',

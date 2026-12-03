@@ -11,7 +11,7 @@ abstract class GlanceCard extends Widget
 {
     protected string $view = 'filament.widgets.glance-card';
 
-    /** @return array{heading: string, description: string|null, link: array{label: string, url: string, external: bool}|null, rows: list<array<string, mixed>>, note: string|null, empty?: string} */
+    /** @return array{icon?: string, heading: string, description: string|null, link: array{label: string, url: string, external: bool}|null, rows: list<array<string, mixed>>, note: string|null, empty?: string} */
     abstract protected function card(): array;
 
     /** @return array<string, mixed> */

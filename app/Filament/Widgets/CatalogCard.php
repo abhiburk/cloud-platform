@@ -16,7 +16,7 @@ class CatalogCard extends GlanceCard
 
     protected function card(): array
     {
-        return ['heading' => 'Catalogue', 'description' => null, 'link' => null, 'rows' => [
+        return ['icon' => 'heroicon-o-squares-2x2', 'heading' => 'Catalogue', 'description' => null, 'link' => null, 'rows' => [
             ['label' => 'Sizes offered', 'value' => (string) Size::query()->where('is_enabled', true)->count(), 'url' => SizeResource::getUrl('index')],
             ['label' => 'Sizes without a CloudBill price', 'value' => (string) Size::query()->whereNull('missing_at')->whereNull('cloudbill_offering')->count(), 'url' => SizeResource::getUrl('index')],
             ['label' => 'Images offered', 'value' => (string) Image::query()->where('is_enabled', true)->count(), 'url' => ImageResource::getUrl('index')],

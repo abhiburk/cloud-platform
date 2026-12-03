@@ -1,5 +1,5 @@
 <x-filament-widgets::widget>
-    <x-filament::section :heading="$heading" :description="$description">
+    <x-filament::section :heading="$heading" :description="$description" :icon="$icon ?? null" compact>
         @if ($link)
             <x-slot name="afterHeader"><x-filament::link :href="$link['url']" size="sm" :target="$link['external'] ? '_blank' : null">{{ $link['label'] }}</x-filament::link></x-slot>
         @endif

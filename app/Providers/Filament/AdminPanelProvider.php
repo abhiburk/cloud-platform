@@ -4,6 +4,9 @@ namespace App\Providers\Filament;
 
 use App\Filament\Support\CloudBillLinks;
 use App\Http\Controllers\Admin\OpenCloudBillController;
+use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -27,6 +30,18 @@ use Modules\Support\Http\Controllers\TicketController;
 
 class AdminPanelProvider extends PanelProvider
 {
+    public function boot(): void
+    {
+        // As in CloudBill's admin: forms open as a full-height panel from the right; plain confirmations stay dialogs.
+        Action::configureUsing(static function (Action $action): void {
+            $hasForm = static fn (Action $action): bool => (fn (): bool => $this->schema !== null)->call($action);
+            $action->slideOver($hasForm)->modalWidth(static fn (Action $action): ?string => $hasForm($action) ? '2xl' : null);
+        });
+        // Create and edit always carry a form, set later from the resource: always the side panel.
+        CreateAction::configureUsing(static fn (CreateAction $action) => $action->slideOver()->modalWidth('2xl'));
+        EditAction::configureUsing(static fn (EditAction $action) => $action->slideOver()->modalWidth('2xl'));
+    }
+
     public function panel(Panel $panel): Panel
     {
         return $panel

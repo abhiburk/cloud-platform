@@ -32,6 +32,9 @@ class NetworkOfferingResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Network types customers can create, and the CloudBill price each is sold at.';
+
     protected static ?int $navigationSort = 4;
 
     public static function canCreate(): bool

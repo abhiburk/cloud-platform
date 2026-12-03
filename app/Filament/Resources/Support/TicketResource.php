@@ -34,6 +34,9 @@ class TicketResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Support';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Customers\' tickets, the ones nearest their answer-by time first.';
+
     protected static ?string $navigationLabel = 'Tickets';
 
     protected static ?int $navigationSort = 1;

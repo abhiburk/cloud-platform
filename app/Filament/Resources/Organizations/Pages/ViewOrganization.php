@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Organizations\Pages;
 
 use App\Filament\Resources\Organizations\OrganizationResource;
+use App\Filament\Resources\ProfileRecordPage;
 use App\Filament\Resources\Quotas\QuotaOptions;
 use App\Filament\Support\CloudBillLinks;
+use App\Filament\Support\Money;
 use App\Models\Staff;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Repeater;
@@ -15,10 +18,10 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\DB;
 use LogicException;
+use Modules\Billing\Application\Balance;
 use Modules\Billing\Application\Enforcement;
 use Modules\Billing\Application\OrganizationClosure;
 use Modules\Billing\Application\Readiness;
@@ -26,13 +29,19 @@ use Modules\Billing\Application\Verification;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
+use Modules\Compute\Domain\Machine;
+use Modules\Network\Domain\Network;
+use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Domain\Organization;
 use Modules\Quotas\Application\Quotas;
 use Modules\Quotas\Domain\QuotaOverride;
 use Modules\Quotas\Domain\QuotaTier;
+use Modules\Storage\Domain\Volume;
+use Modules\Support\Domain\Ticket;
 use Throwable;
 
-class ViewOrganization extends ViewRecord
+/** Everything about one organization (CloudBill's profile layout): the card on the left, its records in tabs. */
+class ViewOrganization extends ProfileRecordPage
 {
     protected static string $resource = OrganizationResource::class;
 
@@ -41,13 +50,97 @@ class ViewOrganization extends ViewRecord
         return (string) $this->getRecord()->getAttribute('name');
     }
 
-    /** Account number, customer type, payment model, currency and owner under the name (canvas "Organization detail"). */
-    public function getSubheading(): string
+    /** @return list<array{0: string, 1: string, 2?: int|null}> */
+    protected function tabs(): array
+    {
+        $id = $this->organizationId();
+        $count = static fn (string $model, ?string $gone = null): int => $model::query()->where('organization_id', $id)->when($gone !== null, fn ($q) => $q->whereNull($gone))->count();
+
+        return [
+            ['organization.machines', 'Machines', $count(Machine::class, 'destroyed_at')],
+            ['organization.volumes', 'Volumes', $count(Volume::class, 'removed_at')],
+            ['organization.networks', 'Networks', $count(Network::class, 'removed_at')],
+            ['organization.members', 'Members', $count(Member::class)],
+            ['organization.addons', 'Add-ons'],
+            ['organization.services', 'Services'],
+            ['organization.one_time', 'One-time'],
+            ['organization.tickets', 'Tickets', $count(Ticket::class)],
+            ['organization.activity', 'Activity'],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    protected function card(): array
     {
         $o = $this->getRecord();
+        $org = $o instanceof Organization ? $o : throw new LogicException('Not an organization.');
+        $status = OrganizationResource::status($org);
+        $tone = match (OrganizationResource::statusColor($status)) {
+            'success' => 'success', 'danger' => 'danger', 'warning' => 'warning', default => null
+        };
+        $kyc = KycCheck::query()->where('organization_id', $org->id)->latest()->first();
+        $quotas = app(Quotas::class);
+        $enforced = OrganizationResource::enforcementState($org);
+        $directives = EnforcementDirective::query()->where('organization_id', $org->id)->latest('received_at')->limit(5)->get();
+        $at = static fn (mixed $v): string => $v === null ? '—' : CarbonImmutable::parse($v)->timezone(config()->string('app.timezone'))->format('j M Y, H:i');
 
-        return collect([$o->getAttribute('account_number'), ucfirst((string) $o->getAttribute('customer_type')), OrganizationResource::status($o instanceof Organization ? $o : new Organization),
-            $o->getAttribute('currency'), $o->getAttribute('owner_name') === null ? null : 'Owner '.$o->getAttribute('owner_name')])->filter()->join(' · ');
+        return [
+            'initials' => self::initials($org->name), 'title' => $org->name,
+            'subtitle' => $org->getAttribute('owner_name') === null ? null : 'Owner: '.$org->getAttribute('owner_name'),
+            'chips' => array_values(array_filter([[$org->account_number ?? '—', null], $org->getAttribute('customer_type') ? [ucfirst((string) $org->getAttribute('customer_type')), null] : null, [$status, $tone]])),
+            'sections' => array_values(array_filter([
+                ['title' => 'Contact', 'items' => [
+                    ['heroicon-o-user', (string) ($org->getAttribute('owner_name') ?? '—')], ['heroicon-o-envelope', (string) ($org->getAttribute('owner_email') ?? '—')],
+                    ['heroicon-o-map-pin', (string) ($org->getAttribute('country_code') ?? '—')],
+                ]],
+                ['title' => 'Billing', 'kv' => [
+                    ['Payment', OrganizationResource::paymentModel($org->getAttribute('payment_model'))],
+                    [$org->getAttribute('payment_model') === 'postpaid' ? 'Credit left' : 'Wallet', $this->balance()],
+                    ['Identity check', $kyc === null ? '—' : ucfirst($kyc->status).' · '.$kyc->method],
+                    ['CloudBill status', str_replace('_', ' ', (string) ($org->getAttribute('readiness_reason') ?? ($org->getAttribute('ready_for_service') ? 'ready' : '—')))],
+                ]],
+                ['title' => 'Resources', 'stats' => [
+                    [Machine::query()->where('organization_id', $org->id)->whereNull('destroyed_at')->count(), 'Machines'],
+                    [Volume::query()->where('organization_id', $org->id)->whereNull('removed_at')->count(), 'Volumes'],
+                ], 'kv' => [['Quota tier', $quotas->tier($org->id)->name]],
+                    // Use against limits: the tier's, or the organization's own (override); per region where one is set.
+                    'tags' => array_map(fn (array $r): string => "{$r['label']}: {$r['used']} of ".($r['limit'] ?? 'no limit').($r['source'] === 'override' ? ' (own limit)' : '')
+                        .implode('', array_map(fn (array $g): string => " · {$g['region']}: {$g['used']} of {$g['limit']}", $r['regions'])), $quotas->usage($org->id))],
+                $enforced === null && $directives->isEmpty() ? null : ['title' => 'Enforcement (CloudBill)', 'kv' => [
+                    ['State', $enforced ?? 'Not enforced'], ['Because', (string) ($org->getAttribute('enforcement_reason') ?? '—')],
+                    ['Since', $at(collect([$org->getAttribute('restricted_at'), $org->getAttribute('suspended_at'), $org->getAttribute('terminate_requested_at')])->filter()->first())],
+                    ['Stopped machines', Machine::query()->where('organization_id', $org->id)->where('stopped_for_enforcement', true)->pluck('name')->join(', ') ?: 'None'],
+                ], 'tags' => $directives->map(fn (EnforcementDirective $d): string => $d->received_at->format('j M, H:i').' · '.str_replace('_', ' ', $d->action).' · '.str_replace('_', ' ', $d->status).($d->message !== null ? " · {$d->message}" : ''))->all()],
+                ['title' => 'CloudBill', 'kv' => [
+                    ['Customer', (string) ($org->getAttribute('cloudbill_customer_id') ?? 'Not set up')],
+                    ['Billing account', (string) ($org->getAttribute('cloudbill_billing_account_id') ?? '—')],
+                ]],
+            ])),
+            'foot' => ['Created '.$at($org->created_at), match (true) {
+                $org->closed_at !== null => 'Closed '.$at($org->closed_at),
+                $org->isClosing() => 'Closes '.$at($org->close_after),
+                default => 'Open',
+            }],
+        ];
+    }
+
+    /** The wallet (prepaid) or credit left (postpaid), the one billing figure worth a CloudBill call here. */
+    private function balance(): string
+    {
+        $profile = BillingProfile::query()->where('organization_id', $this->organizationId())->first();
+        if ($profile?->cloudbill_billing_account_id === null) {
+            return '—';
+        }
+        try {
+            $b = app(Balance::class)->of($profile);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return 'Not available';
+        }
+        $money = $b['payment_model'] === 'postpaid' ? ($b['credit']['available'] ?? null) : ($b['wallet']['available'] ?? null);
+
+        return is_array($money) ? Money::format($money['amount'] ?? null, (string) ($money['currency'] ?? '')) : '—';
     }
 
     /** @return list<Action|ActionGroup> the review and closing decisions when they are due, Open in CloudBill, the rest under More */

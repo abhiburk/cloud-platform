@@ -25,6 +25,9 @@ class SavedReplyResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Support';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Ready answers the team can insert into a ticket reply.';
+
     protected static ?string $navigationLabel = 'Saved replies';
 
     protected static ?int $navigationSort = 2;

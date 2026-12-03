@@ -32,6 +32,9 @@ class QuotaTierResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Customers';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Default limits by tier. Every organization has a tier; its own limits can replace the tier\'s on its page.';
+
     protected static ?string $navigationLabel = 'Quota tiers';
 
     protected static ?int $navigationSort = 3;

@@ -25,7 +25,7 @@ class RegionsCard extends GlanceCard
             'value' => ($running[$r->id] ?? 0).' running',
         ])->all());
 
-        return ['heading' => 'Regions', 'description' => null, 'link' => ['label' => 'All regions', 'url' => RegionResource::getUrl('index'), 'external' => false],
+        return ['icon' => 'heroicon-o-globe-asia-australia', 'heading' => 'Regions', 'description' => null, 'link' => ['label' => 'All regions', 'url' => RegionResource::getUrl('index'), 'external' => false],
             'rows' => $rows, 'note' => null, 'empty' => 'No regions yet: sync the catalogue from the cloud.'];
     }
 }

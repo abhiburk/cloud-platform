@@ -6,7 +6,6 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Filament\Resources\Support\TicketResource;
-use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Modules\Compute\Domain\Machine;
@@ -17,8 +16,6 @@ use Modules\Support\Domain\Ticket;
 /** Four figures for the chosen period, each with a per-day chart (canvas option B). */
 class KpiOverview extends StatsOverviewWidget
 {
-    use InteractsWithPageFilters;
-
     protected static ?int $sort = 1;
 
     protected int|string|array $columnSpan = 'full';
@@ -30,7 +27,7 @@ class KpiOverview extends StatsOverviewWidget
 
     protected function getStats(): array
     {
-        $period = Period::of($this->pageFilters['period'] ?? '7');
+        $period = Period::of('7');
         $organizations = Organization::query()->where('created_at', '>=', $period->from)->pluck('created_at');
         $machines = Machine::query()->where('created_at', '>=', $period->from)->pluck('created_at');
         $tickets = Ticket::query()->where('created_at', '>=', $period->from)->get(['created_at', 'respond_by', 'first_response_at']);

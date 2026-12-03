@@ -1,6 +1,14 @@
 # Admin plan: setting up the cloud, mapping it to billing, and an admin that is easy to use
 
-Status: **in progress** (2026-12-03). Design: canvas option B with option A's sidebar, built with Filament's own layouts
+Status: **in progress** (2026-12-03).
+
+**Same layouts as CloudBill's admin** (only colours differ): list pages with a one-line description and the "New …"
+button in the header, rows that open the record; forms in a side panel (`slideOver`, 2xl); people and accounts as a
+**profile page** (card on the left, related tables in tabs; `ProfileRecordPage`, `record-card` view, `RelatedTables`);
+configuration records as a **detail page** (summary card, then section cards; `detail-summary` view); the dashboard as
+CloudBill's (greeting, quick actions, key figures, *Needs attention*, small glance cards). The shared stylesheet is
+copied from CloudBill (`resources/views/filament/admin-styles.blade.php`, first part). Billing in this admin stays to
+the essentials (balance, status, CloudBill totals); the rest opens in CloudBill. Design: canvas option B with option A's sidebar, built with Filament's own layouts
 and components (stat widgets, sections, tabs, tables), restyled only where the canvas needs it. Each piece is designed on a canvas first, then built, tested and pushed one by one.
 
 ## 1. Where we are today

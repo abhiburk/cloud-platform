@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Organizations\Pages;
 
+use App\Filament\Resources\Concerns\DescribedList;
 use App\Filament\Resources\Organizations\OrganizationResource;
 use Closure;
 use Filament\Resources\Pages\ListRecords;
@@ -13,12 +14,9 @@ use Modules\Billing\Domain\BillingProfile;
 
 class ListOrganizations extends ListRecords
 {
-    protected static string $resource = OrganizationResource::class;
+    use DescribedList;
 
-    public function getSubheading(): string
-    {
-        return 'Every customer account: its people, machines and billing. Open one to see everything about it.';
-    }
+    protected static string $resource = OrganizationResource::class;
 
     /** @return array<string, Tab> quick views (canvas "Organizations list"), counted */
     public function getTabs(): array

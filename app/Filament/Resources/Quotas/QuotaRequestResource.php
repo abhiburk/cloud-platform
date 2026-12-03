@@ -28,6 +28,9 @@ class QuotaRequestResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Customers';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Customers asking for higher limits. Approve with a new limit or decline with a reason; they are told by email.';
+
     protected static ?string $navigationLabel = 'Quota requests';
 
     protected static ?int $navigationSort = 2;

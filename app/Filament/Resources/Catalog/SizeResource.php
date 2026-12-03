@@ -33,6 +33,9 @@ class SizeResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Machine sizes customers choose from, and the CloudBill price each is sold at.';
+
     protected static ?int $navigationSort = 3;
 
     public static function form(Schema $schema): Schema

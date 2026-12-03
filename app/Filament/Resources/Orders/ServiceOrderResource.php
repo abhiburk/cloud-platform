@@ -28,6 +28,9 @@ class ServiceOrderResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Orders';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Account services customers subscribed to (e.g. support plans) that the team starts by hand.';
+
     protected static ?string $navigationLabel = 'Account services';
 
     protected static ?string $modelLabel = 'account service';

@@ -10,7 +10,6 @@ use App\Filament\Resources\Marketplace\Pages\CreateApp;
 use App\Filament\Resources\Marketplace\Pages\EditApp;
 use App\Filament\Resources\Organizations\Pages\ListOrganizations;
 use App\Filament\Resources\Organizations\Pages\ViewOrganization;
-use App\Filament\Resources\Organizations\RelationManagers\MembersRelationManager;
 use App\Filament\Resources\Quotas\Pages\ManageQuotaRequests;
 use App\Filament\Resources\Quotas\Pages\ManageQuotaTiers;
 use App\Filament\Resources\Quotas\QuotaRequestResource;
@@ -18,8 +17,9 @@ use App\Filament\Support\CloudBillLinks;
 use App\Filament\Widgets\BillingCard;
 use App\Filament\Widgets\CatalogCard;
 use App\Filament\Widgets\KpiOverview;
+use App\Filament\Widgets\NeedsAttention;
 use App\Filament\Widgets\RegionsCard;
-use App\Filament\Widgets\WorkQueues;
+use App\Filament\Widgets\RelatedRecordsTable;
 use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
@@ -107,8 +107,7 @@ it('shows organizations with their CloudBill status, members and the webhook inb
 
     $this->get('/admin/organizations')->assertOk()->assertSee('Globex Technologies')->assertSee('Initech')->assertSee('Ready')->assertSee('Not set up');
     $this->get("/admin/organizations/{$ready->id}")->assertOk()->assertSee('ba_1')->assertSee('Prepaid wallet');
-    Livewire::test(MembersRelationManager::class, ['ownerRecord' => $ready, 'pageClass' => ViewOrganization::class])
-        ->assertSee('Priya Shah');
+    Livewire::test(RelatedRecordsTable::class, ['scope' => 'organization.members', 'ownerId' => $ready->id])->assertSee('Priya Shah');
     Livewire::test(ListOrganizations::class)
         ->filterTable('ready_for_service', true)->assertCanSeeTableRecords([$ready])->assertCanNotSeeTableRecords([$fresh])
         ->resetTableFilters()->filterTable('ready_for_service', false)->assertCanSeeTableRecords([$fresh])->assertCanNotSeeTableRecords([$ready]);
@@ -249,7 +248,7 @@ it('lets staff make marketplace apps: a script that is a valid cloud-init start,
     expect($app->versions()->pluck('version')->all())->toBe([1, 2]);
 });
 
-it('shows the dashboard: figures, the work queues and the glance cards, with the queues switching by tab', function (): void {
+it('shows the dashboard: figures, what needs attention (only what is waiting) and the glance cards', function (): void {
     $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops-dash@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
     $owner = User::factory()->create()->fresh();
     $org = app(OrganizationService::class)->create($owner, 'Globex');
@@ -257,16 +256,14 @@ it('shows the dashboard: figures, the work queues and the glance cards, with the
     $this->actingAs($staff, 'staff');
 
     $this->get('/admin')->assertOk()->assertSee('Quota requests')->assertSee('Open CloudBill');
-    Livewire::test(KpiOverview::class, ['pageFilters' => ['period' => '30']])->assertSee('New organizations')->assertSee('last 30 days');
-    Livewire::test(WorkQueues::class)->assertSee('Needs your attention')->assertSee('Globex')->assertSee('Pan · waiting for review')
-        ->set('queue', 'tickets')->assertSee('Nothing waiting here.')
-        ->set('queue', 'nonsense')->assertSee('Globex');   // an unknown tab falls back to the first
+    Livewire::test(KpiOverview::class)->assertSee('New organizations')->assertSee('last 7 days');
+    Livewire::test(NeedsAttention::class)->assertSee('Needs attention')->assertSee('Identity checks to review')->assertDontSee('Quota requests');
     Livewire::test(BillingCard::class)->assertSee('Wallets below the minimum');
     Livewire::test(CatalogCard::class)->assertSee('Sizes offered');
     Livewire::test(RegionsCard::class)->assertOk();
 });
 
-it('shows an organization page in tabs, with billing read from CloudBill and quick views on the list', function (): void {
+it('shows an organization as a profile card with its records in tabs, and quick views on the list', function (): void {
     config(['cloudbill.key' => 'cbk_test_key', 'cloudbill.tenant_slug' => 'jeev-demo']);
     app()->forgetInstance(CloudBillClient::class);
     $money = fn (string $a) => ['amount' => $a, 'currency' => 'INR'];
@@ -289,7 +286,7 @@ it('shows an organization page in tabs, with billing read from CloudBill and qui
         ->set('activeTab', 'funds')->assertCanSeeTableRecords([$org])
         ->set('activeTab', 'setting_up')->assertCanNotSeeTableRecords([$org]);
     Livewire::test(ViewOrganization::class, ['record' => $org->id])
-        ->assertSee('Globex')->assertSee('Owner Ravi Menon')->assertSee('Billing')->assertSee('₹0.00')->assertSee('INV/26-27/00034')->assertSee('₹2,948.82')
+        ->assertSee('Globex')->assertSee('Owner: Ravi Menon')->assertSee('Waiting for funds')->assertSee('₹0.00')->assertSee('cus_9')
         ->assertActionVisible('openCloudBill');
     expect(CloudBillLinks::direct('customers/cus_9'))->toEndWith('/jeev-demo/customers/cus_9');
 });

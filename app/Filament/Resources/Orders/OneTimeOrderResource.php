@@ -28,6 +28,9 @@ class OneTimeOrderResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Orders';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'One-time services customers ordered (e.g. a migration): do the work, then mark it done.';
+
     protected static ?string $navigationLabel = 'One-time services';
 
     protected static ?string $modelLabel = 'one-time order';

@@ -39,6 +39,9 @@ class AppResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Apps customers can install on a new machine, with the ports they open and what they cost.';
+
     protected static ?string $navigationLabel = 'Marketplace apps';
 
     protected static ?int $navigationSort = 10;

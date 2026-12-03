@@ -25,6 +25,9 @@ class RegionResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Infrastructure';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Where customers create resources. Regions come from the cloud; show, rename, order them and set their country here.';
+
     protected static ?int $navigationSort = 1;
 
     public static function form(Schema $schema): Schema

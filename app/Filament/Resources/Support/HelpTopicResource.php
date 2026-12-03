@@ -26,6 +26,9 @@ class HelpTopicResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Support';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Topics that group the help guides customers see.';
+
     protected static ?string $navigationLabel = 'Help topics';
 
     protected static ?int $navigationSort = 5;

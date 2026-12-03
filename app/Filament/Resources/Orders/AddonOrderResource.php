@@ -28,6 +28,9 @@ class AddonOrderResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Orders';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Machine add-ons that need the team (e.g. managed OS, cPanel set-up): set them up, then mark them delivered.';
+
     protected static ?string $navigationLabel = 'Machine add-ons';
 
     protected static ?string $modelLabel = 'machine add-on';

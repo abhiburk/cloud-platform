@@ -26,6 +26,9 @@ class CloudBillEventResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Settings';
 
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Webhooks CloudBill sent and how each was handled. Duplicates and failures are kept for checking.';
+
     protected static ?string $navigationLabel = 'CloudBill webhooks';
 
     protected static ?string $modelLabel = 'CloudBill webhook';

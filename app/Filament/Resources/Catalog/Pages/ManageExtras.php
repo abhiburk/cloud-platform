@@ -6,12 +6,15 @@ namespace App\Filament\Resources\Catalog\Pages;
 
 use App\Filament\Resources\Catalog\ExtraResource;
 use App\Filament\Resources\Catalog\SizeResource;
+use App\Filament\Resources\Concerns\DescribedList;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ManageRecords;
 use Modules\Catalog\Domain\Extra;
 
 class ManageExtras extends ManageRecords
 {
+    use DescribedList;
+
     protected static string $resource = ExtraResource::class;
 
     protected function getHeaderActions(): array
