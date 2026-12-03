@@ -20,11 +20,13 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import AppTile from '@/components/marketplace/AppTile.vue'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { ALL_LIVE, computeApi, networkApi, cycleLabel, memory, unitShort, type BillingCycle, type CyclePrices, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAccountStatus } from '@/lib/billing'
 import { quotaAmount, useQuotas } from '@/lib/quotas'
+import { useMarketplace } from '@/lib/marketplace'
 import { useAuth } from '@/stores/auth'
 
 /**
@@ -46,7 +48,7 @@ const ready = computed(() => onboarding.value?.ready_for_service === true)
 const { blocked } = useAccountStatus()   // restricted or suspended: the banner says why
 
 const route = useRoute()
-const form = ref({ region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle, paidMonthly: false, network: String(route.query.network ?? '') })
+const form = ref({ app: '', region: '', image: '', size: '', key: '', ipv4: true, name: '', cycle: 'hourly' as BillingCycle, paidMonthly: false, network: String(route.query.network ?? '') })
 // The machine joins one of the region's networks, or (empty choice) the region's default network, made for it.
 // It goes into the project you work in (the default one under "All projects"): that project's networks are offered.
 const { target } = useProjects(org)
@@ -64,6 +66,23 @@ const defaultOffering = computed(() => catalog.value?.network_offerings.find((o)
 const imagesHere = computed(() => (catalog.value?.images ?? []).filter((i) => i.regions.some((r) => r.region_id === form.value.region)))
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
 const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image))
+// Marketplace apps (docs/MARKETPLACE.md): an app picks its image; sizes too small for it and "no public IP" are ruled out.
+const { data: apps } = useMarketplace(computed(() => auth.organization?.id))
+const imageTab = ref<'os' | 'apps'>(route.query.app ? 'apps' : 'os')
+const appsHere = computed(() => (apps.value ?? []).filter((a) => a.images.some((n) => imagesHere.value.some((i) => i.name === n))))
+const app = computed(() => appsHere.value.find((a) => a.slug === form.value.app) ?? null)
+const fitsApp = (s: { cpu: number; memory_mb: number }) => !app.value || ((app.value.requirements.vcpus ?? 0) <= s.cpu && (app.value.requirements.memory_mb ?? 0) <= s.memory_mb)
+function pickApp(slug: string): void {
+  form.value.app = slug
+  const chosen = appsHere.value.find((a) => a.slug === slug)
+  if (!chosen) return
+  form.value.image = chosen.images.find((n) => imagesHere.value.some((i) => i.name === n)) ?? form.value.image
+  if (chosen.requirements.public_ip) form.value.ipv4 = true
+  const current = catalog.value?.sizes.find((s) => s.id === form.value.size)
+  if (current && !fitsApp(current)) form.value.size = catalog.value?.sizes.find((s) => fitsApp(s) && s.prices[form.value.cycle])?.id ?? form.value.size
+}
+watch(appsHere, (list) => { if (route.query.app && !form.value.app && list.some((a) => a.slug === route.query.app)) pickApp(String(route.query.app)) }, { immediate: true })
+watch(imageTab, (t) => { if (t === 'os') form.value.app = '' })
 const size = computed(() => catalog.value?.sizes.find((s) => s.id === form.value.size))
 const ipv4 = computed(() => catalog.value?.extras.find((e) => e.code === 'public_ipv4'))
 // How one signs in: a password set now and shown once, or an SSH key (the template's settings).
@@ -136,7 +155,7 @@ async function create(): Promise<void> {
   try {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
-      ssh_key_id: passwordLogin.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
+      app_id: app.value?.id ?? null, ssh_key_id: passwordLogin.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
       network_id: form.value.network || null, project_id: projectId.value || null, ...diskOrder.value, coupon: coupon.value || undefined,
     })
     if (machine.coupon && !machine.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: machine.coupon.message })
@@ -157,6 +176,14 @@ async function create(): Promise<void> {
   }
 }
 const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'
+const appNotice = computed(() => {
+  const a = app.value
+  if (!a) return ''
+  const r = a.requirements
+  const needs = [r.vcpus ? `${r.vcpus} vCPU${r.vcpus === 1 ? '' : 's'}` : null, r.memory_mb ? `${Math.round((r.memory_mb / 1024) * 10) / 10} GB of memory` : null,
+    r.disk_gb ? `a ${r.disk_gb} GB boot disk` : null, r.public_ip ? 'a public IPv4 address' : null].filter(Boolean)
+  return `${a.name} installs on first boot${a.install_minutes ? ` (about ${a.install_minutes} minutes)` : ''}.${needs.length ? ` It needs at least ${needs.join(', ')}: sizes too small are greyed out.` : ''} Any licence it needs is your own.`
+})
 </script>
 
 <template>
@@ -196,11 +223,25 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="Image" hint="The operating system installed on first boot.">
-            <span v-if="image" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ {{ image.name }}</span>
+          <SectionHeader title="Image" hint="An operating system, or an app installed on first boot.">
+            <span v-if="app || image" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ {{ app?.name ?? image?.name }}</span>
           </SectionHeader>
-          <p v-if="!imagesHere.length" class="text-sm text-muted-foreground">No images are offered in this region yet.</p>
-          <div role="radiogroup" aria-label="Image" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div v-if="appsHere.length" role="tablist" aria-label="Operating system or app" class="inline-flex self-start rounded-xl bg-muted p-1">
+            <button v-for="t in ([['os', 'Operating systems'], ['apps', 'Apps']] as const)" :key="t[0]" type="button" role="tab" :aria-selected="imageTab === t[0]"
+              class="rounded-[9px] px-4 py-2 text-sm font-semibold" :class="imageTab === t[0] ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'" @click="imageTab = t[0]">{{ t[1] }}</button>
+          </div>
+          <template v-if="imageTab === 'apps' && appsHere.length">
+            <div role="radiogroup" aria-label="App" class="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
+              <button v-for="a in appsHere" :key="a.id" type="button" role="radio" :aria-checked="form.app === a.slug" class="flex items-center gap-3 rounded-2xl border p-3.5 text-left" :class="choice(form.app === a.slug)" @click="pickApp(a.slug)">
+                <AppTile :name="a.name" :logo="a.logo_url" size="sm" />
+                <span class="min-w-0"><span class="block truncate font-semibold">{{ a.name }}</span><span class="block truncate text-[12.5px] text-muted-foreground">{{ a.images.join(' · ') }}</span></span>
+              </button>
+            </div>
+            <p v-if="app" class="rounded-2xl bg-warning p-3.5 text-[13.5px] text-warning-foreground">{{ appNotice }}</p>
+            <p v-else class="text-sm text-muted-foreground">Choose an app: it installs on the machine's first boot. Apps are free; you pay for the machine.</p>
+          </template>
+          <p v-if="imageTab === 'os' && !imagesHere.length" class="text-sm text-muted-foreground">No images are offered in this region yet.</p>
+          <div v-if="imageTab === 'os'" role="radiogroup" aria-label="Image" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button v-for="i in imagesHere" :key="i.name" type="button" role="radio" :aria-checked="form.image === i.name" class="flex items-center gap-3 rounded-2xl border p-4 text-left" :class="choice(form.image === i.name)" @click="form.image = i.name">
               <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-sm font-bold text-primary">{{ i.name.slice(0, 2) }}</span>
               <span><span class="block font-semibold">{{ i.name }}</span><span class="block text-[13px] text-muted-foreground capitalize">{{ i.os_family }}</span></span>
@@ -219,7 +260,7 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
               type="button"
               role="radio"
               :aria-checked="form.size === s.id"
-              :disabled="(!!image && s.disk_gb > 0 && image.min_disk_gb > s.disk_gb) || !s.prices[form.cycle]"
+              :disabled="(!!image && s.disk_gb > 0 && image.min_disk_gb > s.disk_gb) || !s.prices[form.cycle] || !fitsApp(s)"
               class="flex flex-col gap-2 rounded-2xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50"
               :class="choice(form.size === s.id)"
               @click="form.size = s.id"
@@ -315,6 +356,7 @@ const choice = (on: boolean) => on ? 'border-primary bg-accent ring-1 ring-prima
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto text-right"><CountryFlag v-if="region" :code="region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region?.name ?? '—' }}</dd></div>
+          <div v-if="app" class="flex gap-3"><dt class="text-muted-foreground">App</dt><dd class="ml-auto text-right font-semibold">{{ app.name }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Image</dt><dd class="ml-auto text-right">{{ image?.name ?? '—' }}</dd></div>
           <div class="flex gap-3">
             <dt class="text-muted-foreground">{{ size?.name ?? 'Size' }}</dt>

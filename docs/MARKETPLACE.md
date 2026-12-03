@@ -88,5 +88,7 @@ app's script) become a MIME multipart document, which both cloud-init and cloudb
 - The machine's own page carries `app`: name, logo, version, ports, after-install notes filled in (`{{public_ip}}`,
   `{{username}}`, `{{machine_name}}`), and `installing` until its stated time after it started. Lists carry only
   the app's id.
-- Next: the customer screens (Marketplace page, app page, the Apps tab on create, the machine's app panel), after
-  choosing a design.
+- Customer screens (design A, an app grid): `/marketplace` (search, category chips, a card per app), `/marketplace/{slug}`
+  (about, after-install steps, needs, ports), an Apps tab beside Operating systems on the create page (`?app=slug`
+  preselects; choosing an app picks its image, turns on the public IPv4 it needs and greys out sizes too small), and
+  an App panel on the machine's page with the filled-in steps and "Installing · ready about …".

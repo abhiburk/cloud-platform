@@ -1,0 +1,57 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+
+import SearchBox from '@/components/compute/SearchBox.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
+import AppTile from '@/components/marketplace/AppTile.vue'
+import { Skeleton } from '@/components/ui/skeleton'
+import { appTags, useMarketplace } from '@/lib/marketplace'
+import { useAuth } from '@/stores/auth'
+
+/** The marketplace (design A): search, category chips, a card per app. Each card opens the app; "Create machine" starts with it. */
+const auth = useAuth()
+const { data: apps, isLoading } = useMarketplace(computed(() => auth.organization?.id))
+const search = ref('')
+const category = ref('')
+const categories = computed(() => {
+  const counts = new Map<string, { name: string; count: number }>()
+  for (const a of apps.value ?? []) counts.set(a.category, { name: a.category_name, count: (counts.get(a.category)?.count ?? 0) + 1 })
+  return [...counts.entries()].map(([key, v]) => ({ key, ...v }))
+})
+const shown = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return (apps.value ?? []).filter((a) => (!category.value || a.category === category.value) && (!q || `${a.name} ${a.summary} ${a.category_name}`.toLowerCase().includes(q)))
+})
+const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' : 'border-border bg-card text-foreground/80 hover:bg-muted')
+</script>
+
+<template>
+  <div class="flex flex-col gap-5">
+    <PageHeader title="Marketplace" description="Ready-made machines: pick an app and it installs on the machine's first boot. You pay only for the machine.">
+      <template #actions><SearchBox v-model="search" label="Search apps" placeholder="Search apps" class="w-40 sm:w-64" /></template>
+    </PageHeader>
+
+    <div v-if="categories.length > 1" class="flex flex-wrap gap-2" role="group" aria-label="Category">
+      <button type="button" class="rounded-full border px-3.5 py-2 text-[13.5px] font-semibold" :class="chip(category === '')" :aria-pressed="category === ''" @click="category = ''">
+        All <span class="opacity-70">{{ apps?.length ?? 0 }}</span></button>
+      <button v-for="c in categories" :key="c.key" type="button" class="rounded-full border px-3.5 py-2 text-[13.5px] font-semibold" :class="chip(category === c.key)"
+        :aria-pressed="category === c.key" @click="category = c.key">{{ c.name }} <span class="opacity-70">{{ c.count }}</span></button>
+    </div>
+
+    <div v-if="isLoading" class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]"><Skeleton v-for="n in 4" :key="n" class="h-56 rounded-[20px]" /></div>
+    <section v-else-if="!shown.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">
+      {{ (apps ?? []).length ? 'No app matches your search.' : 'No apps are offered yet.' }}</section>
+    <div v-else class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+      <article v-for="a in shown" :key="a.id" class="flex flex-col gap-3 rounded-[20px] border bg-card p-5">
+        <RouterLink :to="{ name: 'marketplace.app', params: { app: a.slug } }" class="flex items-center gap-3 hover:underline">
+          <AppTile :name="a.name" :logo="a.logo_url" />
+          <span class="min-w-0"><span class="block text-base font-semibold">{{ a.name }}</span><span class="block text-[12.5px] text-muted-foreground">{{ a.category_name }}</span></span>
+        </RouterLink>
+        <p class="flex-1 text-sm leading-relaxed text-foreground/80">{{ a.summary }}</p>
+        <div class="flex flex-wrap gap-1.5"><span v-for="t in appTags(a)" :key="t" class="rounded-full bg-muted px-2.5 py-0.5 text-[12px]">{{ t }}</span></div>
+        <RouterLink :to="{ name: 'virtual-machines.create', query: { app: a.slug } }" class="rounded-[10px] border border-primary py-2.5 text-center text-sm font-semibold text-primary hover:bg-secondary">Create machine</RouterLink>
+      </article>
+    </div>
+  </div>
+</template>

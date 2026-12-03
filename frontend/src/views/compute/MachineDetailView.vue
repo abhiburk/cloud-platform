@@ -20,8 +20,9 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
+import AppTile from '@/components/marketplace/AppTile.vue'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import { computeApi, cycleLabel, earlyTerminationText, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine } from '@/lib/compute'
+import { computeApi, cycleLabel, earlyTerminationText, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine, type MachineApp } from '@/lib/compute'
 import { formatMoney, type Money } from '@/lib/onboarding'
 import { billingApi, useSpend, useAccountStatus } from '@/lib/billing'
 import { addAmounts } from '@/lib/money'
@@ -243,6 +244,10 @@ const { blocked } = useAccountStatus()   // restricted or suspended: resizing is
 // Sign-in details from the image's template: user, port (only shown when not the usual one).
 const sshCommand = computed(() => machine.value ? `ssh ${machine.value.image.access.port === 22 ? '' : `-p ${machine.value.image.access.port} `}${machine.value.image.access.username}@${machine.value.public_ip}` : '')
 const rdpAddress = computed(() => machine.value ? `${machine.value.public_ip}${machine.value.image.access.port === 3389 ? '' : `:${machine.value.image.access.port}`}` : '')
+// The marketplace app it was made from (its own page carries it in full) and its after-install steps, one per line.
+const machineApp = computed(() => (machine.value?.app && 'slug' in machine.value.app ? (machine.value.app as MachineApp) : null))
+const appSteps = computed(() => (machineApp.value?.after_install ?? '').split('\n').map((l) => l.trim()).filter(Boolean))
+const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 </script>
 
 <template>
@@ -307,6 +312,20 @@ const rdpAddress = computed(() => machine.value ? `${machine.value.public_ip}${m
                   <dd class="flex items-center gap-2"><span class="font-mono font-medium" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</span><CopyButton v-if="machine.public_ip" :text="machine.public_ip" label="Copy public IP" @copy="copy" /></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Private IP</dt><dd class="font-mono font-medium">{{ machine.private_ip ?? '—' }}</dd></div>
               </dl>
+            </section>
+
+            <section v-if="machineApp" aria-labelledby="app-panel" class="flex flex-col gap-3">
+              <h2 id="app-panel" class="text-[12px] font-bold tracking-wider text-muted-foreground uppercase">App</h2>
+              <div class="flex items-center gap-2.5">
+                <AppTile :name="machineApp.name" :logo="machineApp.logo_url" size="sm" />
+                <div class="min-w-0 flex-1">
+                  <RouterLink :to="{ name: 'marketplace.app', params: { app: machineApp.slug } }" class="font-semibold hover:underline">{{ machineApp.name }}</RouterLink>
+                  <p class="text-[12.5px]" :class="machineApp.installing ? 'text-warning-foreground' : 'text-muted-foreground'">
+                    {{ machineApp.installing ? (machineApp.ready_at ? `Installing · ready about ${timeText(machineApp.ready_at)}` : 'Installs once the machine runs') : 'Installed on first boot' }}</p>
+                </div>
+              </div>
+              <ol v-if="appSteps.length" class="list-decimal pl-4.5 text-[13.5px] leading-relaxed text-foreground/80"><li v-for="(s, i) in appSteps" :key="i" class="break-words">{{ s }}</li></ol>
+              <p v-if="machineApp.ports.length" class="text-[12.5px] text-muted-foreground">Ports: {{ machineApp.ports.map((p) => `${p.port}/${p.protocol} ${p.purpose}`).join(' · ') }}</p>
             </section>
 
             <UsageNow :org="org" :machine="machine" />

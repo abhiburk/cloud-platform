@@ -73,9 +73,26 @@ export const unitShort: Record<string, string> = { hour: 'h', month: 'mo', year:
 
 export type MachineStatus = 'provisioning' | 'running' | 'starting' | 'stopping' | 'stopped' | 'rebooting' | 'destroying' | 'destroyed' | 'failed' | 'resizing'
 
+/** A machine's marketplace app, with its notes filled in for this machine. */
+export interface MachineApp {
+  id: string
+  slug: string
+  name: string
+  logo_url: string | null
+  version: number | null
+  ports: { port: number; protocol: string; purpose: string }[]
+  install_minutes: number | null
+  after_install: string | null
+  /** An estimate from the app's install time: we never read the machine's own state. */
+  installing: boolean
+  ready_at: string | null
+}
+
 export interface Machine {
   id: string
   name: string
+  /** The marketplace app it was made from: in full on its own page, only the id in lists. */
+  app: MachineApp | { id: string } | null
   /** The boot disk's size: chosen with the machine and billed as a volume (separate), or included in an older size. */
   boot_disk_gb: number
   boot_disk_separate: boolean

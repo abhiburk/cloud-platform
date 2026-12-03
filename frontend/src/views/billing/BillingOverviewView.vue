@@ -115,7 +115,7 @@ const liveCredits = computed(() => (offers.value?.credits ?? []).filter((c) => c
           <div class="min-w-0 flex-[1_1_280px]">
             <p class="text-[13px]">Wallet balance</p>
             <p class="mt-1 font-mono text-4xl font-bold text-white">{{ m(wallet.available.amount) }}</p>
-            <p v-if="trial" class="mt-1 text-sm"><span class="rounded-full bg-success px-2 py-0.5 text-[12px] font-semibold text-success-foreground">Trial</span>
+            <p v-if="trial" class="mt-1 text-sm"><span class="mr-1.5 rounded-full bg-success px-2 py-0.5 text-[12px] font-semibold text-success-foreground">Trial</span>
               <span class="font-mono font-semibold text-white">{{ m(trial.amount) }}</span> of trial credit left<template v-if="trial.expires_at"> until {{ dateTimeText(trial.expires_at) }}</template>, used before your wallet.</p>
             <p class="mt-2 text-sm">
               <template v-if="daysLeft !== null && perDay">At {{ m(amount(perDay)) }} a day for what runs hourly, it lasts about <strong class="text-white">{{ daysLeft }} day{{ daysLeft === 1 ? '' : 's' }}</strong><template v-if="daysLeft > 0">, to {{ dateText(lastsUntil) }}</template>. Renewals come on top.</template>
