@@ -11,7 +11,7 @@ import TopicCards from '@/components/support/TopicCards.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dateTimeText } from '@/lib/dates'
 import { helpApi } from '@/lib/help'
-import { statusClass, statusText, supportApi, type TicketStatus } from '@/lib/support'
+import { priorityText, statusClass, statusText, supportApi, type TicketStatus } from '@/lib/support'
 import { useAuth } from '@/stores/auth'
 
 /**
@@ -27,6 +27,8 @@ const q = refDebounced(search, 300)
 const filter = ref<'active' | TicketStatus>('active')
 const { data, isLoading } = useQuery({ queryKey: computed(() => ['support-tickets', org.value, filter.value, q.value]), queryFn: () => supportApi.tickets(org.value, filter.value, q.value), refetchInterval: 60_000 })
 const tickets = computed(() => data.value?.data ?? [])
+// A few guides to start from (staff's order).
+const { data: popular } = useQuery({ queryKey: ['help-guides', 'popular'], queryFn: () => helpApi.guides({ limit: 3 }), staleTime: 5 * 60 * 1000 })
 const { data: guides } = useQuery({ queryKey: computed(() => ['help-guides', 'q', q.value]), queryFn: () => helpApi.guides({ q: q.value, limit: 6 }), enabled: computed(() => q.value.trim().length >= 2) })
 const counts = computed(() => data.value?.counts ?? { open: 0, waiting_on_customer: 0, resolved: 0 })
 const filters = computed(() => [
@@ -45,17 +47,28 @@ const plan = computed(() => data.value?.plan ?? null)
 
 <template>
   <div class="flex flex-col gap-5">
-    <section class="flex flex-col items-center gap-4 rounded-3xl bg-sidebar px-6 py-8 text-center text-sidebar-foreground sm:px-8">
-      <h1 class="text-[28px] font-bold text-white">How can we help?</h1>
-      <label class="flex h-[52px] w-full max-w-[620px] items-center gap-2.5 rounded-2xl bg-card px-4 text-foreground">
-        <Search class="size-[18px] text-muted-foreground" aria-hidden="true" />
-        <input v-model="search" type="search" placeholder="Search guides and your tickets" aria-label="Search guides and your tickets" class="flex-1 bg-transparent text-[15px] outline-none" />
-      </label>
-      <div class="flex flex-wrap items-center justify-center gap-3">
-        <span v-if="plan" class="text-sm">{{ plan.name }} · first answer within {{ plan.answers.normal }}<template v-if="plan.name === 'Standard support'"> · <RouterLink :to="{ name: 'marketplace', query: { tab: 'services' } }" class="font-semibold text-white underline">faster with a support plan</RouterLink></template></span>
-        <RouterLink :to="{ name: 'support.new' }" class="rounded-[10px] bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted">New ticket</RouterLink>
-      </div>
-    </section>
+    <!-- Header B (canvas "Support header"): the search card, and the plan card beside it. -->
+    <div class="flex flex-wrap items-stretch gap-4">
+      <section class="flex min-w-0 flex-[999_1_520px] flex-col justify-center gap-3.5 rounded-[22px] border bg-card p-6">
+        <h1 class="text-[26px] font-bold">How can we help?</h1>
+        <label class="flex h-[50px] items-center gap-2.5 rounded-xl border bg-background px-3.5">
+          <Search class="size-[18px] text-muted-foreground" aria-hidden="true" />
+          <input v-model="search" type="search" placeholder="Search guides and your tickets" aria-label="Search guides and your tickets" class="flex-1 bg-transparent text-[15px] outline-none" />
+        </label>
+        <p v-if="popular?.length" class="text-[13.5px] text-muted-foreground">Popular:
+          <template v-for="(g, i) in popular" :key="g.slug"><template v-if="i"> · </template><RouterLink :to="{ name: 'support.guide', params: { guide: g.slug } }" class="text-primary hover:underline">{{ g.title }}</RouterLink></template>
+        </p>
+      </section>
+      <aside class="flex min-w-0 flex-[1_1_300px] flex-col gap-2.5 rounded-[22px] bg-sidebar p-6 text-sidebar-foreground">
+        <p class="text-[13px] opacity-80">Your support plan</p>
+        <p class="text-xl font-bold text-white">{{ plan?.name ?? 'Standard support' }}</p>
+        <dl v-if="plan" class="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-[13.5px]">
+          <template v-for="p in (['normal', 'high', 'urgent'] as const)" :key="p"><dt>{{ p === 'normal' ? 'Low and normal' : priorityText[p] }}</dt><dd class="text-right">{{ plan.answers[p] }}</dd></template>
+        </dl>
+        <RouterLink v-if="plan?.name === 'Standard support'" :to="{ name: 'marketplace', query: { tab: 'services' } }" class="text-[13px] font-semibold text-white underline">Faster answers with a support plan</RouterLink>
+        <RouterLink :to="{ name: 'support.new' }" class="mt-auto self-start rounded-[10px] bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted">New ticket</RouterLink>
+      </aside>
+    </div>
 
     <!-- Searching: matching guides first (piece 4); otherwise the topics. -->
     <section v-if="q.trim().length >= 2" aria-label="Guides" class="flex flex-col gap-2 rounded-[22px] border bg-card p-5">
