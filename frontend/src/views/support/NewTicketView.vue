@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { refDebounced } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -12,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { ALL_LIVE, computeApi } from '@/lib/compute'
+import { helpApi } from '@/lib/help'
 import { categoryText, priorityText, supportApi, type TicketCategory, type TicketPriority } from '@/lib/support'
 import { useAuth } from '@/stores/auth'
 
@@ -37,6 +39,11 @@ const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.
 // The plan and its answer times, from the tickets list (cached with it).
 const { data: list } = useQuery({ queryKey: computed(() => ['support-tickets', org.value, 'active', '']), queryFn: () => supportApi.tickets(org.value, 'active', '') })
 const plan = computed(() => list.value?.plan ?? null)
+// Guides that might answer it: by the subject's words once typed, else those for the category (piece 4).
+const typed = refDebounced(subject, 400)
+const { data: suggestions } = useQuery({ queryKey: computed(() => ['help-guides', 'suggest', category.value, typed.value]),
+  queryFn: async () => (typed.value.trim().length >= 4 ? await helpApi.guides({ q: typed.value, limit: 4 }) : []).concat(await helpApi.guides({ category: category.value, limit: 4 })) })
+const suggested = computed(() => [...new Map((suggestions.value ?? []).map((g) => [g.slug, g])).values()].slice(0, 4))
 const choice = (on: boolean) => (on ? 'border-2 border-primary bg-secondary' : 'border bg-card hover:bg-muted/50')
 
 async function send(): Promise<void> {
@@ -127,6 +134,12 @@ async function send(): Promise<void> {
             </dl>
             <RouterLink v-if="plan.name === 'Standard support'" :to="{ name: 'marketplace', query: { tab: 'services' } }" class="text-sm font-semibold text-primary hover:underline">Faster answers with a support plan</RouterLink>
           </template>
+        </section>
+        <section v-if="suggested.length" class="flex flex-col gap-2 rounded-[22px] border bg-card p-5">
+          <h2 class="text-[15px] font-bold">These might help</h2>
+          <RouterLink v-for="g in suggested" :key="g.slug" :to="{ name: 'support.guide', params: { guide: g.slug } }" target="_blank" class="flex flex-col rounded-lg py-1 hover:underline">
+            <span class="text-sm font-semibold text-primary">{{ g.title }}</span><span class="text-[12.5px] text-muted-foreground">{{ g.summary }}</span>
+          </RouterLink>
         </section>
       </aside>
     </div>

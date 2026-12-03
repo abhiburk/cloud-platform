@@ -7,8 +7,10 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import FilterTabs from '@/components/compute/FilterTabs.vue'
 import TicketConversation from '@/components/support/TicketConversation.vue'
+import TopicCards from '@/components/support/TopicCards.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dateTimeText } from '@/lib/dates'
+import { helpApi } from '@/lib/help'
 import { statusClass, statusText, supportApi, type TicketStatus } from '@/lib/support'
 import { useAuth } from '@/stores/auth'
 
@@ -25,6 +27,7 @@ const q = refDebounced(search, 300)
 const filter = ref<'active' | TicketStatus>('active')
 const { data, isLoading } = useQuery({ queryKey: computed(() => ['support-tickets', org.value, filter.value, q.value]), queryFn: () => supportApi.tickets(org.value, filter.value, q.value), refetchInterval: 60_000 })
 const tickets = computed(() => data.value?.data ?? [])
+const { data: guides } = useQuery({ queryKey: computed(() => ['help-guides', 'q', q.value]), queryFn: () => helpApi.guides({ q: q.value, limit: 6 }), enabled: computed(() => q.value.trim().length >= 2) })
 const counts = computed(() => data.value?.counts ?? { open: 0, waiting_on_customer: 0, resolved: 0 })
 const filters = computed(() => [
   { value: 'active' as const, label: 'Open', count: counts.value.open + counts.value.waiting_on_customer },
@@ -46,13 +49,23 @@ const plan = computed(() => data.value?.plan ?? null)
       <h1 class="text-[28px] font-bold text-white">How can we help?</h1>
       <label class="flex h-[52px] w-full max-w-[620px] items-center gap-2.5 rounded-2xl bg-card px-4 text-foreground">
         <Search class="size-[18px] text-muted-foreground" aria-hidden="true" />
-        <input v-model="search" type="search" placeholder="Search your tickets" aria-label="Search your tickets" class="flex-1 bg-transparent text-[15px] outline-none" />
+        <input v-model="search" type="search" placeholder="Search guides and your tickets" aria-label="Search guides and your tickets" class="flex-1 bg-transparent text-[15px] outline-none" />
       </label>
       <div class="flex flex-wrap items-center justify-center gap-3">
         <span v-if="plan" class="text-sm">{{ plan.name }} · first answer within {{ plan.answers.normal }}<template v-if="plan.name === 'Standard support'"> · <RouterLink :to="{ name: 'marketplace', query: { tab: 'services' } }" class="font-semibold text-white underline">faster with a support plan</RouterLink></template></span>
         <RouterLink :to="{ name: 'support.new' }" class="rounded-[10px] bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted">New ticket</RouterLink>
       </div>
     </section>
+
+    <!-- Searching: matching guides first (piece 4); otherwise the topics. -->
+    <section v-if="q.trim().length >= 2" aria-label="Guides" class="flex flex-col gap-2 rounded-[22px] border bg-card p-5">
+      <h2 class="text-[15px] font-bold">Guides</h2>
+      <p v-if="!guides?.length" class="text-sm text-muted-foreground">No guide matches "{{ q }}". <RouterLink :to="{ name: 'support.new' }" class="font-semibold text-primary hover:underline">Ask our team</RouterLink>.</p>
+      <RouterLink v-for="g in guides ?? []" :key="g.slug" :to="{ name: 'support.guide', params: { guide: g.slug } }" class="flex flex-col rounded-xl px-3 py-2 hover:bg-muted/50">
+        <span class="font-semibold text-primary">{{ g.title }}</span><span class="text-[13px] text-muted-foreground">{{ g.topic.name }} · {{ g.summary }}</span>
+      </RouterLink>
+    </section>
+    <TopicCards v-else />
 
     <h2 class="mt-1 text-lg font-bold">Your tickets</h2>
     <div class="flex flex-wrap items-stretch gap-4">

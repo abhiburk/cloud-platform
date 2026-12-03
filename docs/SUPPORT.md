@@ -5,7 +5,7 @@ Customers ask for help with tickets; staff answer them. Built in pieces:
 1. **Tickets** (customer side): open, reply, files, resolve. Built.
 2. **Staff queue** in admin: assignment, replies, internal notes, saved replies, status. Built.
 3. **Response targets** from the organization's support plan (Marketplace → Services, group `support`). Built.
-4. Help guides: articles staff write, in the topic cards and search, and suggested on New ticket.
+4. **Help guides**: articles staff write, in the topic cards and search, and suggested on New ticket. Built.
 5. Notifications: email and in-app on replies and status changes.
 
 ## 1. Tickets
@@ -73,3 +73,23 @@ Staff messages carry the staff member's name; the customer sees it as "Name (sup
   ticket "We aim to answer by …", then "First answer in … (target: …)".
 - **Staff**: the queue sorts by *Answer by* (soonest first), red when overdue, amber within the hour, with a filter
   for both; the menu badge turns red when any ticket is overdue.
+
+## 4. Help guides
+
+- **Admin → Support → Help guides**: title, address (slug), topic, one-line summary, the guide in Markdown, order,
+  *Published*. **Help topics**: name, address, description, order, and the ticket category its guides are
+  suggested for. A topic with guides can't be deleted.
+- Markdown is rendered on the server with HTML stripped and unsafe links (`javascript:`, `data:`) removed, so a
+  guide can never run code in the portal.
+- **Customers** (anyone signed in): topic cards on Support (only topics with published guides); the "How can we
+  help?" search finds guides (every word must match; a title match first) and filters tickets; a topic page lists
+  its guides; a guide page shows the guide, *Open a ticket* (its topic's category prefilled) and more on the topic.
+  **New ticket** suggests guides by the subject's words, then by the chosen category.
+- Fresh installs get six topics (Virtual machines, Networking, Storage & snapshots, Billing & wallet, Marketplace
+  apps, Account & team) and no guides.
+
+| | |
+|---|---|
+| `GET /api/v1/help/topics` | topics with published guides, and how many |
+| `GET /api/v1/help/articles?topic=&q=&category=&limit=` | published guides |
+| `GET /api/v1/help/articles/{slug}` | one guide: `html`, `ticket_category`, `related` |
