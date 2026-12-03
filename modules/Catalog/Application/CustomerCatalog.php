@@ -33,7 +33,9 @@ final readonly class CustomerCatalog
     {
         $regions = Region::query()->offered()->orderBy('sort')->orderBy('name')->get();
         $images = Image::query()->offered()->with(['licence', 'operatingSystem'])->get()
-            ->sortBy(fn (Image $i): string => sprintf('%05d%05d%s', $i->operatingSystem->sort ?? 99999, $i->sort, $i->name))->values();
+            // By OS, then newest version first (the first is shown as Latest).
+            ->sort(fn (Image $a, Image $b): int => [$a->operatingSystem->sort ?? 99999, $a->os_name] <=> [$b->operatingSystem->sort ?? 99999, $b->os_name]
+                ?: version_compare((string) $b->os_version, (string) $a->os_version) ?: strcmp($a->name, $b->name))->values();
         // Where each image has a template (docs/ADMIN_PLAN.md S3c), among the offered regions.
         $templates = ProductOffering::query()->where('product_type', ProductOffering::IMAGE)->whereIn('product_id', $images->modelKeys())->whereIn('region_id', $regions->modelKeys())
             ->get(['product_id', 'region_id'])->groupBy('product_id');

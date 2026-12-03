@@ -18,6 +18,7 @@ import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import OsVersionSelect from '@/components/compute/OsVersionSelect.vue'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
@@ -275,7 +276,7 @@ const appNotice = computed(() => {
           </template>
           <p v-if="imageTab === 'os' && !imagesHere.length" class="text-sm text-muted-foreground">No images are offered in this region yet.</p>
           <div v-if="imageTab === 'os'" role="radiogroup" aria-label="Operating system" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <!-- The whole card picks the OS (one click); its versions are chips on the card, picking OS and version at once. -->
+            <!-- The whole card picks the OS (one click); its version dropdown picks OS and version at once. -->
             <div
               v-for="g in osGroups"
               :key="g.os"
@@ -294,18 +295,9 @@ const appNotice = computed(() => {
                 <span v-else class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-sm font-bold text-primary">{{ g.os.slice(0, 2) }}</span>
                 <span><span class="block font-semibold">{{ g.os }}</span><span class="block text-[13px] text-muted-foreground capitalize">{{ g.family }}</span></span>
               </span>
-              <span role="radiogroup" :aria-label="`${g.os} version`" class="flex flex-wrap gap-1.5">
-                <button
-                  v-for="v in g.versions"
-                  :key="v.name"
-                  type="button"
-                  role="radio"
-                  :aria-checked="form.image === v.name"
-                  class="rounded-full border px-2.5 py-1 text-[12.5px] font-medium transition-colors"
-                  :class="form.image === v.name ? 'border-primary bg-primary text-primary-foreground' : (image?.os_name !== g.os && (chosenVersion[g.os] ?? g.versions[0]!.name) === v.name ? 'border-primary/40 bg-card text-foreground' : 'bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground')"
-                  @click.stop="pickVersion(g.os, v.name)"
-                >{{ v.os_version ?? v.name }}</button>
-              </span>
+              <OsVersionSelect :os="g.os" :versions="g.versions" :active="image?.os_name === g.os"
+                :model-value="g.versions.some((v) => v.name === form.image) ? form.image : (chosenVersion[g.os] ?? g.versions[0]!.name)"
+                @update:model-value="pickVersion(g.os, $event)" />
             </div>
           </div>
         </section>
