@@ -14,6 +14,7 @@ use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\Contracts\InventoryItem;
 use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Domain\Connection;
 
@@ -119,25 +120,56 @@ final readonly class CatalogSync
             }
             $added++;
         }
-        // VPC offerings become VPC types (docs/NETWORKING.md, VPCs), when the connection provides VPCs.
-        if (! $connection->offers('vpc')) {
-            return $added;
+        // L2 offerings, shared networks staff created, and VPC offerings, for the services the connection provides.
+        $sources = array_filter([
+            NetworkOffering::L2 => $connection->offers('l2_networks') ? array_filter($this->connections->inventory($connection, InventoryKind::NetworkOfferings), static fn ($o): bool => strcasecmp((string) ($o->details['Type'] ?? ''), 'L2') === 0) : [],
+            NetworkOffering::SHARED => $connection->offers('shared_networks') ? $this->connections->inventory($connection, InventoryKind::SharedNetworks) : [],
+            NetworkOffering::VPC => $connection->offers('vpc') ? $this->connections->inventory($connection, InventoryKind::VpcOfferings) : [],
+        ]);
+        foreach ($sources as $kind => $items) {
+            $added += $this->importKind($connection, array_values(array_map(strval(...), $regions->all())), array_values(array_map(strval(...), $used)), $kind, $items);
         }
-        foreach ($this->connections->inventory($connection, InventoryKind::VpcOfferings) as $offering) {
+
+        return $added;
+    }
+
+    /**
+     * @param  list<string>  $regions
+     * @param  list<string>  $used
+     * @param  array<int, InventoryItem>  $items
+     */
+    private function importKind(Connection $connection, array $regions, array $used, string $kind, array $items): int
+    {
+        $added = 0;
+        $descriptions = ['l2' => 'A plain layer-2 network: no router or DHCP; you address your machines.', 'shared' => 'A network shared with other customers; machines get addresses from its range.', 'vpc' => 'A virtual private cloud with tiers.'];
+        foreach ($items as $offering) {
             if (in_array($offering->id, $used, true)) {
                 continue;
             }
             $slug = Str::slug($offering->name);
             $code = NetworkOffering::query()->where('code', $slug)->exists() ? "{$slug}-".substr($connection->id, -4) : $slug;
-            $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => $code, 'name' => $offering->name, 'description' => 'A virtual private cloud with tiers.',
+            $type = NetworkOffering::query()->create(['kind' => $kind, 'code' => $code, 'name' => $offering->name, 'description' => $descriptions[$kind] ?? null,
                 'services' => array_values(array_filter(array_map('trim', explode(',', (string) ($offering->details['Services'] ?? ''))))), 'egress_default_allow' => true, 'is_enabled' => false]);
-            foreach ($regions as $region) {
+            foreach ($kind === NetworkOffering::SHARED ? $this->regionsInZone($connection, $regions, (string) ($offering->details['Zone'] ?? '')) : $regions as $region) {
                 ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $region, 'offering_id' => $offering->id, 'details' => ['name' => $offering->name]]);
             }
             $added++;
         }
 
         return $added;
+    }
+
+    /**
+     * The connection's regions on the zone of this name (a shared network belongs to one zone).
+     *
+     * @param  list<string>  $regions
+     * @return list<string>
+     */
+    private function regionsInZone(Connection $connection, array $regions, string $zoneName): array
+    {
+        $zoneIds = array_map(static fn ($z): string => $z->id, array_filter($this->connections->inventory($connection, InventoryKind::Zones), static fn ($z): bool => $z->name === $zoneName));
+
+        return array_values(Region::query()->whereIn('id', $regions)->whereIn('provider_zone_id', $zoneIds)->pluck('id')->all());
     }
 
     /** @return array{regions: int, images: int, sizes: int, network_offerings: int, missing: int} new items, and items newly missing */

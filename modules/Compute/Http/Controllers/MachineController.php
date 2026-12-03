@@ -150,7 +150,7 @@ final readonly class MachineController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['size_id' => ['required', 'uuid'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', BillingCycle::rule()], 'paid_monthly' => ['sometimes', 'boolean'],
-            'network_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
+            'network_id' => ['nullable', 'uuid'], 'shared_network_type_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
             'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000'], 'coupon' => ['nullable', 'string', 'max:50'],
             'addons' => ['sometimes', 'array', 'max:10'], 'addons.*' => ['string', 'max:60']]);
         $size = Size::query()->offered()->find($request->string('size_id')->toString()) ?? throw new NotFoundHttpException;
@@ -160,7 +160,8 @@ final readonly class MachineController
         $region = $request->filled('region_id') ? Region::query()->find($request->string('region_id')->toString()) : null;
         $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle, $network, $region,
             $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))), $this->project($request, $organization),
-            $request->boolean('paid_monthly'), $request->filled('coupon') ? trim($request->string('coupon')->toString()) : null, array_values(array_map('strval', (array) $request->input('addons', []))));
+            $request->boolean('paid_monthly'), $request->filled('coupon') ? trim($request->string('coupon')->toString()) : null, array_values(array_map('strval', (array) $request->input('addons', []))),
+            $request->filled('shared_network_type_id'));
 
         return new JsonResponse(['data' => ['object' => 'machine_estimate', 'coupon' => $estimate['coupon'] ?? null, 'total_after_coupon' => $estimate['total_after_coupon'] ?? null, 'billing_cycle' => $cycle->value, 'period' => $cycle->isHourly() ? 'month' : $cycle->unit(),
             'hours' => $cycle->isHourly() ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true,

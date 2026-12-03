@@ -89,12 +89,12 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
             <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><NetworkIcon class="size-5" aria-hidden="true" /></span>
             <div class="min-w-0 flex-1">
               <RouterLink :to="{ name: 'networks.show', params: { network: n.id } }" class="block truncate font-mono text-base font-semibold after:absolute after:inset-0 after:rounded-[22px]">{{ n.name }}</RouterLink>
-              <p class="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground"><span class="truncate">{{ n.offering.name }} ·</span><CountryFlag :code="n.region.country_code" size="sm" /><span class="truncate">{{ n.region.name }}</span></p>
+              <p class="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground"><span class="truncate">{{ n.kind === 'shared' ? 'Shared network' : n.kind === 'vpc_tier' ? `Tier of ${n.vpc?.name}` : n.offering.name }} ·</span><CountryFlag :code="n.region.country_code" size="sm" /><span class="truncate">{{ n.region.name }}</span></p>
             </div>
             <StatusBadge :status="n.status" :busy="n.busy" />
           </div>
           <div>
-            <p class="font-mono text-xl font-semibold tracking-tight">{{ n.cidr }}</p>
+            <p class="font-mono text-xl font-semibold tracking-tight">{{ n.cidr ?? 'L2 · no range' }}</p>
             <p class="mt-1 truncate text-[12.5px] text-muted-foreground">{{ n.machine_count ?? 0 }} machine{{ (n.machine_count ?? 0) === 1 ? '' : 's' }}<template v-if="n.source_nat_ip"> · outbound {{ n.source_nat_ip }}</template><template v-else-if="!gone(n)"> · router starts with the first machine</template></p>
           </div>
           <div class="mt-auto flex items-center justify-between gap-3 text-[13px] text-muted-foreground">
@@ -113,7 +113,7 @@ const priceText = (n: Network) => (n.price ? `${formatMoney(n.price.amount.amoun
             <tr v-for="n in shown" :key="n.id" :class="gone(n) ? 'opacity-60' : ''">
               <td><RouterLink :to="{ name: 'networks.show', params: { network: n.id } }" class="font-mono font-semibold hover:underline">{{ n.name }}</RouterLink><span class="sub">{{ n.offering.name }} · {{ n.region.name }}</span></td>
               <td><StatusBadge :status="n.status" :busy="n.busy" /></td>
-              <td class="font-mono">{{ n.cidr }}<span v-if="n.source_nat_ip" class="sub font-mono">out {{ n.source_nat_ip }}</span></td>
+              <td class="font-mono">{{ n.cidr ?? 'L2 · no range' }}<span v-if="n.source_nat_ip" class="sub font-mono">out {{ n.source_nat_ip }}</span></td>
               <td class="font-mono">{{ n.machine_count ?? 0 }}</td>
               <td class="whitespace-nowrap" :title="dateTimeText(n.created_at)">{{ dateText(n.created_at) }}<span class="sub">{{ sinceText(n.created_at) }}</span></td>
               <td class="text-right whitespace-nowrap"><template v-if="n.status === 'allocated'"><span class="text-muted-foreground">Not billed yet</span></template><template v-else-if="priceText(n)"><span class="font-mono font-semibold">{{ priceText(n) }}</span><span class="sub">{{ n.paid_monthly ? 'yearly, paid monthly' : cycleLabel(n.billing_cycle).toLowerCase() }}</span></template></td>

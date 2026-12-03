@@ -15,7 +15,7 @@ use Modules\Billing\Application\PriceReference;
  * of it is sold at (hourly usage price and/or a fixed-term offering, like sizes).
  *
  * @property string $id
- * @property 'isolated'|'vpc' $kind a private network, or a VPC (its tiers use the region's tier offering)
+ * @property 'isolated'|'l2'|'shared'|'vpc' $kind isolated (own router), L2 (no router), shared (staff's network in the cloud, free to join) or VPC
  * @property string|null $provider_offering_id former global offering (kept for history); the offering per region is a ProductOffering
  * @property string $code
  * @property string $name
@@ -39,6 +39,14 @@ class NetworkOffering extends Model
     public const string ISOLATED = 'isolated';
 
     public const string VPC = 'vpc';
+
+    public const string L2 = 'l2';
+
+    /** Staff created it in the cloud for many customers; machines join it (free). */
+    public const string SHARED = 'shared';
+
+    /** @var array<string, string> the kinds as shown */
+    public const array KINDS = ['isolated' => 'Isolated', 'l2' => 'L2', 'shared' => 'Shared', 'vpc' => 'VPC'];
 
     protected $table = 'catalog_network_offerings';
 

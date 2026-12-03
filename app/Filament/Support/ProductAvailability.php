@@ -93,6 +93,21 @@ final class ProductAvailability
                 static fn (InventoryItem $i): string => 'Ready',
                 static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => mb_strtolower($i->name) === mb_strtolower($type->name) || count($items) === 1)));
         }
+        // A shared type is a network staff created in the zone's cloud; an L2 type maps to an L2 network offering.
+        if ($type->kind === NetworkOffering::SHARED) {
+            return new self(ProductOffering::NETWORK_TYPE, $type->id, $type->name, InventoryKind::SharedNetworks, 'shared_networks', 'shared network',
+                static fn (InventoryItem $i): string => $i->name.(filled($c = $i->details['CIDR'] ?? '') ? " · {$c}" : ''),
+                static fn (InventoryItem $i): string => 'Ready',
+                static fn (array $items): array => count($items) === 1 ? $items : array_values(array_filter($items, static fn (InventoryItem $i): bool => mb_strtolower($i->name) === mb_strtolower($type->name))));
+        }
+        if ($type->kind === NetworkOffering::L2) {
+            $l2 = static fn (InventoryItem $i): bool => strcasecmp((string) ($i->details['Type'] ?? ''), 'L2') === 0;
+
+            return new self(ProductOffering::NETWORK_TYPE, $type->id, $type->name, InventoryKind::NetworkOfferings, 'l2_networks', 'L2 network offering',
+                static fn (InventoryItem $i): string => $i->name.' · '.($i->details['Type'] ?? '?'),
+                static fn (InventoryItem $i): string => $l2($i) ? 'Ready' : 'Not an L2 network offering',
+                static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => $l2($i) && (mb_strtolower($i->name) === mb_strtolower($type->name) || count(array_filter($items, $l2)) === 1))));
+        }
         $isolated = static fn (InventoryItem $i): bool => strcasecmp((string) ($i->details['Type'] ?? 'Isolated'), 'Isolated') === 0 && in_array($i->details['For VPC'] ?? false, [false, 'false', 'no', ''], true);
 
         return new self(ProductOffering::NETWORK_TYPE, $type->id, $type->name, InventoryKind::NetworkOfferings, 'isolated_networks', 'network offering',
@@ -209,7 +224,7 @@ final class ProductAvailability
                 return [];
             }
             $items = app(Connections::class)->inventory($region->connection, $this->kind);
-            if (! in_array($this->kind, [InventoryKind::Templates, InventoryKind::BackupOfferings], true)) {
+            if (! in_array($this->kind, [InventoryKind::Templates, InventoryKind::BackupOfferings, InventoryKind::SharedNetworks], true)) {
                 return $items;
             }
             // Templates and backup offerings are listed per zone: only the region's.

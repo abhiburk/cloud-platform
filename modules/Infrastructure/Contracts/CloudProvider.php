@@ -56,6 +56,9 @@ interface CloudProvider
     /** Deletes a network with no machines (its router and addresses go with it); the job's resourceId is the network. */
     public function deleteNetwork(string $networkId): AsyncJob;
 
+    /** An L2 network: no router, DHCP or addresses (customers address their machines); docs/NETWORKING.md. */
+    public function createL2Network(string $name, string $zoneId, string $offeringId): Network;
+
     /** A VPC (docs/NETWORKING.md, VPCs): created by a job (resourceId: the VPC), Enabled once its router runs. */
     public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob;
 

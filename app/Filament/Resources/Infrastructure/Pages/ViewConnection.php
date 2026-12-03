@@ -108,6 +108,7 @@ class ViewConnection extends DetailRecordPage
                     $card(InventoryKind::DiskOfferings, 'Disk types and sizes; storage classes use them.', 'heroicon-o-circle-stack'),
                     $card(InventoryKind::NetworkOfferings, 'Network types (isolated, shared, for VPCs).', 'heroicon-o-share'),
                     $card(InventoryKind::VpcOfferings, 'VPC types.', 'heroicon-o-squares-2x2'),
+                    $card(InventoryKind::SharedNetworks, 'Networks your team created for many customers (CloudStack Shared); shared network types join machines to them.', 'heroicon-o-share'),
                     $card(InventoryKind::BackupOfferings, 'Backup policies the cloud offers.', 'heroicon-o-archive-box'),
                 ]),
                 $tab('Images', 'heroicon-o-command-line', [

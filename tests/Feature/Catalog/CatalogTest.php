@@ -146,6 +146,7 @@ it('lets staff price a size from CloudBill\'s price book and then offer it', fun
 it('marks a region missing when its cloud no longer has its place, and never creates regions by itself', function (): void {
     importCatalog();
     $pune = Region::query()->where('code', 'in-pnq-1')->sole();
+    DB::table('sim_networks')->where('zone_id', $pune->provider_zone_id)->delete();   // its shared network goes with it
     DB::table('sim_zones')->where('id', $pune->provider_zone_id)->delete();
     expect(app(CatalogSync::class)->sync()['missing'])->toBeGreaterThanOrEqual(1)
         ->and($pune->refresh()->missing_at)->not->toBeNull()->and($pune->is_enabled)->toBeFalse();

@@ -113,7 +113,7 @@ final readonly class Vpcs
                 throw ValidationException::withMessages(['cidr' => "The tier must be inside the VPC's {$vpc->cidr}."]);
             }
             foreach ($tiers as $other) {
-                if (Cidr::overlaps($range, Cidr::parse($other->cidr))) {
+                if (Cidr::overlaps($range, Cidr::parse((string) $other->cidr))) {
                     throw ValidationException::withMessages(['cidr' => "It overlaps the tier {$other->name} ({$other->cidr})."]);
                 }
             }
@@ -123,7 +123,7 @@ final readonly class Vpcs
                 throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
             }
             $tier = Network::query()->create(['organization_id' => $vpc->organization_id, 'project_id' => $vpc->project_id, 'name' => $input['name'], 'region_id' => $vpc->region_id,
-                'offering_id' => $vpc->type_id, 'vpc_id' => $vpc->id, 'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => BillingCycle::HOURLY,
+                'offering_id' => $vpc->type_id, 'vpc_id' => $vpc->id, 'kind' => 'vpc_tier', 'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => BillingCycle::HOURLY,
                 'price_reference' => $price?->toArray(), 'status' => NetworkStatus::Implemented, 'implemented_at' => now(), 'source_nat_ip' => $vpc->source_nat_ip,
                 'provider_network_id' => $created->id, 'created_by' => $user->id]);
             app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, "Tier {$tier->name} is ready in {$vpc->name}", "{$tier->name} ({$tier->cidr}) is ready.",

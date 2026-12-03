@@ -42,9 +42,11 @@ watch(catalog, (c) => {
 }, { immediate: true })
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
 // Network types with a network offering in the chosen region (docs/ADMIN_PLAN.md S3e).
-const typesHere = computed(() => (catalog.value?.network_offerings ?? []).filter((o) => o.kind === 'isolated' && o.region_ids.includes(form.value.region)))
+const typesHere = computed(() => (catalog.value?.network_offerings ?? []).filter((o) => (o.kind === 'isolated' || o.kind === 'l2') && o.region_ids.includes(form.value.region)))
 watch(typesHere, (list) => { if (!list.some((o) => o.id === form.value.offering)) form.value.offering = list[0]?.id ?? '' })
 const offering = computed(() => typesHere.value.find((o) => o.id === form.value.offering))
+// An L2 network has no range or router: machines are addressed by the customer.
+const l2 = computed(() => offering.value?.kind === 'l2')
 const cycles = computed(() => (catalog.value?.billing_cycles ?? []).filter((c) => offering.value?.prices[c.code]))
 watch(cycles, (list) => { if (list.length && !list.some((c) => c.code === form.value.cycle)) form.value.cycle = list[0]!.code })
 
@@ -79,7 +81,7 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: form.value.cidr.trim() || null, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, project_id: projectId.value || null, coupon: coupon.value || undefined })
+    const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: l2.value ? null : form.value.cidr.trim() || null, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, project_id: projectId.value || null, coupon: coupon.value || undefined })
     if (n.coupon && !n.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: n.coupon.message })
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
     toast.success(`Created ${n.name}`, { description: 'Billing starts with its first machine.' })
@@ -108,7 +110,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
     <Alert v-if="Object.keys(errors).length" variant="destructive"><AlertDescription><ul class="list-disc pl-5"><li v-for="(message, field) in errors" :key="field">{{ message }}</li></ul></AlertDescription></Alert>
 
     <div v-if="!catalog" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><Skeleton class="h-96 rounded-[22px]" /><Skeleton class="h-72 rounded-[22px]" /></div>
-    <NotOffered v-else-if="!catalog.network_offerings.some((o) => o.kind === 'isolated')" :icon="NetworkIcon" title="Networks aren't available yet"
+    <NotOffered v-else-if="!catalog.network_offerings.some((o) => o.kind === 'isolated' || o.kind === 'l2')" :icon="NetworkIcon" title="Networks aren't available yet"
       description="Creating your own networks isn't offered right now. Each machine still gets a default network in its region automatically."
       :alternative="{ label: 'Create a machine', to: { name: 'virtual-machines.create' } }" :ask="{ category: 'network', subject: 'Please enable private networks for us' }" />
     <div v-else class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -131,7 +133,8 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
             <button v-for="o in typesHere" :key="o.id" type="button" role="radio" :aria-checked="form.offering === o.id" class="flex flex-col gap-2 rounded-2xl border p-4 text-left" :class="choice(form.offering === o.id)" @click="form.offering = o.id">
               <span class="font-semibold">{{ o.name }}</span>
               <span class="text-[13px] text-muted-foreground">{{ o.description }}</span>
-              <span class="flex flex-wrap gap-1.5"><span v-for="s in o.services" :key="s" class="rounded-full bg-muted px-2 py-0.5 text-[12px]">{{ serviceLabel[s] ?? s }}</span>
+              <span v-if="o.kind === 'l2'" class="flex flex-wrap gap-1.5"><span class="rounded-full bg-muted px-2 py-0.5 text-[12px]">L2 · no router or DHCP</span><span class="rounded-full bg-muted px-2 py-0.5 text-[12px]">You set machine addresses</span></span>
+              <span v-else class="flex flex-wrap gap-1.5"><span v-for="s in o.services" :key="s" class="rounded-full bg-muted px-2 py-0.5 text-[12px]">{{ serviceLabel[s] ?? s }}</span>
                 <span class="rounded-full bg-muted px-2 py-0.5 text-[12px]">Outbound: {{ o.egress_default_allow ? 'allowed' : 'blocked by default' }}</span></span>
               <span v-if="o.prices[form.cycle]" class="mt-1"><span class="font-mono font-bold">{{ formatMoney(o.prices[form.cycle]!.amount.amount, o.prices[form.cycle]!.amount.currency) }}</span><span class="text-[13px] text-muted-foreground">/{{ unitShort(o.prices[form.cycle]!.unit) }} · incl. outbound address</span></span>
             </button>
@@ -142,7 +145,8 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
           <FormField id="network-name" label="Name" :error="errors.name" hint="Lowercase letters, numbers and hyphens.">
             <Input id="network-name" v-model="form.name" class="h-10 max-w-md font-mono" placeholder="backend-prod" autocomplete="off" spellcheck="false" :aria-invalid="!!errors.name" />
           </FormField>
-          <div class="grid max-w-xl gap-4 sm:grid-cols-2">
+          <p v-if="l2" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">An L2 network has no range, router or DHCP: give your machines their addresses yourself, and they reach the internet only through another network.</p>
+          <div v-else class="grid max-w-xl gap-4 sm:grid-cols-2">
             <FormField id="network-cidr" label="Private range (CIDR)" :error="errors.cidr" hint="Private ranges only, /16 to /28.">
               <Input id="network-cidr" v-model="form.cidr" class="h-10 font-mono" spellcheck="false" :aria-invalid="!!errors.cidr" @input="cidrTouched = true" />
             </FormField>
@@ -158,7 +162,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
           <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto"><CountryFlag v-if="region" :code="region.country_code" :icon="region.icon_url" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region?.name ?? '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">{{ offering?.name ?? 'Type' }}</dt><dd class="ml-auto font-mono">{{ offering?.prices[form.cycle] ? `${formatMoney(offering.prices[form.cycle]!.amount.amount, offering.prices[form.cycle]!.amount.currency)}/${unitShort(offering.prices[form.cycle]!.unit)}` : '—' }}</dd></div>
-          <div class="flex gap-3"><dt class="text-muted-foreground">Range</dt><dd class="ml-auto font-mono">{{ form.cidr || '—' }}</dd></div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">Range</dt><dd class="ml-auto font-mono">{{ l2 ? 'none (L2)' : form.cidr || '—' }}</dd></div>
         </dl>
         <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching" />
         <div v-else class="rounded-2xl bg-muted p-4">

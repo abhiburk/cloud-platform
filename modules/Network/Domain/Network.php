@@ -31,6 +31,9 @@ use Modules\Organizations\Domain\Project;
  * @property bool $billing_switch_paid_monthly
  * @property CarbonImmutable|null $billing_switch_at
  * @property string|null $vpc_id the VPC it is a tier of
+ * @property 'isolated'|'l2'|'vpc_tier'|'shared' $kind
+ * @property string|null $cidr null for an L2 network
+ * @property string|null $gateway
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $price_reference
  * @property NetworkStatus $status
  * @property string|null $pending_operation

@@ -45,7 +45,7 @@ final readonly class SalesReadiness
         foreach (self::TYPES as $type => [$label, $plural]) {
             $products = $this->products($type);
             $inRegions = ($mapped[$type] ?? collect())->pluck('product_id')->unique();
-            $priced = fn (Model $p): bool => $type === ProductOffering::IMAGE || $p->getAttribute('cloudbill_offering') !== null || $p->getAttribute('term_offering') !== null;
+            $priced = fn (Model $p): bool => $type === ProductOffering::IMAGE || ($p instanceof NetworkOffering && $p->kind === NetworkOffering::SHARED) || $p->getAttribute('cloudbill_offering') !== null || $p->getAttribute('term_offering') !== null;
 
             $issues[] = ['key' => "{$type}.no_region", 'type' => $type, 'label' => "{$label}: offered in no region", 'tone' => 'danger',
                 'hint' => "Offered, but no region has a cloud offering for them: customers can't see them.",

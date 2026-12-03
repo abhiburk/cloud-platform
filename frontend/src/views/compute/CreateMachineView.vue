@@ -64,8 +64,16 @@ const { data: networks } = useQuery({ queryKey: computed(() => ['networks', org.
   enabled: computed(() => !!projectId.value) })
 const networksHere = computed(() => (networks.value?.data ?? []).filter((n) => n.region.id === form.value.region && ['allocated', 'implemented'].includes(n.status)))
 const network = computed(() => networksHere.value.find((n) => n.id === form.value.network))
-watch(networksHere, (list) => {
-  if (!list.some((n) => n.id === form.value.network)) form.value.network = list.find((n) => n.status === 'implemented')?.id ?? list[0]?.id ?? ''
+// Shared networks staff created in the region that this project hasn't joined yet (docs/NETWORKING.md): "shared:<type>".
+const sharedHere = computed(() => (catalog.value?.network_offerings ?? []).filter((t) => t.kind === 'shared' && t.region_ids.includes(form.value.region)
+  && !networksHere.value.some((n) => n.kind === 'shared' && n.offering.id === t.id)))
+const sharedChoice = computed(() => (form.value.network.startsWith('shared:') ? form.value.network.slice(7) : null))
+const networkFields = computed(() => ({ network_id: sharedChoice.value ? null : form.value.network || null, shared_network_type_id: sharedChoice.value ?? undefined }))
+// L2 and shared networks give no public IPv4 from us.
+const noPublicIp = computed(() => !!sharedChoice.value || (network.value !== undefined && ['l2', 'shared'].includes(network.value.kind)))
+watch(noPublicIp, (off) => { if (off) form.value.ipv4 = false })
+watch([networksHere, sharedHere], ([list, shared]) => {
+  if (!list.some((n) => n.id === form.value.network) && !shared.some((t) => `shared:${t.id}` === form.value.network)) form.value.network = list.find((n) => n.status === 'implemented')?.id ?? list[0]?.id ?? ''
 }, { immediate: true })
 const defaultOffering = computed(() => catalog.value?.network_offerings.find((o) => o.kind === 'isolated' && o.region_ids.includes(form.value.region) && o.prices[form.value.cycle]))
 const imagesHere = computed(() => (catalog.value?.images ?? []).filter((i) => i.regions.some((r) => r.region_id === form.value.region)))
@@ -170,7 +178,7 @@ const couponError = ref('')
 const { data: estimate, isFetching: estimating, error: estimateError } = useQuery({
   queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, diskOrder.value, coupon.value, addons.value]),
   queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
-    network_id: form.value.network || null, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code) }),
+    ...networkFields.value, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code) }),
   enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
   // A refused coupon (or any validation answer) won't change on retry: show it at once.
@@ -196,7 +204,7 @@ async function create(): Promise<void> {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
       app_id: app.value?.id ?? null, ssh_key_id: passwordLogin.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
-      network_id: form.value.network || null, project_id: projectId.value || null, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code),
+      ...networkFields.value, project_id: projectId.value || null, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code),
     })
     if (machine.coupon && !machine.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: machine.coupon.message })
     queries.invalidateQueries({ queryKey: ['machines', org.value] })
@@ -364,10 +372,17 @@ const appNotice = computed(() => {
           <div role="radiogroup" aria-label="Network" class="grid gap-3 sm:grid-cols-2">
             <button v-for="n in networksHere" :key="n.id" type="button" role="radio" :aria-checked="form.network === n.id" class="flex flex-col gap-1 rounded-2xl border p-4 text-left" :class="form.network === n.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.network = n.id">
               <span class="font-mono font-semibold">{{ n.vpc ? `${n.vpc.name} / ${n.name}` : n.name }}</span>
-              <span class="text-[13px] text-muted-foreground">{{ n.cidr }} · {{ n.vpc ? 'VPC tier' : n.offering.name }} · {{ n.machine_count ?? 0 }} {{ n.machine_count === 1 ? 'machine' : 'machines' }}</span>
+              <span class="text-[13px] text-muted-foreground">{{ n.cidr ?? 'L2, no range' }} · {{ n.vpc ? 'VPC tier' : n.kind === 'shared' ? 'Shared network' : n.offering.name }} · {{ n.machine_count ?? 0 }} {{ n.machine_count === 1 ? 'machine' : 'machines' }}</span>
               <span v-if="n.status === 'allocated'" class="text-[12px] text-muted-foreground">Not in use yet: its billing starts with this machine.</span>
             </button>
-            <button v-if="!networksHere.length" type="button" role="radio" :aria-checked="true" class="flex flex-col gap-1 rounded-2xl border border-primary bg-accent p-4 text-left ring-1 ring-primary">
+            <button v-for="t in sharedHere" :key="t.id" type="button" role="radio" :aria-checked="form.network === `shared:${t.id}`" class="flex flex-col gap-1 rounded-2xl border p-4 text-left"
+              :class="form.network === `shared:${t.id}` ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.network = `shared:${t.id}`">
+              <span class="font-semibold">{{ t.name }}</span>
+              <span class="text-[13px] text-muted-foreground">Shared network · free to join</span>
+              <span v-if="t.description" class="text-[12px] text-muted-foreground">{{ t.description }}</span>
+            </button>
+            <button v-if="!networksHere.length" type="button" role="radio" :aria-checked="form.network === ''" class="flex flex-col gap-1 rounded-2xl border p-4 text-left"
+              :class="form.network === '' ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.network = ''">
               <span class="font-mono font-semibold">default-{{ region?.code }}</span>
               <span class="text-[13px] text-muted-foreground">A new network, created with this machine{{ defaultOffering ? ` · ${defaultOffering.name}` : '' }}</span>
               <span v-if="defaultOffering?.prices[form.cycle]" class="text-[12px] text-muted-foreground">{{ per(defaultOffering.prices[form.cycle]!) }}, router and outbound address included</span>
@@ -382,10 +397,11 @@ const appNotice = computed(() => {
             <span class="flex-1">
               <span class="block font-semibold">{{ ipv4.name }}</span>
               <span class="block text-[13px] text-muted-foreground">
-                <template v-if="optionPrice(ipv4.prices)">{{ per(optionPrice(ipv4.prices)!) }} · </template>{{ ipv4.description }} Without one, the machine is reachable only on the private network.
+                <template v-if="noPublicIp">Not on this network: L2 and shared networks give machines their addresses themselves.</template>
+                <template v-else><template v-if="optionPrice(ipv4.prices)">{{ per(optionPrice(ipv4.prices)!) }} · </template>{{ ipv4.description }} Without one, the machine is reachable only on the private network.</template>
               </span>
             </span>
-            <Switch v-model="form.ipv4" aria-label="Public IPv4 address" />
+            <Switch v-model="form.ipv4" :disabled="noPublicIp" aria-label="Public IPv4 address" />
           </label>
           <p v-if="passwordLogin" class="rounded-2xl bg-muted p-4 text-sm">You sign in as {{ loginUser }}<template v-if="image?.access.protocol === 'rdp'"> with Remote Desktop</template>. We show the password <strong>once</strong>, right after you create the machine, so keep it somewhere safe.</p>
           <FormField v-else id="ssh-key" label="SSH key" :error="errors.ssh_key_id" :hint="`You sign in as ${loginUser} with this key. No password is set.`">

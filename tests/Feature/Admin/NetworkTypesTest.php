@@ -50,3 +50,18 @@ it('imports VPC offerings as VPC types mapped to the zone\'s VPC offering, kept 
     Livewire::test(ManageNetworkOfferings::class)->filterTable('kind', 'vpc')->assertCanSeeTableRecords([$vpc])
         ->assertCanNotSeeTableRecords(NetworkOffering::query()->where('kind', NetworkOffering::ISOLATED)->get());
 });
+
+it('imports L2 offerings and the zones\' shared networks as types, a shared one only in its zone\'s region', function (): void {
+    $connection = Region::query()->first()->connection;
+    $connection->update(['services' => [...$connection->services, 'l2_networks', 'shared_networks']]);
+    Livewire::test(ManageNetworkOfferings::class)->callAction('importNetworkTypes', data: ['connection_id' => $connection->id])->assertHasNoActionErrors();
+    expect(NetworkOffering::query()->where('kind', NetworkOffering::L2)->sole()->name)->toBe('L2 network');
+    $shared = NetworkOffering::query()->where('kind', NetworkOffering::SHARED)->get();
+    expect($shared)->toHaveCount(Region::query()->count());   // one shared network per zone, each mapped in its own region only
+    foreach ($shared as $type) {
+        expect(ProductOffering::query()->where('product_id', $type->id)->count())->toBe(1);
+    }
+    // Free to offer without a price.
+    $shared->first()->update(['is_enabled' => true]);
+    expect($shared->first()->refresh()->is_enabled)->toBeTrue();
+});

@@ -6,6 +6,7 @@ namespace Modules\Network\Application;
 
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\BillableResources;
 use Modules\Billing\Application\Commitments;
@@ -47,13 +48,14 @@ final readonly class Networks
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
-        $offering = NetworkOffering::query()->offered()->where('kind', NetworkOffering::ISOLATED)->find($input['offering_id']) ?? throw ValidationException::withMessages(['offering_id' => 'Choose one of the offered network types.']);
+        $offering = NetworkOffering::query()->offered()->whereIn('kind', [NetworkOffering::ISOLATED, NetworkOffering::L2])->find($input['offering_id']) ?? throw ValidationException::withMessages(['offering_id' => 'Choose one of the offered network types.']);
+        $l2 = $offering->kind === NetworkOffering::L2;
         $mapped = $offering->offeringIn($region->id) ?? throw ValidationException::withMessages(['offering_id' => "{$offering->name} is not offered in {$region->name}."]);
         $price = $offering->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "{$offering->name} is not offered {$cycle->label()}."]);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle->isHourly() ? null : $cycle->unit());
 
-        return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $mapped, $price, $cycle, $paidMonthly): Network {
+        return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $mapped, $price, $cycle, $paidMonthly, $l2): Network {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $live = Network::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')->get();
             $this->quotas->check($organization->id, $input['project_id'], $region->id, ['network.networks' => 1], 'name');
@@ -62,10 +64,24 @@ final readonly class Networks
             if ($mine->contains(fn (Network $n): bool => $n->name === $input['name'])) {
                 throw ValidationException::withMessages(['name' => 'This project already has a network with this name.']);
             }
+            if ($l2) {
+                // An L2 network has no range or router: the customer addresses its machines (docs/NETWORKING.md).
+                try {
+                    $created = $this->connections->forRegion($region->id, 'l2_networks')->createL2Network($input['name'], $region->provider_zone_id, $mapped->offering_id);
+                } catch (ProviderError $error) {
+                    throw ValidationException::withMessages(['offering_id' => $error->getMessage()]);
+                }
+
+                return Network::query()->create([
+                    'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'offering_id' => $offering->id, 'kind' => NetworkOffering::L2,
+                    'cidr' => null, 'gateway' => null, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(),
+                    'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
+                ]);
+            }
             $cidr = $input['cidr'] ?? self::suggestCidr(array_values(array_map(strval(...), $mine->where('region_id', $region->id)->pluck('cidr')->all())));
             $range = Cidr::parse($cidr) ?? throw ValidationException::withMessages(['cidr' => 'Use a private range (10.x, 172.16–31.x or 192.168.x) from /16 to /28, like 10.1.2.0/24.']);
-            foreach ($mine->where('region_id', $region->id) as $other) {
-                if (Cidr::overlaps($range, Cidr::parse($other->cidr))) {
+            foreach ($mine->where('region_id', $region->id)->whereNotNull('cidr') as $other) {
+                if (Cidr::overlaps($range, Cidr::parse((string) $other->cidr))) {
                     throw ValidationException::withMessages(['cidr' => "It overlaps {$other->name} ({$other->cidr}). Choose another range."]);
                 }
             }
@@ -215,9 +231,9 @@ final readonly class Networks
             if ($taken !== []) {
                 throw ValidationException::withMessages(['project_id' => "{$target->name} already has ".implode(', ', array_unique($taken)).'. Rename first.']);
             }
-            $range = Cidr::parse($network->cidr);
+            $range = $network->cidr === null ? null : Cidr::parse($network->cidr);
             foreach (Network::query()->where('project_id', $target->id)->where('region_id', $network->region_id)->where('status', '!=', 'deleted')->get() as $other) {
-                if ($range !== null && Cidr::overlaps($range, Cidr::parse($other->cidr))) {
+                if ($range !== null && $other->cidr !== null && Cidr::overlaps($range, Cidr::parse($other->cidr))) {
                     throw ValidationException::withMessages(['project_id' => "Its range overlaps {$other->name} ({$other->cidr}) in {$target->name}."]);
                 }
             }
@@ -233,8 +249,34 @@ final readonly class Networks
         });
     }
 
+    /**
+     * A project's record of a shared network (docs/NETWORKING.md): staff created it in the cloud for many customers; the
+     * project's machines join it. Free; never deleted by a customer.
+     */
+    public function sharedFor(Organization $organization, User $user, Region $region, string $typeId, string $projectId): Network
+    {
+        $type = NetworkOffering::query()->offered()->where('kind', NetworkOffering::SHARED)->find($typeId) ?? throw ValidationException::withMessages(['shared_network_type_id' => 'Choose one of the offered shared networks.']);
+        $mapped = $type->offeringIn($region->id) ?? throw ValidationException::withMessages(['shared_network_type_id' => "{$type->name} is not offered in {$region->name}."]);
+        $existing = Network::query()->where('project_id', $projectId)->where('kind', NetworkOffering::SHARED)->where('provider_network_id', $mapped->offering_id)->where('status', '!=', 'deleted')->first();
+        if ($existing !== null) {
+            return $existing;
+        }
+        $remote = $this->connections->forRegion($region->id, 'shared_networks')->network($mapped->offering_id);
+        $name = Str::limit(Str::slug($type->name), 50, '');
+        if (Network::query()->where('project_id', $projectId)->where('name', $name)->where('status', '!=', 'deleted')->exists()) {
+            $name = Str::limit($name, 44, '').'-'.Str::lower(Str::random(5));
+        }
+
+        return Network::query()->create(['organization_id' => $organization->id, 'project_id' => $projectId, 'name' => $name, 'region_id' => $region->id, 'offering_id' => $type->id,
+            'kind' => NetworkOffering::SHARED, 'cidr' => $remote?->cidr ?: null, 'gateway' => $remote?->gateway ?: null, 'billing_cycle' => BillingCycle::HOURLY, 'price_reference' => null,
+            'status' => NetworkStatus::Implemented, 'implemented_at' => now(), 'provider_network_id' => $mapped->offering_id, 'created_by' => $user->id]);
+    }
+
     public function delete(Network $network): Network
     {
+        if ($network->kind === NetworkOffering::SHARED) {
+            throw new ConflictHttpException('A shared network belongs to the provider: it can\'t be deleted. Machines can leave it by being destroyed.');
+        }
         $network = $this->refresh($network);
         if ($network->status->isBusy() || $network->status === NetworkStatus::Deleted) {
             throw new ConflictHttpException('This network is already being deleted.');
@@ -315,7 +357,7 @@ final readonly class Networks
             if ($needsRegistration && $implementedAt !== null) {
                 $profile = BillingProfile::query()->where('organization_id', $network->organization_id)->firstOrFail();
                 $this->billing->register($profile, $type, $network->id, $reference['offering'], ($network->vpc_id === null ? 'Network ' : 'VPC tier ').$network->name, $implementedAt,
-                    ['cidr' => $network->cidr, 'project_id' => $network->project_id, 'project' => (string) $network->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1',
+                    ['cidr' => (string) $network->cidr, 'project_id' => $network->project_id, 'project' => (string) $network->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1',
                     $this->commitments->forReference($network->paid_monthly, $reference));
                 $network->forceFill(['billed_at' => now()])->save();
             }

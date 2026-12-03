@@ -94,7 +94,7 @@ final class RegionProducts
         if ($product === null || ! $product->getAttribute('is_enabled')) {
             return 'Hidden';
         }
-        $priced = $p->product_type === ProductOffering::IMAGE || $product->getAttribute('cloudbill_offering') !== null || $product->getAttribute('term_offering') !== null;
+        $priced = $p->product_type === ProductOffering::IMAGE || ($product instanceof NetworkOffering && $product->kind === NetworkOffering::SHARED) || $product->getAttribute('cloudbill_offering') !== null || $product->getAttribute('term_offering') !== null;
 
         return $priced ? 'Sold' : 'No price';
     }

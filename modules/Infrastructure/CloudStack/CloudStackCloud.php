@@ -119,6 +119,8 @@ final readonly class CloudStackCloud implements CloudProvider
                 $this->api->list('listTemplates', 'template', ['templatefilter' => $this->setting('template_filter', 'executable')])),
             InventoryKind::Isos => array_map(fn (array $i): InventoryItem => $item($i, ['Zone' => $i['zonename'] ?? '', 'OS' => $i['ostypename'] ?? '', 'Bootable' => $i['bootable'] ?? false]),
                 $this->api->list('listIsos', 'iso', ['isofilter' => 'executable'])),
+            InventoryKind::SharedNetworks => array_map(fn (array $n): InventoryItem => $item($n, ['Zone' => $n['zonename'] ?? '', 'CIDR' => $n['cidr'] ?? '', 'Offering' => $n['networkofferingname'] ?? '']),
+                $this->api->list('listNetworks', 'network', ['type' => 'Shared', 'listall' => true])),
             InventoryKind::BackupOfferings => array_map(fn (array $b): InventoryItem => $item($b, ['Zone' => $b['zonename'] ?? '', 'Provider' => $b['provider'] ?? '', 'Description' => $b['description'] ?? '']),
                 $this->api->list('listBackupOfferings', 'backupoffering')),
         };
@@ -179,6 +181,14 @@ final readonly class CloudStackCloud implements CloudProvider
         $netmask = long2ip(-1 << (32 - (int) $bits));
         $n = $this->api->call('createNetwork', ['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'networkofferingid' => $offeringId,
             'gateway' => long2ip($base + 1), 'netmask' => $netmask])['network'] ?? throw new ProviderError('CloudStack did not return the network.');
+
+        return self::toNetwork($n);
+    }
+
+    public function createL2Network(string $name, string $zoneId, string $offeringId): Network
+    {
+        $n = $this->api->call('createNetwork', ['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'networkofferingid' => $offeringId])['network']
+            ?? throw new ProviderError('CloudStack did not return the network.');
 
         return self::toNetwork($n);
     }

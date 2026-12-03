@@ -142,6 +142,22 @@ Create machine sends `network_id` (or `new_network`) and `public_ip: {enabled, a
   choice per page in the browser.
 - **Existing machines** created before N1 have no network; they keep working and show none.
 
+## Network kinds
+
+CloudStack's four guest network kinds are network types of a kind (admin → Products → Network types):
+
+| Kind | Who creates it | What customers get | Price |
+|---|---|---|---|
+| **Isolated** | the customer | own router, range and outbound address | the type's (per network) |
+| **L2** | the customer | a plain layer-2 segment: no router, DHCP or range; they address machines; no public IPv4 | the type's (per network) |
+| **Shared** | staff, in the cloud (CloudStack Shared) | machines join it and get addresses from its range; no public IPv4 from us; never deleted by customers | free |
+| **VPC** | the customer | a VPC with tiers (below) | the type's (per VPC) |
+
+An isolated or L2 type maps per region to a network offering of that guest type; a shared type to the shared network
+of the region's zone (Import network types maps each to its own zone's region). The services are Isolated networks, L2
+networks, Shared networks and VPCs (Cloud services). A customer's network records its kind: `isolated`, `l2`,
+`vpc_tier` or `shared` (the project's record of a shared network, made when its first machine joins).
+
 ## VPCs
 
 A **VPC** is a customer's virtual private cloud: one range (/16 to /24, the next free 10.N.0.0/16 by default) in one

@@ -34,7 +34,7 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="['allocated', 'implemented'].includes(network.status)">
+  <div v-if="network.kind !== 'shared' && ['allocated', 'implemented'].includes(network.status)">
     <Button v-if="variant === 'button'" variant="outline" class="bg-card text-destructive shadow-none hover:text-destructive" :disabled="busy" @click="confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete</Button>
     <DropdownMenu v-else>
       <DropdownMenuTrigger as-child>

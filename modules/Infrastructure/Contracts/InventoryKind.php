@@ -18,6 +18,8 @@ enum InventoryKind: string
     case Templates = 'templates';
     case Isos = 'isos';
     case BackupOfferings = 'backup_offerings';
+    /** Networks staff created as CloudStack "Shared" (shared by many accounts; docs/NETWORKING.md). */
+    case SharedNetworks = 'shared_networks';
 
     public function label(): string
     {
@@ -25,7 +27,7 @@ enum InventoryKind: string
             self::Zones => 'Zones', self::PrimaryStorage => 'Primary storage', self::ObjectStorage => 'Object storage',
             self::Domains => 'Domains', self::ComputeOfferings => 'Compute offerings', self::DiskOfferings => 'Disk offerings',
             self::NetworkOfferings => 'Network offerings', self::VpcOfferings => 'VPC offerings', self::Templates => 'Templates',
-            self::Isos => 'ISOs', self::BackupOfferings => 'Backup offerings',
+            self::Isos => 'ISOs', self::BackupOfferings => 'Backup offerings', self::SharedNetworks => 'Shared networks',
         };
     }
 }

@@ -55,8 +55,8 @@ export interface Catalog {
   services: CatalogService[]
   /** One-time services (docs/ADDONS.md §3): the price of one (an hour, a machine migrated…), charged once the work is done. */
   one_time: { code: string; name: string; description: string | null; details: string | null; price: Price }[]
-  /** kind: a private network type, or a VPC type (docs/NETWORKING.md). */
-  network_offerings: { id: string; code: string; name: string; description: string | null; kind: 'isolated' | 'vpc'; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[] }[]
+  /** kind: isolated (own router), l2 (no router), shared (staff's network, free to join) or vpc (docs/NETWORKING.md). */
+  network_offerings: { id: string; code: string; name: string; description: string | null; kind: 'isolated' | 'l2' | 'shared' | 'vpc'; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[] }[]
   /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
   /** Storage classes for volumes (SSD, HDD…), per GB, in the regions with a disk offering for them. */
   storage_classes: { id: string; code: string; name: string; description: string | null; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[] }[]
@@ -304,6 +304,8 @@ export const storageApi = {
 
 /** An isolated guest network (Network). */
 export interface Network {
+  /** isolated, l2 (no range), vpc_tier or shared (the provider's). */
+  kind: 'isolated' | 'l2' | 'vpc_tier' | 'shared'
   id: string
   name: string
   project: { id: string; name: string }
@@ -312,9 +314,9 @@ export interface Network {
   failure_message: string | null
   region: { id: string; code: string; name: string; country_code: string | null }
   offering: { id: string; name: string; services: string[]; egress_default_allow: boolean }
-  cidr: string
-  gateway: string
-  dns: string
+  cidr: string | null
+  gateway: string | null
+  dns: string | null
   source_nat_ip: string | null
   /** A VPC tier: its VPC (billed with it). */
   vpc?: { id: string; name: string } | null

@@ -17,7 +17,7 @@ final class NetworkQuotas
     public static function register(QuotaRegistry $registry): void
     {
         $registry->register(new QuotaResource('network.networks', 'Networks', 'networks', QuotaUnit::Count, 'Networking', true,
-            fn (string $org, ?string $project, ?string $region): int => DB::table('networks')->where('organization_id', $org)->where('status', '!=', 'deleted')
+            fn (string $org, ?string $project, ?string $region): int => DB::table('networks')->where('organization_id', $org)->where('status', '!=', 'deleted')->where('kind', '!=', 'shared')
                 ->when($project !== null, fn (Builder $q) => $q->where('project_id', $project))
                 ->when($region !== null, fn (Builder $q) => $q->where('region_id', $region))->count(), 80));
         $registry->register(new QuotaResource('network.vpcs', 'VPCs', 'VPCs', QuotaUnit::Count, 'Networking', true,

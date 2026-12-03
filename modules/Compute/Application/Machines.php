@@ -66,7 +66,7 @@ final readonly class Machines
     public function __construct(private Connections $connections, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps, private MachineAddons $addons) {}
 
     /**
-     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null, addons?: list<string>}  $input
+     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, shared_network_type_id?: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null, addons?: list<string>}  $input
      * @return array{0: Machine, 1: string|null} the machine, and the Windows Administrator password (shown once, never stored)
      */
     public function create(Organization $organization, User $user, array $input): array
@@ -95,6 +95,14 @@ final readonly class Machines
         // Every machine joins a network (CloudStack advanced zone): the one chosen, or the region's default one.
         $network = $input['network_id'] === null ? null : (Network::query()->where('organization_id', $organization->id)->where('project_id', $input['project_id'])->where('region_id', $region->id)
             ->whereIn('status', ['allocated', 'implemented'])->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => 'Choose one of this project\'s networks in this region.']));
+        // Or a shared network staff created in the cloud (docs/NETWORKING.md): the project's record of it, made on first use.
+        if ($network === null && ($input['shared_network_type_id'] ?? null) !== null) {
+            $network = $this->networks->sharedFor($organization, $user, $region, $input['shared_network_type_id'], $input['project_id']);
+        }
+        // L2 networks have no router, shared ones address machines themselves: no public IPv4 from us on either.
+        if ($network !== null && in_array($network->kind, ['l2', 'shared'], true) && $input['public_ipv4']) {
+            throw ValidationException::withMessages(['public_ipv4' => $network->kind === 'l2' ? 'A machine on an L2 network has no router to give it a public IPv4.' : 'A shared network gives its machines their addresses: no public IPv4 is added.']);
+        }
         // The organization's keys and the project's own.
         $key = $input['ssh_key_id'] === null ? null : (SshKey::query()->where('organization_id', $organization->id)
             ->where(fn ($q) => $q->whereNull('project_id')->orWhere('project_id', $input['project_id']))->find($input['ssh_key_id'])
@@ -172,7 +180,7 @@ final readonly class Machines
      * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null, instalments?: array{first: array{amount: string, currency: string}, total: array{amount: string, currency: string}, count: int, now: array{amount: string, currency: string}}|null, coupon?: array<string, mixed>, total_after_coupon?: array{amount: string, currency: string}}
      */
     public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, ?Network $network = null, ?Region $region = null,
-        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null, bool $paidMonthly = false, ?string $coupon = null, array $addons = []): array
+        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null, bool $paidMonthly = false, ?string $coupon = null, array $addons = [], bool $joinsShared = false): array
     {
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         if ($profile === null || ! $profile->isSetUp()) {
@@ -183,8 +191,9 @@ final readonly class Machines
             $references[] = $this->diskPrice($profile, $gb, $cycle, $region?->id);
         }
         // The network's price joins when this machine would implement it (a new default network, or one never used).
-        $networkPrice = $network !== null ? ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null)
-            : ($region === null || $projectId === null ? null : $this->networks->defaultPrice($organization, $region, $cycle, $projectId));
+        // A shared network is free to join; a network without a price (an unbilled VPC tier) adds nothing.
+        $networkPrice = $joinsShared ? null : ($network !== null ? ($network->status === NetworkStatus::Allocated && $network->price_reference !== null ? PriceReference::fromArray($network->price_reference) : null)
+            : ($region === null || $projectId === null ? null : $this->networks->defaultPrice($organization, $region, $cycle, $projectId)));
         if ($networkPrice !== null) {
             $references[] = $networkPrice;
         }

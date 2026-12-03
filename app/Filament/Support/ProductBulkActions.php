@@ -11,6 +11,7 @@ use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 
@@ -78,7 +79,7 @@ final class ProductBulkActions
     private static function sellable(Model $p): bool
     {
         $mapped = ProductOffering::query()->where('product_id', $p->getKey())->exists();
-        $priced = $p instanceof Image || $p->getAttribute('cloudbill_offering') !== null || $p->getAttribute('term_offering') !== null;
+        $priced = $p instanceof Image || ($p instanceof NetworkOffering && $p->kind === NetworkOffering::SHARED) || $p->getAttribute('cloudbill_offering') !== null || $p->getAttribute('term_offering') !== null;
 
         return $mapped && $priced;
     }

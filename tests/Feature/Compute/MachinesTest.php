@@ -486,6 +486,37 @@ function standardOffering(): string
     return NetworkOffering::query()->where('code', 'isolated-standard')->value('id');
 }
 
+it('creates L2 networks without a range, joins shared networks for free, and gives neither a public IPv4', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
+    $l2Offering = DB::table('sim_network_offerings')->where('code', 'l2-standard')->value('id');
+    $l2 = NetworkOffering::query()->create(['kind' => NetworkOffering::L2, 'code' => 'l2', 'name' => 'L2 network', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.isolated.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.network.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $l2->id, 'region_id' => $mumbai->id, 'offering_id' => $l2Offering, 'details' => ['name' => 'L2 network']]);
+    $sharedNetwork = DB::table('sim_networks')->where('guest_type', 'Shared')->where('zone_id', $mumbai->provider_zone_id)->value('id');
+    $shared = NetworkOffering::query()->create(['kind' => NetworkOffering::SHARED, 'code' => 'shared-public', 'name' => 'Shared public', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true]);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $shared->id, 'region_id' => $mumbai->id, 'offering_id' => $sharedNetwork, 'details' => ['name' => 'Shared public']]);
+
+    // L2: no range, no router; a machine on it gets no public IPv4.
+    $net = $this->postJson("{$this->base}/networks", ['name' => 'lan', 'region_id' => $mumbai->id, 'offering_id' => $l2->id, 'cidr' => '10.9.0.0/24'])->assertCreated()
+        ->assertJsonPath('data.kind', 'l2')->assertJsonPath('data.cidr', null)->json('data.id');
+    $this->postJson("{$this->base}/virtual-machines", order(['network_id' => $net]))->assertUnprocessable()->assertJsonValidationErrors(['public_ipv4' => 'L2 network']);
+    $onL2 = $this->postJson("{$this->base}/virtual-machines", order(['network_id' => $net, 'public_ipv4' => false]))->assertCreated()->json('data.id');
+
+    // Shared: the catalogue lists it without a price; joining makes the project's record once; it can't be deleted.
+    expect(collect($this->getJson("{$this->base}/catalog")->json('data.network_offerings'))->firstWhere('kind', 'shared')['name'])->toBe('Shared public');
+    $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'region_id' => $mumbai->id, 'shared_network_type_id' => $shared->id, 'public_ipv4' => false])
+        ->assertOk()->assertJsonPath('data.total.amount', '1095.00');   // the machine only: no network price
+    $first = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02', 'shared_network_type_id' => $shared->id, 'public_ipv4' => false]))->assertCreated()->json('data.id');
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-03', 'shared_network_type_id' => $shared->id, 'public_ipv4' => false]))->assertCreated();
+    $record = Network::query()->where('kind', 'shared')->sole();
+    expect($record->provider_network_id)->toBe($sharedNetwork)->and($record->price_reference)->toBeNull()
+        ->and(Machine::query()->find($first)->network_id)->toBe($record->id);
+    $this->deleteJson("{$this->base}/networks/{$record->id}")->assertStatus(409);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$onL2}")->assertJsonPath('data.status', 'running');
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.network' && $r['external_resource_id'] === $record->id))->toHaveCount(0);
+});
+
 it('creates a VPC billed once ready, adds tiers inside it, runs machines in a tier, and deletes it only without tiers', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,

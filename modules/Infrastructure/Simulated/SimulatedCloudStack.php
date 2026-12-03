@@ -77,8 +77,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 ['Code' => $o->code, 'CPU' => (string) $o->cpu, 'Memory' => ($o->memoryMb / 1024).' GB', 'Root disk' => $o->diskGb > 0 ? "{$o->diskGb} GB" : 'from template']), $this->computeOfferings())),
             InventoryKind::DiskOfferings => [$item('do-ssd', 'SSD (custom size)', ['Tags' => 'ssd', 'Size' => 'custom', 'IOPS' => '3000']),
                 $item('do-hdd', 'HDD (custom size)', ['Tags' => 'hdd', 'Size' => 'custom', 'IOPS' => '500'])],
-            InventoryKind::NetworkOfferings => (array_map(static fn (NetworkOffering $o): InventoryItem => $item($o->id, $o->name,
-                ['Code' => $o->code, 'Services' => implode(', ', $o->services)]), $this->networkOfferings())),
+            InventoryKind::NetworkOfferings => array_values($this->db->table('sim_network_offerings')->orderBy('name')->get()
+                ->map(static fn (stdClass $o): InventoryItem => $item($o->id, $o->name, ['Code' => $o->code, 'Type' => $o->guest_type, 'Services' => implode(', ', (array) json_decode((string) $o->services, true))]))->all()),
+            InventoryKind::SharedNetworks => array_values($this->db->table('sim_networks')->join('sim_zones', 'sim_zones.id', '=', 'sim_networks.zone_id')->where('guest_type', 'Shared')
+                ->orderBy('sim_networks.name')->get(['sim_networks.id', 'sim_networks.name', 'sim_networks.cidr', 'sim_zones.name as zone'])
+                ->map(static fn (stdClass $n): InventoryItem => $item($n->id, $n->name, ['Zone' => $n->zone, 'CIDR' => $n->cidr]))->all()),
             InventoryKind::VpcOfferings => [$item('vpc-default', 'Default VPC offering', ['Services' => 'Dhcp, Dns, SourceNat, StaticNat, NetworkACL, Lb'])],
             InventoryKind::Templates => array_values($this->db->table('sim_templates')->join('sim_zones', 'sim_zones.id', '=', 'sim_templates.zone_id')->orderBy('sim_templates.name')
                 ->get(['sim_templates.id', 'sim_templates.name', 'sim_templates.os_family', 'sim_templates.min_disk_gb', 'sim_zones.name as zone'])
@@ -129,10 +132,12 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     throw new ProviderError('The network is not in this zone or no longer exists.');
                 }
                 // The first machine implements the network: its virtual router starts and takes the source NAT address.
+                // An L2 network has no router: implemented, no source NAT, and the machine gets no address from the cloud.
                 if ($network->state === 'Allocated') {
-                    $this->db->table('sim_networks')->where('id', $network->id)->update(['state' => 'Implemented', 'source_nat_ip' => $this->freePublicIp($request->zoneId), 'updated_at' => $this->now()]);
+                    $this->db->table('sim_networks')->where('id', $network->id)->update(['state' => 'Implemented', 'updated_at' => $this->now(),
+                        'source_nat_ip' => $network->guest_type === 'L2' ? null : $this->freePublicIp($request->zoneId)]);
                 }
-                $privateIp = $this->freeAddressIn($network->id, $network->cidr, $network->gateway);
+                $privateIp = $network->guest_type === 'L2' ? null : $this->freeAddressIn($network->id, $network->cidr, $network->gateway);
             }
             $id = (string) Str::uuid7();
             $this->db->table('sim_virtual_machines')->insert([
@@ -222,8 +227,20 @@ final readonly class SimulatedCloudStack implements CloudProvider
 
     public function networkOfferings(): array
     {
-        return array_values($this->db->table('sim_network_offerings')->orderBy('name')->get()
+        return array_values($this->db->table('sim_network_offerings')->where('guest_type', 'Isolated')->orderBy('name')->get()
             ->map(static fn (stdClass $o): NetworkOffering => new NetworkOffering($o->id, $o->code, $o->name, $o->description, array_values((array) json_decode($o->services, true)), (bool) $o->egress_default_allow))->all());
+    }
+
+    public function createL2Network(string $name, string $zoneId, string $offeringId): Network
+    {
+        if (! $this->db->table('sim_zones')->where('id', $zoneId)->exists() || ! $this->db->table('sim_network_offerings')->where('id', $offeringId)->where('guest_type', 'L2')->exists()) {
+            throw new ProviderError('Unknown zone or L2 network offering.');
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_networks')->insert(['id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'guest_type' => 'L2', 'name' => $name, 'cidr' => '', 'gateway' => '',
+            'state' => 'Allocated', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->network($id) ?? throw new ProviderError('The network could not be created.');
     }
 
     public function createNetwork(string $name, string $zoneId, string $offeringId, string $cidr): Network
