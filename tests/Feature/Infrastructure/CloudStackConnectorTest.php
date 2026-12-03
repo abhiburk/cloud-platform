@@ -76,7 +76,7 @@ it('deploys with the connection\'s settings and reads jobs back', function (): v
     expect($failed->status)->toBe('failed')->and($failed->error)->toBe('Insufficient capacity')->and($failed->operation)->toBe('deploy_vm');
 });
 
-it('needs the volumes disk offering setting before creating a volume', function (): void {
+it('needs the region\'s disk offering for volumes before creating a volume', function (): void {
     Http::fake();
     expect(fn () => app(Connections::class)->for($this->connection)->createVolume('data', 'z1', 10))
         ->toThrow(ProviderError::class, 'disk offering for volumes');

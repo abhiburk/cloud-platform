@@ -31,7 +31,7 @@ class RelatedRecordsTable extends TableWidget
 
         return $table->query(static fn (): Builder => ($spec['query'])())
             ->heading(null)->columns($spec['columns'])->defaultSort($spec['sort'], 'desc')
-            ->recordUrl($spec['url'] ?? null)
+            ->recordUrl($spec['url'] ?? null)->recordActions($spec['actions'] ?? [])->groups($spec['groups'] ?? [])->defaultGroup($spec['group'] ?? null)
             ->paginated([10, 25, 50])->defaultPaginationPageOption(10)
             ->emptyStateHeading($spec['empty'] ?? 'Nothing here yet');
     }

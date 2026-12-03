@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Modules\Infrastructure\Providers;
 
 use InvalidArgumentException;
-use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Services\Definitions as ServiceCatalog;
 
 /** The providers this release knows (one definition per connector; adding a provider means adding one here). */
@@ -20,7 +19,6 @@ final class Definitions
                 requiresParentDomain: true,
                 placeLabel: 'Zone',
                 settings: [
-                    new Setting('volume_disk_offering', 'Disk offering for volumes', 'inventory', null, 'A custom-size disk offering; volumes are created with it at the size the customer asks.', inventory: InventoryKind::DiskOfferings),
                     new Setting('expunge_on_delete', 'Expunge machines when deleted', 'boolean', true, 'Off: deleted machines stay recoverable in CloudStack until its own expunge delay.'),
                     new Setting('template_filter', 'Templates to list', 'choice', 'executable', 'Which templates the inventory shows.',
                         ['featured' => 'Featured', 'executable' => 'Executable (usable by the domain)', 'community' => 'Community', 'self' => 'Own']),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Catalog\Application;
 
+use Illuminate\Support\Facades\Storage;
 use Modules\Billing\Application\Commitments;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
@@ -108,7 +109,9 @@ final readonly class CustomerCatalog
             'prices_available' => $profile?->isSetUp() === true,
             'billing_cycles' => array_values(array_filter(array_map(static fn (BillingCycle $c): ?array => collect($sizeList)->contains(fn (array $s): bool => $s['prices'][$c->value] !== null)
                 ? ['code' => $c->value, 'label' => $c->label(), 'unit' => $c->unit()] : null, BillingCycle::cases()))),
-            'regions' => array_values($regions->map(static fn (Region $r): array => ['id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'location' => $r->location, 'country_code' => $r->country_code])->all()),
+            'regions' => array_values($regions->map(static fn (Region $r): array => ['id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'location' => $r->location, 'country_code' => $r->country_code,
+                // Shown instead of the country's flag when the tenant set one.
+                'icon_url' => $r->icon_path === null ? null : Storage::disk('public')->url($r->icon_path)])->all()),
             'images' => array_values($grouped),
             'sizes' => $sizeList,
             'network_offerings' => array_values(array_filter(array_map(static function (NetworkOffering $o) use ($at, $paidMonthly): ?array {

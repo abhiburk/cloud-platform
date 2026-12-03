@@ -3,13 +3,16 @@
 declare(strict_types=1);
 
 use App\Filament\Resources\Catalog\Pages\ManageRegions;
+use App\Filament\Resources\Catalog\Pages\ViewRegion;
 use App\Filament\Resources\Infrastructure\Pages\ListConnections;
 use App\Filament\Resources\Infrastructure\Pages\ManageProviders;
 use App\Filament\Resources\Infrastructure\Pages\ViewConnection;
 use App\Filament\Widgets\InventoryTable;
+use App\Filament\Widgets\RelatedRecordsTable;
 use App\Models\Staff;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
+use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\Region;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\InventoryKind;
@@ -67,12 +70,11 @@ it('lists the inventory from the cloud within the parent domain, and saves setti
     expect(collect(app(Connections::class)->inventory($sim, InventoryKind::Domains))->pluck('name')->all())->toBe(['jeev']);   // only the parent domain and below
     Livewire::test(InventoryTable::class, ['connectionId' => $sim->id, 'kind' => 'compute_offerings'])->assertSee('Starter');
 
-    $offering = array_key_first(app(Connections::class)->options($sim, InventoryKind::DiskOfferings));
-    Livewire::test(ViewConnection::class, ['record' => $sim->id])->assertSee('Inventory')
-        ->callAction('settings', data: ['settings' => ['volume_disk_offering' => $offering, 'expunge_on_delete' => false, 'template_filter' => 'featured'], 'extra_settings' => ['vm_ha' => 'true']])
+    Livewire::test(ViewConnection::class, ['record' => $sim->id])->assertSee('Zones')->assertSee('Offerings')->assertSee('jeev (ROOT/jeev)')
+        ->callAction('settings', data: ['settings' => ['expunge_on_delete' => false, 'template_filter' => 'featured'], 'extra_settings' => ['vm_ha' => 'true']])
         ->assertHasNoActionErrors();
     $sim->refresh();
-    expect($sim->setting('volume_disk_offering'))->toBe($offering)->and($sim->setting('template_filter'))->toBe('featured')->and($sim->setting('expunge_on_delete'))->toBeFalse()
+    expect($sim->setting('template_filter'))->toBe('featured')->and($sim->setting('expunge_on_delete'))->toBeFalse()
         ->and($sim->setting('api_timeout'))->toBe(30)->and($sim->extra_settings)->toBe(['vm_ha' => 'true']);
 });
 
@@ -87,4 +89,25 @@ it('creates a region on a free zone of a connection, imports the rest hidden, an
     Livewire::test(ManageRegions::class)->callAction('import', data: ['connection_id' => $sim->id])->assertHasNoActionErrors();
     expect(Region::query()->where('provider_zone_id', $second)->sole()->is_enabled)->toBeFalse();
     expect(app(Connections::class)->forRegion(Region::query()->where('code', 'in-mum-9')->sole()->id)->zones())->not->toBeEmpty();
+});
+
+it('turns a zone into a region from the connection page, and keeps each service\'s choices per region', function (): void {
+    $sim = Connection::query()->create(['provider_id' => $this->cloudstack->id, 'name' => 'Sim', 'code' => 'sim', 'simulated' => true, 'parent_domain_id' => 'sim-domain-root',
+        'services' => ['virtual_machines', 'volumes', 'isolated_networks', 'object_storage']]);
+    app(Connections::class)->check($sim->load('provider'));
+    $zone = array_key_first(app(Connections::class)->places($sim));
+
+    Livewire::test(InventoryTable::class, ['connectionId' => $sim->id, 'kind' => 'zones'])
+        ->callTableAction('useAsRegion', $zone, data: ['code' => 'in-mum-7', 'name' => 'Mumbai 7', 'country_code' => 'in'])->assertHasNoTableActionErrors();
+    $region = Region::query()->where('code', 'in-mum-7')->sole();
+    expect($region->provider_zone_id)->toBe($zone)->and($region->country_code)->toBe('IN')->and($region->is_enabled)->toBeFalse();
+    Livewire::test(InventoryTable::class, ['connectionId' => $sim->id, 'kind' => 'zones'])->assertSee('Mumbai 7 (hidden)');
+
+    $disk = array_key_first(app(Connections::class)->options($sim, InventoryKind::DiskOfferings));
+    Livewire::test(RelatedRecordsTable::class, ['scope' => 'region.services', 'ownerId' => $region->id])
+        ->assertSee('Volumes')->assertDontSee('Load balancers')   // only what the connection provides
+        ->callTableAction('configure', CloudService::query()->findOrFail('volumes'), data: ['settings' => ['disk_offering' => $disk]])->assertHasNoTableActionErrors()
+        ->assertSee('Disk offering for volumes: SSD (custom size)');
+    expect(app(Connections::class)->regionSetting($region->id, 'volumes', 'disk_offering'))->toBe($disk);
+    Livewire::test(ViewRegion::class, ['record' => $region->id])->assertSee('Services in this region')->assertSee('Mumbai 7');
 });

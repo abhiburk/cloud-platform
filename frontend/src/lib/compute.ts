@@ -39,7 +39,7 @@ export interface Catalog {
   currency: string | null
   prices_available: boolean
   billing_cycles: { code: BillingCycle; label: string; unit: string }[]
-  regions: { id: string; code: string; name: string; location: string | null; country_code: string | null }[]
+  regions: { id: string; code: string; name: string; location: string | null; country_code: string | null; icon_url?: string | null }[]
   /** `per`: the price is per machine, or per vCPU (billed × the machine's vCPUs). Prices per cycle of the machine. */
   images: { name: string; os_family: string; min_disk_gb: number; access: ImageAccess; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
   /** `paid_monthly`: CloudBill's rules for paying its yearly price monthly (null: not offered). */

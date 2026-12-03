@@ -57,7 +57,7 @@ interface CloudProvider
     public function deleteNetwork(string $networkId): AsyncJob;
 
     /** A new empty data disk in a zone; the job's resourceId is the volume. */
-    public function createVolume(string $name, string $zoneId, int $sizeGb): AsyncJob;
+    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null): AsyncJob;
 
     /** Attaches a detached volume to a machine in the same zone. */
     public function attachVolume(string $volumeId, string $virtualMachineId): AsyncJob;

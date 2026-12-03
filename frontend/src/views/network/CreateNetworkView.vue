@@ -109,11 +109,11 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
       <div class="flex flex-col gap-5">
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
           <SectionHeader title="Region" hint="Machines join networks in their own region.">
-            <span v-if="region" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ <CountryFlag :code="region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region.name }}</span>
+            <span v-if="region" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ <CountryFlag :code="region.country_code" :icon="region.icon_url" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region.name }}</span>
           </SectionHeader>
           <div role="radiogroup" aria-label="Region" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button v-for="r in catalog.regions" :key="r.id" type="button" role="radio" :aria-checked="form.region === r.id" class="rounded-2xl border p-4 text-left" :class="choice(form.region === r.id)" @click="form.region = r.id; cidrTouched = false">
-              <span class="flex items-center gap-2 font-semibold"><CountryFlag :code="r.country_code" size="sm" />{{ r.name }}</span><span class="block text-[13px] text-muted-foreground">{{ r.location ?? r.code }}</span>
+              <span class="flex items-center gap-2 font-semibold"><CountryFlag :code="r.country_code" :icon="r.icon_url" size="sm" />{{ r.name }}</span><span class="block text-[13px] text-muted-foreground">{{ r.location ?? r.code }}</span>
             </button>
           </div>
         </section>
@@ -150,7 +150,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
         <BillingCycleSwitch v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="offering?.paid_monthly" />
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
-          <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto"><CountryFlag v-if="region" :code="region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region?.name ?? '—' }}</dd></div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto"><CountryFlag v-if="region" :code="region.country_code" :icon="region.icon_url" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region?.name ?? '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">{{ offering?.name ?? 'Type' }}</dt><dd class="ml-auto font-mono">{{ offering?.prices[form.cycle] ? `${formatMoney(offering.prices[form.cycle]!.amount.amount, offering.prices[form.cycle]!.amount.currency)}/${unitShort[offering.prices[form.cycle]!.unit]}` : '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Range</dt><dd class="ml-auto font-mono">{{ form.cidr || '—' }}</dd></div>
         </dl>

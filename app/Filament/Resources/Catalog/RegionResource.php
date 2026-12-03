@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Catalog;
 
 use BackedEnum;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -59,6 +60,8 @@ class RegionResource extends Resource
                 ->dehydrateStateUsing(fn (?string $state) => $state === null || $state === '' ? null : strtoupper($state))
                 ->helperText('Two-letter ISO code (IN, SG, DE…); customers see its flag.'),
             TextInput::make('sort')->numeric()->default(0),
+            FileUpload::make('icon_path')->label('Icon (optional)')->image()->disk('public')->directory('region-icons')
+                ->acceptedFileTypes(['image/png', 'image/svg+xml', 'image/webp'])->maxSize(256)->helperText('Shown to customers instead of the country\'s flag.'),
             Toggle::make('is_enabled')->label('Offered to customers'),
         ]);
     }
@@ -84,7 +87,7 @@ class RegionResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('sort')->columns([
+        return $table->defaultSort('sort')->recordUrl(fn (Region $r): string => static::getUrl('view', ['record' => $r]))->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (Region $r) => $r->location),
             TextColumn::make('code')->fontFamily('mono'),
             TextColumn::make('connection.name')->label('Connection')->placeholder('—'),
@@ -98,6 +101,6 @@ class RegionResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ManageRegions::route('/')];
+        return ['index' => Pages\ManageRegions::route('/'), 'view' => Pages\ViewRegion::route('/{record}')];
     }
 }

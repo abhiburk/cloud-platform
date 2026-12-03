@@ -10,9 +10,9 @@ use Modules\Infrastructure\Contracts\InventoryKind;
 final readonly class Setting
 {
     /**
-     * @param  'text'|'number'|'boolean'|'choice'|'inventory'  $type
+     * @param  'text'|'number'|'boolean'|'choice'|'inventory'|'inventory_multi'  $type
      * @param  array<string, string>  $choices  for 'choice'
-     * @param  InventoryKind|null  $inventory  for 'inventory': a list read from the cloud
+     * @param  InventoryKind|null  $inventory  for 'inventory' and 'inventory_multi': a list read from the cloud (one, or several)
      */
     public function __construct(
         public string $key,

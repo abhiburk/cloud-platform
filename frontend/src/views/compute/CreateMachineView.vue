@@ -227,11 +227,11 @@ const appNotice = computed(() => {
       <div class="flex flex-col gap-5">
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
           <SectionHeader title="Region" hint="Where your machine runs. Pick the one closest to your users.">
-            <span v-if="region" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ <CountryFlag :code="region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region.name }}</span>
+            <span v-if="region" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ <CountryFlag :code="region.country_code" :icon="region.icon_url" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region.name }}</span>
           </SectionHeader>
           <div role="radiogroup" aria-label="Region" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button v-for="r in catalog.regions" :key="r.id" type="button" role="radio" :aria-checked="form.region === r.id" class="rounded-2xl border p-4 text-left" :class="choice(form.region === r.id)" @click="form.region = r.id">
-              <span class="flex items-center gap-2 font-semibold"><CountryFlag :code="r.country_code" size="sm" />{{ r.name }}</span>
+              <span class="flex items-center gap-2 font-semibold"><CountryFlag :code="r.country_code" :icon="r.icon_url" size="sm" />{{ r.name }}</span>
               <span class="block text-[13px] text-muted-foreground">{{ r.location ?? r.code }}</span>
             </button>
           </div>
@@ -386,7 +386,7 @@ const appNotice = computed(() => {
         <BillingCycleSwitch v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="size?.paid_monthly" />
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
-          <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto text-right"><CountryFlag v-if="region" :code="region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region?.name ?? '—' }}</dd></div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto text-right"><CountryFlag v-if="region" :code="region.country_code" :icon="region.icon_url" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region?.name ?? '—' }}</dd></div>
           <div v-if="app" class="flex gap-3"><dt class="text-muted-foreground">App</dt><dd class="ml-auto text-right font-semibold">{{ app.name }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Image</dt><dd class="ml-auto text-right">{{ image?.name ?? '—' }}</dd></div>
           <div class="flex gap-3">

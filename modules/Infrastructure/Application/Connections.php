@@ -45,13 +45,23 @@ final class Connections
         };
     }
 
-    public function forRegion(string $regionId): CloudProvider
+    /** The connector serving a service in a region: the region's own, or (standalone services) the one chosen for it. */
+    public function forRegion(string $regionId, string $service = 'virtual_machines'): CloudProvider
     {
-        // shortcut: reads the region's connection from the catalog table directly; move behind a Catalog contract if it leaves this database.
-        $id = DB::table('catalog_regions')->where('id', $regionId)->value('connection_id');
+        // shortcut: reads the catalog tables directly; move behind a Catalog contract if they leave this database.
+        $own = DB::table('region_services')->where('region_id', $regionId)->where('service_key', $service)->value('connection_id');
+        $id = is_string($own) ? $own : DB::table('catalog_regions')->where('id', $regionId)->value('connection_id');
         $connection = is_string($id) ? Connection::query()->with('provider')->whereKey($id)->first() : null;
 
         return $this->for($connection ?? throw new RuntimeException("Region {$regionId} has no connection."));
+    }
+
+    /** A service's choice in a region (e.g. the disk offering for volumes), or null. */
+    public function regionSetting(string $regionId, string $service, string $key): mixed
+    {
+        $settings = DB::table('region_services')->where('region_id', $regionId)->where('service_key', $service)->value('settings');
+
+        return is_string($settings) ? (json_decode($settings, true)[$key] ?? null) : null;
     }
 
     /** Reaches the cloud and checks the parent domain exists there; records status, error and time. */

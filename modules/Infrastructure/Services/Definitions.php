@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Modules\Infrastructure\Services;
 
 use InvalidArgumentException;
+use Modules\Infrastructure\Contracts\InventoryKind;
+use Modules\Infrastructure\Providers\Setting;
 
 /**
  * Every cloud feature the platform implements (docs/ADMIN_PLAN.md §3a), in display order. Adding a feature of a cloud
@@ -34,16 +36,16 @@ final class Definitions
             new ServiceDefinition('password_reset', 'Password reset', 'compute', 'A new root or administrator password.', 'free', [], false, ['virtual_machines'], providers: ['cloudstack', 'proxmox', 'openstack']),
             new ServiceDefinition('affinity_groups', 'Affinity groups', 'compute', 'Keep machines on the same or on different hosts.', 'free', [], false, ['virtual_machines'], providers: ['cloudstack', 'openstack']),
             // Storage
-            new ServiceDefinition('volumes', 'Volumes', 'storage', 'Extra disks, priced by storage class.', 'plans', providers: ['cloudstack', 'proxmox', 'openstack', 'ceph']),
+            new ServiceDefinition('volumes', 'Volumes', 'storage', 'Extra disks, priced by storage class.', 'plans', providers: ['cloudstack', 'proxmox', 'openstack', 'ceph'], settings: [new Setting('disk_offering', 'Disk offering for volumes', 'inventory', null, 'A custom-size disk offering; volumes are created with it at the size the customer asks (storage classes replace this in S3).', inventory: InventoryKind::DiskOfferings)]),
             new ServiceDefinition('volume_snapshots', 'Volume snapshots', 'storage', 'Point-in-time copies of a volume.', 'units', $gbMonth, true, ['volumes'], providers: ['cloudstack', 'proxmox', 'openstack']),
             new ServiceDefinition('snapshot_schedules', 'Snapshot schedules', 'storage', 'Snapshots taken hourly, daily, weekly or monthly.', 'free', [], false, ['volume_snapshots']),
-            new ServiceDefinition('backups', 'Backups', 'storage', 'Machine backups through CloudStack\'s backup offerings.', 'units', $gbMonth, true, ['virtual_machines'], providers: ['cloudstack', 'proxmox', 'openstack']),
-            new ServiceDefinition('object_storage', 'Object storage', 'storage', 'S3-compatible buckets.', 'units', $gbMonth, true, providers: ['cloudstack', 'openstack', 'ceph']),
+            new ServiceDefinition('backups', 'Backups', 'storage', 'Machine backups through CloudStack\'s backup offerings.', 'units', $gbMonth, true, ['virtual_machines'], providers: ['cloudstack', 'proxmox', 'openstack'], settings: [new Setting('backup_offerings', 'Backup offerings customers can choose', 'inventory_multi', [], '', inventory: InventoryKind::BackupOfferings)]),
+            new ServiceDefinition('object_storage', 'Object storage', 'storage', 'S3-compatible buckets.', 'units', $gbMonth, true, providers: ['cloudstack', 'openstack', 'ceph'], settings: [new Setting('object_store', 'Object store', 'inventory', null, '', inventory: InventoryKind::ObjectStorage)], standalone: true),
             // Networking
-            new ServiceDefinition('isolated_networks', 'Private networks', 'network', 'Isolated networks with their own router.', 'units', ['network_hour' => 'Per network, per hour'], false, providers: ['cloudstack', 'openstack']),
-            new ServiceDefinition('vpc', 'VPCs', 'network', 'Virtual private clouds with tiers.', 'units', ['vpc_hour' => 'Per VPC, per hour'], true),
+            new ServiceDefinition('isolated_networks', 'Private networks', 'network', 'Isolated networks with their own router.', 'units', ['network_hour' => 'Per network, per hour'], false, providers: ['cloudstack', 'openstack'], settings: [new Setting('network_offerings', 'Network offerings customers can choose', 'inventory_multi', [], 'Isolated network offerings of this zone.', inventory: InventoryKind::NetworkOfferings), new Setting('default_network_offering', 'Default for a customer\'s first network', 'inventory', null, '', inventory: InventoryKind::NetworkOfferings)]),
+            new ServiceDefinition('vpc', 'VPCs', 'network', 'Virtual private clouds with tiers.', 'units', ['vpc_hour' => 'Per VPC, per hour'], true, settings: [new Setting('vpc_offerings', 'VPC offerings customers can choose', 'inventory_multi', [], '', inventory: InventoryKind::VpcOfferings)]),
             new ServiceDefinition('vpc_tiers', 'VPC tiers', 'network', 'Networks inside a VPC.', 'free', [], false, ['vpc']),
-            new ServiceDefinition('public_ips', 'Public IPv4 addresses', 'network', 'Extra public addresses.', 'units', ['ip_hour' => 'Per address, per hour'], true, providers: ['cloudstack', 'openstack']),
+            new ServiceDefinition('public_ips', 'Public IPv4 addresses', 'network', 'Extra public addresses.', 'units', ['ip_hour' => 'Per address, per hour'], true, providers: ['cloudstack', 'openstack'], settings: [new Setting('mode', 'How an address reaches a machine', 'choice', 'static_nat', '', ['static_nat' => 'Static NAT (one address per machine)', 'port_forwarding' => 'Port forwarding'])]),
             new ServiceDefinition('static_nat', 'Static NAT', 'network', 'A public address straight to one machine.', 'free', [], false, ['public_ips']),
             new ServiceDefinition('port_forwarding', 'Port forwarding', 'network', 'Ports of a public address to machines.', 'free', [], false, ['public_ips']),
             new ServiceDefinition('load_balancers', 'Load balancers', 'network', 'Spread traffic over machines.', 'units', ['lb_hour' => 'Per load balancer, per hour'], true, ['public_ips'], providers: ['cloudstack', 'openstack']),

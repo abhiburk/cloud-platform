@@ -25,8 +25,8 @@ use Modules\Infrastructure\Contracts\Zone;
 /**
  * A real Apache CloudStack (4.18+) behind a connection (docs/ADMIN_PLAN.md §3). Everything is listed in the
  * connection's parent domain; long operations return CloudStack's async job, read back with queryAsyncJobResult.
- * Settings come from the connection: template filter, expunge on delete, disk offering for volumes (until storage
- * classes, A6). The template decides the hypervisor; user data always goes by POST.
+ * Settings come from the connection (template filter, expunge on delete, timeouts); choices per zone (e.g. the disk
+ * offering for volumes) come from the region's services. The template decides the hypervisor; user data goes by POST.
  *
  * shortcut: a machine's own public IPv4 (associateIpAddress + static NAT) arrives with networking N2; until then
  * machines reach the internet through their network's source NAT.
@@ -94,7 +94,6 @@ final readonly class CloudStackCloud implements CloudProvider
             array_filter(array_map(static fn (mixed $v): string => is_bool($v) ? ($v ? 'yes' : 'no') : (string) $v, $details), static fn (string $v): bool => $v !== ''));
 
         return match ($kind) {
-            InventoryKind::Regions => array_map(fn (array $r): InventoryItem => $item($r, ['Endpoint' => $r['endpoint'] ?? '']), $this->api->list('listRegions', 'region')),
             InventoryKind::Zones => array_map(fn (array $z): InventoryItem => $item($z, ['Network' => $z['networktype'] ?? '', 'Security groups' => $z['securitygroupsenabled'] ?? false,
                 'Type' => $z['type'] ?? '', 'Allocation' => $z['allocationstate'] ?? '']), $this->api->list('listZones', 'zone', ['available' => true])),
             InventoryKind::PrimaryStorage => array_map(fn (array $p): InventoryItem => $item($p, ['Zone' => $p['zonename'] ?? '', 'Type' => $p['type'] ?? '', 'Tags' => $p['tags'] ?? '',
@@ -193,9 +192,9 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->startJob('deleteNetwork', 'delete_network', ['id' => $networkId], resourceId: $networkId);
     }
 
-    public function createVolume(string $name, string $zoneId, int $sizeGb): AsyncJob
+    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null): AsyncJob
     {
-        $offering = $this->setting('volume_disk_offering', null) ?? throw new ProviderError('Choose the disk offering for volumes in the connection\'s settings first.');
+        $offering = $diskOfferingId ?? throw new ProviderError('Choose the disk offering for volumes in the region\'s Volumes service first.');
         $r = $this->api->call('createVolume', ['name' => $name, 'zoneid' => $zoneId, 'diskofferingid' => $offering, 'size' => $sizeGb]);
 
         return new AsyncJob((string) $r['jobid'], 'create_volume', 'pending', null, null, (string) $r['id']);

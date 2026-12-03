@@ -111,8 +111,10 @@ whether each billable unit is **free or billed** (and at which CloudBill price),
 
 Order: **S1** ✓ catalogue + tenant choices + connections' services (admin → Catalog → Cloud services; a billed unit
 points to a priced item in Options and licences, new kind "Cloud service price"; today's public IPv4 and snapshot prices
-carried over); **S2** regions = zones with flag/icon and the
-region → service → connection mapping; **S3** plans, storage classes, images (A5–A7); **S4** the VM lifecycle end to
+carried over); **S2** ✓ regions = zones with flag/icon and the
+region → service → connection mapping (region page: Services in this region, with each service's choices from that
+zone's inventory; only standalone services such as object storage can use another connection; a connection's page
+shows its zones with the region using each and "Use as region"); **S3** plans, storage classes, images (A5–A7); **S4** the VM lifecycle end to
 end on CloudStack, then each smaller feature.
 
 ## 4. What we sell: categories, plans and classes

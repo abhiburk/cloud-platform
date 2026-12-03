@@ -7,7 +7,9 @@ namespace App\Filament\Support;
 use App\Filament\Resources\Support\TicketResource;
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Grouping\Group;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
 use Modules\Catalog\Domain\Region;
@@ -31,7 +33,7 @@ final class RelatedTables
         'failed' => 'danger', 'stopped' => 'gray', 'pending' => 'warning', 'requested' => 'warning', 'open' => 'warning', 'waiting_on_customer' => 'info', 'resolved' => 'gray',
         'removed' => 'gray', 'cancelled' => 'gray', 'ended' => 'gray', 'destroyed' => 'gray', 'provisioning' => 'info', 'creating' => 'info'];
 
-    /** @return array{query: Closure(): Builder<covariant \Illuminate\Database\Eloquent\Model>, columns: list<TextColumn>, sort: string, url?: Closure|null, empty?: string} */
+    /** @return array{query: Closure(): Builder<covariant \Illuminate\Database\Eloquent\Model>, columns: list<TextColumn>, sort: string, url?: Closure|null, empty?: string, actions?: list<Action>, groups?: list<Group>, group?: Group|null} */
     public static function spec(string $scope, string $owner): array
     {
         return match ($scope) {
@@ -81,6 +83,7 @@ final class RelatedTables
                 TextColumn::make('missing_at')->label('In the cloud')->badge()->state(fn (Region $record): string => $record->missing_at === null ? 'Present' : 'Gone')
                     ->color(fn (string $state): string => $state === 'Gone' ? 'danger' : 'gray'),
             ], 'empty' => 'No regions on this connection yet'],
+            'region.services' => RegionServices::table($owner),
             default => throw new InvalidArgumentException("Unknown related table {$scope}."),
         };
     }

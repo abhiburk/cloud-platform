@@ -64,7 +64,6 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $item = static fn (string $id, string $name, array $details = []): InventoryItem => new InventoryItem($id, $name, $details);
 
         return match ($kind) {
-            InventoryKind::Regions => [$item('sim-region-1', 'Simulated region', ['Endpoint' => 'simulator'])],
             InventoryKind::Zones => array_values($zones->map(static fn (stdClass $z): InventoryItem => $item($z->id, $z->name, ['Code' => $z->code, 'Network' => 'Advanced']))->all()),
             InventoryKind::PrimaryStorage => array_values($zones->flatMap(static fn (stdClass $z): array => [
                 $item("ps-{$z->code}-ssd", "ceph-ssd-{$z->code}", ['Zone' => $z->name, 'Type' => 'RBD', 'Tags' => 'ssd', 'Capacity' => '40 TB']),
@@ -265,7 +264,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
-    public function createVolume(string $name, string $zoneId, int $sizeGb): AsyncJob
+    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null): AsyncJob
     {
         return $this->db->transaction(function () use ($name, $zoneId, $sizeGb): AsyncJob {
             if (! $this->db->table('sim_zones')->where('id', $zoneId)->exists()) {

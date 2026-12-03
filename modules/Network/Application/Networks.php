@@ -69,7 +69,7 @@ final readonly class Networks
                 }
             }
             try {
-                $created = $this->connections->forRegion($region->id)->createNetwork($input['name'], $region->provider_zone_id, $offering->provider_offering_id, long2ip($range[0]).'/'.$range[1]);
+                $created = $this->connections->forRegion($region->id, 'isolated_networks')->createNetwork($input['name'], $region->provider_zone_id, $offering->provider_offering_id, long2ip($range[0]).'/'.$range[1]);
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
             }
@@ -217,7 +217,7 @@ final readonly class Networks
             throw new ConflictHttpException("The network still has {$machines} ".($machines === 1 ? 'machine' : 'machines').'. Destroy them first.');
         }
         try {
-            $job = $this->connections->forRegion($network->region_id)->deleteNetwork($network->provider_network_id);
+            $job = $this->connections->forRegion($network->region_id, 'isolated_networks')->deleteNetwork($network->provider_network_id);
         } catch (ProviderError $error) {
             throw new ConflictHttpException($error->getMessage());
         }
@@ -230,7 +230,7 @@ final readonly class Networks
     public function refresh(Network $network): Network
     {
         if ($network->status === NetworkStatus::Deleting && $network->provider_job_id !== null) {
-            $job = $this->connections->forRegion($network->region_id)->job($network->provider_job_id);
+            $job = $this->connections->forRegion($network->region_id, 'isolated_networks')->job($network->provider_job_id);
             if ($job->isFinished()) {
                 $ok = $job->status === 'succeeded';
                 $network->forceFill(['pending_operation' => null, 'status' => $ok ? NetworkStatus::Deleted : ($network->implemented_at !== null ? NetworkStatus::Implemented : NetworkStatus::Allocated),
@@ -244,7 +244,7 @@ final readonly class Networks
             }
         }
         if ($network->status === NetworkStatus::Allocated) {
-            $remote = $this->connections->forRegion($network->region_id)->network($network->provider_network_id);
+            $remote = $this->connections->forRegion($network->region_id, 'isolated_networks')->network($network->provider_network_id);
             if ($remote?->state === 'Implemented') {
                 $network->forceFill(['status' => NetworkStatus::Implemented, 'implemented_at' => now(), 'source_nat_ip' => $remote->sourceNatIp])->save();
             }

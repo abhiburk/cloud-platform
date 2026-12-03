@@ -16,11 +16,12 @@ use Modules\Infrastructure\Domain\Connection;
  * A provider zone offered to customers.
  *
  * @property string $id
- * @property string $connection_id the connection this region runs on (its compute connection until regions map services, ADMIN_PLAN §3 step 2)
+ * @property string $connection_id the connection this region runs on (a standalone service may use another: RegionService)
  * @property string $provider_zone_id its place there (zone, region or cluster)
  * @property string $code
  * @property string $name
  * @property string|null $location
+ * @property string|null $icon_path shown to customers instead of the country's flag
  * @property string|null $country_code ISO 3166-1 alpha-2, upper case (the region's flag)
  * @property bool $is_enabled
  * @property int $sort

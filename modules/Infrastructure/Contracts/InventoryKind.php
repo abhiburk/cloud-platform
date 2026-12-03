@@ -7,7 +7,6 @@ namespace Modules\Infrastructure\Contracts;
 /** What a connection's inventory lists, read live from the cloud (never hard-coded; docs/ADMIN_PLAN.md §3). */
 enum InventoryKind: string
 {
-    case Regions = 'regions';
     case Zones = 'zones';
     case PrimaryStorage = 'primary_storage';
     case ObjectStorage = 'object_storage';
@@ -23,7 +22,7 @@ enum InventoryKind: string
     public function label(): string
     {
         return match ($this) {
-            self::Regions => 'Regions', self::Zones => 'Zones', self::PrimaryStorage => 'Primary storage', self::ObjectStorage => 'Object storage',
+            self::Zones => 'Zones', self::PrimaryStorage => 'Primary storage', self::ObjectStorage => 'Object storage',
             self::Domains => 'Domains', self::ComputeOfferings => 'Compute offerings', self::DiskOfferings => 'Disk offerings',
             self::NetworkOfferings => 'Network offerings', self::VpcOfferings => 'VPC offerings', self::Templates => 'Templates',
             self::Isos => 'ISOs', self::BackupOfferings => 'Backup offerings',
