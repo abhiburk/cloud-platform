@@ -12,7 +12,6 @@ use Illuminate\Support\Str;
 use Modules\Billing\Application\OrganizationClosure;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
-use Modules\Catalog\Application\CatalogSync;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Member;
@@ -110,7 +109,7 @@ it('keeps an organization open while it has a live resource, even one made durin
     Notification::fake();
     $this->postJson($this->closure, ['confirm_name' => 'Globex'])->assertOk();
     app(SimulatedCatalog::class)->seed();
-    app(CatalogSync::class)->sync();
+    importCatalog();
     DB::table('volumes')->insert(['id' => (string) Str::uuid(), 'organization_id' => $this->org, 'project_id' => DB::table('projects')->where('organization_id', $this->org)->value('id'),
         'name' => 'late-data', 'region_id' => DB::table('catalog_regions')->value('id'), 'size_gb' => 10, 'billing_cycle' => 'hourly', 'price_reference' => '{}', 'status' => 'available',
         'created_at' => now(), 'updated_at' => now()]);
