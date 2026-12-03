@@ -32,6 +32,8 @@ final readonly class Onboarding
             'set_up' => $profile->isSetUp(),
             'next' => $this->next($profile, $kyc?->status),
             'ready_for_service' => $profile->ready_for_service,
+            // Setup was finished once: the screens show "add funds" (Billing), never the setup steps again.
+            'onboarded' => $profile->hasOnboarded(),
             'readiness_reason' => $profile->readiness_reason,
             'customer_type' => $profile->customer_type,
             'payment_model' => $profile->payment_model,

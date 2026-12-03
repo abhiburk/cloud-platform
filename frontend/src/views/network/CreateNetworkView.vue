@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
 import TargetProject from '@/components/projects/TargetProject.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import { useProjects } from '@/lib/projects'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
@@ -98,7 +99,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
       <h1 class="text-[26px] font-bold tracking-tight">Create a network</h1>
       <p class="mt-1 text-muted-foreground">A private network in one region. Machines on it talk to each other privately and reach the internet through its router.</p>
     </div>
-    <Alert v-if="onboarding && !ready"><AlertDescription>Finish setting up billing first. <RouterLink :to="{ name: 'onboarding' }" class="font-semibold text-primary hover:underline">Continue setup</RouterLink></AlertDescription></Alert>
+    <NotReadyAlert v-if="onboarding && !ready" :state="onboarding" what="networks" />
     <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
     <Alert v-if="Object.keys(errors).length" variant="destructive"><AlertDescription><ul class="list-disc pl-5"><li v-for="(message, field) in errors" :key="field">{{ message }}</li></ul></AlertDescription></Alert>
 

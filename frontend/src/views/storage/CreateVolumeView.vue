@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
 import TargetProject from '@/components/projects/TargetProject.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import { useProjects } from '@/lib/projects'
@@ -97,7 +98,7 @@ async function create(): Promise<void> {
       <h1 class="text-[26px] font-bold tracking-tight">Create a volume</h1>
       <p class="mt-1 text-muted-foreground">An SSD disk in one region. Attach it to a machine there, now or later.</p>
     </div>
-    <Alert v-if="onboarding && !ready"><AlertDescription>Finish setting up billing before creating volumes. <RouterLink :to="{ name: 'onboarding' }" class="font-semibold text-primary hover:underline">Continue setup</RouterLink></AlertDescription></Alert>
+    <NotReadyAlert v-if="onboarding && !ready" :state="onboarding" what="volumes" />
     <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
     <Alert v-if="Object.keys(errors).length" variant="destructive"><AlertDescription><ul class="list-disc pl-5"><li v-for="(message, field) in errors" :key="field">{{ message }}</li></ul></AlertDescription></Alert>
 

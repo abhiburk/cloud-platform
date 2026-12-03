@@ -65,9 +65,12 @@ final readonly class EnsureReadyForService
         }
 
         return new JsonResponse([
-            'message' => $profile->isSetUp()
-                ? 'Your billing account is not ready yet. Finish setting up billing to create resources.'
-                : 'Set up billing before creating resources.',
+            'message' => $profile->hasOnboarded()
+                ? ($profile->readiness_reason === 'awaiting_top_up'
+                    ? 'Your wallet is below the minimum balance. Add funds (Billing → Add funds) to create resources.'
+                    : 'Your billing account is on hold, so nothing new can be created right now.')
+                : ($profile->isSetUp() ? 'Your billing account is not ready yet. Finish setting up billing to create resources.'
+                : 'Set up billing before creating resources.'),
             'code' => 'billing_not_ready',
             'reason' => $profile->readiness_reason,
         ], 409);

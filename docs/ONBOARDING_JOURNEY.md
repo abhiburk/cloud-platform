@@ -192,6 +192,15 @@ Shown when `ready_for_service: true`. Quick actions: create a machine, add an SS
 
 ## 4. After onboarding: billing details
 
+**Setup is finished once.** The first time CloudBill says the account is ready, `billing_profiles.onboarded_at` is set
+and never cleared. If the wallet later falls below the minimum balance, CloudBill says "not ready" again
+(`awaiting_top_up`), but the portal treats that as *add funds*, not setup again:
+- the dashboard's Getting started keeps "Set up billing" done, with no "Continue setup" banner;
+- `/onboarding` sends the customer to Billing → Add funds;
+- the create pages and the API say "your wallet is below the minimum balance";
+- the later top-up has the ordinary minimum, not the first top-up's;
+- no second "you're ready" email is sent.
+
 Portal → Billing → Billing details reads and corrects, in CloudBill: legal name, invoice email, the invoice address and
 the tax ID (`PATCH /customers/{id}`, `PATCH /customers/{id}/addresses/{address}`). A changed tax ID is added as a new
 registration, the billing account switched to it and the old one archived, so past invoices keep theirs. Customer

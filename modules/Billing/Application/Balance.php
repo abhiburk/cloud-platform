@@ -60,7 +60,7 @@ final readonly class Balance
                 'low_balance_threshold' => $threshold !== null ? ['amount' => bcadd($threshold, '0', 2), 'currency' => $currency] : null,
                 // The customer chose it (else: twice the minimum balance).
                 'low_balance_threshold_custom' => self::amount($wallet['low_balance_threshold']['amount'] ?? null) !== null,
-                'minimum_top_up' => ['amount' => $this->funding->minimumTopUp($currency, first: ! $profile->ready_for_service), 'currency' => $currency]]];
+                'minimum_top_up' => ['amount' => $this->funding->minimumTopUp($currency, first: ! $profile->hasOnboarded()), 'currency' => $currency]]];
     }
 
     /** @return numeric-string|null CloudBill's decimal string, or null for anything else (never a float) */

@@ -34,6 +34,8 @@ export interface OnboardingState {
   set_up: boolean
   next: Next
   ready_for_service: boolean
+  /** Setup was finished once; an empty wallet later is "add funds", not setup again. */
+  onboarded: boolean
   readiness_reason: string | null
   customer_type: 'business' | 'individual' | null
   payment_model: 'prepaid' | 'postpaid' | null

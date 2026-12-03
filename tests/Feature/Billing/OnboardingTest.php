@@ -431,3 +431,26 @@ it('lets a ready account top up from the minimum top-up and come back to Billing
     expect($link['return_url'])->toBe('https://cloud-platform.test/billing/add-funds?returned=top-up');
     $this->getJson("{$this->base}/balance")->assertJsonPath('data.wallet.minimum_top_up.amount', '100.00');
 });
+
+it('keeps setup finished once the account was ready: an empty wallet later asks for funds, not setup again', function (): void {
+    Notification::fake();
+    $this->postJson("{$this->base}/setup", details())->assertCreated();
+    $this->getJson("{$this->base}/onboarding")->assertJsonPath('data.onboarded', false)->assertJsonPath('data.next', 'add_funds');
+    $apply = fn (bool $ready, int $version) => app(Readiness::class)->apply(['billing_account_id' => 'ba_1', 'ready_for_service' => $ready,
+        'reason' => $ready ? null : 'awaiting_top_up', 'changed_at' => '2026-12-01T10:05:00Z', 'version' => $version]);
+
+    $apply(true, 2);
+    $apply(false, 3);   // the wallet ran out
+    $this->readiness = ['ready_for_service' => false, 'reason' => 'awaiting_top_up', 'version' => 3];
+
+    $this->getJson("{$this->base}/onboarding")->assertJsonPath('data.onboarded', true)->assertJsonPath('data.ready_for_service', false);
+    Route::middleware(['api', 'auth:sanctum', 'billing.ready'])->post('/api/v1/organizations/{organization}/gate-probe', fn () => response()->json([], 201));
+    $this->postJson("/api/v1/organizations/{$this->org}/gate-probe")->assertStatus(409)
+        ->assertJsonPath('message', 'Your wallet is below the minimum balance. Add funds (Billing → Add funds) to create resources.');
+    // A later top-up is an ordinary one (back to Billing), and being ready again sends no second "you're ready" email.
+    $this->postJson("{$this->base}/top-up-link", ['amount' => '100.00'])->assertCreated();
+    expect(collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/top-up-links'))['return_url'])
+        ->toBe('https://cloud-platform.test/billing/add-funds?returned=top-up');
+    $apply(true, 4);
+    Notification::assertSentTimes(BillingStatusChanged::class, 1);
+});

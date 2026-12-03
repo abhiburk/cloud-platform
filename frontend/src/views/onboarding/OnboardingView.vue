@@ -59,6 +59,11 @@ function tryAgain(): void {
   router.replace({ query: {} })
 }
 watch(state, (s) => {
+  // Setup is done once: a later empty wallet is topped up from Billing, not here.
+  if (s?.onboarded && !confirming.value) {
+    router.replace(s.readiness_reason === 'awaiting_top_up' ? { name: 'add-funds' } : { name: 'dashboard' })
+    return
+  }
   if (confirming.value && s && !['add_funds', 'payment_method', 'checking'].includes(s.next)) {
     confirming.value = null
     clearTimeout(giveUp)

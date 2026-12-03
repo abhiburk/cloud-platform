@@ -27,6 +27,8 @@ const greeting = computed(() => {
 
 const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', org.value.id]), queryFn: () => onboardingApi.state(org.value.id) })
 const ready = computed(() => onboarding.value?.ready_for_service === true)
+// Setup finished once stays finished: an empty wallet later shows the balance warning, not the setup steps.
+const onboarded = computed(() => ready.value || onboarding.value?.onboarded === true)
 const nextLabel = computed(() => ({
   billing_details: 'next: billing details', verification: 'next: verify your identity', verification_pending: 'identity check in review',
   add_funds: 'next: add funds', payment_method: 'next: save a card', approval: 'account in review', postpaid_rejected: 'next: choose prepaid',
@@ -35,7 +37,7 @@ const nextLabel = computed(() => ({
 
 // Balance comes from CloudBill (BalanceCard); spend and machines arrive with billing and compute. Nothing is invented.
 const next = computed(() => [
-  { icon: CreditCard, title: 'Set up billing', hint: 'Your billing profile, then a top-up or a saved card.', done: ready.value, to: '/onboarding' },
+  { icon: CreditCard, title: 'Set up billing', hint: 'Your billing profile, then a top-up or a saved card.', done: onboarded.value, to: '/onboarding' },
   { icon: Server, title: 'Create your first machine', hint: 'Ready in about a minute once billing is set.', done: (dash.value?.machines.count ?? 0) > 0, to: ready.value ? '/virtual-machines/create' : null },
   ...(auth.can('members.manage') ? [{ icon: Users, title: 'Invite your team', hint: 'Admins, billing and members.', done: false, to: '/team' }] : []),
 ])
@@ -114,7 +116,7 @@ async function hideGettingStarted(): Promise<void> {
       </div>
     </section>
 
-    <section v-if="onboarding && !ready" class="flex flex-wrap items-center gap-4 rounded-[22px] border border-primary/25 bg-accent p-5">
+    <section v-if="onboarding && !onboarded" class="flex flex-wrap items-center gap-4 rounded-[22px] border border-primary/25 bg-accent p-5">
       <div class="min-w-64 flex-1">
         <h2 class="text-[17px] font-bold">Finish setting up to launch machines</h2>
         <p class="mt-0.5 text-[13px] text-muted-foreground">{{ org.name }} · {{ nextLabel }}</p>

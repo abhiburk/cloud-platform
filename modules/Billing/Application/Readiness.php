@@ -53,6 +53,9 @@ final readonly class Readiness
                 'updated_at' => now(),
             ]);
             if ($changed === 1) {
+                if ($ready) {
+                    BillingProfile::query()->whereKey($profile->id)->whereNull('onboarded_at')->update(['onboarded_at' => now()]);
+                }
                 $this->announce($profile, $ready, $reason);
                 if ($ready) {
                     BillingReady::dispatch($profile->organization_id);
@@ -65,7 +68,7 @@ final readonly class Readiness
     private function announce(BillingProfile $before, bool $ready, ?string $reason): void
     {
         $status = match (true) {
-            $ready && ! $before->ready_for_service => 'ready',
+            $ready && ! $before->ready_for_service && ! $before->hasOnboarded() => 'ready',
             $reason === 'postpaid_rejected' && $before->readiness_reason !== 'postpaid_rejected' => 'postpaid_rejected',
             default => null,
         };

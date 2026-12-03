@@ -26,6 +26,7 @@ use Modules\Organizations\Domain\Organization;
  * @property string|null $cloudbill_subscription_id
  * @property bool $ready_for_service
  * @property string|null $readiness_reason
+ * @property CarbonImmutable|null $onboarded_at set once, when setup was first finished
  * @property int $readiness_version
  * @property CarbonImmutable|null $readiness_changed_at
  * @property CarbonImmutable|null $restricted_at CloudBill restricted the account: nothing new is created or started
@@ -45,12 +46,18 @@ class BillingProfile extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['ready_for_service' => 'boolean', 'readiness_version' => 'integer', 'readiness_changed_at' => 'immutable_datetime', 'restricted_at' => 'immutable_datetime', 'suspended_at' => 'immutable_datetime', 'terminate_requested_at' => 'immutable_datetime', 'trial_credit_expires_at' => 'immutable_datetime', 'trial_reminded_at' => 'immutable_datetime'];
+        return ['ready_for_service' => 'boolean', 'readiness_version' => 'integer', 'readiness_changed_at' => 'immutable_datetime', 'onboarded_at' => 'immutable_datetime', 'restricted_at' => 'immutable_datetime', 'suspended_at' => 'immutable_datetime', 'terminate_requested_at' => 'immutable_datetime', 'trial_credit_expires_at' => 'immutable_datetime', 'trial_reminded_at' => 'immutable_datetime'];
     }
 
     public static function for(Organization $organization): self
     {
         return self::query()->firstOrCreate(['organization_id' => $organization->id], ['setup_idempotency_key' => (string) Str::uuid()]);
+    }
+
+    /** Setup was finished once; an empty wallet later is "add funds", never setup again. */
+    public function hasOnboarded(): bool
+    {
+        return $this->onboarded_at !== null;
     }
 
     public function isSetUp(): bool

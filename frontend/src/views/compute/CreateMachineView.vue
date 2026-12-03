@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
 import TargetProject from '@/components/projects/TargetProject.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import { useProjects } from '@/lib/projects'
@@ -212,12 +213,7 @@ const appNotice = computed(() => {
       <p class="mt-1 text-muted-foreground">Four quick choices. The price on the right updates as you go.</p>
     </div>
 
-    <Alert v-if="onboarding && !ready">
-      <AlertDescription>
-        Finish setting up billing before creating machines.
-        <RouterLink :to="{ name: 'onboarding' }" class="font-semibold text-primary hover:underline">Continue setup</RouterLink>
-      </AlertDescription>
-    </Alert>
+    <NotReadyAlert v-if="onboarding && !ready" :state="onboarding" what="machines" />
     <Alert v-if="catalogError" variant="destructive"><AlertDescription>{{ errorMessage(catalogError) }}</AlertDescription></Alert>
     <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
     <Alert v-if="Object.keys(errors).length" variant="destructive">

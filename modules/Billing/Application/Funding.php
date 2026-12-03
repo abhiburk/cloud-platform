@@ -71,7 +71,7 @@ final readonly class Funding
     {
         // The first top-up (during onboarding) must also make the account ready; later ones only meet CloudBill's minimum
         // and come back to Billing → Add funds instead of onboarding.
-        $first = ! $profile->ready_for_service;
+        $first = ! $profile->hasOnboarded();
         $minimum = $this->minimumTopUp((string) $profile->currency, $first);
         if (! is_numeric($amount) || bccomp($amount, $minimum, 4) < 0) {
             throw ValidationException::withMessages(['amount' => ($first ? 'The smallest first top-up is ' : 'The smallest top-up is ')."{$profile->currency} {$minimum}."]);
