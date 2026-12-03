@@ -12,13 +12,20 @@ use Modules\Compute\Domain\MachineStatus;
 /** Each region with its running machines and recent failures. */
 class RegionsCard extends GlanceCard
 {
+    use Concerns\DashboardSpan;
+
+    protected static function row(): array
+    {
+        return [BillingCard::class, RegionsCard::class, CloudHealthCard::class];
+    }
+
     /** Only for staff whose role sees Infrastructure (docs/ADMIN_PLAN.md §7.3). */
     public static function canView(): bool
     {
         return auth('staff')->user()?->role->sees('Infrastructure') ?? false;
     }
 
-    protected static ?int $sort = 3;
+    protected static ?int $sort = 5;
 
     protected function card(): array
     {

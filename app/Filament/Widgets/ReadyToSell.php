@@ -17,6 +17,13 @@ use Modules\Catalog\Domain\ProductOffering;
 /** What stops the catalogue from selling, each with how many and where to fix it (docs/ADMIN_PLAN.md §7). */
 class ReadyToSell extends NeedsAttention
 {
+    use Concerns\DashboardSpan;
+
+    protected static function row(): array
+    {
+        return [NeedsAttention::class, ReadyToSell::class];
+    }
+
     /** Only for staff whose role sees Products (docs/ADMIN_PLAN.md §7.3). */
     public static function canView(): bool
     {

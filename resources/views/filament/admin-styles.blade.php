@@ -352,4 +352,10 @@
         transition: transform .15s ease;
     }
     .fi-sidebar-item:is(.fi-active, .fi-sidebar-item-has-active-child-items) > a::after { transform: rotate(90deg); }
+
+    /* Dashboard: cards in a row are as tall as the tallest, headers one line high, totals as a quiet pill. */
+    .fi-wi-widget > .fi-section { height: 100%; }
+    .fi-wi-widget > .fi-section > .fi-section-header { min-height: 3.5rem; align-items: center; }
+    .cb-attention-total { border-radius: 999px; padding: .125rem .625rem; font-size: .8125rem; font-weight: 600; background: var(--gray-100); color: var(--gray-700); }
+    .dark .cb-attention-total { background: var(--gray-800); color: var(--gray-200); }
 </style>

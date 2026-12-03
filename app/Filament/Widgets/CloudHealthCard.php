@@ -10,7 +10,14 @@ use Modules\Infrastructure\Domain\Connection;
 /** Each cloud connection's health on the dashboard (docs/ADMIN_PLAN.md §7.7), as the 5-minute health check last saw it. */
 class CloudHealthCard extends GlanceCard
 {
-    protected static ?int $sort = 4;
+    use Concerns\DashboardSpan;
+
+    protected static function row(): array
+    {
+        return [BillingCard::class, RegionsCard::class, CloudHealthCard::class];
+    }
+
+    protected static ?int $sort = 6;
 
     public static function canView(): bool
     {

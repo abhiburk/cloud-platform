@@ -16,7 +16,7 @@ class Dashboard extends BaseDashboard
 {
     public function getColumns(): int|array
     {
-        return ['default' => 1, 'xl' => 3];
+        return ['default' => 1, 'xl' => 6];
     }
 
     public function getSubheading(): ?string

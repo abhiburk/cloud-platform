@@ -1,6 +1,8 @@
 <x-filament-widgets::widget>
-    <x-filament::section :icon="$this->icon()" :heading="$this->heading()" :description="$this->description()" compact>
-        @php($items = $this->items())
+    @php($items = $this->items())
+    <x-filament::section :icon="$this->icon()" :heading="$this->heading()" compact>
+        {{-- One header line on every card; the total waiting on the right, the explanation as its tooltip. --}}
+        <x-slot name="afterHeader"><span class="cb-attention-total" title="{{ $this->description() }}">{{ array_sum(array_column($items, 'count')) ?: 'None' }}</span></x-slot>
         @if ($items === [])
             <div class="cb-attention-empty">
                 <x-filament::icon icon="heroicon-o-check-badge" class="cb-attention-empty-icon" />

@@ -27,11 +27,16 @@ use Modules\Support\Domain\Ticket;
  */
 class NeedsAttention extends Widget
 {
+    use Concerns\DashboardSpan;
+
+    protected static function row(): array
+    {
+        return [NeedsAttention::class, ReadyToSell::class];
+    }
+
     protected string $view = 'filament.widgets.needs-attention';
 
     protected static ?int $sort = 2;
-
-    protected int|string|array $columnSpan = ['default' => 1, 'xl' => 1];
 
     public function icon(): string
     {

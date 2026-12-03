@@ -16,6 +16,13 @@ use Modules\Billing\Domain\BillingProfile;
  */
 class BillingCard extends GlanceCard
 {
+    use Concerns\DashboardSpan;
+
+    protected static function row(): array
+    {
+        return [BillingCard::class, RegionsCard::class, CloudHealthCard::class];
+    }
+
     /** Only for staff whose role sees Billing (docs/ADMIN_PLAN.md §7.3). */
     public static function canView(): bool
     {
