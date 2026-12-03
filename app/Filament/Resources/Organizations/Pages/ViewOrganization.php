@@ -9,6 +9,7 @@ use App\Filament\Resources\ProfileRecordPage;
 use App\Filament\Resources\Quotas\QuotaOptions;
 use App\Filament\Support\CloudBillLinks;
 use App\Filament\Support\Money;
+use App\Filament\Widgets\OrganizationBillingTable;
 use App\Models\Staff;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -66,6 +67,9 @@ class ViewOrganization extends ProfileRecordPage
             ['organization.services', 'Services'],
             ['organization.one_time', 'One-time'],
             ['organization.tickets', 'Tickets', $count(Ticket::class)],
+            // From CloudBill, read when the tab opens (docs/ADMIN_PLAN.md §7.4).
+            ['organization.spend', 'This month', null, OrganizationBillingTable::class],
+            ['organization.invoices', 'Invoices', null, OrganizationBillingTable::class],
             ['organization.activity', 'Activity'],
         ];
     }

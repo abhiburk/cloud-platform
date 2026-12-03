@@ -315,4 +315,8 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
    follow. Existing staff are admins. Settings → Team (admins): add staff with a one-time password, change roles,
    block sign-in, reset two-factor. Settings → Audit log (admins): every change staff make to products, prices,
    regions, connections, organizations, quota tiers and staff, with old → new values; secrets never written.
+4. ✓ **Customer 360**: the organization page (profile, wallet/credit, identity, quota use, enforcement, machines,
+   volumes, networks, members, orders, tickets, activity, Sign in as customer) gains **This month** (spend so far by
+   resource) and **Invoices** (latest 25, opening in CloudBill), read from CloudBill when the tab opens; tabs load
+   lazily.
 

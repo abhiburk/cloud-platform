@@ -22,14 +22,14 @@ abstract class ProfileRecordPage extends ViewRecord
     /** @return array<string, mixed> data for the record card */
     abstract protected function card(): array;
 
-    /** @return list<array{0: string, 1: string, 2?: int|null}> [scope, label, badge] */
+    /** @return list<array{0: string, 1: string, 2?: int|null, 3?: class-string}> [scope, label, badge, table widget (default RelatedRecordsTable)] */
     abstract protected function tabs(): array;
 
     public function content(Schema $schema): Schema
     {
         $owner = (string) $this->getRecord()->getKey();
         $tabs = array_map(static fn (array $t): Tab => Tab::make($t[1])->badge($t[2] ?? null)
-            ->schema([Livewire::make(RelatedRecordsTable::class, ['scope' => $t[0], 'ownerId' => $owner])->key(str_replace('.', '-', $t[0]))]), $this->tabs());
+            ->schema([Livewire::make($t[3] ?? RelatedRecordsTable::class, ['scope' => $t[0], 'ownerId' => $owner])->lazy()->key(str_replace('.', '-', $t[0]))]), $this->tabs());
 
         return $schema->components([
             Grid::make(['default' => 1, 'xl' => 12])->schema([
