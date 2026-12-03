@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Filament\Resources\Catalog\Pages\ViewRegion;
+use App\Filament\Support\RegionProducts;
 use App\Filament\Widgets\ReadyToSell;
+use App\Filament\Widgets\RelatedRecordsTable;
 use App\Models\Staff;
 use Livewire\Livewire;
 use Modules\Catalog\Application\SalesReadiness;
@@ -45,4 +48,15 @@ it('counts products offered in no region, without a price, gone from the cloud, 
     expect(readiness())->toMatchArray(['connections.down' => 1]);
 
     Livewire::test(ReadyToSell::class)->assertSee('Ready to sell')->assertSee('Compute plans: no CloudBill price')->assertSee('Connections not connected');
+});
+
+it('shows on a region page what is sold there, and which kinds it lacks', function (): void {
+    $region = Region::query()->where('code', 'in-mum-1')->sole();
+    Image::query()->where('name', 'Ubuntu 24.04 LTS')->update(['is_enabled' => true]);
+    expect(RegionProducts::gaps($region->id))->toBe(['Compute plans', 'Storage classes', 'Network types']);
+
+    Livewire::test(RelatedRecordsTable::class, ['scope' => 'region.products', 'ownerId' => $region->id])
+        ->assertSee('Compute plans')->assertSee('OS versions')->assertSee('Ubuntu 24.04 LTS')->assertSee('Sold')->assertSee('Hidden');
+    Livewire::test(ViewRegion::class, ['record' => $region->id])->assertOk()
+        ->assertSee('Sold in this region')->assertSee('No compute plans sold');
 });

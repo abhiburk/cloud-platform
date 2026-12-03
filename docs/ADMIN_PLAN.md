@@ -306,4 +306,7 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
 1. ✓ **Ready to sell** (dashboard): products offered in no region, without a CloudBill price, mapped to an offering
    gone from the cloud, or ready but hidden; offered regions with no offered plan or OS version; connections not
    connected. Each with a count and a link (Modules\Catalog\Application\SalesReadiness).
+2. ✓ **Region page: Sold in this region**: every product with a cloud offering in the zone, by kind, with its offering
+   and whether customers see it (Sold, Hidden, No price), linking to the product; the summary flags kinds the region
+   sells nothing of ("No compute plans sold").
 

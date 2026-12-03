@@ -88,6 +88,7 @@ final class RelatedTables
                     ->color(fn (string $state): string => $state === 'Gone' ? 'danger' : 'gray'),
             ], 'empty' => 'No regions on this connection yet'],
             'region.services' => RegionServices::table($owner),
+            'region.products' => RegionProducts::table($owner),
             'plan.regions' => ProductAvailability::plan(Size::query()->findOrFail($owner))->table(),
             'backup_plan.regions' => ProductAvailability::backupPlan(Extra::query()->where('kind', Extra::BACKUP_PLAN)->findOrFail($owner))->table(),
             'network_type.regions' => ProductAvailability::networkType(NetworkOffering::query()->findOrFail($owner))->table(),
