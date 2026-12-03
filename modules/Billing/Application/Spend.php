@@ -94,7 +94,8 @@ final readonly class Spend
         return match (true) {
             isset(self::MACHINE_PARTS[$type]) => ['machine', self::MACHINE_PARTS[$type]],
             $type === 'storage.volume' => ['volume', 'volume'],
-            $type === 'network.network' => ['network', 'network'],
+            $type === 'network.network', $type === 'network.vpc_tier' => ['network', 'network'],
+            $type === 'network.vpc' => ['vpc', 'vpc'],
             default => ['other', $type],
         };
     }

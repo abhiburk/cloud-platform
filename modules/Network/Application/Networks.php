@@ -138,6 +138,9 @@ final readonly class Networks
     public function changeBilling(Network $network, string $to, bool $paidMonthly, string $timing = 'now', bool $scheduled = false): Network
     {
         $cycle = BillingCycle::tryFrom($to) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
+        if ($network->vpc_id !== null) {
+            throw new ConflictHttpException('A VPC tier is billed with its VPC.');
+        }
         if (! in_array($network->status, [NetworkStatus::Allocated, NetworkStatus::Implemented], true)) {
             throw new ConflictHttpException("This network is {$network->status->value}; its billing can't change now.");
         }
@@ -189,6 +192,9 @@ final readonly class Networks
             ?? throw ValidationException::withMessages(['project_id' => 'Choose one of your projects.']);
         if ($network->project_id === $target->id) {
             return $network;
+        }
+        if ($network->vpc_id !== null) {
+            throw new ConflictHttpException('A VPC tier stays in its VPC\'s project.');
         }
         if (! in_array($network->status, [NetworkStatus::Allocated, NetworkStatus::Implemented], true)) {
             throw new ConflictHttpException("This network is {$network->status->value}; it can't move now.");
@@ -295,6 +301,11 @@ final readonly class Networks
     private function syncBilling(Network $network): void
     {
         $implementedAt = $network->implemented_at;
+        $reference = $network->price_reference;
+        if ($reference === null) {
+            return;   // a VPC tier nobody bills (docs/NETWORKING.md, VPCs)
+        }
+        $type = $network->vpc_id === null ? 'network.network' : 'network.vpc_tier';
         $needsRegistration = $network->billed_at === null;
         $needsTermination = $network->status === NetworkStatus::Deleted && $network->billed_at !== null && $network->billing_ended_at === null;
         if (($implementedAt === null || ! $needsRegistration) && ! $needsTermination) {
@@ -303,14 +314,13 @@ final readonly class Networks
         try {
             if ($needsRegistration && $implementedAt !== null) {
                 $profile = BillingProfile::query()->where('organization_id', $network->organization_id)->firstOrFail();
-                $reference = $network->price_reference;
-                $this->billing->register($profile, 'network.network', $network->id, $reference['offering'], "Network {$network->name}", $implementedAt,
+                $this->billing->register($profile, $type, $network->id, $reference['offering'], ($network->vpc_id === null ? 'Network ' : 'VPC tier ').$network->name, $implementedAt,
                     ['cidr' => $network->cidr, 'project_id' => $network->project_id, 'project' => (string) $network->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1',
                     $this->commitments->forReference($network->paid_monthly, $reference));
                 $network->forceFill(['billed_at' => now()])->save();
             }
             if ($network->status === NetworkStatus::Deleted && $network->billed_at !== null && $network->billing_ended_at === null) {
-                $this->billing->terminate('network.network', $network->id, $network->removed_at ?? now());
+                $this->billing->terminate($type, $network->id, $network->removed_at ?? now());
                 $network->forceFill(['billing_ended_at' => now()])->save();
             }
         } catch (Throwable $exception) {

@@ -19,6 +19,7 @@ use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Compute\Domain\Machine;
 use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
+use Modules\Network\Domain\Vpc;
 use Modules\Network\Http\Requests\NetworkRequest;
 use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
@@ -160,6 +161,8 @@ final readonly class NetworkController
             'region' => ['id' => $n->region->id, 'code' => $n->region->code, 'name' => $n->region->name, 'country_code' => $n->region->country_code],
             'offering' => ['id' => $n->offering->id, 'name' => $n->offering->name, 'services' => $n->offering->services, 'egress_default_allow' => $n->offering->egress_default_allow],
             'cidr' => $n->cidr, 'gateway' => $n->gateway, 'dns' => $n->gateway, 'source_nat_ip' => $n->source_nat_ip,
+            // A VPC tier: its VPC (billed with it; docs/NETWORKING.md, VPCs).
+            'vpc' => $n->vpc_id === null ? null : ['id' => $n->vpc_id, 'name' => (string) Vpc::query()->whereKey($n->vpc_id)->value('name')],
             'billing_cycle' => $n->billing_cycle, 'paid_monthly' => $n->paid_monthly,
             'billing_switch' => $n->billing_switch_to === null ? null : ['to' => $n->billing_switch_to, 'paid_monthly' => $n->billing_switch_paid_monthly, 'at' => $n->billing_switch_at?->toIso8601ZuluString()], 'price' => $price, 'machine_count' => $machines,
             'created_at' => $n->created_at->toIso8601ZuluString(), 'implemented_at' => $n->implemented_at?->toIso8601ZuluString(),

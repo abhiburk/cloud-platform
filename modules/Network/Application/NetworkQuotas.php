@@ -20,6 +20,10 @@ final class NetworkQuotas
             fn (string $org, ?string $project, ?string $region): int => DB::table('networks')->where('organization_id', $org)->where('status', '!=', 'deleted')
                 ->when($project !== null, fn (Builder $q) => $q->where('project_id', $project))
                 ->when($region !== null, fn (Builder $q) => $q->where('region_id', $region))->count(), 80));
+        $registry->register(new QuotaResource('network.vpcs', 'VPCs', 'VPCs', QuotaUnit::Count, 'Networking', true,
+            fn (string $org, ?string $project, ?string $region): int => DB::table('vpcs')->where('organization_id', $org)->whereNotIn('status', ['deleted', 'failed'])
+                ->when($project !== null, fn (Builder $q) => $q->where('project_id', $project))
+                ->when($region !== null, fn (Builder $q) => $q->where('region_id', $region))->count(), 85));
         $registry->register(new QuotaResource('network.public_ipv4', 'Public IPv4 addresses', 'public IPv4 addresses', QuotaUnit::Count, 'Networking', true,
             fn (string $org, ?string $project, ?string $region): int => ComputeQuotas::live($org, $project, $region)->where('machines.public_ipv4', true)->count(), 90));
     }

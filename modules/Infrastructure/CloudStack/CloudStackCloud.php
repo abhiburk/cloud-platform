@@ -20,6 +20,7 @@ use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
 use Modules\Infrastructure\Contracts\VirtualMachineMetrics;
 use Modules\Infrastructure\Contracts\Volume;
+use Modules\Infrastructure\Contracts\Vpc;
 use Modules\Infrastructure\Contracts\Zone;
 
 /**
@@ -187,6 +188,41 @@ final readonly class CloudStackCloud implements CloudProvider
         $n = $this->api->list('listNetworks', 'network', ['id' => $networkId, 'listall' => true])[0] ?? null;
 
         return $n === null ? null : self::toNetwork($n);
+    }
+
+    public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob
+    {
+        $r = $this->api->call('createVPC', ['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'vpcofferingid' => $offeringId, 'cidr' => $cidr, 'start' => true]);
+
+        return new AsyncJob((string) $r['jobid'], 'create_vpc', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function vpc(string $vpcId): ?Vpc
+    {
+        $v = $this->api->list('listVPCs', 'vpc', ['id' => $vpcId, 'listall' => true])[0] ?? null;
+        if ($v === null) {
+            return null;
+        }
+        $nat = $this->api->list('listPublicIpAddresses', 'publicipaddress', ['vpcid' => $vpcId, 'issourcenat' => true, 'listall' => true])[0]['ipaddress'] ?? null;
+
+        return new Vpc((string) $v['id'], (string) $v['name'], (string) $v['zoneid'], (string) $v['cidr'], (string) ($v['state'] ?? 'Enabled'), is_string($nat) ? $nat : null);
+    }
+
+    public function deleteVpc(string $vpcId): AsyncJob
+    {
+        return $this->startJob('deleteVPC', 'delete_vpc', ['id' => $vpcId], resourceId: $vpcId);
+    }
+
+    public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr): Network
+    {
+        [$address, $bits] = explode('/', $cidr);
+        $base = ip2long($address) & (-1 << (32 - (int) $bits));
+        // Tiers start with the VPC's "default_allow" ACL; customers narrow it with network ACLs later.
+        $acl = collect($this->api->list('listNetworkACLLists', 'networkacllist', ['name' => 'default_allow']))->first()['id'] ?? null;
+        $n = $this->api->call('createNetwork', array_filter(['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'networkofferingid' => $offeringId, 'vpcid' => $vpcId,
+            'gateway' => long2ip($base + 1), 'netmask' => long2ip(-1 << (32 - (int) $bits)), 'aclid' => $acl]))['network'] ?? throw new ProviderError('CloudStack did not return the tier.');
+
+        return self::toNetwork($n);
     }
 
     public function deleteNetwork(string $networkId): AsyncJob

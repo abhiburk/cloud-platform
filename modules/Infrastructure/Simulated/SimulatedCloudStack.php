@@ -25,6 +25,7 @@ use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
 use Modules\Infrastructure\Contracts\VirtualMachineMetrics;
 use Modules\Infrastructure\Contracts\Volume;
+use Modules\Infrastructure\Contracts\Vpc;
 use Modules\Infrastructure\Contracts\Zone;
 use stdClass;
 
@@ -244,6 +245,54 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $n = $this->db->table('sim_networks')->where('id', $networkId)->first();
 
         return $n === null ? null : new Network($n->id, $n->name, $n->zone_id, $n->offering_id, $n->cidr, $n->gateway, $n->state, $n->source_nat_ip);
+    }
+
+    public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob
+    {
+        if (! $this->db->table('sim_zones')->where('id', $zoneId)->exists() || $offeringId !== 'vpc-default') {
+            throw new ProviderError('Unknown zone or VPC offering.');
+        }
+        [$base, $bits] = Cidr::parse($cidr) ?? throw new ProviderError('The range must be a private network (10/8, 172.16/12 or 192.168/16) from /16 to /28.');
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_vpcs')->insert(['id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'name' => $name, 'cidr' => long2ip($base).'/'.$bits,
+            'state' => 'Creating', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('create_vpc', null, $id);
+    }
+
+    public function vpc(string $vpcId): ?Vpc
+    {
+        $this->settle($this->pendingJobIds($vpcId, 'resource_id'));
+        $v = $this->db->table('sim_vpcs')->where('id', $vpcId)->first();
+
+        return $v === null ? null : new Vpc($v->id, $v->name, $v->zone_id, $v->cidr, $v->state, $v->source_nat_ip);
+    }
+
+    public function deleteVpc(string $vpcId): AsyncJob
+    {
+        if ($this->db->table('sim_networks')->where('vpc_id', $vpcId)->where('state', '!=', 'Destroyed')->exists()) {
+            throw new ProviderError('The VPC still has tiers. Delete them first.');
+        }
+
+        return $this->startJob('delete_vpc', null, $vpcId);
+    }
+
+    public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr): Network
+    {
+        $vpc = $this->db->table('sim_vpcs')->where('id', $vpcId)->where('state', 'Enabled')->first() ?? throw new ProviderError('The VPC is not ready.');
+        if (! $this->db->table('sim_network_offerings')->where('id', $offeringId)->exists()) {
+            throw new ProviderError('Unknown tier network offering.');
+        }
+        $range = Cidr::parse($cidr) ?? throw new ProviderError('The tier range must be a private network from /16 to /28.');
+        $outer = Cidr::parse($vpc->cidr);
+        if ($outer === null || $range[1] < $outer[1] || ($range[0] & (-1 << (32 - $outer[1]))) !== $outer[0]) {
+            throw new ProviderError("The tier range must be inside the VPC's {$vpc->cidr}.");
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_networks')->insert(['id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'vpc_id' => $vpcId, 'name' => $name, 'cidr' => long2ip($range[0]).'/'.$range[1],
+            'gateway' => long2ip($range[0] + 1), 'state' => 'Implemented', 'source_nat_ip' => $vpc->source_nat_ip, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->network($id) ?? throw new ProviderError('The tier could not be created.');
     }
 
     public function deleteNetwork(string $networkId): AsyncJob
@@ -583,6 +632,17 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if (str_ends_with($job->operation, '_vpc')) {
+            $vpcs = $this->db->table('sim_vpcs')->where('id', $job->resource_id);
+            match ($job->operation) {
+                'create_vpc' => $vpcs->update($failed ? ['state' => 'Inactive', 'updated_at' => $now]
+                    : ['state' => 'Enabled', 'source_nat_ip' => $this->freePublicIp((string) $vpcs->value('zone_id')), 'updated_at' => $now]),
+                'delete_vpc' => $failed ? null : $vpcs->update(['state' => 'Inactive', 'source_nat_ip' => null, 'updated_at' => $now]),
+                default => null,
+            };
+
+            return;
+        }
         if ($job->operation === 'delete_network') {
             if (! $failed) {
                 $this->db->table('sim_networks')->where('id', $job->resource_id)->update(['state' => 'Destroyed', 'source_nat_ip' => null, 'updated_at' => $now]);
@@ -632,7 +692,8 @@ final readonly class SimulatedCloudStack implements CloudProvider
     {
         $prefix = (string) $this->db->table('sim_zones')->where('id', $zoneId)->value('public_ip_prefix');
         $used = [...$this->db->table('sim_virtual_machines')->whereNotNull('public_ip')->where('public_ip', 'like', $prefix.'%')->pluck('public_ip')->all(),
-            ...$this->db->table('sim_networks')->whereNotNull('source_nat_ip')->where('source_nat_ip', 'like', $prefix.'%')->pluck('source_nat_ip')->all()];
+            ...$this->db->table('sim_networks')->whereNotNull('source_nat_ip')->where('source_nat_ip', 'like', $prefix.'%')->pluck('source_nat_ip')->all(),
+            ...$this->db->table('sim_vpcs')->whereNotNull('source_nat_ip')->where('source_nat_ip', 'like', $prefix.'%')->pluck('source_nat_ip')->all()];
         for ($octet = 10; $octet <= 254; $octet++) {
             if (! in_array($prefix.$octet, $used, true)) {
                 return $prefix.$octet;

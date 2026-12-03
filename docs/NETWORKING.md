@@ -141,3 +141,23 @@ Create machine sends `network_id` (or `new_network`) and `public_ip: {enabled, a
   on the create-machine page; the network on the machine page. Machines, volumes and networks remember the cards/list
   choice per page in the browser.
 - **Existing machines** created before N1 have no network; they keep working and show none.
+
+## VPCs
+
+A **VPC** is a customer's virtual private cloud: one range (/16 to /24, the next free 10.N.0.0/16 by default) in one
+region, with **tiers** (networks inside it) for machines.
+
+- **What is sold**: VPC types are network types of kind *VPC* (admin → Products → Network types). Each maps per region
+  to a CloudStack VPC offering and carries the VPC's CloudBill price (hourly, or any recurring cycle; paid monthly where
+  CloudBill has a commitment). Import network types brings a connection's VPC offerings as hidden VPC types.
+- **Tiers** use the region's tier network offering (Region → Services → VPCs, internal: customers don't pick it). They
+  are free unless the tenant prices them in Services & pricing → Cloud services → VPC tiers (per tier-hour); a priced
+  tier is billed as `network.vpc_tier`, hourly. A tier is billed with its VPC: no own billing changes, never moved.
+- **Lifecycle**: create (job; `creating` → `ready`, source NAT address read from the cloud) → billed from ready as
+  `network.vpc` → add tiers (inside the VPC's range, no overlaps) → machines join a tier like any network → delete the
+  tiers (as networks), then the VPC (refused while it has tiers) → billing ends when the cloud has removed it.
+  `platform:networks:sync` settles VPC jobs and open CloudBill calls.
+- **Limits**: `network.vpcs` (Starter 1, Standard 3, Business 10); tiers count as networks.
+- **API**: `GET/POST /organizations/{org}/vpcs`, `GET/DELETE …/vpcs/{vpc}`, `POST …/vpcs/{vpc}/tiers`.
+- **Emails**: VPC ready, VPC tier ready (Settings → Email templates).
+- Not yet: network ACLs between tiers, public IPs and load balancers on a VPC (with the networking features after S4).

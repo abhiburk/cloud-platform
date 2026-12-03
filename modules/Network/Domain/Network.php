@@ -30,7 +30,8 @@ use Modules\Organizations\Domain\Project;
  * @property string|null $billing_switch_to
  * @property bool $billing_switch_paid_monthly
  * @property CarbonImmutable|null $billing_switch_at
- * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
+ * @property string|null $vpc_id the VPC it is a tier of
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $price_reference
  * @property NetworkStatus $status
  * @property string|null $pending_operation
  * @property string $provider_network_id
@@ -75,5 +76,11 @@ class Network extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    /** @return BelongsTo<Vpc, $this> the VPC it is a tier of */
+    public function vpc(): BelongsTo
+    {
+        return $this->belongsTo(Vpc::class);
     }
 }

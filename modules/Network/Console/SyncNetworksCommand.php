@@ -6,6 +6,7 @@ namespace Modules\Network\Console;
 
 use Illuminate\Console\Command;
 use Modules\Network\Application\Networks;
+use Modules\Network\Application\Vpcs;
 use Modules\Network\Domain\Network;
 use Throwable;
 
@@ -16,10 +17,10 @@ final class SyncNetworksCommand extends Command
 
     protected $description = 'Follow network state and finish open CloudBill registrations and terminations';
 
-    public function handle(Networks $networks): int
+    public function handle(Networks $networks, Vpcs $vpcs): int
     {
         $open = Network::query()->where(fn ($q) => $q->whereIn('status', ['allocated', 'deleting'])
-            ->orWhere(fn ($q) => $q->whereNotNull('implemented_at')->whereNull('billed_at'))
+            ->orWhere(fn ($q) => $q->whereNotNull('implemented_at')->whereNull('billed_at')->whereNotNull('price_reference'))
             ->orWhere(fn ($q) => $q->where('status', 'deleted')->whereNotNull('billed_at')->whereNull('billing_ended_at')))->limit(500)->get();
         foreach ($open as $network) {
             try {
@@ -29,7 +30,8 @@ final class SyncNetworksCommand extends Command
             }
         }
         $switched = $networks->runBillingSwitches();   // billing changes scheduled for the end of a term
-        $this->info("Checked {$open->count()} networks; {$switched} billing changes made.");
+        $vpcCount = $vpcs->syncAll();
+        $this->info("Checked {$open->count()} networks and {$vpcCount} VPCs; {$switched} billing changes made.");
 
         return self::SUCCESS;
     }

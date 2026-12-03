@@ -202,7 +202,7 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
         ->assertJsonPath('data.image.icon_url', Storage::disk('public')->url('image-icons/ubuntu.png'));
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/service.account', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
@@ -222,13 +222,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(20);
+    expect(billingCalls())->toHaveCount(24);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 20))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 24))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -485,6 +485,54 @@ function standardOffering(): string
 {
     return NetworkOffering::query()->where('code', 'isolated-standard')->value('id');
 }
+
+it('creates a VPC billed once ready, adds tiers inside it, runs machines in a tier, and deletes it only without tiers', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
+    $this->rates['network.vpc.hourly|'] = '1.20';
+    $tierOffering = DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id');
+
+    $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors('type_id');   // not a VPC type
+    $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()
+        ->assertJsonPath('data.status', 'creating')->assertJsonPath('data.cidr', '10.10.0.0/16')->json('data.id');
+    $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'web'])->assertStatus(409);   // not ready yet
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'ready')->assertJsonPath('data.source_nat_ip', fn ($ip) => is_string($ip));
+    $registered = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.vpc');
+    expect($registered['offering_reference'])->toBe('network.vpc.hourly')->and($registered['external_resource_id'])->toBe($vpc);
+
+    // Tiers need the region's tier offering (staff set it in the region's VPCs service).
+    $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'web'])->assertStatus(409)->assertJsonPath('message', fn (string $m) => str_contains($m, 'not available in this region'));
+    DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'vpc', 'settings' => json_encode(['tier_network_offering' => $tierOffering]),
+        'created_at' => now(), 'updated_at' => now()]);
+    $web = $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'web'])->assertCreated()->assertJsonPath('data.cidr', '10.10.1.0/24')->assertJsonPath('data.billed', false)->json('data.id');
+    $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'db', 'cidr' => '10.20.0.0/24'])->assertUnprocessable()->assertJsonValidationErrors(['cidr' => 'inside the VPC']);
+    $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'db', 'cidr' => '10.10.1.128/25'])->assertUnprocessable()->assertJsonValidationErrors(['cidr' => 'overlaps']);
+
+    // A machine in the tier; the free tier is never billed, the VPC carries the price.
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false, 'network_id' => $web]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running');
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && in_array($r['external_resource_type'], ['network.network', 'network.vpc_tier'], true))->count())->toBe(0);
+    $this->getJson("{$this->base}/networks/{$web}")->assertJsonPath('data.vpc.name', 'prod');
+    $this->postJson("{$this->base}/networks/{$web}/billing", ['billing_cycle' => 'monthly'])->assertStatus(409);
+
+    $this->deleteJson("{$this->base}/vpcs/{$vpc}")->assertStatus(409)->assertJsonPath('message', fn (string $m) => str_contains($m, 'still has 1 tier'));
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine}", ['confirm_name' => 'web-prod-01'])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}");
+    $this->deleteJson("{$this->base}/networks/{$web}")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$web}")->assertJsonPath('data.status', 'deleted');
+    $this->deleteJson("{$this->base}/vpcs/{$vpc}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->artisan('platform:networks:sync')->assertSuccessful();
+    $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'deleted');
+    $ended = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_type'] === 'network.vpc');
+    expect($ended['type'])->toBe('terminated')->and($ended['external_resource_id'])->toBe($vpc);
+});
 
 it('creates networks with a private range of their own, and bills one only once a machine implements it', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');

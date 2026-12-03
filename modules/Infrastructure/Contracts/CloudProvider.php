@@ -56,6 +56,17 @@ interface CloudProvider
     /** Deletes a network with no machines (its router and addresses go with it); the job's resourceId is the network. */
     public function deleteNetwork(string $networkId): AsyncJob;
 
+    /** A VPC (docs/NETWORKING.md, VPCs): created by a job (resourceId: the VPC), Enabled once its router runs. */
+    public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob;
+
+    public function vpc(string $vpcId): ?Vpc;
+
+    /** Refused while it still has tiers. */
+    public function deleteVpc(string $vpcId): AsyncJob;
+
+    /** A tier: a network inside the VPC, with the region's tier network offering and a range inside the VPC's. */
+    public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr): Network;
+
     /** A new empty data disk in a zone; the job's resourceId is the volume. */
     public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null): AsyncJob;
 
