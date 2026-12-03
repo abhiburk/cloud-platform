@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { dateTimeText } from '@/lib/dates'
-import { useInfiniteQuery } from '@tanstack/vue-query'
-import { computed } from 'vue'
+import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
+import { ChevronDown } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
 
 import BalanceCard from '@/components/billing/BalanceCard.vue'
+import ChargeBreakdownList from '@/components/billing/ChargeBreakdownList.vue'
+import TrialCreditCard from '@/components/billing/TrialCreditCard.vue'
 import LowBalanceAlertCard from '@/components/billing/LowBalanceAlertCard.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -26,6 +29,13 @@ const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfin
 })
 const rows = computed(() => data.value?.pages.flatMap((p) => p.data) ?? [])
 const when = dateTimeText
+// An hourly charge opens to what it paid for (CloudBill's breakdown, fetched when opened).
+const opened = ref<string | null>(null)
+const { data: breakdown, isFetching: loadingBreakdown } = useQuery({ queryKey: computed(() => ['wallet-breakdown', org.value, opened.value]),
+  queryFn: () => billingApi.walletBreakdown(org.value, opened.value!), enabled: computed(() => !!opened.value), staleTime: Infinity })
+// CloudBill's reasons name its internal ids ("…by payment 01a2… (tax invoice 01a2…)"): customers don't need them.
+const plain = (text: string) => text.replace(/\s*\((?:tax invoice|invoice)\s+[0-9a-f-]{36}\)/gi, '').replace(/\s+[0-9a-f]{8}-[0-9a-f-]{27}\b/gi, '').replace(/paid by payment$/i, 'paid online').trim()
+const expandable = (type: string) => type === 'charge' || type === 'charge_release'
 </script>
 
 <template>
@@ -37,6 +47,7 @@ const when = dateTimeText
     <template v-else>
       <BalanceCard />
       <LowBalanceAlertCard />
+      <TrialCreditCard />
       <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
       <Skeleton v-else-if="!data" class="h-64 rounded-[22px]" />
       <section v-else-if="!rows.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">Nothing yet. Add funds to get started.</section>
@@ -47,12 +58,22 @@ const when = dateTimeText
               <tr><th>When</th><th>What</th><th class="text-right">Amount</th><th class="text-right">Balance</th></tr>
             </thead>
             <tbody>
-              <tr v-for="t in rows" :key="t.id">
+              <template v-for="t in rows" :key="t.id">
+              <tr :class="expandable(t.type) ? 'cursor-pointer hover:bg-muted/40' : ''" @click="expandable(t.type) && (opened = opened === t.id ? null : t.id)">
                 <td class="whitespace-nowrap">{{ when(t.occurred_at) }}</td>
-                <td><span class="font-medium">{{ walletTypeText[t.type] ?? t.type }}</span><p v-if="t.description && !['charge', 'charge_release'].includes(t.type)" class="text-[12px] text-muted-foreground">{{ t.description }}</p></td>
+                <td><span class="font-medium">{{ walletTypeText[t.type] ?? t.type }}</span>
+                  <button v-if="expandable(t.type)" type="button" class="ml-2 inline-flex items-center gap-0.5 text-[12px] font-semibold text-primary" :aria-expanded="opened === t.id">
+                    What it paid for <ChevronDown class="size-3.5 transition-transform" :class="opened === t.id ? 'rotate-180' : ''" aria-hidden="true" /></button><p v-if="t.description && !['charge', 'charge_release'].includes(t.type)" class="text-[12px] text-muted-foreground">{{ plain(t.description) }}</p></td>
                 <td class="text-right font-mono" :class="t.amount.amount.startsWith('-') ? '' : 'text-success-foreground'">{{ t.amount.amount.startsWith('-') ? '−' + formatMoney(t.amount.amount.slice(1), t.amount.currency) : '+' + formatMoney(t.amount.amount, t.amount.currency) }}</td>
                 <td class="text-right font-mono">{{ formatMoney(t.balance_after.amount, t.balance_after.currency) }}</td>
               </tr>
+              <tr v-if="opened === t.id" class="bg-muted/30">
+                <td colspan="4" class="px-6 py-4">
+                  <p v-if="loadingBreakdown" class="text-sm text-muted-foreground">Loading…</p>
+                  <ChargeBreakdownList v-else-if="breakdown" :breakdown="breakdown" />
+                </td>
+              </tr>
+              </template>
             </tbody>
           </table>
         </div>

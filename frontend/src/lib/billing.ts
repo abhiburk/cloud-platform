@@ -61,6 +61,12 @@ export interface InvoiceDetail extends Invoice {
 }
 
 /** Since the last invoice, before tax, per machine (with its IPv4 and licence), volume and network (CloudBill's estimate). */
+/** What an hourly wallet charge paid for (CloudBill ADR-0062), and how much trial credit and cash covered it. */
+export interface ChargeBreakdown { items: { description: string; amount: Money }[]; promotional: Money | null; cash: Money | null }
+/** A trial (promotional) credit and where it went, newest use first. */
+export interface TrialCredit { id: string; kind: string | null; reason: string | null; status: string | null; expires_at: string | null; amount: Money; remaining: Money
+  uses: { amount: Money; used_at: string | null; items: ChargeBreakdown['items']; invoice_id: string | null }[] }
+
 export interface Spend {
   as_of: string | null
   currency: string
@@ -218,6 +224,8 @@ export const billingApi = {
     (await api.get<{ data: Payment[]; next_cursor: string | null }>(`${org$(org)}/payments`, { params: { cursor: cursor || undefined, q: q || undefined, status: status || undefined } })).data,
   paymentsSummary: async (org: string) =>
     (await api.get<{ data: PaymentsSummary }>(`${org$(org)}/payments/summary`, { params: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } })).data.data,
+  walletBreakdown: async (org: string, id: string) => (await api.get<{ data: ChargeBreakdown }>(`${org$(org)}/wallet-transactions/${id}/breakdown`)).data.data,
+  trialCredits: async (org: string) => (await api.get<{ data: TrialCredit[] }>(`${org$(org)}/trial-credits`)).data.data,
   walletTransactions: async (org: string, cursor: string | null) =>
     (await api.get<{ data: WalletTransaction[]; next_cursor: string | null }>(`${org$(org)}/wallet-transactions`, { params: { cursor: cursor || undefined } })).data,
   paymentMethods: async (org: string) => (await api.get<{ data: PaymentMethod[] }>(`${org$(org)}/payment-methods`)).data.data,

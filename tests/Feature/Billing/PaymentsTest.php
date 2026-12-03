@@ -38,6 +38,14 @@ beforeEach(function (): void {
                 ['id' => 't_2', 'type' => 'charge', 'amount' => $inr('-12.30'), 'balance_after' => $inr('1987.70'), 'reason' => 'Prepaid charges up to 2026-12-01T11:00Z', 'occurred_at' => '2026-12-01T11:00:30Z'],
                 ['id' => 't_1', 'type' => 'top_up', 'amount' => $inr('2000.00'), 'balance_after' => $inr('2000.00'), 'reason' => 'Top-up', 'occurred_at' => '2026-11-30T14:52:40Z'],
             ], 'meta' => ['has_more' => false, 'next_cursor' => null]]),
+            // CloudBill ADR-0062: what an hourly charge paid for, and the trial credit's uses.
+            str_ends_with($path, '/billing-accounts/ba_1/charge-cycles') => Http::response(['data' => [['id' => 'cc_1', 'cycle_at' => '2026-12-01T11:00:00.000000Z', 'wallet_transaction_id' => 't_2',
+                'charged' => $inr('512.30'), 'promotional' => $inr('500.00'), 'cash' => $inr('12.30'),
+                'items' => [['description' => 'web-01: Business support', 'amount' => $inr('500.00')], ['description' => 'web-01 — compute.instance.hours usage', 'amount' => $inr('12.30')]]]],
+                'meta' => ['has_more' => false]]),
+            str_ends_with($path, '/billing-accounts/ba_1/promotional-credits') => Http::response(['data' => [['id' => 'pc_1', 'currency' => 'INR', 'kind' => 'trial', 'amount' => '500.00',
+                'remaining' => '0.00', 'reason' => 'Trial credit', 'status' => 'exhausted', 'expires_at' => '2026-12-14T10:00:00.000000+00:00',
+                'uses' => [['amount' => '500.00', 'used_at' => '2026-12-01T11:00:30.000000+00:00', 'charge_key' => 'charge_cycle:2026-12-01T11:00Z', 'invoice_id' => null]]]]]),
             default => Http::response(['code' => 'not_found'], 404),
         };
     });
@@ -82,4 +90,21 @@ it('totals the payments page: paid this month, the last payment, failures and re
     $this->getJson("{$this->base}/payments?status=failed")->assertOk()->assertJsonPath('data.0.id', 'p_f');
     expect(collect($this->sent)->last(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/payments'))['status'])->toBe('failed');
     $this->getJson("{$this->base}/payments?status=lost")->assertUnprocessable();
+});
+
+it('says what an hourly charge paid for, and where the trial credit went', function (): void {
+    $this->getJson("{$this->base}/wallet-transactions/01a23a60-0000-7000-8000-000000000001/breakdown")->assertOk()
+        ->assertJsonPath('data.promotional', ['amount' => '500.00', 'currency' => 'INR'])->assertJsonPath('data.cash', ['amount' => '12.30', 'currency' => 'INR'])
+        ->assertJsonPath('data.items.0.description', 'web-01: Business support');
+    $call = collect($this->sent)->last(fn (Request $r) => str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/charge-cycles'));
+    expect($call['wallet_transaction_id'])->toBe('01a23a60-0000-7000-8000-000000000001');
+
+    $credit = $this->getJson("{$this->base}/trial-credits")->assertOk()->json('data.0');
+    expect($credit)->toMatchArray(['kind' => 'trial', 'amount' => ['amount' => '500.00', 'currency' => 'INR'], 'remaining' => ['amount' => '0.00', 'currency' => 'INR']])
+        ->and($credit['uses'][0]['amount'])->toBe(['amount' => '500.00', 'currency' => 'INR'])
+        ->and(collect($credit['uses'][0]['items'])->pluck('description')->all())->toBe(['web-01: Business support', 'web-01 — compute.instance.hours usage']);
+
+    $member = User::factory()->create();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $this->actingAs($member)->getJson("{$this->base}/trial-credits")->assertForbidden();
 });

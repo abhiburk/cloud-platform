@@ -3,7 +3,7 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import { refDebounced } from '@vueuse/core'
 import { computed, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import DebitNotesSection from '@/components/billing/DebitNotesSection.vue'
 import InvoiceTable from '@/components/billing/InvoiceTable.vue'
@@ -14,7 +14,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { billingApi } from '@/lib/billing'
+import { billingApi, useSpend } from '@/lib/billing'
+import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
 /**
@@ -25,6 +26,7 @@ const auth = useAuth()
 const route = useRoute()
 const router = useRouter()
 const org = computed(() => auth.organization!.id)
+const { data: spend } = useSpend(computed(() => auth.organization?.id), computed(() => auth.can('billing.view')))
 type Filter = 'all' | 'open' | 'paid' | 'void'
 type DocType = 'tax' | 'statements'
 const docType = computed<DocType>({
@@ -64,6 +66,15 @@ const types = [{ value: 'tax' as const, label: 'Tax invoices' }, { value: 'state
         <SearchBox v-model="search" label="Search by number" placeholder="Search by number" class="md:ml-auto" />
       </div>
       <DebitNotesSection v-if="docType === 'tax' && !query" :org="org" />
+      <!-- Statements are issued at the end of the billing period; until then, what the hourly charges have covered so far. -->
+      <section v-if="docType === 'statements' && !query && spend && Number(spend.total.amount) > 0" class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-5">
+        <div class="min-w-0 flex-1">
+          <p class="font-semibold">This period, in progress</p>
+          <p class="text-sm text-muted-foreground">Your usage so far, charged from your wallet hour by hour. Its statement is issued when the billing period ends.</p>
+        </div>
+        <p class="font-mono text-lg font-semibold">{{ formatMoney(spend.total.amount, spend.total.currency) }}<span class="ml-1 font-sans text-[13px] font-normal text-muted-foreground">before tax</span></p>
+        <RouterLink :to="{ name: 'wallet-transactions.index' }" class="text-sm font-semibold text-primary hover:underline">Wallet history</RouterLink>
+      </section>
       <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
       <Skeleton v-else-if="!data" class="h-64 rounded-[22px]" />
       <section v-else-if="!invoices.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ query ? 'Nothing matches your search.' : filter !== 'all' ? 'Nothing here.' : docType === 'statements' ? 'No usage statements yet: the first one comes after your first month of prepaid usage.' : 'No tax invoices yet.' }}</section>

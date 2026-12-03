@@ -45,6 +45,18 @@ final readonly class PaymentController
         return new JsonResponse(['data' => $page['data'], 'next_cursor' => $page['next_cursor']]);
     }
 
+    /** What an hourly wallet charge paid for, and how much trial credit covered (CloudBill ADR-0062). */
+    public function walletTransactionBreakdown(Request $request, Organization $organization, string $transaction): JsonResponse
+    {
+        return new JsonResponse(['data' => $this->payments->chargeBreakdown($this->profile($request, $organization), $transaction)]);
+    }
+
+    /** Trial (promotional) credits and where each was spent. */
+    public function trialCredits(Request $request, Organization $organization): JsonResponse
+    {
+        return new JsonResponse(['data' => $this->payments->trialCredits($this->profile($request, $organization))]);
+    }
+
     private function cursor(Request $request): ?string
     {
         $request->validate(['cursor' => ['nullable', 'string', 'max:512']]);

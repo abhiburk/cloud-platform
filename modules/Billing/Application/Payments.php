@@ -76,6 +76,64 @@ final readonly class Payments
     }
 
     /**
+     * What an hourly charge paid for (CloudBill ADR-0062): its items, and how much trial credit and cash covered it.
+     *
+     * @return array{items: list<array{description: string, amount: array{amount: string, currency: string}}>, promotional: array{amount: string, currency: string}|null, cash: array{amount: string, currency: string}|null}
+     */
+    public function chargeBreakdown(BillingProfile $profile, string $walletTransactionId): array
+    {
+        $cycle = $this->cloudBill->get("billing-accounts/{$profile->cloudbill_billing_account_id}/charge-cycles", ['wallet_transaction_id' => $walletTransactionId])['data'][0] ?? null;
+
+        return is_array($cycle) ? self::breakdown($cycle) : ['items' => [], 'promotional' => null, 'cash' => null];
+    }
+
+    /**
+     * The organization's trial (promotional) credits and where each went: every use with what that hourly charge paid
+     * for, newest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function trialCredits(BillingProfile $profile): array
+    {
+        $account = (string) $profile->cloudbill_billing_account_id;
+        $credits = array_values(array_filter($this->cloudBill->get("billing-accounts/{$account}/promotional-credits")['data'] ?? [], 'is_array'));
+        if ($credits === []) {
+            return [];
+        }
+        // The cycles that charged something, keyed like a use's charge_key ("charge_cycle:2026-12-03T06:00Z").
+        $cycles = [];
+        foreach ($this->cloudBill->get("billing-accounts/{$account}/charge-cycles", ['moved' => 1, 'limit' => 100])['data'] ?? [] as $cycle) {
+            if (is_array($cycle) && is_string($cycle['cycle_at'] ?? null)) {
+                $cycles['charge_cycle:'.now()->parse($cycle['cycle_at'])->utc()->format('Y-m-d\TH:i\Z')] = $cycle;
+            }
+        }
+
+        return array_map(static function (array $c) use ($cycles): array {
+            $money = static fn (mixed $v): array => ['amount' => is_string($v) ? $v : '0.00', 'currency' => (string) $c['currency']];
+            $uses = array_reverse(array_values(array_filter(is_array($c['uses'] ?? null) ? $c['uses'] : [], 'is_array')));
+
+            return ['id' => $c['id'], 'kind' => $c['kind'] ?? null, 'reason' => $c['reason'] ?? null, 'status' => $c['status'] ?? null, 'expires_at' => $c['expires_at'] ?? null,
+                'amount' => $money($c['amount'] ?? null), 'remaining' => $money($c['remaining'] ?? null),
+                'uses' => array_map(static fn (array $u): array => ['amount' => $money($u['amount'] ?? null), 'used_at' => $u['used_at'] ?? null,
+                    'items' => isset($u['charge_key'], $cycles[$u['charge_key']]) ? self::breakdown($cycles[$u['charge_key']])['items'] : [],
+                    'invoice_id' => $u['invoice_id'] ?? null], $uses)];
+        }, $credits);
+    }
+
+    /**
+     * @param  array<string, mixed>  $cycle
+     * @return array{items: list<array{description: string, amount: array{amount: string, currency: string}}>, promotional: array{amount: string, currency: string}|null, cash: array{amount: string, currency: string}|null}
+     */
+    private static function breakdown(array $cycle): array
+    {
+        $money = static fn (mixed $m): ?array => is_array($m) && is_string($m['amount'] ?? null) && is_string($m['currency'] ?? null) ? ['amount' => $m['amount'], 'currency' => $m['currency']] : null;
+
+        return ['items' => array_values(array_filter(array_map(static fn (mixed $i): ?array => is_array($i) && is_string($i['description'] ?? null) && ($m = $money($i['amount'] ?? null)) !== null
+            ? ['description' => $i['description'], 'amount' => $m] : null, is_array($cycle['items'] ?? null) ? $cycle['items'] : []))),
+            'promotional' => $money($cycle['promotional'] ?? null), 'cash' => $money($cycle['cash'] ?? null)];
+    }
+
+    /**
      * @param  array<string, mixed>  $p
      * @param  array<string, string>  $numbers
      * @return array<string, mixed>
