@@ -342,4 +342,14 @@
     /* Record pages: top-level tabs sit apart from the summary, and the cards inside a tab are spaced like page sections. */
     .fi-sc-tabs:not(.fi-contained) { margin-top: .5rem; }
     .fi-sc-tabs:not(.fi-contained) > .fi-sc-tabs-tab.fi-active { margin-top: 1rem; display: grid; gap: 1.25rem; }
+
+    /* Menu items with sub-items (Compute plans › Plan categories, Operating systems › OS versions, Help guides › Help
+       topics): a chevron, turned down while the section is open. */
+    .fi-sidebar-item > a:is([href$="/admin/catalog/sizes"], [href$="/admin/catalog/operating-systems"], [href$="/admin/support/help-articles"])::after {
+        content: ""; margin-inline-start: auto; width: .875rem; height: .875rem; flex-shrink: 0; opacity: .7; background: currentColor;
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M7.2 4.2a.75.75 0 0 1 1.06 0l5.25 5.25a.75.75 0 0 1 0 1.06l-5.25 5.25a.75.75 0 1 1-1.06-1.06L11.92 10 7.2 5.28a.75.75 0 0 1 0-1.06Z'/%3E%3C/svg%3E") center / contain no-repeat;
+                mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M7.2 4.2a.75.75 0 0 1 1.06 0l5.25 5.25a.75.75 0 0 1 0 1.06l-5.25 5.25a.75.75 0 1 1-1.06-1.06L11.92 10 7.2 5.28a.75.75 0 0 1 0-1.06Z'/%3E%3C/svg%3E") center / contain no-repeat;
+        transition: transform .15s ease;
+    }
+    .fi-sidebar-item:is(.fi-active, .fi-sidebar-item-has-active-child-items) > a::after { transform: rotate(90deg); }
 </style>
