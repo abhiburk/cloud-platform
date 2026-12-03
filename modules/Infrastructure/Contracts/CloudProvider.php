@@ -11,6 +11,9 @@ namespace Modules\Infrastructure\Contracts;
  */
 interface CloudProvider
 {
+    /** What this cloud supports (the admin's forms follow it). */
+    public function capabilities(): Capabilities;
+
     /** @return list<Zone> */
     public function zones(): array;
 

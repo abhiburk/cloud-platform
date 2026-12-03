@@ -6,6 +6,7 @@ namespace Modules\Infrastructure;
 
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
+use Modules\Infrastructure\Application\Clouds;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
 
@@ -17,6 +18,8 @@ final class InfrastructureServiceProvider extends ServiceProvider
         $this->app->singleton(SimulatedCloudStack::class, static fn (Application $app): SimulatedCloudStack => new SimulatedCloudStack(
             $app->make('db')->connection(), $app->make('cache')->store(), config()->integer('infrastructure.simulated.job_seconds'),
         ));
+        $this->app->scoped(Clouds::class);
+        // The configured cloud, for what is not tied to a region yet (catalog sizes and network offerings until A5/A7).
         $this->app->bind(CloudProvider::class, static fn (Application $app): CloudProvider => match (config('infrastructure.provider')) {
             'simulated' => $app->make(SimulatedCloudStack::class),
             default => throw new \LogicException('Unknown infrastructure.provider '.var_export(config('infrastructure.provider'), true).'.'),

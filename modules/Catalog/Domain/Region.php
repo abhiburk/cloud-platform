@@ -8,13 +8,16 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\Infrastructure\Domain\Cloud;
 
 /**
  * A provider zone offered to customers.
  *
  * @property string $id
- * @property string $provider_zone_id
+ * @property string $cloud_id the cloud this region runs on
+ * @property string $provider_zone_id its place in that cloud (zone, region or cluster)
  * @property string $code
  * @property string $name
  * @property string|null $location
@@ -47,5 +50,11 @@ class Region extends Model
     public function scopeOffered(Builder $query): void
     {
         $query->where('is_enabled', true)->whereNull('missing_at');
+    }
+
+    /** @return BelongsTo<Cloud, $this> */
+    public function cloud(): BelongsTo
+    {
+        return $this->belongsTo(Cloud::class);
     }
 }

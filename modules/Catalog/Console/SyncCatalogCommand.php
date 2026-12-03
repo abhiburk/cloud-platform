@@ -7,17 +7,17 @@ namespace Modules\Catalog\Console;
 use Illuminate\Console\Command;
 use Modules\Catalog\Application\CatalogSync;
 
-/** Copies regions, images and sizes from the cloud provider (new ones arrive hidden). */
+/** Brings each region's images from its cloud, and sizes and network offerings (new ones arrive hidden). Regions are created by staff. */
 final class SyncCatalogCommand extends Command
 {
     protected $signature = 'platform:catalog:sync';
 
-    protected $description = 'Copy regions, images and sizes from the cloud provider into the catalog';
+    protected $description = 'Bring images, sizes and network offerings from the clouds into the catalog (regions are created by staff)';
 
     public function handle(CatalogSync $sync): int
     {
         $count = $sync->sync();
-        $this->info("New: {$count['regions']} regions, {$count['images']} images, {$count['sizes']} sizes, {$count['network_offerings']} network offerings. No longer offered by the provider: {$count['missing']}.");
+        $this->info("New: {$count['images']} images, {$count['sizes']} sizes, {$count['network_offerings']} network offerings. No longer offered by the provider: {$count['missing']}.");
 
         return self::SUCCESS;
     }

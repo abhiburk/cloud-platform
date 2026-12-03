@@ -10,7 +10,6 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
-use Modules\Catalog\Application\CatalogSync;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Member;
@@ -84,7 +83,7 @@ it('reminds billing members once, a week before, and warns when the wallet doesn
 
 it('lists everything billed now as subscriptions, newest first: hourly ones too, terms joined, ended ones last', function (): void {
     app(SimulatedCatalog::class)->seed();
-    app(CatalogSync::class)->sync();
+    importCatalog();
     $project = DB::table('projects')->where('organization_id', $this->org)->value('id');
     $machine = fn (string $name, string $cycle, ?string $ended, int $daysOld = 0) => DB::table('machines')->insertGetId(['id' => $id = (string) Str::uuid7(), 'organization_id' => $this->org, 'project_id' => $project,
         'name' => $name, 'region_id' => DB::table('catalog_regions')->value('id'), 'image_id' => DB::table('catalog_images')->value('id'), 'size_id' => DB::table('catalog_sizes')->value('id'),

@@ -6,7 +6,6 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Events\BillingReady;
-use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Region;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Organizations\Domain\Member;
@@ -27,7 +26,7 @@ use Modules\Quotas\Domain\QuotaUnit;
 
 beforeEach(function (): void {
     app(SimulatedCatalog::class)->seed();
-    app(CatalogSync::class)->sync();
+    importCatalog();
     [$this->mumbai, $this->pune] = [Region::query()->where('code', 'in-mum-1')->value('id'), Region::query()->where('code', 'in-pnq-1')->value('id')];
     $this->backups = [];    // [project id, region id, GB] already used
     app(QuotaRegistry::class)->register(new QuotaResource('backup.gb', 'Backup storage', 'GB of backups', QuotaUnit::Gigabytes, 'Backups', true,

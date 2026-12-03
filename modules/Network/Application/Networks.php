@@ -18,8 +18,8 @@ use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Compute\Application\ComputeQuotas;
 use Modules\Compute\Domain\Machine;
+use Modules\Infrastructure\Application\Clouds;
 use Modules\Infrastructure\Cidr;
-use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
@@ -39,7 +39,7 @@ use Throwable;
  */
 final readonly class Networks
 {
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments, private Quotas $quotas) {}
+    public function __construct(private Clouds $clouds, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments, private Quotas $quotas) {}
 
     /** @param  array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string, paid_monthly?: bool, project_id: string}  $input */
     public function create(Organization $organization, User $user, array $input): Network
@@ -69,7 +69,7 @@ final readonly class Networks
                 }
             }
             try {
-                $created = $this->provider->createNetwork($input['name'], $region->provider_zone_id, $offering->provider_offering_id, long2ip($range[0]).'/'.$range[1]);
+                $created = $this->clouds->forRegion($region->id)->createNetwork($input['name'], $region->provider_zone_id, $offering->provider_offering_id, long2ip($range[0]).'/'.$range[1]);
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
             }
@@ -217,7 +217,7 @@ final readonly class Networks
             throw new ConflictHttpException("The network still has {$machines} ".($machines === 1 ? 'machine' : 'machines').'. Destroy them first.');
         }
         try {
-            $job = $this->provider->deleteNetwork($network->provider_network_id);
+            $job = $this->clouds->forRegion($network->region_id)->deleteNetwork($network->provider_network_id);
         } catch (ProviderError $error) {
             throw new ConflictHttpException($error->getMessage());
         }
@@ -230,7 +230,7 @@ final readonly class Networks
     public function refresh(Network $network): Network
     {
         if ($network->status === NetworkStatus::Deleting && $network->provider_job_id !== null) {
-            $job = $this->provider->job($network->provider_job_id);
+            $job = $this->clouds->forRegion($network->region_id)->job($network->provider_job_id);
             if ($job->isFinished()) {
                 $ok = $job->status === 'succeeded';
                 $network->forceFill(['pending_operation' => null, 'status' => $ok ? NetworkStatus::Deleted : ($network->implemented_at !== null ? NetworkStatus::Implemented : NetworkStatus::Allocated),
@@ -244,7 +244,7 @@ final readonly class Networks
             }
         }
         if ($network->status === NetworkStatus::Allocated) {
-            $remote = $this->provider->network($network->provider_network_id);
+            $remote = $this->clouds->forRegion($network->region_id)->network($network->provider_network_id);
             if ($remote?->state === 'Implemented') {
                 $network->forceFill(['status' => NetworkStatus::Implemented, 'implemented_at' => now(), 'source_nat_ip' => $remote->sourceNatIp])->save();
             }

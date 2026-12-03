@@ -20,7 +20,7 @@ final class SyncFromCloud
                 try {
                     $c = $sync->sync();
                     Notification::make()->success()->title('Catalog synced')
-                        ->body("New: {$c['regions']} regions, {$c['images']} images, {$c['sizes']} sizes, {$c['network_offerings']} network offerings (hidden until you enable them). No longer offered: {$c['missing']}.")->send();
+                        ->body("New: {$c['images']} images, {$c['sizes']} sizes, {$c['network_offerings']} network offerings (hidden until you enable them). No longer offered: {$c['missing']}.")->send();
                 } catch (Throwable $exception) {
                     report($exception);
                     Notification::make()->danger()->title('The cloud could not be reached')->body('Nothing was changed. Try again in a minute.')->send();

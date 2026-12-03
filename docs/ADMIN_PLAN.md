@@ -175,7 +175,7 @@ Billing emails stay in CloudBill.
 | A1 | Admin foundation | ✓ navigation groups, dark sidebar, dashboard (option B); staff roles still to do |
 | A2 | Organizations | ✓ list with quick views, owner and status; detail page with tabs and a Billing tab read from CloudBill; *New organization and customer* still to do |
 | A3 | CloudBill access | ✓ one-time sign-in hand-off (CloudBill ADR-0063), links to customers and invoices, dashboard totals from CloudBill's billing summary |
-| A4 | Clouds and regions | cloud connections, region → cloud, capabilities, resolver by region (simulator) |
+| A4 | Clouds and regions | ✓ cloud connections (encrypted keys, check, capabilities), regions created on a cloud's place (or imported hidden), every action sent to its region's cloud; CloudStack/OpenStack/Proxmox connectors still to come |
 | A5 | Compute catalog | categories, tiers, plans, availability per region; migrate today's sizes; customer Create machine |
 | A6 | Storage classes | SSD/HDD/NVMe, per region; volumes and boot disks; customer screens |
 | A7 | Images | OS family → OS → version with icons, lifecycle, per-region templates; migrate today's images |

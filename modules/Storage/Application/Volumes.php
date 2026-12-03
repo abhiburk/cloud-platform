@@ -18,8 +18,8 @@ use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Region;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
+use Modules\Infrastructure\Application\Clouds;
 use Modules\Infrastructure\Contracts\AsyncJob;
-use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
@@ -42,7 +42,7 @@ final readonly class Volumes
 
     public const int MAX_GB = 2000;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments, private Quotas $quotas) {}
+    public function __construct(private Clouds $clouds, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments, private Quotas $quotas) {}
 
     /** The block storage option, and its price for a size and cycle on this account (null: not offered). */
     public function price(BillingProfile $profile, int $sizeGb, BillingCycle $cycle): ?PriceReference
@@ -85,7 +85,7 @@ final readonly class Volumes
         });
 
         try {
-            $job = $this->provider->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb);
+            $job = $this->clouds->forRegion($region->id)->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb);
             $volume->forceFill(['provider_volume_id' => $job->resourceId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
             $volume->forceFill(['status' => VolumeStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
@@ -103,7 +103,7 @@ final readonly class Volumes
         }
         $machine = $this->attachable($volume->organization_id, $machineId, $volume->region_id, $volume->project_id);
 
-        return $this->start($volume, 'attach', fn () => $this->provider->attachVolume((string) $volume->provider_volume_id, (string) $machine->provider_vm_id), VolumeStatus::Attaching, ['attach_to_machine_id' => $machine->id]);
+        return $this->start($volume, 'attach', fn () => $this->clouds->forRegion($volume->region_id)->attachVolume((string) $volume->provider_volume_id, (string) $machine->provider_vm_id), VolumeStatus::Attaching, ['attach_to_machine_id' => $machine->id]);
     }
 
     public function detach(Volume $volume): Volume
@@ -114,7 +114,7 @@ final readonly class Volumes
             throw new ConflictHttpException('This volume is not attached.');
         }
 
-        return $this->start($volume, 'detach', fn () => $this->provider->detachVolume((string) $volume->provider_volume_id), VolumeStatus::Detaching);
+        return $this->start($volume, 'detach', fn () => $this->clouds->forRegion($volume->region_id)->detachVolume((string) $volume->provider_volume_id), VolumeStatus::Detaching);
     }
 
     /**
@@ -138,7 +138,7 @@ final readonly class Volumes
             $this->ordering->check($profile, [$price], $cycle->unit());
         }
 
-        return $this->start($volume, 'resize', fn () => $this->provider->resizeVolume((string) $volume->provider_volume_id, $sizeGb), VolumeStatus::Resizing);
+        return $this->start($volume, 'resize', fn () => $this->clouds->forRegion($volume->region_id)->resizeVolume((string) $volume->provider_volume_id, $sizeGb), VolumeStatus::Resizing);
     }
 
     /**
@@ -219,14 +219,14 @@ final readonly class Volumes
             throw new ConflictHttpException($volume->status === VolumeStatus::Attached ? 'Detach the volume first.' : "This volume is {$volume->status->value}; it cannot be deleted now.");
         }
 
-        return $this->start($volume, 'delete', fn () => $this->provider->deleteVolume((string) $volume->provider_volume_id), VolumeStatus::Deleting);
+        return $this->start($volume, 'delete', fn () => $this->clouds->forRegion($volume->region_id)->deleteVolume((string) $volume->provider_volume_id), VolumeStatus::Deleting);
     }
 
     /** Settles a finished provider job, then finishes any CloudBill call still open. Safe to call at any time. */
     public function refresh(Volume $volume): Volume
     {
         if ($volume->provider_job_id !== null && $volume->pending_operation !== null) {
-            $job = $this->provider->job($volume->provider_job_id);
+            $job = $this->clouds->forRegion($volume->region_id)->job($volume->provider_job_id);
             if ($job->isFinished()) {
                 $volume = DB::transaction(function () use ($volume, $job): Volume {
                     $locked = Volume::query()->whereKey($volume->id)->lockForUpdate()->firstOrFail();
@@ -297,7 +297,7 @@ final readonly class Volumes
     {
         $operation = (string) $volume->pending_operation;
         $ok = $job->status === 'succeeded';
-        $disk = $volume->provider_volume_id === null ? null : $this->provider->volume($volume->provider_volume_id);
+        $disk = $volume->provider_volume_id === null ? null : $this->clouds->forRegion($volume->region_id)->volume($volume->provider_volume_id);
         $changes = ['pending_operation' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500)];
         $changes += match ($operation) {
             'create' => $ok ? ['status' => VolumeStatus::Available, 'ready_at' => now()] : ['status' => VolumeStatus::Failed, 'attach_to_machine_id' => null],

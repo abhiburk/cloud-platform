@@ -9,48 +9,77 @@ use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Infrastructure\Application\Clouds;
 use Modules\Infrastructure\Contracts\CloudProvider;
+use Modules\Infrastructure\Domain\Cloud;
 
 /**
- * Copies zones, templates and compute offerings from the cloud provider. New items arrive hidden (staff enable and,
+ * Brings each region's templates from its cloud, and compute and network offerings from the configured cloud. New items arrive hidden (staff enable and,
  * for sizes, price them); specs follow the provider; names staff changed are kept; items the provider dropped are
  * marked missing and hidden, never deleted.
  */
 final readonly class CatalogSync
 {
-    public function __construct(private CloudProvider $provider) {}
+    public function __construct(private CloudProvider $provider, private Clouds $clouds) {}
+
+    /**
+     * Import from cloud: a hidden region for each of the cloud's places that is not a region yet, named after it, so
+     * a first setup needs no typing. Staff then rename, set the country and offer each one.
+     */
+    public function import(Cloud $cloud): int
+    {
+        $known = Region::query()->where('cloud_id', $cloud->id)->pluck('provider_zone_id')->all();
+        $added = 0;
+        foreach ($this->clouds->for($cloud)->zones() as $zone) {
+            if (in_array($zone->id, $known, true)) {
+                continue;
+            }
+            $code = Region::query()->where('code', $zone->code)->exists() ? "{$zone->code}-".substr($cloud->id, -4) : $zone->code;
+            Region::query()->create(['cloud_id' => $cloud->id, 'provider_zone_id' => $zone->id, 'code' => $code, 'name' => $zone->name, 'is_enabled' => false]);
+            $added++;
+        }
+
+        return $added;
+    }
 
     /** @return array{regions: int, images: int, sizes: int, network_offerings: int, missing: int} new items, and items newly missing */
     public function sync(): array
     {
-        $zones = $this->provider->zones();
+        // Regions are created by staff (ADMIN_PLAN §3); for each, its cloud's place and templates. A cloud without a
+        // connector, or one that cannot be reached, is skipped (its regions keep what they had).
+        $places = [];
         $templates = [];
-        foreach ($zones as $zone) {
-            $templates[$zone->id] = $this->provider->templates($zone->id);
+        foreach (Region::query()->whereNull('missing_at')->get() as $region) {
+            $cloud = Cloud::query()->whereKey($region->cloud_id)->first();
+            if ($cloud === null || ! $cloud->type->hasConnector()) {
+                continue;
+            }
+            $connector = $this->clouds->for($cloud);
+            $places[$cloud->id] ??= array_map(static fn ($zone): string => $zone->id, $connector->zones());
+            $templates[$region->id] = in_array($region->provider_zone_id, $places[$cloud->id], true) ? $connector->templates($region->provider_zone_id) : null;
         }
+        // shortcut: sizes and network offerings still come from the configured cloud until plans (A5) and networks (A7) are per region.
         $offerings = $this->provider->computeOfferings();
         $networkOfferings = $this->provider->networkOfferings();
 
-        return DB::transaction(function () use ($zones, $templates, $offerings, $networkOfferings): array {
+        return DB::transaction(function () use ($templates, $offerings, $networkOfferings): array {
             $count = ['regions' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0];
             $now = now();
-            $seenRegions = [];
-            foreach ($zones as $zone) {
-                $region = Region::query()->firstOrNew(['provider_zone_id' => $zone->id]);
-                $count['regions'] += $region->exists ? 0 : 1;
-                $region->fill(['code' => $zone->code, 'missing_at' => null] + ($region->exists ? [] : ['name' => $zone->name]))->save();
-                $seenRegions[] = $region->id;
+            foreach ($templates as $regionId => $list) {
+                if ($list === null) {   // the cloud no longer has this region's place
+                    $count['missing'] += Region::query()->whereKey($regionId)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
 
+                    continue;
+                }
                 $seenImages = [];
-                foreach ($templates[$zone->id] as $template) {
-                    $image = Image::query()->firstOrNew(['region_id' => $region->id, 'provider_template_id' => $template->id]);
+                foreach ($list as $template) {
+                    $image = Image::query()->firstOrNew(['region_id' => $regionId, 'provider_template_id' => $template->id]);
                     $count['images'] += $image->exists ? 0 : 1;
                     $image->fill(['os_family' => $template->osFamily, 'min_disk_gb' => $template->minDiskGb, 'missing_at' => null] + ($image->exists ? [] : ['name' => $template->name]))->save();
                     $seenImages[] = $image->id;
                 }
-                $count['missing'] += Image::query()->where('region_id', $region->id)->whereNotIn('id', $seenImages)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
+                $count['missing'] += Image::query()->where('region_id', $regionId)->whereNotIn('id', $seenImages)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
             }
-            $count['missing'] += Region::query()->whereNotIn('id', $seenRegions)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
 
             $seenSizes = [];
             foreach ($offerings as $offering) {

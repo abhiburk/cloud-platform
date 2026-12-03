@@ -30,7 +30,6 @@ use Modules\Billing\Domain\CloudBillEvent;
 use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Billing\Notifications\IdentityCheckReviewed;
-use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Region;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Marketplace\Domain\App;
@@ -161,7 +160,7 @@ it('lets staff change an organization\'s machine limits', function (): void {
 
 it('lets staff set a region\'s country (stored upper case) and shows the image list with icons', function (): void {
     app(SimulatedCatalog::class)->seed();
-    app(CatalogSync::class)->sync();
+    importCatalog();
     $this->actingAs(Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
     $region = Region::query()->firstOrFail();
 
@@ -226,7 +225,7 @@ it('lets staff edit quota tiers and decide limit requests', function (): void {
 
 it('lets staff make marketplace apps: a script that is a valid cloud-init start, kept as versions', function (): void {
     app(SimulatedCatalog::class)->seed();
-    app(CatalogSync::class)->sync();
+    importCatalog();
     $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops7@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
     $this->actingAs($staff, 'staff');
     $form = ['name' => 'cPanel & WHM', 'slug' => 'cpanel', 'summary' => 'The classic hosting control panel', 'category' => 'control_panels', 'images' => ['Ubuntu 24.04 LTS'],

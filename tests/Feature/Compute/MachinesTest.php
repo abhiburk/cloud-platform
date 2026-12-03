@@ -14,7 +14,6 @@ use Modules\Billing\Application\Enforcement;
 use Modules\Billing\Application\Spend;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
-use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
@@ -48,7 +47,7 @@ beforeEach(function (): void {
     app()->forgetInstance(CloudBillClient::class);
     app()->forgetInstance(SimulatedCloudStack::class);
     app(SimulatedCatalog::class)->seed();
-    app(CatalogSync::class)->sync();
+    importCatalog();
     Region::query()->update(['is_enabled' => true]);
     Image::query()->where('os_family', 'linux')->update(['is_enabled' => true]);
     foreach (['starter' => 'compute.vm.starter', 'standard' => 'compute.vm.standard', 'performance' => 'compute.vm.performance'] as $code => $offering) {

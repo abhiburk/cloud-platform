@@ -14,6 +14,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\Extra;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
+use Modules\Infrastructure\Application\Clouds;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -36,7 +37,7 @@ final class Snapshots
     /** Kept per volume or machine at once, like CloudStack's snapshot limits. */
     public const int MAX_PER_VOLUME = 10;
 
-    public function __construct(private CloudProvider $provider, private BillableResources $billing, private Ordering $ordering, private Quotas $quotas) {}
+    public function __construct(private Clouds $clouds, private BillableResources $billing, private Ordering $ordering, private Quotas $quotas) {}
 
     public function price(BillingProfile $profile, int $sizeGb): ?PriceReference
     {
@@ -60,7 +61,7 @@ final class Snapshots
             self::checkRoom('volume_id', $volume->id, 'volume', $name);
             $this->quotas->check($organization->id, $volume->project_id, $volume->region_id, ['storage.snapshots' => 1, 'storage.snapshot_gb' => $volume->size_gb], 'name');
             try {
-                $job = $this->provider->createSnapshot((string) $volume->provider_volume_id, $name);
+                $job = $this->clouds->forRegion($volume->region_id)->createSnapshot((string) $volume->provider_volume_id, $name);
             } catch (ProviderError $error) {
                 throw new ConflictHttpException($error->getMessage());
             }
@@ -88,7 +89,7 @@ final class Snapshots
             self::checkRoom('machine_id', $machine->id, 'machine', $name);
             $this->quotas->check($organization->id, $machine->project_id, $machine->region_id, ['storage.snapshots' => 1, 'storage.snapshot_gb' => $sizeGb], 'name');
             try {
-                $job = $this->provider->createVmSnapshot((string) $machine->provider_vm_id, $name);
+                $job = $this->clouds->forRegion($machine->region_id)->createVmSnapshot((string) $machine->provider_vm_id, $name);
             } catch (ProviderError $error) {
                 throw new ConflictHttpException($error->getMessage());
             }
@@ -118,7 +119,7 @@ final class Snapshots
                 throw new ConflictHttpException('This machine is already being reverted.');
             }
 
-            return $this->start($snapshot, 'revert', fn () => $this->provider->revertToVmSnapshot((string) $snapshot->provider_snapshot_id), 'reverting');
+            return $this->start($snapshot, 'revert', fn () => $this->cloudOf($snapshot)->revertToVmSnapshot((string) $snapshot->provider_snapshot_id), 'reverting');
         }
         $volume = app(Volumes::class)->refresh($snapshot->volume ?? throw new ConflictHttpException('Its volume is gone.'));
         $machine = $volume->machine_id === null ? null : Machine::query()->find($volume->machine_id);
@@ -133,7 +134,7 @@ final class Snapshots
         }
 
         // shortcut: the volume and machine aren't marked busy during the revert (seconds in CloudStack); the provider refuses overlapping volume jobs.
-        return $this->start($snapshot, 'revert', fn () => $this->provider->revertSnapshot((string) $snapshot->provider_snapshot_id), 'reverting');
+        return $this->start($snapshot, 'revert', fn () => $this->cloudOf($snapshot)->revertSnapshot((string) $snapshot->provider_snapshot_id), 'reverting');
     }
 
     public function delete(Snapshot $snapshot): Snapshot
@@ -143,8 +144,8 @@ final class Snapshots
             throw new ConflictHttpException("This snapshot is {$snapshot->status}; it can't be deleted now.");
         }
 
-        return $this->start($snapshot, 'delete', fn () => $snapshot->kind === 'machine' ? $this->provider->deleteVmSnapshot((string) $snapshot->provider_snapshot_id)
-            : $this->provider->deleteSnapshot((string) $snapshot->provider_snapshot_id), 'deleting');
+        return $this->start($snapshot, 'delete', fn () => $snapshot->kind === 'machine' ? $this->cloudOf($snapshot)->deleteVmSnapshot((string) $snapshot->provider_snapshot_id)
+            : $this->cloudOf($snapshot)->deleteSnapshot((string) $snapshot->provider_snapshot_id), 'deleting');
     }
 
     /** A destroyed machine's snapshots went with it (CloudStack): ended here too, so their billing stops. */
@@ -171,7 +172,7 @@ final class Snapshots
     public function refresh(Snapshot $snapshot): Snapshot
     {
         if ($snapshot->provider_job_id !== null && $snapshot->pending_operation !== null) {
-            $job = $this->provider->job($snapshot->provider_job_id);
+            $job = $this->cloudOf($snapshot)->job($snapshot->provider_job_id);
             if ($job->isFinished()) {
                 $snapshot = DB::transaction(function () use ($snapshot, $job): Snapshot {
                     $locked = Snapshot::query()->whereKey($snapshot->id)->lockForUpdate()->firstOrFail();
@@ -236,5 +237,13 @@ final class Snapshots
         } catch (Throwable $exception) {
             report($exception);   // platform:volumes:sync tries again
         }
+    }
+
+    /** The cloud of the snapshot's machine or volume (its region's). */
+    private function cloudOf(Snapshot $snapshot): CloudProvider
+    {
+        $regionId = $snapshot->kind === 'machine' ? Machine::query()->whereKey($snapshot->machine_id)->value('region_id') : Volume::query()->whereKey($snapshot->volume_id)->value('region_id');
+
+        return $this->clouds->forRegion((string) $regionId);
     }
 }

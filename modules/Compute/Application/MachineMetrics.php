@@ -9,7 +9,7 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\Date;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
-use Modules\Infrastructure\Contracts\CloudProvider;
+use Modules\Infrastructure\Application\Clouds;
 use stdClass;
 
 /**
@@ -26,7 +26,7 @@ final readonly class MachineMetrics
     /** A reading older than this is not "now" (sampling stopped, or the machine did). */
     private const int FRESH_MINUTES = 15;
 
-    public function __construct(private CloudProvider $provider, private ConnectionInterface $db) {}
+    public function __construct(private Clouds $clouds, private ConnectionInterface $db) {}
 
     /** Reads every running machine once; returns how many were read. One machine's failure never stops the rest. */
     public function sampleAll(): int
@@ -50,7 +50,7 @@ final readonly class MachineMetrics
      */
     public function sample(Machine $machine): bool
     {
-        $m = $machine->provider_vm_id === null ? null : $this->provider->virtualMachineMetrics($machine->provider_vm_id);
+        $m = $machine->provider_vm_id === null ? null : $this->clouds->forRegion($machine->region_id)->virtualMachineMetrics($machine->provider_vm_id);
         if ($m === null) {
             return false;
         }

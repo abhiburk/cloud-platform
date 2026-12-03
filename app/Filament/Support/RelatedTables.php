@@ -10,6 +10,7 @@ use Closure;
 use Filament\Tables\Columns\TextColumn;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
+use Modules\Catalog\Domain\Region;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineEvent;
@@ -73,6 +74,13 @@ final class RelatedTables
                     TextColumn::make('action')->formatStateUsing(fn (string $state): string => ucfirst(str_replace('_', ' ', $state))), self::status('outcome'),
                     TextColumn::make('message')->limit(80)->placeholder('—'),
                 ], 'empty' => 'Nothing happened yet'],
+            'cloud.regions' => ['query' => fn (): Builder => Region::query()->where('cloud_id', $owner), 'sort' => 'sort', 'columns' => [
+                TextColumn::make('name')->weight('semibold')->description(fn (Region $record): ?string => $record->location),
+                TextColumn::make('code')->fontFamily('mono'), TextColumn::make('provider_zone_id')->label('Place in the cloud')->fontFamily('mono')->limit(24),
+                TextColumn::make('is_enabled')->label('Offered')->badge()->formatStateUsing(fn (bool $state): string => $state ? 'Yes' : 'No')->color(fn (bool $state): string => $state ? 'success' : 'gray'),
+                TextColumn::make('missing_at')->label('In the cloud')->badge()->state(fn (Region $record): string => $record->missing_at === null ? 'Present' : 'Gone')
+                    ->color(fn (string $state): string => $state === 'Gone' ? 'danger' : 'gray'),
+            ], 'empty' => 'No regions on this cloud yet'],
             default => throw new InvalidArgumentException("Unknown related table {$scope}."),
         };
     }

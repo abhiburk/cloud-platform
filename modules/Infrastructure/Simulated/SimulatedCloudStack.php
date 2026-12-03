@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\AsyncJob;
+use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
@@ -41,6 +42,12 @@ final readonly class SimulatedCloudStack implements CloudProvider
     public function failNext(string $operation, string $message = 'Insufficient capacity in this zone.'): void
     {
         $this->cache->put(self::FAIL_KEY.$operation, $message, 3600);
+    }
+
+    public function capabilities(): Capabilities
+    {
+        // As CloudStack: offerings for sizes and disks, templates per zone, isolated networks, VM snapshots.
+        return new Capabilities('offerings', 'disk_offerings', true, ['isolated'], true, false);
     }
 
     public function zones(): array

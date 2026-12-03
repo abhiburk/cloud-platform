@@ -6,14 +6,16 @@ What customers can choose when they create a machine, and what it costs.
 
 | | Owner | Where |
 |---|---|---|
-| Regions, images, sizes (what exists) | the cloud provider | `CloudProvider::zones() / templates() / computeOfferings()` |
+| Clouds (connections) | staff | admin → Infrastructure → Clouds (`clouds`; keys encrypted) |
+| Regions | staff | admin → Infrastructure → Regions: a cloud and one of its places (zone, region, cluster), or **Import from cloud** (hidden drafts) |
+| Images, sizes (what exists) | the cloud provider | `CloudProvider::templates() / computeOfferings()`; sizes move to plans in A5 |
 | What is offered, names, order | staff | admin → Catalog (Regions, Images, Sizes) |
 | Prices | **CloudBill** | price books; the platform stores only *which* price a size is sold at |
 
 ## Sync
 
-`php artisan platform:catalog:sync` or **Sync from cloud** on any catalog list copies the provider's items into
-`catalog_regions`, `catalog_images` (one row per region) and `catalog_sizes`. New items arrive **hidden**. Specs (CPU,
+`php artisan platform:catalog:sync` or **Sync from cloud** brings each region's templates from its own cloud into
+`catalog_images` (one row per region), and compute offerings into `catalog_sizes`. It never creates regions. New items arrive **hidden**. Specs (CPU,
 memory, disk, OS) follow the provider; names staff changed are kept. An item the provider no longer has is marked
 missing and hidden, never deleted.
 

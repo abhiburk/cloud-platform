@@ -67,9 +67,9 @@ function price(Size $size, string $offering): void
     $size->forceFill(['cloudbill_offering' => $offering, 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true])->save();
 }
 
-it('copies regions, images and sizes from the cloud hidden, keeps staff names, and marks what the cloud dropped', function (): void {
-    expect(app(CatalogSync::class)->sync())->toBe(['regions' => 2, 'images' => 8, 'sizes' => 10, 'network_offerings' => 2, 'missing' => 0])
-        ->and(app(CatalogSync::class)->sync())->toBe(['regions' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0])
+it('imports the cloud\'s places as hidden regions once, copies images and sizes hidden, keeps staff names, and marks what the cloud dropped', function (): void {
+    expect(importCatalog())->toBe(['regions' => 2, 'regions_sync' => 0, 'images' => 8, 'sizes' => 10, 'network_offerings' => 2, 'missing' => 0])
+        ->and(importCatalog())->toBe(['regions' => 0, 'regions_sync' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0])
         ->and(Region::query()->where('is_enabled', true)->count() + Image::query()->where('is_enabled', true)->count() + Size::query()->where('is_enabled', true)->count())->toBe(0);
 
     $starter = Size::query()->where('code', 'starter')->sole();
@@ -82,12 +82,12 @@ it('copies regions, images and sizes from the cloud hidden, keeps staff names, a
 });
 
 it('never lets a size be offered without a CloudBill price', function (): void {
-    app(CatalogSync::class)->sync();
+    importCatalog();
     expect(fn () => Size::query()->first()->update(['is_enabled' => true]))->toThrow(QueryException::class);
 });
 
 it('shows members only what staff enabled, with CloudBill\'s price for their account', function (): void {
-    app(CatalogSync::class)->sync();
+    importCatalog();
     $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
     $mumbai->update(['is_enabled' => true, 'location' => 'Mumbai, India']);
     Region::query()->where('code', 'in-pnq-1')->update(['is_enabled' => true]);
@@ -121,7 +121,7 @@ it('shows members only what staff enabled, with CloudBill\'s price for their acc
 });
 
 it('lets staff price a size from CloudBill\'s price book and then offer it', function (): void {
-    app(CatalogSync::class)->sync();
+    importCatalog();
     $this->actingAs(Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
     $size = Size::query()->where('code', 'basic')->sole();
 
@@ -136,4 +136,16 @@ it('lets staff price a size from CloudBill\'s price book and then offer it', fun
 
     $this->get('/admin/catalog/regions')->assertOk();
     $this->get('/admin/catalog/images')->assertOk();
+});
+
+it('marks a region missing when its cloud no longer has its place, and never creates regions by itself', function (): void {
+    importCatalog();
+    $pune = Region::query()->where('code', 'in-pnq-1')->sole();
+    DB::table('sim_zones')->where('id', $pune->provider_zone_id)->delete();
+    expect(app(CatalogSync::class)->sync()['missing'])->toBeGreaterThanOrEqual(1)
+        ->and($pune->refresh()->missing_at)->not->toBeNull()->and($pune->is_enabled)->toBeFalse();
+    DB::table('catalog_images')->delete();
+    Region::query()->delete();
+    app(CatalogSync::class)->sync();
+    expect(Region::query()->count())->toBe(0);
 });
