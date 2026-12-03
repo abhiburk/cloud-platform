@@ -10,7 +10,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { accountStatusCause, billingApi, partText, useAccountStatus, walletTypeText, type CostKind, type Term } from '@/lib/billing'
+import { accountStatusCause, billingApi, partLabel, useAccountStatus, walletTypeText, type CostKind, type Term } from '@/lib/billing'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { addAmounts, fromPaise, paise } from '@/lib/money'
 import { formatMoney, type Money } from '@/lib/onboarding'
@@ -80,7 +80,7 @@ const split = computed(() => {
 const top = computed(() => [...(spend.value?.resources ?? [])].sort((a, b) => (paise(b.amount.amount) > paise(a.amount.amount) ? 1 : -1)).slice(0, 3))
 
 // The next 45 days: renewals and instalments, by date.
-const renewal = (t: Term) => `${t.cycle === 'annual' ? 'Yearly' : t.cycle === 'monthly' ? 'Monthly' : 'Fixed term'}${t.parts.length > 1 ? `, with ${t.parts.map((p) => partText[p.part ?? ''] ?? p.part).filter(Boolean).slice(1).join(', ').toLowerCase()}` : ''}`
+const renewal = (t: Term) => `${t.cycle === 'annual' ? 'Yearly' : t.cycle === 'monthly' ? 'Monthly' : 'Fixed term'}${t.parts.length > 1 ? `, with ${t.parts.map((p) => partLabel(p.part ?? '')).filter(Boolean).slice(1).join(', ').toLowerCase()}` : ''}`
 const coming = computed(() => {
   const until = Date.now() + 45 * 86_400_000
   const rows: { at: string; what: string; note: string; amount: Money | null }[] = []

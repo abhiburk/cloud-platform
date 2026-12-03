@@ -164,6 +164,14 @@ const costRows = computed(() => {
     const s = spentOn('volume', v.id)
     rows.push({ key: v.id, item: v.kind === 'boot' ? 'Boot disk' : `Volume ${v.name}`, note: `${v.size_gb} GB`, rate: rateText(v.price), spent: s ? money(s.amount.amount) : (spend.value ? money('0.00') : null) })
   }
+  // Its add-ons (docs/ADDONS.md): billed with it, monthly on an hourly machine; one not set up yet costs nothing.
+  for (const a of m.addons ?? []) {
+    const offer = catalog.value?.addons.find((o) => o.code === a.code)
+    const units = a.per === 'vcpu' ? m.size.cpu : a.per === 'gb' ? m.boot_disk_gb : 1
+    const price = m.paid_monthly ? offer?.prices.monthly : cyclePrice(offer?.prices)
+    rows.push({ key: `addon:${a.id}`, item: a.name, note: a.status === 'pending' ? 'Add-on · being set up, not billed yet' : 'Add-on',
+      rate: rateText(price, units > 1 ? ` × ${units} ${a.per === 'vcpu' ? 'vCPU' : 'GB'}` : ''), spent: a.status === 'pending' ? null : part(`addon:${a.id}`) })
+  }
   return rows
 })
 // Added as exact decimals, never floats.

@@ -47,6 +47,20 @@ final readonly class Subscriptions
             foreach ($billed('networks')->get(['networks.*', 'projects.name as project_name']) as $n) {
                 $rows[] = self::row('network', $n, $n->cidr === null ? [] : [(string) $n->cidr]);
             }
+            // Machine add-ons and account services (docs/ADDONS.md): each thing bought is a line of its own.
+            foreach (DB::table('machine_addons')->join('machines', 'machines.id', '=', 'machine_addons.machine_id')->leftJoin('projects', 'projects.id', '=', 'machines.project_id')
+                ->where('machine_addons.organization_id', $profile->organization_id)->whereNotNull('machine_addons.billed_at')
+                ->when($ended, fn ($q) => $q->whereNotNull('machine_addons.billing_ended_at'), fn ($q) => $q->whereNull('machine_addons.billing_ended_at'))
+                ->get(['machine_addons.*', 'machines.name as machine_name', 'machines.project_id', 'machines.billing_cycle', 'machines.paid_monthly', 'projects.name as project_name']) as $a) {
+                $row = self::row('addon', (object) [...(array) $a, 'name' => $a->name, 'status' => $a->status], ["On {$a->machine_name}"]);
+                // An add-on follows its machine's billing; an hourly machine's add-on is billed monthly.
+                $rows[] = [...$row, 'billing' => $a->paid_monthly || $a->billing_cycle === 'hourly' ? 'monthly' : (string) $a->billing_cycle, 'paid_monthly' => false, 'machine_id' => (string) $a->machine_id];
+            }
+            foreach (DB::table('service_subscriptions')->where('organization_id', $profile->organization_id)->whereNotNull('billed_at')
+                ->when($ended, fn ($q) => $q->whereNotNull('billing_ended_at'), fn ($q) => $q->whereNull('billing_ended_at'))->get() as $s) {
+                $rows[] = self::row('service', (object) [...(array) $s, 'project_id' => null, 'project_name' => null, 'paid_monthly' => false],
+                    [$s->service_group === 'support' ? 'Support plan' : 'Service']);
+            }
         }
 
         foreach ($rows as $i => $row) {

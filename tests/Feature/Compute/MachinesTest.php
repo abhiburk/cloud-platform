@@ -135,6 +135,7 @@ beforeEach(function (): void {
             str_ends_with($path, '/catalog/mappings') => Http::response(['data' => ['object' => 'catalog_mapping']], 201),
             str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
             str_ends_with($path, '/resource-events') => Http::response(['data' => ['object' => 'billable_resource', 'status' => 'terminated']]),
+            str_ends_with($path, '/unbilled-charges') => Http::response(['data' => ['currency' => 'INR', 'total' => ['amount' => '0.00', 'currency' => 'INR'], 'other' => ['amount' => '0.00', 'currency' => 'INR'], 'resources' => []]]),
             str_ends_with($path, '/terms') => Http::response(['data' => ['object' => 'list', 'data' => $this->terms ?? []]]),
             str_ends_with($path, '/acknowledge') => Http::response(['data' => ['object' => 'enforcement_action']]),
             str_ends_with($path, '/enforcement-actions') => Http::response(['data' => [], 'meta' => ['has_more' => false]]),
@@ -1306,10 +1307,13 @@ it('sells add-ons with a machine, lists them in the catalog, and bills each from
     // Removed: its billing ends now; the other stays until the machine is destroyed.
     $monitoring = MachineAddon::query()->where('machine_id', $id)->whereHas('extra', fn ($q) => $q->where('code', 'monitoring'))->sole();
     // Billing pages file an add-on under its machine, and an account service as a service of its own.
-    expect(Spend::owner('service.addon', $monitoring->id))->toBe(['machine', $id, 'addon'])
+    expect(Spend::owner('service.addon', $monitoring->id))->toBe(['machine', $id, "addon:{$monitoring->id}"])
+        ->and(Spend::owner('service.addon', $monitoring->id, inMachine: false))->toBe(['addon', $monitoring->id, 'addon'])
         ->and(Spend::owner('service.account', 'sub-1'))->toBe(['service', 'sub-1', 'service']);
     $this->deleteJson("{$this->base}/virtual-machines/{$id}/addons/{$monitoring->id}")->assertOk()->assertJsonPath('data.status', 'removed');
     expect(collect(addonCalls())->last()['type'])->toBe('terminated')->and(collect(addonCalls())->last()['external_resource_id'])->toBe($monitoring->id);
+    $row = collect($this->getJson("{$this->base}/subscriptions")->assertOk()->json('data'))->firstWhere('kind', 'addon');
+    expect($row)->toMatchArray(['name' => 'Managed backup', 'machine_id' => $id, 'details' => ['On web-prod-01'], 'billing' => 'monthly']);
     $this->postJson("{$this->base}/virtual-machines/{$id}/addons", ['code' => 'managed_backup'])->assertUnprocessable()
         ->assertJsonPath('errors.code.0', 'web-prod-01 already has Managed backup.');
 
@@ -1408,6 +1412,12 @@ it('sells account services monthly or yearly, one support plan at a time, billed
     expect(serviceCalls())->toHaveCount(3);
     app(AccountServices::class)->deliver(ServiceSubscription::query()->findOrFail($manager['id']), 'Asha (support)', 'Ravi is your account manager.');
     expect(serviceCalls())->toHaveCount(4)->and($this->owner->notifications()->get()->pluck('data.title')->all())->toContain('Account manager is ready');
+
+    // Everything bought shows on Subscriptions, each a line of its own.
+    $subscriptions = collect($this->getJson("{$this->base}/subscriptions")->assertOk()->json('data'));
+    expect($subscriptions->where('kind', 'service')->whereNull('ended_at')->pluck('name')->sort()->values()->all())->toBe(['Account manager', 'Premium support'])
+        ->and($subscriptions->where('kind', 'service')->whereNotNull('ended_at')->pluck('name')->all())->toBe(['Business support'])
+        ->and($subscriptions->firstWhere('name', 'Premium support')['details'])->toBe(['Support plan']);
 
     // Cancelled: billing ends now; closing the organization ends what is left.
     $this->deleteJson("{$this->base}/marketplace/services/{$manager['id']}")->assertOk()->assertJsonPath('data.status', 'ended');

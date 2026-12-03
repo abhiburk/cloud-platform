@@ -76,6 +76,8 @@ export interface Spend {
   projects: { id: string; name: string; amount: Money }[]
 }
 
+/** A part's name: a machine's add-on is "addon:<id>" in costs. */
+export const partLabel = (part: string) => partText[part] ?? (part.startsWith('addon') ? 'Add-on' : part)
 export const partText: Record<string, string> = { machine: 'Machine', public_ipv4: 'Public IPv4', licence: 'Licence', addon: 'Add-on', volume: 'Volume', network: 'Network', service: 'Service' }
 
 /** What a billing document is: a top-up's tax invoice, a usage statement (prepaid usage; not a tax invoice), an instalment, or an invoice. */
@@ -186,7 +188,9 @@ export interface Commitment {
 /** Something the organization has bought and is billed for now: a machine (with its IPv4 and licence), volume, network or plan. Before tax. */
 export interface Subscription {
   key: string
-  kind: 'machine' | 'volume' | 'network' | 'service' | 'other'
+  kind: 'machine' | 'volume' | 'network' | 'addon' | 'service' | 'other'
+  /** An add-on's machine. */
+  machine_id?: string
   id: string | null
   name: string | null
   project: { id: string; name: string } | null

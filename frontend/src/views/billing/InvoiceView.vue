@@ -13,7 +13,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { billingApi, billingDate, partText, periodText, documentKind } from '@/lib/billing'
+import { billingApi, billingDate, partLabel, periodText, documentKind } from '@/lib/billing'
 import { formatMoney } from '@/lib/onboarding'
 import { daysOverdue } from '@/lib/dates'
 import { useAuth } from '@/stores/auth'
@@ -48,7 +48,7 @@ function csv(): void {
   for (const g of inv.groups) {
     for (const n of g.lines) {
       const l = inv.lines[n]!
-      rows.push([g.project?.name ?? '', g.kind === 'other' ? '' : (g.name ?? ''), g.kind, l.part ? (partText[l.part] ?? l.part) : '', l.description, l.period?.start ?? '', l.period?.end ?? '',
+      rows.push([g.project?.name ?? '', g.kind === 'other' ? '' : (g.name ?? ''), g.kind, l.part ? (partLabel(l.part)) : '', l.description, l.period?.start ?? '', l.period?.end ?? '',
         l.quantity ?? '', l.unit_amount ?? '', l.amount, l.discount, l.tax, l.total, inv.currency])
     }
   }

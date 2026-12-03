@@ -98,7 +98,7 @@ final readonly class CostHistory
     {
         return match (true) {
             $part === 'licence' => 'licences',
-            $part === 'addon', $kind === 'service' => 'services',
+            str_starts_with((string) $part, 'addon'), $kind === 'service' => 'services',
             $part === 'public_ipv4', $kind === 'network' => 'network',
             $kind === 'volume' => 'storage',
             $kind === 'machine' => 'compute',

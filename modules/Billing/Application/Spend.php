@@ -101,20 +101,24 @@ final readonly class Spend
 
     /**
      * What a billed CloudBill resource belongs to in the portal: [kind, id, part]. A machine add-on (docs/ADDONS.md) is
-     * part of its machine; an account service is a service of its own; the rest as kindOf().
+     * part of its machine where costs add up (`$inMachine`), else an add-on of its own (subscriptions, renewals: each
+     * thing bought is a line); an account service is a service of its own; the rest as kindOf().
      *
      * shortcut: reads machine_addons directly (one query per add-on, memoised); move behind a contract if Compute leaves this database.
      *
      * @return array{0: string, 1: string, 2: string}
      */
-    public static function owner(string $type, string $externalId): array
+    public static function owner(string $type, string $externalId, bool $inMachine = true): array
     {
         static $machines = [];
+        if ($type === 'service.addon' && ! $inMachine) {
+            return ['addon', $externalId, 'addon'];
+        }
         if ($type === 'service.addon') {
             $machines[$externalId] ??= Str::isUuid($externalId) ? DB::table('machine_addons')->where('id', $externalId)->value('machine_id') : null;
             $machine = $machines[$externalId];
 
-            return is_string($machine) ? ['machine', $machine, 'addon'] : ['other', $externalId, $type];
+            return is_string($machine) ? ['machine', $machine, "addon:{$externalId}"] : ['other', $externalId, $type];
         }
         if ($type === 'service.account') {
             return ['service', $externalId, 'service'];

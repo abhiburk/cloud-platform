@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import { partText, useSpend } from '@/lib/billing'
+import { partLabel, useSpend } from '@/lib/billing'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -21,7 +21,7 @@ const mine = computed(() => spend.value?.resources.find((r) => r.kind === props.
     <p class="text-muted-foreground">Since your last invoice</p>
     <p class="font-mono text-lg font-bold">{{ mine ? formatMoney(mine.amount.amount, mine.amount.currency) : formatMoney('0.00', spend.currency) }}</p>
     <ul v-if="mine && mine.parts.length > 1" class="mt-1 flex flex-col gap-0.5 text-muted-foreground">
-      <li v-for="p in mine.parts" :key="p.part" class="flex"><span>{{ partText[p.part] ?? p.part }}</span><span class="ml-auto font-mono">{{ formatMoney(p.amount, mine.amount.currency) }}</span></li>
+      <li v-for="p in mine.parts" :key="p.part" class="flex"><span>{{ partLabel(p.part) }}</span><span class="ml-auto font-mono">{{ formatMoney(p.amount, mine.amount.currency) }}</span></li>
     </ul>
     <p class="mt-1 text-[12px] text-muted-foreground">Before tax · updated hourly</p>
   </div>
