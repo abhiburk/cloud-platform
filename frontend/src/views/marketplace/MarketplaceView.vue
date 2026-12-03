@@ -48,7 +48,9 @@ function addonPrice(a: CatalogAddon): { amount: string; unit: string; lines: str
   if (!main) return null
   const others = [...new Set(order.slice(1).map((c) => a.prices[c]!).filter((p) => p.unit !== main.unit)
     .map((p) => `or ${formatMoney(p.amount.amount, p.amount.currency)} a ${unitWord[p.unit] ?? p.unit}`))]
-  return { amount: formatMoney(main.amount.amount, main.amount.currency), unit: `/ ${unitWord[main.unit] ?? main.unit}`, lines: [`${per[a.per]} · plus tax`, ...others] }
+  // Always three lines (unit, other price, delivery) so every card's price box and button line up.
+  return { amount: formatMoney(main.amount.amount, main.amount.currency), unit: `/ ${unitWord[main.unit] ?? main.unit}`,
+    lines: [`${per[a.per]} · plus tax`, others[0] ?? 'Billed with the machine', a.delivery === 'staff' ? 'Set up by our team first' : 'Ready as soon as it\'s added'] }
 }
 const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' : 'border-border bg-card text-foreground/80 hover:bg-muted')
 </script>
@@ -84,7 +86,6 @@ const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' :
           <p v-if="a.details" class="flex-1 text-[13px] leading-relaxed whitespace-pre-line text-muted-foreground">{{ a.details }}</p>
           <div v-else class="flex-1" />
           <PriceBlock v-if="addonPrice(a)" v-bind="addonPrice(a)!" />
-          <p v-if="a.delivery === 'staff'" class="text-[12.5px] text-muted-foreground">Our team sets it up; billed from when it's ready.</p>
           <RouterLink :to="{ name: 'virtual-machines.create', query: { addon: a.code } }" class="rounded-[10px] border border-primary py-2.5 text-center text-sm font-semibold text-primary hover:bg-secondary">Create a machine with it</RouterLink>
         </article>
       </div>
