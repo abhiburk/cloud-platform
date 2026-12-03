@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog;
 
 use App\Filament\Concerns\GatedByRole;
+use App\Filament\Support\ProductBulkActions;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -82,7 +83,7 @@ class StorageClassResource extends Resource
             TextColumn::make('regions')->label('Regions')->badge()
                 ->state(fn (Extra $e): string => ($n = ProductOffering::query()->where('product_type', static::PRODUCT_TYPE)->where('product_id', $e->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
                 ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
-        ])->recordActions([
+        ])->toolbarActions([ProductBulkActions::group()])->recordActions([
             EditAction::make()
                 ->mutateRecordDataUsing(fn (array $data, Extra $record): array => [...$data, 'price' => $record->priceReference()?->key()])
                 ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),

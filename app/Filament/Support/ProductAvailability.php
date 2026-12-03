@@ -10,6 +10,7 @@ use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
@@ -45,6 +46,19 @@ final class ProductAvailability
             static fn (InventoryItem $i): string => $custom($i) ? 'Ready (custom)' : ((int) ($i->details['CPU'] ?? 0) === $plan->cpu && $memory($i) === $plan->memory_mb ? 'Ready' : 'Specs differ'),
             static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => ! $custom($i) && (int) ($i->details['CPU'] ?? 0) === $plan->cpu
                 && $memory($i) === $plan->memory_mb && (int) ($i->details['Root disk'] ?? 0) === $plan->disk_gb)));
+    }
+
+    /** The block for any product the admin lists (plan, storage class, backup plan, network type, OS version). */
+    public static function of(Model $product): self
+    {
+        return match (true) {
+            $product instanceof Size => self::plan($product),
+            $product instanceof Image => self::image($product),
+            $product instanceof NetworkOffering => self::networkType($product),
+            $product instanceof Extra && $product->kind === Extra::BACKUP_PLAN => self::backupPlan($product),
+            $product instanceof Extra => self::storageClass($product),
+            default => throw new \LogicException('Not a product.'),
+        };
     }
 
     public static function storageClass(Extra $class): self
@@ -108,11 +122,11 @@ final class ProductAvailability
         ];
     }
 
-    /** In each region without one, the only matching offering of its cloud. Returns how many were set. */
-    public function suggest(): int
+    /** In each region without one (or only the region given), the only matching offering of its cloud. Returns how many were set. */
+    public function suggest(?string $regionId = null): int
     {
         $set = 0;
-        foreach (Region::query()->with('connection.provider')->get() as $region) {
+        foreach (Region::query()->with('connection.provider')->when($regionId !== null, fn ($q) => $q->whereKey($regionId))->get() as $region) {
             if ($region->connection === null || ! $region->connection->offers($this->service) || $this->mapped($region) !== null) {
                 continue;
             }

@@ -319,4 +319,9 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
    volumes, networks, members, orders, tickets, activity, Sign in as customer) gains **This month** (spend so far by
    resource) and **Invoices** (latest 25, opening in CloudBill), read from CloudBill when the tab opens; tabs load
    lazily.
+5. ✓ **Bulk actions** on Compute plans, Storage classes, Backup plans, Network types and OS versions: select rows →
+   Offer to customers (only those available in a region and priced; the rest are listed), Hide from customers, Make
+   available in a region (each matched to that zone's offering as Suggest matches; those without a single match are
+   listed to map by hand). Prices stay per product (each plan has its own CloudBill offering), so there is no bulk
+   price.
 
