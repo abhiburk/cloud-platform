@@ -65,9 +65,9 @@ class ExtraResource extends Resource
             TextInput::make('service_group')->label('Group')->maxLength(40)->visible($service)
                 ->helperText('Services in one group replace each other, e.g. "support" for support plans. Leave empty otherwise.'),
             TextInput::make('sort')->integer()->default(0)->visible($sold),
-            Select::make('price')->label(fn (?Extra $record, Get $get): string => $once($record, $get) ? 'One-time price' : 'Hourly price')->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
+            Select::make('price')->columnSpanFull()->label(fn (?Extra $record, Get $get): string => $once($record, $get) ? 'One-time price' : 'Hourly price (pay as you go)')->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
                 ->searchable()->live()->helperText(fn (?Extra $record, Get $get): string => $once($record, $get) ? 'A one_time price in CloudBill; customers choose how many (hours, machines…).' : 'A usage price on an hours meter, for hourly machines.'),
-            Select::make('term_offering')->label('Fixed-term offering (monthly / yearly)')->hidden($once)->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
+            Select::make('term_offering')->columnSpanFull()->label('Monthly / yearly price (fixed term)')->hidden($once)->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
                 ->helperText('For monthly and yearly machines. A separate offering from the hourly one, or CloudBill would charge both.'),
             Select::make('quantity_basis')->label('Priced per')->default('machine')->visible(fn (?Extra $record, Get $get): bool => ! $service($record, $get) && ! $once($record, $get))->options(['machine' => 'Machine', 'vcpu' => 'vCPU (quantity = the machine\'s vCPUs)', 'gb' => 'GB (quantity = the volume\'s or the boot disk\'s size)'])->required()->native(false),
             Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering')))->helperText('Needs a CloudBill price.'),

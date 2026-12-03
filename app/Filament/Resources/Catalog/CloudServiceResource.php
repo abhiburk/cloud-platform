@@ -67,7 +67,7 @@ class CloudServiceResource extends Resource
                     ToggleButtons::make('billing')->hiddenLabel()->inline()->live()->options(['free' => 'Free', 'billed' => 'Billed'])
                         ->colors(['free' => 'gray', 'billed' => 'success'])
                         ->afterStateHydrated(fn (ToggleButtons $component, Get $get) => $component->state($get('extra_id') === null ? 'free' : 'billed'))->dehydrated(false),
-                    Select::make('extra_id')->label('Price')->native(false)->searchable()
+                    Select::make('extra_id')->label('Price')->columnSpanFull()->native(false)->searchable()
                         ->options(fn (): array => self::prices())
                         ->visible(fn (Get $get): bool => $get('billing') === 'billed')->required(fn (Get $get): bool => $get('billing') === 'billed')
                         ->dehydratedWhenHidden()->dehydrateStateUsing(fn (?string $state, Get $get): ?string => $get('billing') === 'billed' ? $state : null)

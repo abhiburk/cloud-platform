@@ -48,9 +48,9 @@ class NetworkOfferingResource extends Resource
             TextInput::make('name')->required()->maxLength(100),
             Textarea::make('description')->maxLength(500)->rows(2),
             TextInput::make('sort')->numeric()->default(0),
-            Select::make('price')->label('Hourly price')->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
+            Select::make('price')->columnSpanFull()->label('Hourly price (pay as you go)')->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
                 ->searchable()->live()->helperText('A usage price on a network-hours meter.'),
-            Select::make('term_offering')->label('Fixed-term offering (monthly / yearly)')->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
+            Select::make('term_offering')->columnSpanFull()->label('Monthly / yearly price (fixed term)')->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
                 ->helperText('A separate offering from the hourly one, or CloudBill would charge both.'),
             Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering'))),
         ]);

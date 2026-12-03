@@ -17,6 +17,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Illuminate\Support\Str;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
 use Modules\Catalog\Domain\PlanTier;
@@ -52,7 +53,7 @@ class SizeResource extends Resource
         return $schema->components([
             Select::make('tier_id')->label('Category › tier')->required()->native(false)->searchable()
                 ->options(fn (): array => PlanTier::query()->with('category')->get()->sortBy(fn (PlanTier $t): string => sprintf('%05d%05d', $t->category->sort, $t->sort))
-                    ->groupBy(fn (PlanTier $t): string => $t->category->name)->map(fn ($tiers) => $tiers->mapWithKeys(fn (PlanTier $t): array => [$t->id => $t->name])->all())->all())
+                    ->groupBy(fn (PlanTier $t): string => $t->category->name)->map(fn ($tiers) => $tiers->mapWithKeys(fn (PlanTier $t): array => [$t->id => $t->label()])->all())->all())
                 ->helperText('Manage categories and tiers in Catalog → Plan categories.'),
             TextInput::make('name')->required()->maxLength(100),
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
@@ -61,10 +62,10 @@ class SizeResource extends Resource
             TextInput::make('disk_gb')->label('Boot disk (GB, 0: chosen by the customer)')->required()->integer()->minValue(0)->default(0)->disabledOn('edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
             TextInput::make('included_traffic_gb')->label('Included outbound traffic per month (GB)')->integer()->minValue(0)->placeholder('None'),
             TextInput::make('sort')->numeric()->default(0)->helperText('Smaller first.'),
-            Select::make('price')->label('CloudBill price')->options(fn (): array => array_map(fn (array $o): string => $o['label'], self::priceOptions()))
+            Select::make('price')->columnSpanFull()->label('Hourly price (pay as you go)')->options(fn (): array => array_map(fn (array $o): string => $o['label'], self::priceOptions()))
                 ->searchable()->live()->helperText('From CloudBill\'s default price book. Customers on another price book get their own price for the same offering.'),
-            Select::make('term_offering')->label('Fixed-term offering (monthly / yearly)')->options(fn (): array => self::termOfferings())->searchable()->nullable()
-                ->helperText('A separate CloudBill offering whose recurring price has monthly and/or annual rates. Leave empty to sell this size hourly only.'),
+            Select::make('term_offering')->columnSpanFull()->label('Monthly / yearly price (fixed term)')->options(fn (): array => self::termOfferings())->searchable()->nullable()
+                ->helperText('A separate CloudBill offering whose recurring price has monthly and/or annual rates. Leave empty to sell this plan hourly only.'),
             Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering')))
                 ->helperText('Needs a CloudBill price.'),
         ]);
@@ -89,7 +90,8 @@ class SizeResource extends Resource
         foreach (self::priceOptions() as $option) {
             $r = $option['reference'];
             if ($r->chargeType === 'recurring' && in_array($r->billingCycle, ['monthly', 'annual'], true)) {
-                $terms[$r->offering] = isset($terms[$r->offering]) ? $terms[$r->offering].' · '.$option['label'] : $option['label'];
+                // one entry per offering: its name once, then each rate ("per month · INR 999 …")
+                $terms[$r->offering] = isset($terms[$r->offering]) ? $terms[$r->offering].'  |  '.Str::after($option['label'], $r->offering.' · ') : $option['label'];
             }
         }
         ksort($terms);
