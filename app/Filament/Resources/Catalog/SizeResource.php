@@ -15,9 +15,12 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Application\Prices;
+use Modules\Catalog\Domain\PlanTier;
+use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Size;
 use Throwable;
 
@@ -31,17 +34,32 @@ class SizeResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCpuChip;
 
+    protected static ?string $navigationLabel = 'Compute plans';
+
+    protected static ?string $modelLabel = 'plan';
+
+    protected static ?string $pluralModelLabel = 'Compute plans';
+
     protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
-    public const string DESCRIPTION = 'Machine sizes customers choose from, and the CloudBill price each is sold at.';
+    public const string DESCRIPTION = 'Machine plans customers choose from, by category and tier, with their CloudBill price. Open a plan to choose the compute offering it uses in each region.';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 2;
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
+            Select::make('tier_id')->label('Category › tier')->required()->native(false)->searchable()
+                ->options(fn (): array => PlanTier::query()->with('category')->get()->sortBy(fn (PlanTier $t): string => sprintf('%05d%05d', $t->category->sort, $t->sort))
+                    ->groupBy(fn (PlanTier $t): string => $t->category->name)->map(fn ($tiers) => $tiers->mapWithKeys(fn (PlanTier $t): array => [$t->id => $t->name])->all())->all())
+                ->helperText('Manage categories and tiers in Catalog → Plan categories.'),
             TextInput::make('name')->required()->maxLength(100),
+            TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
+            TextInput::make('cpu')->label('vCPU')->required()->integer()->minValue(1)->maxValue(512)->disabledOn('edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
+            TextInput::make('memory_mb')->label('Memory (MB)')->required()->integer()->minValue(256)->disabledOn('edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
+            TextInput::make('disk_gb')->label('Boot disk (GB, 0: chosen by the customer)')->required()->integer()->minValue(0)->default(0)->disabledOn('edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
+            TextInput::make('included_traffic_gb')->label('Included outbound traffic per month (GB)')->integer()->minValue(0)->placeholder('None'),
             TextInput::make('sort')->numeric()->default(0)->helperText('Smaller first.'),
             Select::make('price')->label('CloudBill price')->options(fn (): array => array_map(fn (array $o): string => $o['label'], self::priceOptions()))
                 ->searchable()->live()->helperText('From CloudBill\'s default price book. Customers on another price book get their own price for the same offering.'),
@@ -100,26 +118,30 @@ class SizeResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('sort')->columns([
-            TextColumn::make('name')->weight('semibold')->description(fn (Size $s) => $s->code),
-            TextColumn::make('cpu')->label('vCPU'),
-            TextColumn::make('memory_mb')->label('Memory')->formatStateUsing(fn (int $state) => rtrim(rtrim(number_format($state / 1024, 1), '0'), '.').' GB'),
-            TextColumn::make('disk_gb')->label('Disk')->suffix(' GB'),
-            TextColumn::make('cloudbill_offering')->label('CloudBill price')->placeholder('No price yet')->fontFamily('mono')
-                ->description(fn (Size $s) => $s->price_unit === null ? null : 'per '.$s->price_unit),
-            TextColumn::make('term_offering')->label('Fixed term')->placeholder('Hourly only')->fontFamily('mono'),
-            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Size $s) => $s->missing_at !== null || ($s->priceReference() === null && $s->term_offering === null)),
-            TextColumn::make('missing_at')->label('Provider')->badge()->state(fn (Size $s) => $s->missing_at === null ? 'Available' : 'Gone')
-                ->color(fn (string $state) => $state === 'Gone' ? 'danger' : 'gray'),
-        ])->recordActions([
-            EditAction::make()
-                ->mutateRecordDataUsing(fn (array $data, Size $record): array => [...$data, 'price' => $record->priceReference()?->key()])
-                ->mutateDataUsing(fn (array $data): array => self::fromForm($data)),
-        ]);
+        return $table->defaultSort('sort')->paginated(false)->modifyQueryUsing(fn ($query) => $query->with('tier.category'))
+            ->recordUrl(fn (Size $record): string => static::getUrl('view', ['record' => $record]))
+            ->defaultGroup(Group::make('tier_id')->label('')->getTitleFromRecordUsing(fn (Size $s): string => $s->tier?->label() ?? 'No tier'))
+            ->columns([
+                TextColumn::make('name')->weight('semibold')->description(fn (Size $s) => $s->code),
+                TextColumn::make('cpu')->label('vCPU'),
+                TextColumn::make('memory_mb')->label('Memory')->formatStateUsing(fn (int $state) => rtrim(rtrim(number_format($state / 1024, 1), '0'), '.').' GB'),
+                TextColumn::make('disk_gb')->label('Disk')->suffix(' GB'),
+                TextColumn::make('cloudbill_offering')->label('CloudBill price')->placeholder('No price yet')->fontFamily('mono')
+                    ->description(fn (Size $s) => $s->price_unit === null ? null : 'per '.$s->price_unit),
+                TextColumn::make('term_offering')->label('Fixed term')->placeholder('Hourly only')->fontFamily('mono'),
+                ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Size $s) => $s->missing_at !== null || ($s->priceReference() === null && $s->term_offering === null)),
+                TextColumn::make('regions')->label('Regions')->badge()
+                    ->state(fn (Size $s): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::PLAN)->where('product_id', $s->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
+                    ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
+            ])->recordActions([
+                EditAction::make()
+                    ->mutateRecordDataUsing(fn (array $data, Size $record): array => [...$data, 'price' => $record->priceReference()?->key()])
+                    ->mutateDataUsing(fn (array $data): array => self::fromForm($data)),
+            ]);
     }
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ManageSizes::route('/')];
+        return ['index' => Pages\ManageSizes::route('/'), 'view' => Pages\ViewSize::route('/{record}')];
     }
 }

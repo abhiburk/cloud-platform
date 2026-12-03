@@ -84,6 +84,7 @@ final class RelatedTables
                     ->color(fn (string $state): string => $state === 'Gone' ? 'danger' : 'gray'),
             ], 'empty' => 'No regions on this connection yet'],
             'region.services' => RegionServices::table($owner),
+            'plan.regions' => PlanOfferings::table($owner),
             default => throw new InvalidArgumentException("Unknown related table {$scope}."),
         };
     }

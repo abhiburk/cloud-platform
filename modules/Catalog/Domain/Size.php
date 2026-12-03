@@ -8,13 +8,16 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Modules\Billing\Application\PriceReference;
 
 /**
  * A machine size (a provider compute offering) and the CloudBill price it is sold at.
  *
  * @property string $id
- * @property string $provider_offering_id
+ * @property string|null $provider_offering_id former global offering (kept for history); the offering per region is a ProductOffering
+ * @property string|null $tier_id the plan's category › tier
+ * @property int|null $included_traffic_gb outbound traffic included per month (null: none)
  * @property string $code
  * @property string $name
  * @property int $cpu
@@ -64,5 +67,17 @@ class Size extends Model
     {
         return $this->cloudbill_offering === null || $this->cloudbill_charge_type === null || $this->price_unit === null ? null
             : new PriceReference($this->cloudbill_offering, $this->cloudbill_charge_type, $this->cloudbill_meter, $this->cloudbill_billing_cycle, $this->price_unit);
+    }
+
+    /** @return BelongsTo<PlanTier, $this> */
+    public function tier(): BelongsTo
+    {
+        return $this->belongsTo(PlanTier::class);
+    }
+
+    /** The compute offering this plan uses in a region, or null when the plan is not available there. */
+    public function offeringIn(string $regionId): ?ProductOffering
+    {
+        return ProductOffering::for(ProductOffering::PLAN, $this->id, $regionId);
     }
 }

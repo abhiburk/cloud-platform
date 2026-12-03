@@ -67,7 +67,7 @@ function price(Size $size, string $offering): void
     $size->forceFill(['cloudbill_offering' => $offering, 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true])->save();
 }
 
-it('imports the cloud\'s places as hidden regions once, copies images and sizes hidden, keeps staff names, and marks what the cloud dropped', function (): void {
+it('imports the cloud\'s places as hidden regions once, imports plans and copies images hidden, keeps staff names, and marks what the cloud dropped', function (): void {
     expect(importCatalog())->toBe(['regions' => 2, 'regions_sync' => 0, 'images' => 8, 'sizes' => 10, 'network_offerings' => 2, 'missing' => 0])
         ->and(importCatalog())->toBe(['regions' => 0, 'regions_sync' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0])
         ->and(Region::query()->where('is_enabled', true)->count() + Image::query()->where('is_enabled', true)->count() + Size::query()->where('is_enabled', true)->count())->toBe(0);
@@ -76,9 +76,10 @@ it('imports the cloud\'s places as hidden regions once, copies images and sizes 
     $starter->update(['name' => 'Nano']);
     DB::table('sim_compute_offerings')->where('code', 'starter')->update(['cpu' => 2]);
     DB::table('sim_compute_offerings')->where('code', 'memory')->delete();
-    expect(app(CatalogSync::class)->sync()['missing'])->toBe(1)
-        ->and($starter->refresh()->name)->toBe('Nano')->and($starter->cpu)->toBe(2)
-        ->and(Size::query()->where('code', 'memory')->sole()->missing_at)->not->toBeNull();
+    // Plans are the tenant's (S3a): the sync leaves them alone; the plan's region row reports the change instead.
+    expect(app(CatalogSync::class)->sync()['missing'])->toBe(0)
+        ->and($starter->refresh()->name)->toBe('Nano')->and($starter->cpu)->toBe(1)
+        ->and(Size::query()->where('code', 'memory')->sole()->offeringIn(Region::query()->value('id')))->not->toBeNull();
 });
 
 it('never lets a size be offered without a CloudBill price', function (): void {

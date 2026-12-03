@@ -99,7 +99,7 @@ interface CloudProvider
     public function resetPassword(string $virtualMachineId, #[\SensitiveParameter] string $password): AsyncJob;
 
     /** CloudStack scaleVirtualMachine: moves a stopped machine to another compute offering (bigger or smaller). */
-    public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId): AsyncJob;
+    public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId, ?int $cpu = null, ?int $memoryMb = null): AsyncJob;
 
     /** CloudStack listVirtualMachinesMetrics for one machine: null unless it is running. */
     public function virtualMachineMetrics(string $virtualMachineId): ?VirtualMachineMetrics;

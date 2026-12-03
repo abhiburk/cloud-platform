@@ -114,8 +114,28 @@ points to a priced item in Options and licences, new kind "Cloud service price";
 carried over); **S2** ✓ regions = zones with flag/icon and the
 region → service → connection mapping (region page: Services in this region, with each service's choices from that
 zone's inventory; only standalone services such as object storage can use another connection; a connection's page
-shows its zones with the region using each and "Use as region"); **S3** plans, storage classes, images (A5–A7); **S4** the VM lifecycle end to
-end on CloudStack, then each smaller feature.
+shows its zones with the region using each and "Use as region"); **S3** what customers choose, mapped per region to
+cloud offerings (below); **S4** the VM lifecycle end to end on CloudStack, then each smaller feature; then bandwidth
+metering (machines' network counters → GB in and out → CloudBill usage, each direction free or billed under Cloud
+services → Bandwidth, minus a plan's included traffic).
+
+### 3b. Cloud offerings: what the customer chooses vs. internal defaults (S3)
+
+- **The customer chooses it → a product with a price, mapped per region.** One table, `product_offerings`
+  (product type, product, region, the offering's ID in that zone's cloud, details such as `custom`). Every product page
+  has the same **Availability by region** block: per region, its offering and a status (Ready, Ready (custom), Specs
+  differ, Offering missing in the cloud, Not available here), with Make available / Change / Remove and **Suggest
+  matches**. A product is offered in a region only where it is mapped; deploy and resize use that region's offering
+  (a custom compute offering gets the plan's vCPU and memory).
+  - **S3a** ✓ compute plans: Plan categories (category › tiers), Compute plans grouped by them, plan page with
+    availability; **Import as plans** starts hidden plans from a connection's compute offerings; the sync no longer
+    touches plans; plans carry an optional included outbound traffic. Today's sizes went to General purpose › Regular.
+  - **S3b** storage classes → disk offerings (replaces the Volumes setting); **S3c** images (OS family › OS ›
+    version) → templates, tenant ISOs → ISOs; **S3d** backup plans → backup offerings.
+  - Network and VPC plans only if the tenant sells several kinds; they then join this list with no code change.
+- **Internal to CloudStack → a default per region** (the service's Configure on the region page): default network
+  offering, VPC offering and VPC tier offering, LB-capable network offering, root disk offering when a plan has no disk.
+  They are billed per unit or free under Cloud services.
 
 ## 4. What we sell: categories, plans and classes
 

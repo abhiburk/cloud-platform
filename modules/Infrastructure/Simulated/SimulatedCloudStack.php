@@ -354,7 +354,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
-    public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId): AsyncJob
+    public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId, ?int $cpu = null, ?int $memoryMb = null): AsyncJob
     {
         $offering = $this->db->table('sim_compute_offerings')->where('id', $computeOfferingId)->first() ?? throw new ProviderError('Unknown compute offering.');
         // The boot disk is the ROOT volume's business: a machine with one moves only between offerings without a disk.

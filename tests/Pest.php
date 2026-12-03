@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Catalog\Application\CatalogSync;
+use Modules\Catalog\Domain\PlanTier;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Domain\Connection;
 use Modules\Infrastructure\Domain\Provider;
@@ -13,7 +14,8 @@ pest()->extend(TestCase::class)->use(RefreshDatabase::class)->in('Feature');
 
 /**
  * The simulated cloud's catalogue, as staff would set it up: a CloudStack connection (simulator) checked in its parent
- * domain, its zones imported as regions, then the sync (templates, sizes, network offerings).
+ * domain, its zones imported as regions, its compute offerings imported as plans (General purpose › Regular), then the
+ * sync (templates, network offerings).
  *
  * @return array{regions: int, regions_sync: int, images: int, sizes: int, network_offerings: int, missing: int}
  */
@@ -24,7 +26,8 @@ function importCatalog(): array
         'services' => ['virtual_machines', 'vm_snapshots', 'ssh_keys', 'user_data', 'password_reset', 'volumes', 'volume_snapshots', 'isolated_networks', 'public_ips']]);
     app(Connections::class)->check($connection->load('provider'));
     $added = app(CatalogSync::class)->import($connection);
+    $plans = app(CatalogSync::class)->importPlans($connection, PlanTier::query()->whereHas('category', fn ($q) => $q->where('name', 'General purpose'))->where('name', 'Regular')->firstOrFail());
     $synced = app(CatalogSync::class)->sync();
 
-    return ['regions' => $added, 'regions_sync' => $synced['regions']] + $synced;
+    return ['regions' => $added, 'regions_sync' => $synced['regions'], 'images' => $synced['images'], 'sizes' => $plans, 'network_offerings' => $synced['network_offerings'], 'missing' => $synced['missing']];
 }

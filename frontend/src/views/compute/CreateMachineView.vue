@@ -66,6 +66,11 @@ watch(networksHere, (list) => {
 }, { immediate: true })
 const defaultOffering = computed(() => catalog.value?.network_offerings.find((o) => o.prices[form.value.cycle]))
 const imagesHere = computed(() => (catalog.value?.images ?? []).filter((i) => i.regions.some((r) => r.region_id === form.value.region)))
+// Plans with a compute offering in the chosen region (docs/ADMIN_PLAN.md S3a).
+const sizesHere = computed(() => (catalog.value?.sizes ?? []).filter((s) => s.region_ids.includes(form.value.region)))
+watch(() => form.value.region, () => {
+  if (!sizesHere.value.some((s) => s.id === form.value.size)) form.value.size = sizesHere.value[0]?.id ?? ''
+})
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
 const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image))
 // Add-on codes chosen (docs/ADDONS.md); an app's suggested one is added with it.
@@ -86,8 +91,8 @@ function pickApp(slug: string): void {
   if (chosen.addon && !addons.value.includes(chosen.addon)) addons.value = [...addons.value, chosen.addon]
   form.value.image = chosen.images.find((n) => imagesHere.value.some((i) => i.name === n)) ?? form.value.image
   if (chosen.requirements.public_ip) form.value.ipv4 = true
-  const current = catalog.value?.sizes.find((s) => s.id === form.value.size)
-  if (current && !fitsApp(current)) form.value.size = catalog.value?.sizes.find((s) => fitsApp(s) && s.prices[form.value.cycle])?.id ?? form.value.size
+  const current = sizesHere.value.find((s) => s.id === form.value.size)
+  if (current && !fitsApp(current)) form.value.size = sizesHere.value.find((s) => fitsApp(s) && s.prices[form.value.cycle])?.id ?? form.value.size
 }
 watch(appsHere, (list) => { if (route.query.app && !form.value.app && list.some((a) => a.slug === route.query.app)) pickApp(String(route.query.app)) }, { immediate: true })
 watch(imageTab, (t) => { if (t === 'os') form.value.app = '' })
@@ -107,7 +112,7 @@ const per = (p: Price) => `${formatMoney(p.amount.amount, p.amount.currency)}/${
 watch(catalog, (c) => {
   if (!c) return
   form.value.region ||= c.regions[0]?.id ?? ''
-  form.value.size ||= c.sizes[0]?.id ?? ''
+  form.value.size ||= c.sizes.find((s) => s.region_ids.includes(form.value.region))?.id ?? ''
   if (!ipv4.value) form.value.ipv4 = false
 }, { immediate: true })
 watch(imagesHere, (list) => {
@@ -270,7 +275,7 @@ const appNotice = computed(() => {
           </SectionHeader>
           <div role="radiogroup" aria-label="Size" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button
-              v-for="s in catalog.sizes"
+              v-for="s in sizesHere"
               :key="s.id"
               type="button"
               role="radio"

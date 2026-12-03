@@ -17,6 +17,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
+use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Application\MachineAddons;
@@ -267,6 +268,12 @@ it('refuses choices that are not offered and checks roles', function (): void {
     $pune = Region::query()->where('code', 'in-pnq-1')->sole();
     $this->postJson("{$this->base}/virtual-machines", order(['region_id' => $pune->id]))->assertUnprocessable()->assertJsonValidationErrors(['image_id' => 'not offered in the chosen region']);
     $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'memory')->value('id')]))->assertUnprocessable()->assertJsonValidationErrors('size_id');
+    // A plan without a compute offering in the region (docs/ADMIN_PLAN.md S3a) is neither listed there nor deployable.
+    $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
+    ProductOffering::query()->where('product_id', Size::query()->where('code', 'standard')->value('id'))->where('region_id', $mumbai->id)->delete();
+    expect(collect($this->getJson("{$this->base}/catalog")->json('data.sizes'))->firstWhere('code', 'standard')['region_ids'] ?? [])->not->toContain($mumbai->id);
+    $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'standard')->value('id')]))->assertUnprocessable()
+        ->assertJsonValidationErrors(['size_id' => 'not available in']);
     $this->postJson("{$this->base}/virtual-machines", order(['ssh_key_id' => null]))->assertUnprocessable()->assertJsonValidationErrors(['ssh_key_id' => 'SSH key']);
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'Web_01']))->assertUnprocessable()->assertJsonValidationErrors('name');
 

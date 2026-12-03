@@ -20,5 +20,8 @@ final readonly class DeployVirtualMachine
         public ?int $rootDiskGb = null,
         /** Run once on first boot (cloud-init / cloudbase-init): plain text; drivers encode it as their API wants (CloudStack: base64 `userdata`). */
         #[\SensitiveParameter] public ?string $userData = null,
+        /** For a custom compute offering: the plan's CPU and memory, sent with the machine. */
+        public ?int $cpu = null,
+        public ?int $memoryMb = null,
     ) {}
 }

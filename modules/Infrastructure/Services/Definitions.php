@@ -52,7 +52,7 @@ final class Definitions
             new ServiceDefinition('vpn_remote_access', 'Remote-access VPN', 'network', 'People connect into a network.', 'units', ['vpn_hour' => 'Per VPN, per hour'], false, ['isolated_networks']),
             new ServiceDefinition('vpn_site_to_site', 'Site-to-site VPN', 'network', 'A VPC joined to another site.', 'units', ['connection_hour' => 'Per connection, per hour'], true, ['vpc'], providers: ['cloudstack', 'openstack']),
             new ServiceDefinition('ipv6', 'IPv6', 'network', 'IPv6 addresses on networks.', 'free', providers: ['cloudstack', 'openstack']),
-            new ServiceDefinition('outbound_traffic', 'Outbound traffic', 'network', 'Data sent to the internet.', 'units', ['gb_out' => 'Per GB sent'], false, providers: ['cloudstack', 'openstack']),
+            new ServiceDefinition('outbound_traffic', 'Bandwidth', 'network', 'Data machines send to and receive from the internet (metered from the machines\' counters).', 'units', ['gb_out' => 'Outbound, per GB sent', 'gb_in' => 'Inbound, per GB received'], false, providers: ['cloudstack', 'openstack']),
             // Security
             new ServiceDefinition('firewall_rules', 'Firewall rules', 'security', 'Allow traffic to a public address.', 'free', [], false, ['public_ips'], providers: ['cloudstack', 'openstack']),
             new ServiceDefinition('egress_rules', 'Egress rules', 'security', 'Limit traffic leaving a network.', 'free', [], false, ['isolated_networks'], providers: ['cloudstack', 'openstack']),

@@ -13,6 +13,7 @@ use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
+use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Organizations\Domain\Organization;
@@ -93,13 +94,21 @@ final readonly class CustomerCatalog
         // Yearly, paid monthly, per item: the rules of CloudBill's commitment for its yearly offering (null: not offered).
         $commitments = app(Commitments::class);
         $paidMonthly = static fn (?string $termOffering, array $prices): ?array => ($prices['annual'] ?? null) === null ? null : $commitments->rulesFor($termOffering);
+        $offeredRegions = $regions->pluck('id')->all();
+        $mapped = ProductOffering::query()->where('product_type', ProductOffering::PLAN)->whereIn('product_id', $sizes->pluck('id'))->get(['product_id', 'region_id'])
+            ->groupBy('product_id')->map(fn ($rows): array => $rows->pluck('region_id')->all())->all();
         $sizeList = [];
         foreach ($sizes as $s) {
             $prices = $at($s->id, BillingCycle::cases());
             if (array_filter($prices) === []) {
                 continue;
             }
-            $sizeList[] = ['id' => $s->id, 'code' => $s->code, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb,
+            // The regions where the plan has a compute offering (docs/ADMIN_PLAN.md S3a); none: not offered at all.
+            $regionIds = array_values(array_intersect($mapped[$s->id] ?? [], $offeredRegions));
+            if ($regionIds === []) {
+                continue;
+            }
+            $sizeList[] = ['id' => $s->id, 'code' => $s->code, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb, 'region_ids' => $regionIds,
                 'prices' => $prices, 'price' => array_values(array_filter($prices))[0], 'paid_monthly' => $paidMonthly($s->term_offering, $prices)];
         }
 

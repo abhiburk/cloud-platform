@@ -63,7 +63,8 @@ const sizePrices = computed(() => catalog.value?.sizes.find((s) => s.id === mach
 const resizeOpen = ref(false)
 const resizeTo = ref('')
 const resizeError = ref('')
-const resizeChoices = computed(() => (catalog.value?.sizes ?? []).filter((s) => s.disk_gb === 0 && s.prices[machine.value?.billing_cycle ?? 'hourly']))
+// Plans available in the machine's region (a compute offering there; docs/ADMIN_PLAN.md S3a).
+const resizeChoices = computed(() => (catalog.value?.sizes ?? []).filter((s) => s.disk_gb === 0 && s.prices[machine.value?.billing_cycle ?? 'hourly'] && s.region_ids.includes(machine.value?.region.id ?? '')))
 function openResize(): void { resizeTo.value = ''; resizeError.value = ''; resizeOpen.value = true }
 // Paid monthly for a year: what the chosen size does to the instalments (CloudBill's preview), or that it waits for the year's end.
 const { data: resizePreview, isFetching: previewing } = useQuery({

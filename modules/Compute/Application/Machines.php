@@ -77,6 +77,8 @@ final readonly class Machines
         $image = Image::query()->offered()->with('licence')->where('region_id', $region->id)->find($input['image_id'])
             ?? throw ValidationException::withMessages(['image_id' => 'This image is not offered in the chosen region.']);
         $size = Size::query()->offered()->find($input['size_id']) ?? throw ValidationException::withMessages(['size_id' => 'Choose one of the offered sizes.']);
+        // The plan's compute offering in this region (docs/ADMIN_PLAN.md S3a): not mapped here, not offered here.
+        $offering = $size->offeringIn($region->id) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not available in {$region->name}. Choose another size."]);
         if ($size->disk_gb > 0 && $image->min_disk_gb > $size->disk_gb) {
             throw ValidationException::withMessages(['size_id' => "{$image->name} needs at least {$image->min_disk_gb} GB of disk; choose a larger size."]);
         }
@@ -148,7 +150,8 @@ final readonly class Machines
                 'username' => $image->defaultUsername(), 'organization' => $organization->name])]);
         try {
             $job = $this->connections->forRegion($region->id)->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $image->provider_template_id,
-                $size->provider_offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData));
+                $offering->offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData,
+                $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null));
             $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
             $machine->forceFill(['status' => MachineStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
@@ -322,6 +325,7 @@ final readonly class Machines
         if ($size->id === $machine->size_id) {
             return $machine;
         }
+        $offering = $size->offeringIn($machine->region_id) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not available in this machine's region."]);
         $this->quotas->check($machine->organization_id, $machine->project_id, $machine->region_id, ['compute.vcpus' => $size->cpu - $machine->size->cpu,
             'compute.memory_gb' => ComputeQuotas::memoryGb($size->memory_mb) - ComputeQuotas::memoryGb($machine->size->memory_mb)], 'size_id');
         $cycle = BillingCycle::from($machine->billing_cycle);
@@ -334,7 +338,7 @@ final readonly class Machines
             $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle->unit());
         }
         try {
-            $job = $this->connections->forRegion($machine->region_id)->scaleVirtualMachine((string) $machine->provider_vm_id, $size->provider_offering_id);
+            $job = $this->connections->forRegion($machine->region_id)->scaleVirtualMachine((string) $machine->provider_vm_id, $offering->offering_id, $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null);
         } catch (ProviderError $error) {
             throw new ConflictHttpException($error->getMessage());
         }

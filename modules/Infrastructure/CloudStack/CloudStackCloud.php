@@ -130,6 +130,8 @@ final readonly class CloudStackCloud implements CloudProvider
             'name' => Str::slug($request->name), 'displayname' => $request->name, 'networkids' => $request->networkId,
             'rootdisksize' => $request->rootDiskGb, 'password' => $request->password,
             'userdata' => $request->userData === null ? null : base64_encode($request->userData),
+            // A custom compute offering takes the plan's CPU and memory.
+            'details[0].cpuNumber' => $request->cpu, 'details[0].memory' => $request->memoryMb,
         ], post: true);   // POST: user data can be larger than a URL allows
 
         return new AsyncJob((string) $r['jobid'], 'deploy', 'pending', (string) $r['id']);
@@ -281,9 +283,9 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->vmJob('resetPasswordForVirtualMachine', 'reset_password', $virtualMachineId, ['password' => $password]);
     }
 
-    public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId): AsyncJob
+    public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId, ?int $cpu = null, ?int $memoryMb = null): AsyncJob
     {
-        return $this->vmJob('scaleVirtualMachine', 'scale', $virtualMachineId, ['serviceofferingid' => $computeOfferingId]);
+        return $this->vmJob('scaleVirtualMachine', 'scale', $virtualMachineId, ['serviceofferingid' => $computeOfferingId, 'details[0].cpuNumber' => $cpu, 'details[0].memory' => $memoryMb]);
     }
 
     public function virtualMachineMetrics(string $virtualMachineId): ?VirtualMachineMetrics

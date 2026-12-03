@@ -7,6 +7,8 @@ namespace Modules\Catalog\Application;
 use Illuminate\Support\Facades\DB;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
+use Modules\Catalog\Domain\PlanTier;
+use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Application\Connections;
@@ -42,6 +44,31 @@ final readonly class CatalogSync
         return $added;
     }
 
+    /**
+     * Import as plans: a hidden plan (in the given tier) for each fixed compute offering of the connection that no plan
+     * uses yet, mapped in every region of that connection. Staff then price, rename and offer them.
+     */
+    public function importPlans(Connection $connection, PlanTier $tier): int
+    {
+        $regions = Region::query()->where('connection_id', $connection->id)->pluck('id');
+        $used = ProductOffering::query()->where('product_type', ProductOffering::PLAN)->whereIn('region_id', $regions)->pluck('offering_id')->all();
+        $added = 0;
+        foreach ($this->connections->for($connection)->computeOfferings() as $offering) {
+            if (in_array($offering->id, $used, true)) {
+                continue;
+            }
+            $code = Size::query()->where('code', $offering->code)->exists() ? "{$offering->code}-".substr($connection->id, -4) : $offering->code;
+            $plan = Size::query()->create(['tier_id' => $tier->id, 'code' => $code, 'name' => $offering->name, 'cpu' => $offering->cpu, 'memory_mb' => $offering->memoryMb,
+                'disk_gb' => $offering->diskGb, 'sort' => $offering->cpu * 100000 + $offering->memoryMb, 'is_enabled' => false]);
+            foreach ($regions as $region) {
+                ProductOffering::query()->create(['product_type' => ProductOffering::PLAN, 'product_id' => $plan->id, 'region_id' => $region, 'offering_id' => $offering->id, 'details' => ['name' => $offering->name]]);
+            }
+            $added++;
+        }
+
+        return $added;
+    }
+
     /** @return array{regions: int, images: int, sizes: int, network_offerings: int, missing: int} new items, and items newly missing */
     public function sync(): array
     {
@@ -58,11 +85,11 @@ final readonly class CatalogSync
             $places[$connection->id] ??= array_map(static fn ($zone): string => $zone->id, $connector->zones());
             $templates[$region->id] = in_array($region->provider_zone_id, $places[$connection->id], true) ? $connector->templates($region->provider_zone_id) : null;
         }
-        // shortcut: sizes and network offerings still come from the configured cloud until plans (A5) and networks (A7) are per region.
-        $offerings = $this->provider->computeOfferings();
+        // shortcut: network offerings still come from the configured cloud until networks are per region (S3d). Plans are
+        // the tenant's (S3a): Import as plans starts them from a connection's compute offerings.
         $networkOfferings = $this->provider->networkOfferings();
 
-        return DB::transaction(function () use ($templates, $offerings, $networkOfferings): array {
+        return DB::transaction(function () use ($templates, $networkOfferings): array {
             $count = ['regions' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0];
             $now = now();
             foreach ($templates as $regionId => $list) {
@@ -80,16 +107,6 @@ final readonly class CatalogSync
                 }
                 $count['missing'] += Image::query()->where('region_id', $regionId)->whereNotIn('id', $seenImages)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
             }
-
-            $seenSizes = [];
-            foreach ($offerings as $offering) {
-                $size = Size::query()->firstOrNew(['provider_offering_id' => $offering->id]);
-                $count['sizes'] += $size->exists ? 0 : 1;
-                $size->fill(['code' => $offering->code, 'cpu' => $offering->cpu, 'memory_mb' => $offering->memoryMb, 'disk_gb' => $offering->diskGb, 'missing_at' => null]
-                    + ($size->exists ? [] : ['name' => $offering->name, 'sort' => $offering->cpu * 100000 + $offering->memoryMb]))->save();
-                $seenSizes[] = $size->id;
-            }
-            $count['missing'] += Size::query()->whereNotIn('id', $seenSizes)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
 
             $seenNetworks = [];
             foreach ($networkOfferings as $offering) {
