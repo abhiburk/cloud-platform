@@ -248,6 +248,22 @@ final readonly class CloudStackCloud implements CloudProvider
         return new AsyncJob((string) $r['jobid'], 'delete_firewall', 'pending', null, null, $ruleId);
     }
 
+    public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd): AsyncJob
+    {
+        // openfirewall=false: the customer's firewall rules decide what gets through (docs/NETWORKING.md).
+        $r = $this->api->call('createPortForwardingRule', ['ipaddressid' => $publicIpId, 'protocol' => $protocol, 'publicport' => $publicStart, 'publicendport' => $publicEnd,
+            'virtualmachineid' => $virtualMachineId, 'privateport' => $privateStart, 'privateendport' => $privateEnd, 'openfirewall' => 'false']);
+
+        return new AsyncJob((string) $r['jobid'], 'add_forward', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function deletePortForwardingRule(string $ruleId): AsyncJob
+    {
+        $r = $this->api->call('deletePortForwardingRule', ['id' => $ruleId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_forward', 'pending', null, null, $ruleId);
+    }
+
     public function vpc(string $vpcId): ?Vpc
     {
         $v = $this->api->list('listVPCs', 'vpc', ['id' => $vpcId, 'listall' => true])[0] ?? null;

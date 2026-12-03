@@ -13,6 +13,7 @@ import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
+import NetworkPublicIps from '@/components/network/NetworkPublicIps.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -32,7 +33,10 @@ const { data: network, error } = useQuery({
   queryFn: () => networkApi.network(org.value, id.value),
   refetchInterval: (q) => (q.state.data?.busy || q.state.data?.machines?.some((m) => m.busy) ? 3000 : false),
 })
-const tab = ref<'overview' | 'machines'>('overview')
+type Tab = 'overview' | 'machines' | 'public-ips'
+const tab = ref<Tab>('overview')
+const tabs = computed(() => [['overview', 'Overview', ''], ['machines', 'Machines', String(network.value?.machine_count ?? 0)],
+  ...(network.value?.kind === 'isolated' ? [['public-ips', 'Public IPs', '']] : [])] as [Tab, string, string][])
 
 // Change billing: the network type's prices, CloudBill's rules for paying monthly, and its year if it is paid monthly.
 const queries = useQueryClient()
@@ -114,7 +118,7 @@ async function copy(text: string): Promise<void> {
       </section>
 
       <div role="tablist" aria-label="Network sections" class="flex flex-wrap gap-1 border-b">
-        <button v-for="t in ([['overview', 'Overview', ''], ['machines', 'Machines', String(network.machine_count ?? 0)]] as const)" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]"
+        <button v-for="t in tabs" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]"
           class="border-b-2 px-3.5 py-3 text-sm font-semibold" :class="tab === t[0] ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'" @click="tab = t[0]">
           {{ t[1] }} <span v-if="t[2]" class="font-mono text-[12px] text-muted-foreground">{{ t[2] }}</span>
         </button>
@@ -158,6 +162,7 @@ async function copy(text: string): Promise<void> {
         </section>
       </div>
 
+      <NetworkPublicIps v-else-if="tab === 'public-ips'" :org="org" :network="network" :can-manage="auth.can('resources.manage')" />
       <section v-else class="flex flex-col gap-2 rounded-[22px] border bg-card p-6">
         <SectionHeader title="Machines on this network" :hint="`Each has a private address from ${network.cidr}.`">
           <Button v-if="auth.can('resources.manage') && network.status !== 'deleting' && network.status !== 'deleted'" as-child variant="outline" size="sm">

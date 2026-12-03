@@ -12,7 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * A public IP on a network (docs/NETWORKING.md, N2), pointed at a machine by static NAT. Billed with the machine.
+ * A public IP on a network (docs/NETWORKING.md, N2/N3): a machine's own (static NAT, billed with the machine), or an
+ * extra one acquired by hand (billed per IP), used for port forwarding.
  *
  * @property string $id
  * @property string $organization_id
@@ -28,6 +29,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $provider_vm_id the machine in the cloud static NAT points it at
  * @property int|null $open_port the sign-in port still to open once it points at the machine
  * @property-read Collection<int, FirewallRule> $firewallRules
+ * @property-read Collection<int, PortForwardingRule> $portForwardingRules
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $price_reference null: a machine's own IP, billed with it
+ * @property string|null $created_by
+ * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $released_at
+ * @property CarbonImmutable|null $billing_ended_at
  * @property CarbonImmutable $created_at
  */
 final class PublicIp extends Model
@@ -38,13 +45,26 @@ final class PublicIp extends Model
 
     protected function casts(): array
     {
-        return ['created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+        return ['price_reference' => 'array', 'billed_at' => 'immutable_datetime', 'released_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<Network, $this> */
     public function network(): BelongsTo
     {
         return $this->belongsTo(Network::class);
+    }
+
+    /** An extra IP acquired by hand (billed per IP), not a machine's own. */
+    public function isExtra(): bool
+    {
+        return $this->price_reference !== null;
+    }
+
+    /** @return HasMany<PortForwardingRule, $this> */
+    public function portForwardingRules(): HasMany
+    {
+        return $this->hasMany(PortForwardingRule::class);
     }
 
     /** @return HasMany<FirewallRule, $this> */

@@ -317,6 +317,9 @@ final readonly class SimulatedCloudStack implements CloudProvider
             if ($ip->virtual_machine_id !== null || $vm->public_ip !== null) {
                 throw new ProviderError('Static NAT is already enabled for this IP or machine.');
             }
+            if ($this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $publicIpId)->whereIn('state', ['Add', 'Active'])->exists()) {
+                throw new ProviderError('The IP has port forwarding rules: no static NAT.');
+            }
             $this->db->table('sim_public_ips')->where('id', $publicIpId)->update(['virtual_machine_id' => $virtualMachineId, 'updated_at' => $this->now()]);
             $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->update(['public_ip' => $ip->address, 'updated_at' => $this->now()]);
         });
@@ -343,6 +346,47 @@ final readonly class SimulatedCloudStack implements CloudProvider
             'cidrs' => implode(',', $cidrs), 'state' => 'Add', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
         return $this->startJob('add_firewall', null, $id);
+    }
+
+    public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd): AsyncJob
+    {
+        return $this->db->transaction(function () use ($publicIpId, $protocol, $publicStart, $publicEnd, $virtualMachineId, $privateStart, $privateEnd): AsyncJob {
+            $this->settle($this->pendingJobIds($publicIpId, 'resource_id'));
+            $ip = $this->db->table('sim_public_ips')->where('id', $publicIpId)->lockForUpdate()->first();
+            if ($ip === null || $ip->state !== 'Allocated') {
+                throw new ProviderError('The IP is not allocated.');
+            }
+            if ($ip->virtual_machine_id !== null) {
+                throw new ProviderError('Static NAT is enabled on this IP: no port forwarding.');
+            }
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first();
+            if ($vm === null || $vm->state === 'Destroyed' || $vm->network_id !== $ip->network_id) {
+                throw new ProviderError('The machine must be on the IP\'s network.');
+            }
+            if ($publicEnd - $publicStart !== $privateEnd - $privateStart) {
+                throw new ProviderError('Public and private port ranges must be the same size.');
+            }
+            $overlap = $this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $publicIpId)->where('protocol', $protocol)->whereIn('state', ['Add', 'Active'])
+                ->where('public_start', '<=', $publicEnd)->where('public_end', '>=', $publicStart)->exists();
+            if ($overlap) {
+                throw new ProviderError('The public ports conflict with another rule on this IP.');
+            }
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_port_forwarding_rules')->insert(['id' => $id, 'public_ip_id' => $publicIpId, 'virtual_machine_id' => $virtualMachineId, 'protocol' => $protocol,
+                'public_start' => $publicStart, 'public_end' => $publicEnd, 'private_start' => $privateStart, 'private_end' => $privateEnd, 'state' => 'Add',
+                'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('add_forward', null, $id);
+        });
+    }
+
+    public function deletePortForwardingRule(string $ruleId): AsyncJob
+    {
+        if (! in_array($this->db->table('sim_port_forwarding_rules')->where('id', $ruleId)->value('state'), ['Add', 'Active'], true)) {
+            throw new ProviderError('Unknown port forwarding rule.');
+        }
+
+        return $this->startJob('delete_forward', null, $ruleId);
     }
 
     public function deleteFirewallRule(string $ruleId): AsyncJob
@@ -710,6 +754,8 @@ final readonly class SimulatedCloudStack implements CloudProvider
                         ->update(['state' => $state, 'updated_at' => $this->now(), ...($state === 'Destroyed' ? ['public_ip' => null] : [])]);
                 }
                 if ($state === 'Destroyed') {
+                    // Its port forwarding rules go (CloudStack).
+                    $this->db->table('sim_port_forwarding_rules')->where('virtual_machine_id', $job->virtual_machine_id)->update(['state' => 'Revoked', 'updated_at' => $this->now()]);
                     // Its static NAT ends; the IP stays on the network until released (CloudStack).
                     $this->db->table('sim_public_ips')->where('virtual_machine_id', $job->virtual_machine_id)->update(['virtual_machine_id' => null, 'updated_at' => $this->now()]);
                     // A destroyed machine's VM snapshots go with it (CloudStack).
@@ -737,7 +783,17 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 $this->db->table('sim_public_ips')->where('id', $ip->id)->update(['state' => 'Released', 'virtual_machine_id' => null, 'updated_at' => $now]);
                 $this->db->table('sim_virtual_machines')->where('public_ip', $ip->address)->update(['public_ip' => null, 'updated_at' => $now]);
                 $this->db->table('sim_firewall_rules')->where('public_ip_id', $ip->id)->update(['state' => 'Revoked', 'updated_at' => $now]);
+                $this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $ip->id)->update(['state' => 'Revoked', 'updated_at' => $now]);
             }
+
+            return;
+        }
+        if (str_ends_with($job->operation, '_forward')) {
+            $rules = $this->db->table('sim_port_forwarding_rules')->where('id', $job->resource_id);
+            match ($job->operation) {
+                'add_forward' => $rules->update(['state' => $failed ? 'Revoked' : 'Active', 'updated_at' => $now]),
+                default => $failed ? null : $rules->update(['state' => 'Revoked', 'updated_at' => $now]),
+            };
 
             return;
         }

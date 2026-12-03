@@ -109,7 +109,7 @@ Create machine sends `network_id` (or `new_network`) and `public_ip: {enabled, a
 |---|---|
 | **N1 Networks** ✓ | network offerings (catalog + admin), simulator networks/VR, create/list/detail/delete, machines created in a network (default network auto-created), network billing, cards/list view on every resource list. The machine's IPv4 switch stays until N2 |
 | **N2 Public IPs and firewall** ✓ (machine IPs) | acquire/release, static NAT, firewall rules, the create-machine "public IP + open SSH/RDP" shortcut, machine Networking card. Still to come: extra IPs acquired on a network by hand (billed per IP), "only my current IP" |
-| **N3 Port forwarding and egress** | port forwarding rules, egress rules, network detail tabs complete |
+| **N3 Port forwarding and egress** ✓ (port forwarding, extra IPs; egress rules still to come) | port forwarding rules, egress rules, network detail tabs complete |
 | Later | load balancers, VPC with tiers and ACLs, VPN, shared networks, bandwidth metering, IPv6 |
 
 ## 7. Decisions (my recommendation; confirm or change)
@@ -155,6 +155,12 @@ Create machine sends `network_id` (or `new_network`) and `public_ip: {enabled, a
   IPv4 sources; anywhere when left out; at most 50 per IP), `DELETE /firewall-rules/{id}`. Machine JSON has
   `public_ip_id`. Portal: machine → Networking → Firewall (presets SSH, RDP, HTTP, HTTPS, Ping).
 - L2, shared networks and VPC tiers get no public IPv4 from us (VPC tiers: with network ACLs, later).
+- **Extra IPs (N3, 2026-12-04):** Network → Public IPs → Acquire IP: an IP on an isolated network, billed per IP
+  (`network.ip_address`, hourly at the public IPv4 price) from acquire until release, counted in the public IPv4 limit.
+  **Port forwarding** on it: public ports (one or a range) → the same number of ports on a machine of the network
+  (`createPortForwardingRule`, `openfirewall=false`: the IP's firewall rules decide). A machine's own IP takes no
+  forwarding (static NAT sends all ports). API: `GET|POST /networks/{id}/public-ips`, `DELETE /public-ips/{id}`,
+  `POST /public-ips/{id}/port-forwarding-rules`, `DELETE /port-forwarding-rules/{id}`.
 - QA CloudStack (2026-12-04): acquire, firewall rules (TCP and ICMP), delete and release verified; static NAT not yet
   (zone CS-SIM1 had no capacity for a machine), its parameters are pinned by a connector test.
 

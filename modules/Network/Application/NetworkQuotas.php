@@ -25,6 +25,9 @@ final class NetworkQuotas
                 ->when($project !== null, fn (Builder $q) => $q->where('project_id', $project))
                 ->when($region !== null, fn (Builder $q) => $q->where('region_id', $region))->count(), 85));
         $registry->register(new QuotaResource('network.public_ipv4', 'Public IPv4 addresses', 'public IPv4 addresses', QuotaUnit::Count, 'Networking', true,
-            fn (string $org, ?string $project, ?string $region): int => ComputeQuotas::live($org, $project, $region)->where('machines.public_ipv4', true)->count(), 90));
+            fn (string $org, ?string $project, ?string $region): int => ComputeQuotas::live($org, $project, $region)->where('machines.public_ipv4', true)->count()
+                + DB::table('public_ips')->join('networks', 'networks.id', '=', 'public_ips.network_id')->where('public_ips.organization_id', $org)
+                    ->whereNotNull('public_ips.price_reference')->whereIn('public_ips.status', ['acquiring', 'ready', 'releasing'])
+                    ->when($project !== null, fn ($q) => $q->where('networks.project_id', $project))->when($region !== null, fn ($q) => $q->where('networks.region_id', $region))->count(), 90));
     }
 }

@@ -346,13 +346,31 @@ export interface FirewallRule {
   failure_message: string | null
 }
 
+export interface PortForwardingRule {
+  id: string
+  protocol: 'tcp' | 'udp'
+  public_start: number
+  public_end: number
+  private_start: number
+  private_end: number
+  virtual_machine: { id: string; name: string | null; private_ip: string | null }
+  status: FirewallRule['status']
+  busy: boolean
+  failure_message: string | null
+}
+
 export interface PublicIp {
   id: string
   address: string | null
   status: 'acquiring' | 'ready' | 'releasing' | 'released' | 'failed'
   busy: boolean
   failure_message: string | null
+  /** The machine it points at (a machine's own IP, static NAT). */
+  virtual_machine_id: string | null
+  /** Acquired by hand: billed per IP, used for port forwarding. */
+  extra: boolean
   firewall_rules: FirewallRule[]
+  port_forwarding_rules: PortForwardingRule[]
 }
 
 export const publicIpApi = {
@@ -360,6 +378,12 @@ export const publicIpApi = {
   addRule: async (org: string, id: string, body: { protocol: string; start_port?: number | null; end_port?: number | null; cidrs?: string[] }) =>
     (await api.post<{ data: FirewallRule }>(`${base(org)}/public-ips/${id}/firewall-rules`, body)).data.data,
   deleteRule: async (org: string, id: string) => (await api.delete<{ data: FirewallRule }>(`${base(org)}/firewall-rules/${id}`)).data.data,
+  ofNetwork: async (org: string, network: string) => (await api.get<{ data: PublicIp[] }>(`${base(org)}/networks/${network}/public-ips`)).data.data,
+  acquire: async (org: string, network: string) => (await api.post<{ data: PublicIp }>(`${base(org)}/networks/${network}/public-ips`)).data.data,
+  release: async (org: string, id: string) => (await api.delete<{ data: PublicIp }>(`${base(org)}/public-ips/${id}`)).data.data,
+  addForward: async (org: string, id: string, body: { protocol: string; public_start: number; public_end?: number | null; private_start: number; virtual_machine_id: string }) =>
+    (await api.post<{ data: PortForwardingRule }>(`${base(org)}/public-ips/${id}/port-forwarding-rules`, body)).data.data,
+  deleteForward: async (org: string, id: string) => (await api.delete<{ data: PortForwardingRule }>(`${base(org)}/port-forwarding-rules/${id}`)).data.data,
 }
 
 export const networkApi = {

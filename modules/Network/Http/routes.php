@@ -23,7 +23,12 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         ->names('api.v1.vpcs')->middlewareFor('store', ['billing.ready', 'throttle:20,1'])->middlewareFor('destroy', 'throttle:30,1')
         ->where(['vpc' => '[0-9a-f-]{36}']);
     // Public IPs and their firewall rules (docs/NETWORKING.md, N2).
+    Route::get('/networks/{network}/public-ips', [PublicIpController::class, 'index'])->whereUuid('network')->name('api.v1.networks.public-ips.index');
+    Route::post('/networks/{network}/public-ips', [PublicIpController::class, 'store'])->whereUuid('network')->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.networks.public-ips.store');
     Route::get('/public-ips/{public_ip}', [PublicIpController::class, 'show'])->whereUuid('public_ip')->name('api.v1.public-ips.show');
+    Route::delete('/public-ips/{public_ip}', [PublicIpController::class, 'destroy'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.destroy');
+    Route::post('/public-ips/{public_ip}/port-forwarding-rules', [PublicIpController::class, 'storeForward'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.port-forwarding-rules.store');
+    Route::delete('/port-forwarding-rules/{port_forwarding_rule}', [PublicIpController::class, 'destroyForward'])->whereUuid('port_forwarding_rule')->middleware('throttle:30,1')->name('api.v1.port-forwarding-rules.destroy');
     Route::post('/public-ips/{public_ip}/firewall-rules', [PublicIpController::class, 'storeRule'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.firewall-rules.store');
     Route::delete('/firewall-rules/{firewall_rule}', [PublicIpController::class, 'destroyRule'])->whereUuid('firewall_rule')->middleware('throttle:30,1')->name('api.v1.firewall-rules.destroy');
     Route::post('/vpcs/{vpc}/tiers', [VpcController::class, 'storeTier'])->whereUuid('vpc')->middleware(['billing.ready', 'throttle:30,1'])->name('api.v1.vpcs.tiers.store');

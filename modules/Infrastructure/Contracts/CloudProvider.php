@@ -79,6 +79,11 @@ interface CloudProvider
 
     public function deleteFirewallRule(string $ruleId): AsyncJob;
 
+    /** Public ports of the IP → the same number of private ports on a machine of the IP's network (TCP or UDP). */
+    public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd): AsyncJob;
+
+    public function deletePortForwardingRule(string $ruleId): AsyncJob;
+
     /** A VPC (docs/NETWORKING.md, VPCs): created by a job (resourceId: the VPC), Enabled once its router runs. */
     public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob;
 

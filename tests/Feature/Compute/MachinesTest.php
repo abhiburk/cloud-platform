@@ -528,6 +528,40 @@ it('gives a machine its public IPv4 by static NAT with the sign-in port open, le
         ->and(DB::table('sim_public_ips')->where('id', DB::table('public_ips')->where('id', $ipId)->value('provider_ip_id'))->value('state'))->toBe('Released');
 });
 
+it('acquires extra public IPs on a network, billed per IP, forwards their ports to the network\'s machines, and releases them', function (): void {
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
+    $network = $machine['network']['id'];
+
+    $ip = $this->postJson("{$this->base}/networks/{$network}/public-ips")->assertCreated()->assertJsonPath('data.extra', true)->assertJsonPath('data.status', 'acquiring')->json('data.id');
+    $this->travel(9)->seconds();
+    $shown = $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.status', 'ready')->json('data');
+    expect($shown['address'])->toStartWith('103.21.58.')
+        ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.ip_address' && $r['external_resource_id'] === $ip))->toHaveCount(1);
+    $this->getJson("{$this->base}/networks/{$network}/public-ips")->assertJsonCount(1, 'data');
+
+    // Port forwarding: public 8080 → the machine's 80; overlapping public ports and machines elsewhere refused.
+    $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 8080, 'private_start' => 80, 'virtual_machine_id' => $machine['id']])
+        ->assertCreated()->assertJsonPath('data.private_end', 80)->assertJsonPath('data.virtual_machine.name', 'web-prod-01');
+    $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 8000, 'public_end' => 8100, 'private_start' => 8000, 'virtual_machine_id' => $machine['id']])
+        ->assertUnprocessable()->assertJsonValidationErrors(['public_start' => '8080 is already forwarded']);
+    $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'udp', 'public_start' => 53, 'private_start' => 53, 'virtual_machine_id' => (string) Str::uuid()])
+        ->assertUnprocessable()->assertJsonValidationErrors(['virtual_machine_id' => 'this IP\'s network']);
+    $this->travel(9)->seconds();
+    $forward = $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.port_forwarding_rules.0.status', 'active')->json('data.port_forwarding_rules.0.id');
+    expect(DB::table('sim_port_forwarding_rules')->where('state', 'Active')->count())->toBe(1);
+    $this->deleteJson("{$this->base}/port-forwarding-rules/{$forward}")->assertOk()->assertJsonPath('data.status', 'deleting');
+
+    // A machine's own IP is released with the machine; an extra one by hand, and its billing ends.
+    $this->deleteJson("{$this->base}/public-ips/{$ip}")->assertOk()->assertJsonPath('data.status', 'releasing');
+    $this->travel(9)->seconds();
+    $this->artisan('platform:networks:sync')->assertSuccessful();
+    expect(DB::table('public_ips')->where('id', $ip)->value('status'))->toBe('released')
+        ->and(DB::table('public_ips')->where('id', $ip)->value('billing_ended_at'))->not->toBeNull()
+        ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_id'] === $ip))->toHaveCount(1);
+});
+
 it('creates L2 networks without a range, joins shared networks for free, and gives neither a public IPv4', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
     $l2Offering = DB::table('sim_network_offerings')->where('code', 'l2-standard')->value('id');

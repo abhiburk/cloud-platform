@@ -118,6 +118,18 @@ it('acquires an IP on the network, points it at a machine, and adds ICMP and por
         && $q($r)['cidrlist'] === '203.0.113.0/24,198.51.100.7/32');
 });
 
+it('forwards public ports to a machine without opening the firewall itself', function (): void {
+    Http::fake(['cs.test/*command=createPortForwardingRule*' => Http::response(answer('createPortForwardingRule', ['id' => 'pf-1', 'jobid' => 'job-pf']))]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->createPortForwardingRule('ip-1', 'tcp', 8080, 8081, 'vm-1', 80, 81)->resourceId)->toBe('pf-1');
+    Http::assertSent(function (Request $r): bool {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
+
+        return $q['command'] === 'createPortForwardingRule' && $q['ipaddressid'] === 'ip-1' && $q['publicport'] === '8080' && $q['publicendport'] === '8081'
+            && $q['privateport'] === '80' && $q['privateendport'] === '81' && $q['virtualmachineid'] === 'vm-1' && $q['openfirewall'] === 'false';
+    });
+});
+
 it('needs the region\'s disk offering for volumes before creating a volume', function (): void {
     Http::fake();
     expect(fn () => app(Connections::class)->for($this->connection)->createVolume('data', 'z1', 10))

@@ -4,15 +4,26 @@ declare(strict_types=1);
 
 namespace Modules\Network\Application;
 
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\BillableResources;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\BillingCycle;
+use Modules\Catalog\Domain\Extra;
+use Modules\Compute\Domain\Machine;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Network\Domain\FirewallRule;
 use Modules\Network\Domain\Network;
+use Modules\Network\Domain\NetworkStatus;
+use Modules\Network\Domain\PortForwardingRule;
 use Modules\Network\Domain\PublicIp;
 use Modules\Network\Events\PublicIpReady;
+use Modules\Organizations\Domain\Organization;
+use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
@@ -26,7 +37,7 @@ final class PublicIps
 {
     public const int MAX_RULES = 50;
 
-    public function __construct(private Connections $connections) {}
+    public function __construct(private Connections $connections, private BillableResources $billing, private Ordering $ordering, private Quotas $quotas) {}
 
     /** Acquires an IP on the machine's network for it; failures are recorded on the IP, the machine keeps running. */
     public function forMachine(string $organizationId, Network $network, string $machineId, string $providerVmId, int $signInPort): PublicIp
@@ -43,6 +54,115 @@ final class PublicIps
         return $ip;
     }
 
+    /**
+     * An extra IP on an isolated network (docs/NETWORKING.md, N3): billed per IP, hourly at the public IPv4 price, from
+     * acquire to release; used for port forwarding (and load balancing) to the network's machines.
+     */
+    public function acquire(Organization $organization, User $user, Network $network): PublicIp
+    {
+        if ($network->kind !== 'isolated' || ! in_array($network->status, [NetworkStatus::Allocated, NetworkStatus::Implemented], true)) {
+            throw ValidationException::withMessages(['network' => 'Public IPs are acquired on an isolated network that is in use or ready.']);
+        }
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
+        $price = $this->ordering->first($profile, Extra::offered(Extra::PUBLIC_IPV4)?->candidates(BillingCycle::hourly(), 1) ?? [])
+            ?? throw ValidationException::withMessages(['network' => 'Public IPv4 addresses are not offered right now.']);
+        $this->ordering->check($profile, [$price], null);
+
+        return DB::transaction(function () use ($organization, $user, $network, $price): PublicIp {
+            Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
+            $this->quotas->check($organization->id, $network->project_id, $network->region_id, ['network.public_ipv4' => 1], 'network');
+            try {
+                $job = $this->cloud($network)->acquirePublicIp((string) $network->provider_network_id);
+            } catch (ProviderError $error) {
+                throw ValidationException::withMessages(['network' => $error->getMessage()]);
+            }
+
+            return PublicIp::query()->create(['organization_id' => $organization->id, 'network_id' => $network->id, 'status' => 'acquiring', 'pending_operation' => 'acquire',
+                'provider_ip_id' => $job->resourceId, 'provider_job_id' => $job->id, 'price_reference' => $price->toArray(), 'created_by' => $user->id]);
+        });
+    }
+
+    /** Gives an extra IP back: its rules go with it, its charges stop. */
+    public function release(PublicIp $ip): PublicIp
+    {
+        $ip = $this->settle($ip);
+        if (! $ip->isExtra()) {
+            throw new ConflictHttpException('This is a machine\'s own IP: it is released when the machine is destroyed.');
+        }
+        if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
+            throw new ConflictHttpException("This IP is {$ip->status}; it can't be released now.");
+        }
+        try {
+            $job = $this->cloud($ip->network)->releasePublicIp((string) $ip->provider_ip_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $ip->forceFill(['status' => 'releasing', 'pending_operation' => 'release', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+
+        return $ip;
+    }
+
+    /**
+     * Public ports of an extra IP → the same number of ports on a machine of its network.
+     *
+     * @param  array{protocol: 'tcp'|'udp', public_start: int, public_end: int|null, private_start: int, virtual_machine_id: string}  $input
+     */
+    public function addForward(PublicIp $ip, array $input, ?string $userId): PortForwardingRule
+    {
+        $ip = $this->settle($ip);
+        if (! $ip->isExtra()) {
+            throw ValidationException::withMessages(['public_start' => 'A machine\'s own IP sends it all ports: add firewall rules instead.']);
+        }
+        if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
+            throw new ConflictHttpException('The public IP is not ready for rules yet. Try again in a moment.');
+        }
+        $machine = Machine::query()->where('organization_id', $ip->organization_id)->where('network_id', $ip->network_id)->whereIn('status', ['running', 'stopped'])
+            ->find($input['virtual_machine_id']) ?? throw ValidationException::withMessages(['virtual_machine_id' => 'Choose a machine on this IP\'s network.']);
+        $publicEnd = $input['public_end'] ?? $input['public_start'];
+        $privateEnd = $input['private_start'] + ($publicEnd - $input['public_start']);
+        if ($privateEnd > 65535) {
+            throw ValidationException::withMessages(['private_start' => 'The private ports run past 65535.']);
+        }
+
+        return DB::transaction(function () use ($ip, $input, $userId, $machine, $publicEnd, $privateEnd): PortForwardingRule {
+            PublicIp::query()->whereKey($ip->id)->lockForUpdate()->first();
+            $live = PortForwardingRule::query()->where('public_ip_id', $ip->id)->whereIn('status', ['adding', 'active'])->where('protocol', $input['protocol'])->get();
+            if ($live->count() >= self::MAX_RULES) {
+                throw ValidationException::withMessages(['public_start' => 'A public IP has at most '.self::MAX_RULES.' port forwarding rules.']);
+            }
+            if (($clash = $live->first(fn (PortForwardingRule $r): bool => $r->public_start <= $publicEnd && $r->public_end >= $input['public_start'])) !== null) {
+                throw ValidationException::withMessages(['public_start' => "Public port {$clash->public_start}".($clash->public_end !== $clash->public_start ? "–{$clash->public_end}" : '').' is already forwarded.']);
+            }
+            try {
+                $job = $this->cloud($ip->network)->createPortForwardingRule((string) $ip->provider_ip_id, $input['protocol'], $input['public_start'], $publicEnd,
+                    (string) $machine->provider_vm_id, $input['private_start'], $privateEnd);
+            } catch (ProviderError $error) {
+                throw ValidationException::withMessages(['public_start' => $error->getMessage()]);
+            }
+
+            return PortForwardingRule::query()->create(['organization_id' => $ip->organization_id, 'public_ip_id' => $ip->id, 'machine_id' => $machine->id, 'protocol' => $input['protocol'],
+                'public_start' => $input['public_start'], 'public_end' => $publicEnd, 'private_start' => $input['private_start'], 'private_end' => $privateEnd,
+                'status' => 'adding', 'provider_rule_id' => $job->resourceId, 'provider_job_id' => $job->id, 'created_by' => $userId]);
+        });
+    }
+
+    public function deleteForward(PortForwardingRule $rule): PortForwardingRule
+    {
+        $this->settleRules($rule->publicIp);
+        $rule->refresh();
+        if ($rule->status !== 'active' || $rule->provider_rule_id === null) {
+            throw new ConflictHttpException("This rule is {$rule->status}; it can't be deleted now.");
+        }
+        try {
+            $job = $this->cloud($rule->publicIp->network)->deletePortForwardingRule($rule->provider_rule_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $rule->forceFill(['status' => 'deleting', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+
+        return $rule;
+    }
+
     /** The machine's IP still in use (not released or failed). */
     public function ofMachine(string $machineId): ?PublicIp
     {
@@ -57,7 +177,7 @@ final class PublicIps
             if ($ip->status !== 'ready' || $ip->provider_ip_id === null) {
                 continue;   // still acquiring: settle releases it once acquired (machine gone)
             }
-            $this->release($ip);
+            $this->releaseMachineIp($ip);
         }
     }
 
@@ -78,7 +198,9 @@ final class PublicIps
                         default => $ok ? ['status' => 'released', 'pending_operation' => null, 'provider_job_id' => null] : ['status' => 'ready', 'pending_operation' => null, 'failure_message' => mb_substr((string) $job->error, 0, 500)],
                     })->save();
                     if ($ok && $locked->status === 'released') {
+                        $locked->forceFill(['released_at' => now()])->save();
                         FirewallRule::query()->where('public_ip_id', $locked->id)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);
+                        PortForwardingRule::query()->where('public_ip_id', $locked->id)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);
                     }
 
                     return $locked;
@@ -86,9 +208,12 @@ final class PublicIps
             }
         }
         if ($ip->status === 'acquiring' && $ip->pending_operation === null) {
-            $ip = $this->pointAtMachine($ip);
+            $ip = $ip->isExtra() ? $this->ready($ip) : $this->pointAtMachine($ip);
         }
         $this->settleRules($ip);
+        if ($ip->isExtra()) {
+            $this->syncBilling($ip);
+        }
 
         return $ip;
     }
@@ -97,7 +222,10 @@ final class PublicIps
     public function settleAll(): int
     {
         $ips = PublicIp::query()->with('network')->where(fn ($q) => $q->whereNotNull('pending_operation')->orWhere('status', 'acquiring')
-            ->orWhereHas('firewallRules', fn ($r) => $r->whereIn('status', ['adding', 'deleting'])))->limit(500)->get();
+            ->orWhereHas('firewallRules', fn ($r) => $r->whereIn('status', ['adding', 'deleting']))
+            ->orWhereHas('portForwardingRules', fn ($r) => $r->whereIn('status', ['adding', 'deleting']))
+            ->orWhere(fn ($b) => $b->whereNotNull('price_reference')->where(fn ($x) => $x->where(fn ($y) => $y->where('status', 'ready')->whereNull('billed_at'))
+                ->orWhere(fn ($y) => $y->where('status', 'released')->whereNotNull('billed_at')->whereNull('billing_ended_at')))))->limit(500)->get();
         foreach ($ips as $ip) {
             try {
                 $this->settle($ip);
@@ -159,7 +287,7 @@ final class PublicIps
         return $rule;
     }
 
-    private function release(PublicIp $ip): void
+    private function releaseMachineIp(PublicIp $ip): void
     {
         try {
             $job = $this->cloud($ip->network)->releasePublicIp((string) $ip->provider_ip_id);
@@ -178,7 +306,7 @@ final class PublicIps
         $gone = $ip->machine_id === null || DB::table('machines')->where('id', $ip->machine_id)->whereIn('status', ['destroyed', 'failed'])->exists();
         if ($gone) {
             $ip->forceFill(['status' => 'ready', 'address' => $remote?->address])->save();
-            $this->release($ip);
+            $this->releaseMachineIp($ip);
 
             return $ip;
         }
@@ -204,8 +332,47 @@ final class PublicIps
         return $ip;
     }
 
+    /** An extra IP is acquired: it is ready, with its address. */
+    private function ready(PublicIp $ip): PublicIp
+    {
+        $ip->forceFill(['status' => 'ready', 'address' => $this->cloud($ip->network)->publicIp((string) $ip->provider_ip_id)?->address])->save();
+
+        return $ip;
+    }
+
+    /** An extra IP is billed from when it is acquired until it is released (CloudBill network.ip_address). */
+    private function syncBilling(PublicIp $ip): void
+    {
+        $reference = $ip->price_reference;
+        if ($reference === null) {
+            return;
+        }
+        try {
+            if ($ip->billed_at === null && in_array($ip->status, ['ready', 'releasing', 'released'], true)) {
+                $profile = BillingProfile::query()->where('organization_id', $ip->organization_id)->firstOrFail();
+                $this->billing->register($profile, 'network.ip_address', $ip->id, $reference['offering'], "Public IP {$ip->address}", $ip->created_at,
+                    ['address' => (string) $ip->address, 'network' => $ip->network->name, 'project_id' => $ip->network->project_id], $reference['billing_cycle'], $reference['quantity'] ?? '1');
+                $ip->forceFill(['billed_at' => now()])->save();
+            }
+            if ($ip->status === 'released' && $ip->billed_at !== null && $ip->billing_ended_at === null) {
+                $this->billing->terminate('network.ip_address', $ip->id, $ip->released_at ?? now());
+                $ip->forceFill(['billing_ended_at' => now()])->save();
+            }
+        } catch (Throwable $exception) {
+            report($exception);   // platform:networks:sync tries again
+        }
+    }
+
     private function settleRules(PublicIp $ip): void
     {
+        foreach (PortForwardingRule::query()->where('public_ip_id', $ip->id)->whereIn('status', ['adding', 'deleting'])->whereNotNull('provider_job_id')->get() as $rule) {
+            $job = $this->cloud($ip->network)->job((string) $rule->provider_job_id);
+            if ($job->isFinished()) {
+                $ok = $job->status === 'succeeded';
+                $rule->forceFill(['provider_job_id' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
+                    'status' => $rule->status === 'adding' ? ($ok ? 'active' : 'failed') : ($ok ? 'deleted' : 'active')])->save();
+            }
+        }
         foreach (FirewallRule::query()->where('public_ip_id', $ip->id)->whereIn('status', ['adding', 'deleting'])->whereNotNull('provider_job_id')->get() as $rule) {
             $job = $this->cloud($ip->network)->job((string) $rule->provider_job_id);
             if (! $job->isFinished()) {

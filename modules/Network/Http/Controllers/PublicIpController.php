@@ -7,10 +7,14 @@ namespace Modules\Network\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Modules\Network\Application\PublicIps;
 use Modules\Network\Domain\FirewallRule;
+use Modules\Network\Domain\Network;
+use Modules\Network\Domain\PortForwardingRule;
 use Modules\Network\Domain\PublicIp;
 use Modules\Network\Http\Requests\FirewallRuleRequest;
+use Modules\Network\Http\Requests\PortForwardingRuleRequest;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -21,6 +25,53 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 final class PublicIpController
 {
     public function __construct(private PublicIps $ips) {}
+
+    /** A network's public IPs: its machines' own and the extra ones acquired on it. */
+    public function index(Request $request, Organization $organization, string $network): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $found = $this->network($request, $organization, $network);
+        $ips = PublicIp::query()->with('network')->where('network_id', $found->id)->where(fn ($q) => $q->whereIn('status', ['acquiring', 'ready', 'releasing'])
+            ->orWhere(fn ($r) => $r->where('status', 'failed')->where('updated_at', '>', now()->subDay())))->orderBy('created_at')->get();
+
+        return new JsonResponse(['data' => array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all())]);
+    }
+
+    /** Acquire an extra public IP on the network: billed per IP from now until released, used for port forwarding. */
+    public function store(Request $request, Organization $organization, string $network): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $user = $request->user() instanceof User ? $request->user() : throw new AccessDeniedHttpException;
+
+        return new JsonResponse(['data' => self::json($this->ips->acquire($organization, $user, $this->network($request, $organization, $network)))], 201);
+    }
+
+    /** Release an extra public IP: its rules go with it, its charges stop. */
+    public function destroy(Request $request, Organization $organization, string $publicIp): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+
+        return new JsonResponse(['data' => self::json($this->ips->release($this->find($request, $organization, $publicIp)))]);
+    }
+
+    /** Forward public ports of an extra IP to a machine of its network. */
+    public function storeForward(PortForwardingRuleRequest $request, Organization $organization, string $publicIp): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $user = $request->user();
+        $rule = $this->ips->addForward($this->find($request, $organization, $publicIp), $request->rule(), $user instanceof User ? $user->id : null);
+
+        return new JsonResponse(['data' => self::forward($rule)], 201);
+    }
+
+    public function destroyForward(Request $request, Organization $organization, string $portForwardingRule): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $rule = PortForwardingRule::query()->where('organization_id', $organization->id)->find($portForwardingRule) ?? throw new NotFoundHttpException;
+        $this->find($request, $organization, $rule->public_ip_id);
+
+        return new JsonResponse(['data' => self::forward($this->ips->deleteForward($rule))]);
+    }
 
     /** The public IP: its address, the machine it points at, and its firewall rules. */
     public function show(Request $request, Organization $organization, string $publicIp): JsonResponse
@@ -54,7 +105,20 @@ final class PublicIpController
     {
         return ['object' => 'public_ip', 'id' => $ip->id, 'address' => $ip->address, 'status' => $ip->status, 'busy' => $ip->pending_operation !== null || $ip->status === 'acquiring',
             'failure_message' => $ip->failure_message, 'virtual_machine_id' => $ip->machine_id, 'network_id' => $ip->network_id,
-            'firewall_rules' => array_values($ip->firewallRules()->where('status', '!=', 'deleted')->orderBy('created_at')->get()->map(self::rule(...))->all())];
+            /** extra: acquired by hand, billed per IP; otherwise a machine's own (static NAT), billed with it */
+            'extra' => $ip->isExtra(), 'price' => $ip->price_reference === null ? null : ['offering' => $ip->price_reference['offering'], 'billing_cycle' => $ip->price_reference['billing_cycle']],
+            'firewall_rules' => array_values($ip->firewallRules()->where('status', '!=', 'deleted')->orderBy('created_at')->get()->map(self::rule(...))->all()),
+            'port_forwarding_rules' => array_values($ip->portForwardingRules()->where('status', '!=', 'deleted')->orderBy('public_start')->get()->map(self::forward(...))->all())];
+    }
+
+    /** @return array<string, mixed> */
+    private static function forward(PortForwardingRule $r): array
+    {
+        $machine = DB::table('machines')->where('id', $r->machine_id)->first(['name', 'private_ip']);
+
+        return ['object' => 'port_forwarding_rule', 'id' => $r->id, 'protocol' => $r->protocol, 'public_start' => $r->public_start, 'public_end' => $r->public_end,
+            'private_start' => $r->private_start, 'private_end' => $r->private_end, 'virtual_machine' => ['id' => $r->machine_id, 'name' => $machine?->name, 'private_ip' => $machine?->private_ip],
+            'status' => $r->status, 'busy' => in_array($r->status, ['adding', 'deleting'], true), 'failure_message' => $r->failure_message];
     }
 
     /** @return array<string, mixed> */
@@ -73,6 +137,17 @@ final class PublicIpController
         }
 
         return $ip;
+    }
+
+    private function network(Request $request, Organization $organization, string $id): Network
+    {
+        $network = Network::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')->find($id) ?? throw new NotFoundHttpException;
+        $allowed = Membership::of($request, $organization)->projectIds();
+        if ($allowed !== null && ! in_array($network->project_id, $allowed, true)) {
+            throw new NotFoundHttpException;
+        }
+
+        return $network;
     }
 
     private function authorize(Request $request, Organization $organization, Permission $permission): void
