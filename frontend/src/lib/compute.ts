@@ -316,6 +316,8 @@ export interface Network {
   gateway: string
   dns: string
   source_nat_ip: string | null
+  /** A VPC tier: its VPC (billed with it). */
+  vpc?: { id: string; name: string } | null
   billing_cycle: BillingCycle
   /** Yearly, collected in 12 monthly instalments (a one-year commitment). */
   paid_monthly: boolean
@@ -340,6 +342,22 @@ export const networkApi = {
   move: async (org: string, id: string, projectId: string) => (await api.post<{ data: Network }>(`${base(org)}/networks/${id}/move`, { project_id: projectId })).data.data,
   estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle, projectId?: string, paidMonthly = false, coupon?: string) =>
     (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle, project_id: projectId || undefined, paid_monthly: paidMonthly, coupon: coupon || undefined })).data.data,
+}
+
+/** A tier: a network inside a VPC, for machines (docs/NETWORKING.md, VPCs). */
+export interface VpcTier { id: string; name: string; cidr: string; gateway: string; status: Network['status']; machine_count: number; billed: boolean }
+/** A virtual private cloud: one range in one region, with tiers. Billed from when it is ready. */
+export interface Vpc {
+  id: string; name: string; cidr: string; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null
+  project: { id: string; name: string }; region: { id: string; code: string; name: string; country_code: string | null }; type: { id: string; name: string }
+  source_nat_ip: string | null; billing_cycle: BillingCycle; paid_monthly: boolean; tiers: VpcTier[]; created_at: string; ready_at: string | null
+}
+export const vpcApi = {
+  vpcs: async (org: string, query: ListQuery = {}) => (await api.get<{ data: Vpc[]; meta: ListMeta; limits: { max_vpcs: number } }>(`${base(org)}/vpcs`, { params: query })).data,
+  vpc: async (org: string, id: string) => (await api.get<{ data: Vpc }>(`${base(org)}/vpcs/${id}`)).data.data,
+  create: async (org: string, body: unknown) => (await api.post<{ data: Vpc }>(`${base(org)}/vpcs`, body)).data.data,
+  destroy: async (org: string, id: string) => (await api.delete<{ data: Vpc }>(`${base(org)}/vpcs/${id}`)).data.data,
+  addTier: async (org: string, id: string, body: { name: string; cidr: string | null }) => (await api.post<{ data: VpcTier }>(`${base(org)}/vpcs/${id}/tiers`, body)).data.data,
 }
 
 /** Friendly names for CloudStack's network services. */

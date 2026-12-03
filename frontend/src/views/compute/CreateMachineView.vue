@@ -367,8 +367,8 @@ const appNotice = computed(() => {
           </SectionHeader>
           <div role="radiogroup" aria-label="Network" class="grid gap-3 sm:grid-cols-2">
             <button v-for="n in networksHere" :key="n.id" type="button" role="radio" :aria-checked="form.network === n.id" class="flex flex-col gap-1 rounded-2xl border p-4 text-left" :class="form.network === n.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.network = n.id">
-              <span class="font-mono font-semibold">{{ n.name }}</span>
-              <span class="text-[13px] text-muted-foreground">{{ n.cidr }} · {{ n.offering.name }} · {{ n.machine_count ?? 0 }} {{ n.machine_count === 1 ? 'machine' : 'machines' }}</span>
+              <span class="font-mono font-semibold">{{ n.vpc ? `${n.vpc.name} / ${n.name}` : n.name }}</span>
+              <span class="text-[13px] text-muted-foreground">{{ n.cidr }} · {{ n.vpc ? 'VPC tier' : n.offering.name }} · {{ n.machine_count ?? 0 }} {{ n.machine_count === 1 ? 'machine' : 'machines' }}</span>
               <span v-if="n.status === 'allocated'" class="text-[12px] text-muted-foreground">Not in use yet: its billing starts with this machine.</span>
             </button>
             <button v-if="!networksHere.length" type="button" role="radio" :aria-checked="true" class="flex flex-col gap-1 rounded-2xl border border-primary bg-accent p-4 text-left ring-1 ring-primary">

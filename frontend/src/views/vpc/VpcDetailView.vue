@@ -1,0 +1,154 @@
+<script setup lang="ts">
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { Boxes, Plus, Trash2 } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
+
+import CountryFlag from '@/components/catalog/CountryFlag.vue'
+import StatusBadge from '@/components/compute/StatusBadge.vue'
+import FormField from '@/components/forms/FormField.vue'
+import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
+import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
+import { cycleLabel, networkApi, paidMonthlyLabel, vpcApi, type VpcTier } from '@/lib/compute'
+import { dateText, dateTimeText } from '@/lib/dates'
+import { useAuth } from '@/stores/auth'
+
+/** One VPC (docs/NETWORKING.md, VPCs): its range, router address and billing, and its tiers (add, delete). */
+const auth = useAuth()
+const route = useRoute()
+const router = useRouter()
+const queries = useQueryClient()
+const org = computed(() => auth.organization!.id)
+const id = computed(() => String(route.params.vpc))
+const { data: vpc, error, refetch } = useQuery({
+  queryKey: computed(() => ['vpc', org.value, id.value]),
+  queryFn: () => vpcApi.vpc(org.value, id.value),
+  refetchInterval: (q) => (q.state.data?.busy || q.state.data?.tiers.some((t) => t.status === 'deleting') ? 3000 : false),
+})
+const canManage = computed(() => auth.can('resources.manage'))
+
+// Add a tier: a name and, optionally, its range inside the VPC.
+const tierOpen = ref(false)
+const tier = ref({ name: '', cidr: '' })
+const tierErrors = ref<FieldErrors>({})
+const tierFailure = ref('')
+const tierBusy = ref(false)
+async function addTier(): Promise<void> {
+  tierBusy.value = true
+  tierErrors.value = {}
+  tierFailure.value = ''
+  try {
+    const t = await vpcApi.addTier(org.value, id.value, { name: tier.value.name.trim(), cidr: tier.value.cidr.trim() || null })
+    toast.success(`Tier ${t.name} is ready`, { description: `${t.cidr}: choose it as the network when you create a machine.` })
+    tierOpen.value = false
+    tier.value = { name: '', cidr: '' }
+    await refetch()
+    queries.invalidateQueries({ queryKey: ['networks', org.value] })
+  } catch (e) {
+    tierErrors.value = fieldErrors(e) ?? {}
+    tierFailure.value = Object.keys(tierErrors.value).length ? '' : errorMessage(e)
+  } finally {
+    tierBusy.value = false
+  }
+}
+
+const removing = ref<VpcTier | null>(null)
+const removeOpen = computed({ get: () => removing.value !== null, set: (v) => { if (!v) removing.value = null } })
+async function removeTier(): Promise<void> {
+  const t = removing.value
+  if (!t) return
+  try {
+    await networkApi.destroy(org.value, t.id)
+    toast.success(`Deleting tier ${t.name}`)
+    await refetch()
+  } catch (e) {
+    toast.error(errorMessage(e))
+  }
+}
+
+const deleteOpen = ref(false)
+async function deleteVpc(): Promise<void> {
+  try {
+    await vpcApi.destroy(org.value, id.value)
+    toast.success(`Deleting ${vpc.value?.name}`)
+    queries.invalidateQueries({ queryKey: ['vpcs', org.value] })
+    await router.push({ name: 'vpcs.index' })
+  } catch (e) {
+    toast.error(errorMessage(e))
+  }
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-6">
+    <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
+    <Skeleton v-else-if="!vpc" class="h-64 rounded-[22px]" />
+    <template v-else>
+      <div class="flex flex-wrap items-start gap-4">
+        <span class="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-secondary text-primary"><Boxes class="size-6" aria-hidden="true" /></span>
+        <div class="min-w-0 flex-1">
+          <h1 class="flex items-center gap-3 font-mono text-[24px] font-bold tracking-tight">{{ vpc.name }}<StatusBadge :status="vpc.status" :busy="vpc.busy" /></h1>
+          <p class="mt-1 flex flex-wrap items-center gap-1.5 text-muted-foreground">{{ vpc.type.name }} · <CountryFlag :code="vpc.region.country_code" size="sm" />{{ vpc.region.name }} · {{ vpc.project.name }}</p>
+        </div>
+        <Button v-if="canManage && vpc.status === 'ready'" variant="outline" class="border-destructive/40 text-destructive hover:bg-destructive/5" @click="deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete VPC</Button>
+      </div>
+      <Alert v-if="vpc.status === 'failed'" variant="destructive"><AlertDescription>The VPC could not be created: {{ vpc.failure_message ?? 'the cloud reported an error.' }}</AlertDescription></Alert>
+      <Alert v-else-if="vpc.status === 'creating'"><AlertDescription>The VPC and its router are being created. Add tiers once it is ready.</AlertDescription></Alert>
+
+      <section class="grid gap-4 rounded-[22px] border bg-card p-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div><p class="text-[13px] text-muted-foreground">Range</p><p class="font-mono text-lg font-semibold">{{ vpc.cidr }}</p></div>
+        <div><p class="text-[13px] text-muted-foreground">Outbound address</p><p class="font-mono text-lg font-semibold">{{ vpc.source_nat_ip ?? '—' }}</p></div>
+        <div><p class="text-[13px] text-muted-foreground">Billing</p><p class="text-lg font-semibold">{{ vpc.paid_monthly ? paidMonthlyLabel(vpc.billing_cycle) : cycleLabel(vpc.billing_cycle) }}</p></div>
+        <div><p class="text-[13px] text-muted-foreground">Created</p><p class="text-lg font-semibold" :title="dateTimeText(vpc.created_at)">{{ dateText(vpc.created_at) }}</p></div>
+      </section>
+
+      <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="min-w-0 flex-1"><h2 class="text-[17px] font-bold">Tiers</h2><p class="text-[13px] text-muted-foreground">Networks inside the VPC. Choose a tier as the network when you create a machine.</p></div>
+          <Button v-if="canManage" :disabled="vpc.status !== 'ready'" @click="tierOpen = true"><Plus class="size-4" aria-hidden="true" />Add tier</Button>
+        </div>
+        <p v-if="!vpc.tiers.length" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">No tiers yet. Add one for each part of your application, like web, app and db.</p>
+        <div v-else class="overflow-x-auto">
+          <table class="list-table min-w-[640px]">
+            <thead><tr><th>Tier</th><th>Range</th><th>Gateway</th><th>Machines</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              <tr v-for="t in vpc.tiers" :key="t.id">
+                <td><RouterLink :to="{ name: 'networks.show', params: { network: t.id } }" class="font-mono font-semibold hover:underline">{{ t.name }}</RouterLink><span v-if="t.billed" class="sub">billed per hour</span></td>
+                <td class="font-mono">{{ t.cidr }}</td>
+                <td class="font-mono">{{ t.gateway }}</td>
+                <td class="font-mono">{{ t.machine_count }}</td>
+                <td><StatusBadge :status="t.status" :busy="t.status === 'deleting'" /></td>
+                <td class="w-12 text-right"><Button v-if="canManage && t.status !== 'deleting'" variant="ghost" size="icon" :aria-label="`Delete tier ${t.name}`" @click="removing = t"><Trash2 class="size-4" aria-hidden="true" /></Button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <Dialog v-model:open="tierOpen">
+        <DialogContent class="sm:max-w-md">
+          <DialogHeader><DialogTitle>Add a tier to {{ vpc.name }}</DialogTitle><DialogDescription>A network inside {{ vpc.cidr }} for machines.</DialogDescription></DialogHeader>
+          <Alert v-if="tierFailure" variant="destructive"><AlertDescription>{{ tierFailure }}</AlertDescription></Alert>
+          <FormField id="tier-name" label="Name" :error="tierErrors.name" hint="Lowercase letters, numbers and hyphens.">
+            <Input id="tier-name" v-model="tier.name" class="h-10 font-mono" placeholder="web" autocomplete="off" spellcheck="false" />
+          </FormField>
+          <FormField id="tier-cidr" label="Range (optional)" :error="tierErrors.cidr" hint="Inside the VPC's range; the next free /24 when empty.">
+            <Input id="tier-cidr" v-model="tier.cidr" class="h-10 font-mono" spellcheck="false" />
+          </FormField>
+          <DialogFooter>
+            <Button variant="outline" @click="tierOpen = false">Cancel</Button>
+            <Button :disabled="tierBusy || !tier.name.trim()" @click="addTier">{{ tierBusy ? 'Adding…' : 'Add tier' }}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog v-model:open="removeOpen" :title="`Delete tier ${removing?.name}?`" description="Machines must be destroyed first. The tier's range becomes free again." confirm="Delete tier" destructive @confirmed="removeTier" />
+      <ConfirmDialog v-model:open="deleteOpen" :title="`Delete ${vpc.name}?`" :description="`Its router and outbound address go with it and its charges stop. Delete its tiers first.`" confirm="Delete VPC" destructive @confirmed="deleteVpc" />
+    </template>
+  </div>
+</template>
