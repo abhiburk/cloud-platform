@@ -22,6 +22,7 @@ final class Definitions
                     new Setting('expunge_on_delete', 'Expunge machines when deleted', 'boolean', true, 'Off: deleted machines stay recoverable in CloudStack until its own expunge delay.'),
                     new Setting('template_filter', 'Templates to list', 'choice', 'executable', 'Which templates the inventory shows.',
                         ['featured' => 'Featured', 'executable' => 'Executable (usable by the domain)', 'community' => 'Community', 'self' => 'Own']),
+                    new Setting('custom_cpu_speed_mhz', 'CPU speed for custom offerings (MHz)', 'number', 2000, 'Used when a custom compute offering leaves the CPU speed to the machine.'),
                     new Setting('api_timeout', 'API timeout (seconds)', 'number', 30),
                     new Setting('job_poll_seconds', 'Job check interval (seconds)', 'number', 5),
                 ],

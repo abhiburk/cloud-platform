@@ -76,6 +76,21 @@ it('deploys with the connection\'s settings and reads jobs back', function (): v
     expect($failed->status)->toBe('failed')->and($failed->error)->toBe('Insufficient capacity')->and($failed->operation)->toBe('deploy_vm');
 });
 
+it('gives custom offerings the plan\'s CPU and memory, and a CPU speed only when the offering leaves it open', function (): void {
+    $this->connection->update(['settings' => ['custom_cpu_speed_mhz' => 2500]]);
+    Http::fake([
+        'cs.test/*command=listServiceOfferings*id=open*' => Http::response(answer('listServiceOfferings', ['count' => 1, 'serviceoffering' => [['id' => 'open', 'iscustomized' => true]]])),
+        'cs.test/*command=listServiceOfferings*id=fixed*' => Http::response(answer('listServiceOfferings', ['count' => 1, 'serviceoffering' => [['id' => 'fixed', 'iscustomized' => true, 'cpuspeed' => 1000]]])),
+        'cs.test/*command=scaleVirtualMachine*' => Http::response(answer('scaleVirtualMachine', ['jobid' => 'job-2'])),
+        'cs.test/client/api' => Http::response(answer('deployVirtualMachine', ['id' => 'vm-1', 'jobid' => 'job-1'])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    $cloud->deployVirtualMachine(new DeployVirtualMachine('Web 1', 'z1', 't1', 'open', networkId: 'n1', cpu: 2, memoryMb: 4096));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->body(), 'command=deployVirtualMachine') && str_contains($r->body(), 'cpuNumber=2&details%5B0%5D.cpuSpeed=2500&details%5B0%5D.memory=4096'));
+    $cloud->scaleVirtualMachine('vm-1', 'fixed', 4, 8192);
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=scaleVirtualMachine') && str_contains($r->url(), 'cpuNumber=4') && ! str_contains($r->url(), 'cpuSpeed'));
+});
+
 it('needs the region\'s disk offering for volumes before creating a volume', function (): void {
     Http::fake();
     expect(fn () => app(Connections::class)->for($this->connection)->createVolume('data', 'z1', 10))

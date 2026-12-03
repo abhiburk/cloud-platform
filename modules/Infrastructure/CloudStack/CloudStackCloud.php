@@ -133,8 +133,7 @@ final readonly class CloudStackCloud implements CloudProvider
             'name' => Str::slug($request->name), 'displayname' => $request->name, 'networkids' => $request->networkId,
             'rootdisksize' => $request->rootDiskGb, 'password' => $request->password,
             'userdata' => $request->userData === null ? null : base64_encode($request->userData),
-            // A custom compute offering takes the plan's CPU and memory.
-            'details[0].cpuNumber' => $request->cpu, 'details[0].memory' => $request->memoryMb,
+            ...$this->customSize($request->computeOfferingId, $request->cpu, $request->memoryMb),
         ], post: true);   // POST: user data can be larger than a URL allows
 
         return new AsyncJob((string) $r['jobid'], 'deploy', 'pending', (string) $r['id']);
@@ -331,7 +330,24 @@ final readonly class CloudStackCloud implements CloudProvider
 
     public function scaleVirtualMachine(string $virtualMachineId, string $computeOfferingId, ?int $cpu = null, ?int $memoryMb = null): AsyncJob
     {
-        return $this->vmJob('scaleVirtualMachine', 'scale', $virtualMachineId, ['serviceofferingid' => $computeOfferingId, 'details[0].cpuNumber' => $cpu, 'details[0].memory' => $memoryMb]);
+        return $this->vmJob('scaleVirtualMachine', 'scale', $virtualMachineId, ['serviceofferingid' => $computeOfferingId, ...$this->customSize($computeOfferingId, $cpu, $memoryMb)]);
+    }
+
+    /**
+     * A custom compute offering takes the plan's CPU and memory, and a CPU speed when the offering leaves it open
+     * (CloudStack refuses a speed on an offering that fixes one).
+     *
+     * @return array<string, int|null>
+     */
+    private function customSize(string $computeOfferingId, ?int $cpu, ?int $memoryMb): array
+    {
+        if ($cpu === null) {
+            return [];
+        }
+        $offering = $this->api->list('listServiceOfferings', 'serviceoffering', ['id' => $computeOfferingId])[0] ?? [];
+
+        return ['details[0].cpuNumber' => $cpu, 'details[0].memory' => $memoryMb]
+            + (empty($offering['cpuspeed']) ? ['details[0].cpuSpeed' => (int) $this->setting('custom_cpu_speed_mhz', 2000)] : []);
     }
 
     public function virtualMachineMetrics(string $virtualMachineId): ?VirtualMachineMetrics

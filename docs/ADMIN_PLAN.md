@@ -119,6 +119,14 @@ cloud offerings (below); **S4** the VM lifecycle end to end on CloudStack, then 
 metering (machines' network counters → GB in and out → CloudBill usage, each direction free or billed under Cloud
 services → Bandwidth, minus a plan's included traffic).
 
+**S4 on the QA CloudStack (2026-12-04).** S4.1 ✓ a machine's whole life through the portal API against the real
+cloud and CloudBill: order (diskless custom plan + 20 GB boot disk), stop, resize to a bigger plan, start, reboot,
+metrics, billing changes, destroy; CloudBill registered the machine and its boot disk and ended both at the destroy.
+Found and fixed: CloudStack custom offerings without a fixed speed need `cpuSpeed` (connection setting "CPU speed for
+custom offerings", default 2000 MHz). QA notes: zone CS-SIM1 had no capacity left (even CloudStack's own offerings fail
+with "Unable to create a deployment"), so the run used region **QA GGN 1** (zone IN-GGN1, security groups), whose
+machines join the zone's shared network (network type kind Shared).
+
 ### 3b. Cloud offerings: what the customer chooses vs. internal defaults (S3)
 
 - **The customer chooses it → a product with a price, mapped per region.** One table, `product_offerings`
