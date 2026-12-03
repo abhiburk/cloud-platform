@@ -13,9 +13,9 @@ use App\Filament\Resources\Quotas\Pages\ManageQuotaTiers;
 use App\Filament\Resources\Quotas\QuotaRequestResource;
 use App\Filament\Support\CloudBillLinks;
 use App\Filament\Widgets\BillingCard;
-use App\Filament\Widgets\CatalogCard;
 use App\Filament\Widgets\KpiOverview;
 use App\Filament\Widgets\NeedsAttention;
+use App\Filament\Widgets\ReadyToSell;
 use App\Filament\Widgets\RegionsCard;
 use App\Filament\Widgets\RelatedRecordsTable;
 use App\Models\Staff;
@@ -256,7 +256,7 @@ it('shows the dashboard: figures, what needs attention (only what is waiting) an
     Livewire::test(KpiOverview::class)->assertSee('New organizations')->assertSee('last 7 days');
     Livewire::test(NeedsAttention::class)->assertSee('Needs attention')->assertSee('Identity checks to review')->assertDontSee('Quota requests');
     Livewire::test(BillingCard::class)->assertSee('Wallets below the minimum');
-    Livewire::test(CatalogCard::class)->assertSee('Sizes offered');
+    Livewire::test(ReadyToSell::class)->assertSee('Ready to sell')->assertSee('Everything offered can be sold.');
     Livewire::test(RegionsCard::class)->assertOk();
 });
 

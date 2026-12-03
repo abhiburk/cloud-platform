@@ -1,10 +1,10 @@
 <x-filament-widgets::widget>
-    <x-filament::section icon="heroicon-o-bell-alert" heading="Needs attention" description="Customers and orders waiting for the team, newest data on every load." compact>
+    <x-filament::section :icon="$this->icon()" :heading="$this->heading()" :description="$this->description()" compact>
         @php($items = $this->items())
         @if ($items === [])
             <div class="cb-attention-empty">
                 <x-filament::icon icon="heroicon-o-check-badge" class="cb-attention-empty-icon" />
-                <div><strong>All clear.</strong> Nothing is waiting for the team.</div>
+                <div><strong>All clear.</strong> {{ $this->allClear() }}</div>
             </div>
         @else
             <ul class="cb-attention">

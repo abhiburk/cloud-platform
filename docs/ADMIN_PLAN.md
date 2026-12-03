@@ -300,3 +300,10 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
    "General purpose / Regular" category, today's images become versions under their OS.
 6. CloudBill access: native read-only billing in the portal + deep links + one-time SSO hand-off; no iframe.
 7. Staff roles come with A1, before more admin screens are added.
+
+## 7. Admin follow-ups after the S3 review (2026-12-03)
+
+1. ✓ **Ready to sell** (dashboard): products offered in no region, without a CloudBill price, mapped to an offering
+   gone from the cloud, or ready but hidden; offered regions with no offered plan or OS version; connections not
+   connected. Each with a count and a link (Modules\Catalog\Application\SalesReadiness).
+

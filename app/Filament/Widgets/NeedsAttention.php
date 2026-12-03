@@ -33,6 +33,26 @@ class NeedsAttention extends Widget
 
     protected int|string|array $columnSpan = ['default' => 1, 'xl' => 1];
 
+    public function icon(): string
+    {
+        return 'heroicon-o-bell-alert';
+    }
+
+    public function heading(): string
+    {
+        return 'Needs attention';
+    }
+
+    public function description(): string
+    {
+        return 'Customers and orders waiting for the team, newest data on every load.';
+    }
+
+    public function allClear(): string
+    {
+        return 'Nothing is waiting for the team.';
+    }
+
     /** @return list<array{label: string, hint: string, count: int, tone: string, icon: string, url: string}> */
     public function items(): array
     {
