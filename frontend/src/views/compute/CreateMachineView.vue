@@ -275,17 +275,37 @@ const appNotice = computed(() => {
           </template>
           <p v-if="imageTab === 'os' && !imagesHere.length" class="text-sm text-muted-foreground">No images are offered in this region yet.</p>
           <div v-if="imageTab === 'os'" role="radiogroup" aria-label="Operating system" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <div v-for="g in osGroups" :key="g.os" class="flex flex-col gap-3 rounded-2xl border p-4" :class="choice(image?.os_name === g.os)">
-              <button type="button" role="radio" :aria-checked="image?.os_name === g.os" class="flex items-center gap-3 text-left" @click="pickOs(g)">
+            <!-- The whole card picks the OS (one click); its versions are chips on the card, picking OS and version at once. -->
+            <div
+              v-for="g in osGroups"
+              :key="g.os"
+              role="radio"
+              tabindex="0"
+              :aria-checked="image?.os_name === g.os"
+              :aria-label="g.os"
+              class="flex cursor-pointer flex-col gap-3 rounded-2xl border p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              :class="choice(image?.os_name === g.os)"
+              @click="pickOs(g)"
+              @keydown.enter.prevent="pickOs(g)"
+              @keydown.space.prevent="pickOs(g)"
+            >
+              <span class="flex items-center gap-3">
                 <img v-if="g.icon" :src="g.icon" alt="" class="size-10 shrink-0 rounded-xl object-contain" />
                 <span v-else class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-sm font-bold text-primary">{{ g.os.slice(0, 2) }}</span>
                 <span><span class="block font-semibold">{{ g.os }}</span><span class="block text-[13px] text-muted-foreground capitalize">{{ g.family }}</span></span>
-              </button>
-              <Select v-if="g.versions.length > 1" :model-value="g.versions.some((v) => v.name === form.image) ? form.image : (chosenVersion[g.os] ?? g.versions[0]!.name)" @update:model-value="pickVersion(g.os, $event)">
-                <SelectTrigger :aria-label="`${g.os} version`" class="h-9 w-full"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem v-for="v in g.versions" :key="v.name" :value="v.name">{{ v.os_version ?? v.name }}</SelectItem></SelectContent>
-              </Select>
-              <p v-else class="text-[13px] text-muted-foreground">{{ g.versions[0]!.os_version ?? g.versions[0]!.name }}</p>
+              </span>
+              <span role="radiogroup" :aria-label="`${g.os} version`" class="flex flex-wrap gap-1.5">
+                <button
+                  v-for="v in g.versions"
+                  :key="v.name"
+                  type="button"
+                  role="radio"
+                  :aria-checked="form.image === v.name"
+                  class="rounded-full border px-2.5 py-1 text-[12.5px] font-medium transition-colors"
+                  :class="form.image === v.name ? 'border-primary bg-primary text-primary-foreground' : (image?.os_name !== g.os && (chosenVersion[g.os] ?? g.versions[0]!.name) === v.name ? 'border-primary/40 bg-card text-foreground' : 'bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground')"
+                  @click.stop="pickVersion(g.os, v.name)"
+                >{{ v.os_version ?? v.name }}</button>
+              </span>
             </div>
           </div>
         </section>
