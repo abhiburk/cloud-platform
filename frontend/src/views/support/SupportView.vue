@@ -58,6 +58,9 @@ const plan = computed(() => data.value?.plan ?? null)
     <SectionTabs :model-value="tab" :options="tabs" label="Support" @update:model-value="openTab" />
 
     <template v-if="tab === 'help'">
+    <RouterLink v-if="counts.waiting_on_customer" :to="{ name: 'support.tickets' }" class="flex items-center gap-3 rounded-[18px] bg-warning px-5 py-3.5 text-sm text-warning-foreground hover:opacity-90">
+      <span class="flex-1"><strong>{{ counts.waiting_on_customer }} {{ counts.waiting_on_customer === 1 ? 'ticket is' : 'tickets are' }} waiting on your reply.</strong> Our team needs something from you to carry on.</span><span class="font-semibold">View</span>
+    </RouterLink>
     <!-- Header B (canvas "Support header"): the search card, and the plan card beside it. -->
     <div class="flex flex-wrap items-stretch gap-4">
       <section class="flex min-w-0 flex-[999_1_520px] flex-col justify-center gap-3.5 rounded-[22px] border bg-card p-6">
@@ -90,9 +93,6 @@ const plan = computed(() => data.value?.plan ?? null)
       </RouterLink>
     </section>
     <TopicCards v-else />
-    <RouterLink v-if="counts.waiting_on_customer" :to="{ name: 'support.tickets' }" class="flex items-center gap-3 rounded-[18px] bg-warning px-5 py-3.5 text-sm text-warning-foreground hover:opacity-90">
-      <span class="flex-1"><strong>{{ counts.waiting_on_customer }} {{ counts.waiting_on_customer === 1 ? 'ticket is' : 'tickets are' }} waiting on your reply.</strong> Our team needs something from you to carry on.</span><span class="font-semibold">View</span>
-    </RouterLink>
     </template>
 
     <template v-else>
