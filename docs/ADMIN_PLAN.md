@@ -1,6 +1,7 @@
 # Admin plan: setting up the cloud, mapping it to billing, and an admin that is easy to use
 
-Status: **proposed** (2026-12-03). Each piece is designed on a canvas first, then built, tested and pushed one by one.
+Status: **in progress** (2026-12-03). Design: canvas option B with option A's sidebar, built with Filament's own layouts
+and components (stat widgets, sections, tabs, tables), restyled only where the canvas needs it. Each piece is designed on a canvas first, then built, tested and pushed one by one.
 
 ## 1. Where we are today
 
@@ -163,7 +164,7 @@ Billing emails stay in CloudBill.
 | # | Piece | Includes |
 |---|---|---|
 | A0 | **Design canvas** | dashboard, navigation, a table, Organization detail, catalog plan editor, image catalogue: variants to choose |
-| A1 | Admin foundation | navigation groups, dashboard, table/detail conventions, staff roles |
+| A1 | Admin foundation | ✓ navigation groups, dark sidebar, dashboard (option B); staff roles still to do |
 | A2 | Organizations | new detail page with tabs, Billing tab from CloudBill, *New organization and customer* |
 | A3 | CloudBill access | deep links everywhere; SSO hand-off (CloudBill ADR + endpoint + scope) |
 | A4 | Clouds and regions | cloud connections, region → cloud, capabilities, resolver by region (simulator) |

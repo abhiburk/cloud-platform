@@ -61,6 +61,7 @@ use Modules\Organizations\Domain\Project;
  * @property CarbonImmutable|null $destroyed_at
  * @property CarbonImmutable|null $billing_ended_at
  * @property CarbonImmutable $created_at
+ * @property CarbonImmutable $updated_at
  * @property-read Region $region
  * @property-read Image $image
  * @property-read Size $size

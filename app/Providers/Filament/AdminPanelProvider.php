@@ -7,11 +7,13 @@ use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
-use Filament\Pages\Dashboard;
+use Filament\Navigation\NavigationGroup;
+use Filament\Navigation\NavigationItem;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
-use Filament\Widgets\AccountWidget;
+use Filament\Support\Icons\Heroicon;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -36,16 +38,31 @@ class AdminPanelProvider extends PanelProvider
             ->brandName('Jeev Cloud admin')
             ->colors(['primary' => Color::Teal])
             ->font('IBM Plex Sans')
+            // Canvas option B with option A's menu: Filament's layout, the portal's dark green sidebar holding the brand,
+            // notifications and the user menu (no top bar).
+            ->topbar(false)
+            ->sidebarCollapsibleOnDesktop()
+            ->renderHook(PanelsRenderHook::HEAD_END, static fn (): string => view('filament.admin-styles')->render())
+            ->navigationGroups([
+                NavigationGroup::make('Customers'),
+                NavigationGroup::make('Infrastructure'),
+                NavigationGroup::make('Catalog'),
+                NavigationGroup::make('Orders'),
+                NavigationGroup::make('Support'),
+                NavigationGroup::make('Billing'),
+                NavigationGroup::make('Settings')->collapsed(),
+            ])
+            ->navigationItems([
+                // Deep links and one-time sign-in come with A3 (docs/ADMIN_PLAN.md §6).
+                NavigationItem::make('Open CloudBill')->group('Billing')->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                    ->url(static fn (): string => config()->string('cloudbill.url').'/admin', shouldOpenInNewTab: true),
+            ])
             ->multiFactorAuthentication([AppAuthentication::make()->recoverable()], isRequired: static fn (): bool => config()->boolean('platform.admin.mfa_required'))
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
-            ->pages([
-                Dashboard::class,
-            ])
+            ->pages([])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
-            ->widgets([
-                AccountWidget::class,
-            ])
+            ->widgets([])
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,

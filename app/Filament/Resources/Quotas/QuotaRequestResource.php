@@ -28,9 +28,9 @@ class QuotaRequestResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Customers';
 
-    protected static ?string $navigationLabel = 'Limit requests';
+    protected static ?string $navigationLabel = 'Quota requests';
 
-    protected static ?int $navigationSort = 21;
+    protected static ?int $navigationSort = 2;
 
     public static function getNavigationBadge(): ?string
     {

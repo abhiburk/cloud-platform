@@ -14,6 +14,11 @@ use App\Filament\Resources\Organizations\RelationManagers\MembersRelationManager
 use App\Filament\Resources\Quotas\Pages\ManageQuotaRequests;
 use App\Filament\Resources\Quotas\Pages\ManageQuotaTiers;
 use App\Filament\Resources\Quotas\QuotaRequestResource;
+use App\Filament\Widgets\BillingCard;
+use App\Filament\Widgets\CatalogCard;
+use App\Filament\Widgets\KpiOverview;
+use App\Filament\Widgets\RegionsCard;
+use App\Filament\Widgets\WorkQueues;
 use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
@@ -29,6 +34,7 @@ use Modules\Billing\Notifications\IdentityCheckReviewed;
 use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Region;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
+use Modules\Marketplace\Domain\App;
 use Modules\Organizations\Application\OrganizationService;
 use Modules\Quotas\Application\QuotaRequests;
 use Modules\Quotas\Application\Quotas;
@@ -232,7 +238,7 @@ it('lets staff make marketplace apps: a script that is a valid cloud-init start,
     Livewire::test(CreateApp::class)->fillForm([...$form, 'script' => 'curl install'])->call('create')->assertHasFormErrors(['script']);
     Livewire::test(CreateApp::class)
         ->fillForm([...$form, 'script' => "#!/bin/bash\ncd /home && curl -o latest -L https://securedownloads.cpanel.net/latest && sh latest"])->call('create')->assertHasNoFormErrors();
-    $app = Modules\Marketplace\Domain\App::query()->where('slug', 'cpanel')->sole();
+    $app = App::query()->where('slug', 'cpanel')->sole();
     expect($app->imageNames())->toBe(['Ubuntu 24.04 LTS'])->and($app->latestVersion()?->version)->toBe(1)->and($app->latestVersion()?->created_by)->toBe('Ops');
 
     Livewire::test(EditApp::class, ['record' => $app->id])
@@ -240,4 +246,21 @@ it('lets staff make marketplace apps: a script that is a valid cloud-init start,
         ->fillForm(['script' => "#cloud-config\nruncmd:\n  - [sh, -c, 'curl -o /root/latest -L https://securedownloads.cpanel.net/latest && sh /root/latest']"])
         ->call('save')->assertHasNoFormErrors();
     expect($app->versions()->pluck('version')->all())->toBe([1, 2]);
+});
+
+it('shows the dashboard: figures, the work queues and the glance cards, with the queues switching by tab', function (): void {
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops-dash@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $owner = User::factory()->create()->fresh();
+    $org = app(OrganizationService::class)->create($owner, 'Globex');
+    KycCheck::query()->create(['organization_id' => $org->id, 'requested_by' => $owner->id, 'provider' => 'simulated', 'method' => 'pan', 'status' => 'pending', 'provider_reference' => 'sim_d']);
+    $this->actingAs($staff, 'staff');
+
+    $this->get('/admin')->assertOk()->assertSee('Quota requests')->assertSee('Open CloudBill');
+    Livewire::test(KpiOverview::class, ['pageFilters' => ['period' => '30']])->assertSee('New organizations')->assertSee('last 30 days');
+    Livewire::test(WorkQueues::class)->assertSee('Needs your attention')->assertSee('Globex')->assertSee('Pan · waiting for review')
+        ->set('queue', 'tickets')->assertSee('Nothing waiting here.')
+        ->set('queue', 'nonsense')->assertSee('Globex');   // an unknown tab falls back to the first
+    Livewire::test(BillingCard::class)->assertSee('Wallets below the minimum');
+    Livewire::test(CatalogCard::class)->assertSee('Sizes offered');
+    Livewire::test(RegionsCard::class)->assertOk();
 });

@@ -42,6 +42,8 @@ class OrganizationResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Customers';
 
+    protected static ?int $navigationSort = 1;
+
     protected static ?string $recordTitleAttribute = 'name';
 
     public static function getEloquentQuery(): Builder

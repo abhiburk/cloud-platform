@@ -34,7 +34,7 @@ class QuotaTierResource extends Resource
 
     protected static ?string $navigationLabel = 'Quota tiers';
 
-    protected static ?int $navigationSort = 20;
+    protected static ?int $navigationSort = 3;
 
     public static function form(Schema $schema): Schema
     {
