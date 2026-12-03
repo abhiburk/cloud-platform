@@ -43,12 +43,16 @@ const ready = computed(() => onboarding.value?.ready_for_service === true)
 const { blocked } = useAccountStatus()   // restricted or suspended: the banner says why
 
 const preselected = typeof route.query.virtual_machine === 'string' ? route.query.virtual_machine : ''
-const form = ref({ name: 'data-01', region: '', size: 50, machine: preselected, cycle: 'hourly' as BillingCycle, paidMonthly: false })
+const form = ref({ name: 'data-01', region: '', storageClass: '', size: 50, machine: preselected, cycle: 'hourly' as BillingCycle, paidMonthly: false })
 watch(machines, (m) => {
   const vm = m?.data.find((x) => x.id === preselected)
   if (vm) { form.value.region = vm.region.id; form.value.name = `${vm.name}-data` }
 }, { immediate: true })
 watch(catalog, (c) => { form.value.region ||= c?.regions[0]?.id ?? '' }, { immediate: true })
+// Storage classes with a disk offering in the chosen region (docs/ADMIN_PLAN.md S3b); the first is the default.
+const classesHere = computed(() => (catalog.value?.storage_classes ?? []).filter((c) => c.region_ids.includes(form.value.region)))
+const storageClass = computed(() => classesHere.value.find((c) => c.id === form.value.storageClass))
+watch(classesHere, (list) => { if (!list.some((c) => c.id === form.value.storageClass)) form.value.storageClass = list[0]?.id ?? '' }, { immediate: true })
 const machinesHere = computed(() => (machines.value?.data ?? []).filter((m) => m.region.id === form.value.region && ['running', 'stopped'].includes(m.status)))
 watch(machinesHere, (list) => { if (form.value.machine && !list.some((m) => m.id === form.value.machine)) form.value.machine = '' })
 
@@ -58,8 +62,9 @@ const size = computed(() => Math.round(Number(form.value.size) || 0))
 const coupon = ref('')
 const couponError = ref('')
 const { data: estimate, isFetching, error: estimateError } = useQuery({
-  queryKey: computed(() => ['volume-estimate', org.value, size.value, form.value.cycle, form.value.paidMonthly, coupon.value]),
-  queryFn: () => storageApi.estimate(org.value, size.value, form.value.cycle, form.value.paidMonthly, coupon.value || undefined),
+  queryKey: computed(() => ['volume-estimate', org.value, size.value, form.value.cycle, form.value.paidMonthly, coupon.value, form.value.region, form.value.storageClass]),
+  queryFn: () => storageApi.estimate(org.value, size.value, form.value.cycle, form.value.paidMonthly, coupon.value || undefined,
+    form.value.storageClass ? { region_id: form.value.region, storage_class_id: form.value.storageClass } : undefined),
   enabled: computed(() => size.value >= (volumes.value?.limits.min_gb ?? 10) && size.value <= (volumes.value?.limits.max_gb ?? 2000)),
   // A refused coupon (or any validation answer) won't change on retry: show it at once.
   retry: (count, e) => !fieldErrors(e) && count < 3,
@@ -75,7 +80,7 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, size_gb: size.value, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, virtual_machine_id: form.value.machine || null, project_id: projectId.value || null, coupon: coupon.value || undefined })
+    const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, storage_class_id: form.value.storageClass || null, size_gb: size.value, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, virtual_machine_id: form.value.machine || null, project_id: projectId.value || null, coupon: coupon.value || undefined })
     if (volume.coupon && !volume.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: volume.coupon.message })
     queries.invalidateQueries({ queryKey: ['volumes', org.value] })
     toast.success(`Creating ${volume.name}`, { description: form.value.machine ? 'It is attached as soon as it exists.' : 'Ready in a few seconds.' })
@@ -96,7 +101,7 @@ async function create(): Promise<void> {
   <div class="flex flex-col gap-6">
     <div>
       <h1 class="text-[26px] font-bold tracking-tight">Create a volume</h1>
-      <p class="mt-1 text-muted-foreground">An SSD disk in one region. Attach it to a machine there, now or later.</p>
+      <p class="mt-1 text-muted-foreground">A disk in one region. Attach it to a machine there, now or later.</p>
     </div>
     <NotReadyAlert v-if="onboarding && !ready" :state="onboarding" what="volumes" />
     <Alert v-if="failure" variant="destructive"><AlertDescription>{{ failure }}</AlertDescription></Alert>
@@ -111,6 +116,17 @@ async function create(): Promise<void> {
             <button v-for="r in catalog.regions" :key="r.id" type="button" role="radio" :aria-checked="form.region === r.id" class="rounded-2xl border p-4 text-left"
               :class="form.region === r.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.region = r.id">
               <span class="flex items-center gap-2 font-semibold"><CountryFlag :code="r.country_code" :icon="r.icon_url" size="sm" />{{ r.name }}</span><span class="block text-[13px] text-muted-foreground">{{ r.location ?? r.code }}</span>
+            </button>
+          </div>
+        </section>
+        <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="Storage class" hint="The kind of disk. Each is priced per GB." />
+          <p v-if="!classesHere.length" class="text-sm text-muted-foreground">No disks are offered in this region yet. Choose another region.</p>
+          <div v-else role="radiogroup" aria-label="Storage class" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <button v-for="c in classesHere" :key="c.id" type="button" role="radio" :aria-checked="form.storageClass === c.id" class="rounded-2xl border p-4 text-left"
+              :class="form.storageClass === c.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.storageClass = c.id">
+              <span class="block font-semibold">{{ c.name }}</span>
+              <span v-if="c.description" class="block text-[13px] text-muted-foreground">{{ c.description }}</span>
             </button>
           </div>
         </section>
@@ -139,9 +155,10 @@ async function create(): Promise<void> {
 
       <aside class="flex flex-col gap-4 rounded-[22px] border bg-card p-6 lg:sticky lg:top-6" aria-label="Summary">
         <h2 class="text-[17px] font-bold">Summary</h2>
-        <BillingCycleSwitch v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="catalog?.disk?.paid_monthly" />
+        <BillingCycleSwitch v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="storageClass?.paid_monthly ?? catalog?.disk?.paid_monthly" />
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
+          <div v-if="storageClass" class="flex gap-3"><dt class="text-muted-foreground">Storage class</dt><dd class="ml-auto">{{ storageClass.name }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Size</dt><dd class="ml-auto font-mono">{{ size }} GB</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Per GB</dt><dd class="ml-auto font-mono">{{ estimate?.unit_price ? `${formatMoney(estimate.unit_price.amount.amount, estimate.unit_price.amount.currency)}/${unitShort[estimate.unit_price.unit]}` : '—' }}</dd></div>
         </dl>
@@ -154,7 +171,7 @@ async function create(): Promise<void> {
         <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="isFetching" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
         <p class="text-[13px] text-muted-foreground">Plus tax. Billed while the volume exists, attached or not.</p>
         <Alert v-if="estimate?.wallet_covers === false" variant="destructive"><AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : form.cycle === 'annual' ? 'year' : 'month' }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription></Alert>
-        <Button class="h-11" :disabled="busy || !ready || blocked || !form.region || estimate?.wallet_covers === false || estimate?.offered === false" @click="create">{{ busy ? 'Creating…' : 'Create volume' }}</Button>
+        <Button class="h-11" :disabled="busy || !ready || blocked || !form.region || !form.storageClass || estimate?.wallet_covers === false || estimate?.offered === false" @click="create">{{ busy ? 'Creating…' : 'Create volume' }}</Button>
       </aside>
     </div>
   </div>

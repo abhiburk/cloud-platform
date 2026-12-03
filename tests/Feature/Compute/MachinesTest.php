@@ -416,6 +416,31 @@ it('creates a volume, attaches it when it exists, bills it per GB from then on, 
     expect($terminated['type'])->toBe('terminated')->and($terminated['external_resource_id'])->toBe($volume['id']);
 });
 
+it('sells volumes by storage class: each priced on its own and offered only in regions with its disk offering', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $pune = Region::query()->where('code', 'in-pnq-1')->value('id');
+    $hdd = Extra::query()->create(['code' => 'block_storage_hdd', 'kind' => Extra::VOLUME, 'name' => 'HDD', 'quantity_basis' => 'gb', 'sort' => 5, 'is_enabled' => true,
+        'cloudbill_offering' => 'storage.block.hdd.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.volume.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::STORAGE_CLASS, 'product_id' => $hdd->id, 'region_id' => $mumbai, 'offering_id' => 'do-hdd', 'details' => ['name' => 'HDD (custom size)']]);
+    $this->rates['storage.block.hdd.hourly|'] = '0.004';
+
+    $classes = collect($this->getJson("{$this->base}/catalog")->json('data.storage_classes'));
+    expect($classes->pluck('name')->all())->toBe(['SSD block storage', 'HDD'])
+        ->and($classes->firstWhere('name', 'HDD')['region_ids'])->toBe([$mumbai]);
+    $this->postJson("{$this->base}/volumes/estimate", ['size_gb' => 100, 'region_id' => $mumbai, 'storage_class_id' => $hdd->id])->assertOk()->assertJsonPath('data.total.amount', '292.00');   // 100 × 0.004 × 730
+
+    $this->postJson("{$this->base}/volumes", ['name' => 'cold-1', 'region_id' => $pune, 'size_gb' => 100, 'storage_class_id' => $hdd->id])
+        ->assertUnprocessable()->assertJsonValidationErrors(['storage_class_id' => 'not offered in this region']);
+    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'cold-1', 'region_id' => $mumbai, 'size_gb' => 100, 'storage_class_id' => $hdd->id])
+        ->assertCreated()->assertJsonPath('data.storage_class.name', 'HDD')->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available');
+    expect(collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_id'] === $volume)['offering_reference'])->toBe('storage.block.hdd.hourly');
+
+    // Without a class: the region's first (SSD), as before.
+    $this->postJson("{$this->base}/volumes", ['name' => 'fast-1', 'region_id' => $pune, 'size_gb' => 20])->assertCreated()->assertJsonPath('data.storage_class.name', 'SSD block storage');
+});
+
 it('keeps to the volume storage limit and refuses a machine in another region', function (): void {
     limits(['storage.disk_gb' => 150]);
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');

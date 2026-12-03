@@ -44,7 +44,7 @@ const { data, error } = useQuery({
 const gone = (v: Volume) => ['deleted', 'failed'].includes(v.status)
 // This page's rows; the server already applied the filter.
 const search = ref('')
-const shown = computed(() => (data.value?.data ?? []).filter((v) => matches(search.value, v.name, v.region.name, v.project.name, v.virtual_machine?.name, `${v.size_gb} GB`)))
+const shown = computed(() => (data.value?.data ?? []).filter((v) => matches(search.value, v.name, v.region.name, v.project.name, v.virtual_machine?.name, v.storage_class?.name, `${v.size_gb} GB`)))
 const tabs = computed(() => [
   { value: 'all' as const, label: 'All', count: data.value?.meta.counts.all },
   { value: 'attached' as const, label: 'Attached', count: data.value?.meta.counts.attached },
@@ -92,7 +92,7 @@ const tabs = computed(() => [
             <StatusBadge :status="v.status" :busy="v.busy" />
           </div>
           <div>
-            <p class="font-mono text-xl font-semibold tracking-tight">{{ v.size_gb }} GB</p>
+            <p class="font-mono text-xl font-semibold tracking-tight">{{ v.size_gb }} GB<span v-if="v.storage_class" class="ml-2 font-sans text-[13px] font-normal text-muted-foreground">{{ v.storage_class.name }}</span></p>
             <p class="mt-1 truncate text-[12.5px] text-muted-foreground">
               <template v-if="v.virtual_machine">Attached to <RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="relative z-10 font-mono font-semibold text-primary hover:underline">{{ v.virtual_machine.name }}</RouterLink><template v-if="v.device"> · {{ v.device }}</template></template>
               <template v-else>{{ v.status === 'deleted' ? 'Deleted' : v.status === 'failed' ? 'Not created' : 'Not attached' }}</template>
@@ -114,7 +114,7 @@ const tabs = computed(() => [
             <tr v-for="v in shown" :key="v.id" :class="gone(v) ? 'opacity-60' : ''">
               <td><span class="font-mono font-semibold">{{ v.name }}</span><span class="sub">{{ v.kind === 'boot' ? 'Boot disk' : 'SSD block storage' }} · {{ v.region.name }}</span></td>
               <td><StatusBadge :status="v.status" :busy="v.busy" /></td>
-              <td class="font-mono whitespace-nowrap">{{ v.size_gb }} GB<span v-if="v.device" class="sub font-mono">{{ v.device }}</span></td>
+              <td class="font-mono whitespace-nowrap">{{ v.size_gb }} GB<span class="sub">{{ [v.storage_class?.name, v.device].filter(Boolean).join(' · ') }}</span></td>
               <td><RouterLink v-if="v.virtual_machine" :to="{ name: 'virtual-machines.show', params: { virtualMachine: v.virtual_machine.id } }" class="font-mono hover:underline">{{ v.virtual_machine.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
               <td class="whitespace-nowrap" :title="dateTimeText(v.created_at)">{{ dateText(v.created_at) }}<span class="sub">{{ sinceText(v.created_at) }}</span></td>
               <td class="text-right whitespace-nowrap"><template v-if="v.price"><span class="font-mono font-semibold">{{ formatMoney(v.price.amount.amount, v.price.amount.currency) }}</span><span class="sub">per {{ v.price.unit }} · {{ v.paid_monthly ? 'yearly, paid monthly' : cycleLabel[v.billing_cycle].toLowerCase() }}</span></template><span v-else class="text-muted-foreground">—</span></td>

@@ -130,7 +130,12 @@ services → Bandwidth, minus a plan's included traffic).
   - **S3a** ✓ compute plans: Plan categories (category › tiers), Compute plans grouped by them, plan page with
     availability; **Import as plans** starts hidden plans from a connection's compute offerings; the sync no longer
     touches plans; plans carry an optional included outbound traffic. Today's sizes went to General purpose › Regular.
-  - **S3b** storage classes → disk offerings (replaces the Volumes setting); **S3c** images (OS family › OS ›
+  - **S3b** ✓ storage classes (Catalog → Storage classes; the block storage items, priced per GB) → custom-size disk
+    offerings; the customer picks one on Create volume (only classes with an offering in the region); volumes
+    remember their class and are priced and grown by it. Boot disks and volumes ordered with a machine use the
+    region's first class (shortcut until customers choose there; CloudStack's overridediskofferingid for boot disks).
+    The region's "Disk offering for volumes" setting became today's class's mapping.
+  - **S3c** images (OS family › OS ›
     version) → templates, tenant ISOs → ISOs; **S3d** backup plans → backup offerings.
   - Network and VPC plans only if the tenant sells several kinds; they then join this list with no code change.
 - **Internal to CloudStack → a default per region** (the service's Configure on the region page): default network

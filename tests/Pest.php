@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Filament\Support\ProductAvailability;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Catalog\Application\CatalogSync;
+use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\PlanTier;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Domain\Connection;
@@ -28,6 +30,9 @@ function importCatalog(): array
     $added = app(CatalogSync::class)->import($connection);
     $plans = app(CatalogSync::class)->importPlans($connection, PlanTier::query()->whereHas('category', fn ($q) => $q->where('name', 'General purpose'))->where('name', 'Regular')->firstOrFail());
     $synced = app(CatalogSync::class)->sync();
+    foreach (Extra::query()->where('kind', Extra::VOLUME)->get() as $class) {   // storage classes: the simulator's SSD offering, as staff would map it
+        ProductAvailability::storageClass($class)->suggest();
+    }
 
     return ['regions' => $added, 'regions_sync' => $synced['regions'], 'images' => $synced['images'], 'sizes' => $plans, 'network_offerings' => $synced['network_offerings'], 'missing' => $synced['missing']];
 }

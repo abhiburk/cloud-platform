@@ -5,7 +5,7 @@ declare(strict_types=1);
 use App\Filament\Resources\Catalog\Pages\ManagePlanCategories;
 use App\Filament\Resources\Catalog\Pages\ManageSizes;
 use App\Filament\Resources\Catalog\Pages\ViewSize;
-use App\Filament\Support\PlanOfferings;
+use App\Filament\Support\ProductAvailability;
 use App\Models\Staff;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -50,15 +50,15 @@ it('shows each region\'s compute offering and status, and suggests, changes and 
     Livewire::test(ViewSize::class, ['record' => $plan->id])->assertSee('Not available here');
 
     // A 1 vCPU plan matches no offering now (the starter one has 2): nothing suggested; a 2 vCPU plan matches.
-    expect(PlanOfferings::suggest($plan))->toBe(0);
+    expect(ProductAvailability::plan($plan)->suggest())->toBe(0);
     $two = Size::query()->create(['tier_id' => $plan->tier_id, 'code' => 'two', 'name' => 'Two', 'cpu' => 2, 'memory_mb' => $plan->memory_mb, 'disk_gb' => $plan->disk_gb]);
-    expect(PlanOfferings::suggest($two))->toBe(Region::query()->count())
+    expect(ProductAvailability::plan($two)->suggest())->toBe(Region::query()->count())
         ->and($two->offeringIn($region->id)?->offering_id)->toBe(DB::table('sim_compute_offerings')->where('code', 'starter')->value('id'));
 });
 
 it('imports a connection\'s compute offerings as hidden plans once', function (): void {
     expect(Size::query()->count())->toBe(10)->and(Size::query()->where('is_enabled', true)->count())->toBe(0)
-        ->and(ProductOffering::query()->count())->toBe(10 * Region::query()->count());
+        ->and(ProductOffering::query()->where('product_type', ProductOffering::PLAN)->count())->toBe(10 * Region::query()->count());
     $connection = Region::query()->first()->connection;
     Livewire::test(ManageSizes::class)->callAction('importPlans', data: ['connection_id' => $connection->id, 'tier_id' => PlanTier::query()->value('id')])->assertHasNoActionErrors();
     expect(Size::query()->count())->toBe(10);

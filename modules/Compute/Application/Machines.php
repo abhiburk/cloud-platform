@@ -87,7 +87,7 @@ final readonly class Machines
         // Sizes without a disk take a boot disk of the customer's size, billed like a volume (docs/COMPUTE_AND_DISK_PRICING.md).
         $bootGb = $size->disk_gb > 0 ? null : self::bootDiskGb($image, $input['boot_disk_gb'] ?? null);
         $volumes = $input['volumes'] ?? [];
-        $diskPrices = array_map(fn (int $gb): PriceReference => $this->diskPrice($profile, $gb, $cycle), $bootGb === null ? $volumes : [$bootGb, ...$volumes]);
+        $diskPrices = array_map(fn (int $gb): PriceReference => $this->diskPrice($profile, $gb, $cycle, $region->id), $bootGb === null ? $volumes : [$bootGb, ...$volumes]);
         $bootPrice = $bootGb === null ? null : $diskPrices[0];
         // A marketplace app: checked against what is ordered; its script runs on first boot (docs/MARKETPLACE.md).
         [$app, $appVersion] = ($input['app_id'] ?? null) === null ? [null, null] : $this->apps->forMachine($input['app_id'], $image, $size, $bootGb, $input['public_ipv4']);
@@ -179,7 +179,7 @@ final readonly class Machines
         }
         $references = array_values(array_filter($this->references($size, $image, $publicIpv4, $cycle, $profile)));
         foreach ([...($size->disk_gb > 0 || $bootDiskGb === null ? [] : [$bootDiskGb]), ...$volumes] as $gb) {
-            $references[] = $this->diskPrice($profile, $gb, $cycle);
+            $references[] = $this->diskPrice($profile, $gb, $cycle, $region?->id);
         }
         // The network's price joins when this machine would implement it (a new default network, or one never used).
         $networkPrice = $network !== null ? ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null)
@@ -468,10 +468,14 @@ final readonly class Machines
         return $asked;
     }
 
-    /** Block storage's price for a disk of this size on the machine's billing cycle (the volume price). */
-    private function diskPrice(BillingProfile $profile, int $gb, BillingCycle $cycle): PriceReference
+    /**
+     * A disk's price on the machine's billing cycle: the region's first storage class (no region yet: the first class).
+     * shortcut: boot disks and volumes ordered with a machine use the region's first class; a class per disk there
+     * (CloudStack's overridediskofferingid for the boot disk) when customers ask for it.
+     */
+    private function diskPrice(BillingProfile $profile, int $gb, BillingCycle $cycle, ?string $regionId): PriceReference
     {
-        $storage = Extra::query()->where('kind', 'volume')->where('is_enabled', true)->first();
+        $storage = $regionId === null ? Extra::query()->where('kind', Extra::VOLUME)->where('is_enabled', true)->orderBy('sort')->first() : Extra::storageClass(null, $regionId, 'boot_disk_gb');
 
         return ($storage === null ? null : $this->ordering->first($profile, $storage->candidates($cycle, $gb)))
             ?? throw ValidationException::withMessages(['boot_disk_gb' => "Disks are not offered {$cycle->label()} right now."]);

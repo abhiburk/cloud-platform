@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Region;
 use Modules\Compute\Domain\Machine;
 use Modules\Organizations\Domain\Project;
@@ -23,6 +24,7 @@ use Modules\Organizations\Domain\Project;
  * @property string $kind data | boot
  * @property int|null $billed_size_gb the size CloudBill was last told
  * @property string $region_id
+ * @property string|null $storage_class_id
  * @property int $size_gb
  * @property string $billing_cycle
  * @property bool $paid_monthly
@@ -84,5 +86,11 @@ class Volume extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    /** @return BelongsTo<Extra, $this> the storage class (SSD, HDD…) */
+    public function storageClass(): BelongsTo
+    {
+        return $this->belongsTo(Extra::class, 'storage_class_id');
     }
 }

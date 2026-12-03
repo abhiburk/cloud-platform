@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Resources\Catalog;
+
+use BackedEnum;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ToggleColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Modules\Catalog\Domain\Extra;
+use Modules\Catalog\Domain\ProductOffering;
+
+/** Storage classes (docs/ADMIN_PLAN.md S3b): SSD, HDD… for volumes, priced per GB, each mapped per region to a disk offering. */
+class StorageClassResource extends Resource
+{
+    protected static ?string $model = Extra::class;
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCircleStack;
+
+    protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
+
+    protected static ?string $navigationLabel = 'Storage classes';
+
+    protected static ?string $modelLabel = 'storage class';
+
+    protected static ?string $pluralModelLabel = 'Storage classes';
+
+    protected static ?int $navigationSort = 3;
+
+    /** Shown under the list's title (as CloudBill's page descriptions). */
+    public const string DESCRIPTION = 'Kinds of disk customers choose for volumes (SSD, HDD…), priced per GB. Open a class to choose the disk offering it uses in each region.';
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->where('kind', Extra::VOLUME);
+    }
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema->columns(2)->components([
+            TextInput::make('name')->required()->maxLength(100)->placeholder('SSD'),
+            TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
+            TextInput::make('description')->label('Summary customers see')->maxLength(255)->columnSpanFull()->placeholder('Fast SSD storage, 3000 IOPS'),
+            TextInput::make('sort')->integer()->default(0)->helperText('Smaller first; the first is used for boot disks.'),
+            Select::make('price')->columnSpanFull()->label('Hourly price (pay as you go), per GB')->searchable()->live()
+                ->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
+                ->helperText('A usage price on the GB-hours meter, from CloudBill\'s default price book.'),
+            Select::make('term_offering')->columnSpanFull()->label('Monthly / yearly price (fixed term), per GB')->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
+                ->helperText('A separate offering from the hourly one, or CloudBill would charge both. Leave empty for hourly only.'),
+            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering')))->helperText('Needs a CloudBill price.'),
+        ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table->defaultSort('sort')->paginated(false)->recordUrl(fn (Extra $record): string => static::getUrl('view', ['record' => $record]))->columns([
+            TextColumn::make('name')->weight('semibold')->description(fn (Extra $e): ?string => $e->description),
+            TextColumn::make('cloudbill_offering')->label('Hourly price')->placeholder('No price yet')->fontFamily('mono'),
+            TextColumn::make('term_offering')->label('Fixed term')->placeholder('Hourly only')->fontFamily('mono'),
+            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Extra $e) => $e->priceReference() === null && $e->term_offering === null),
+            TextColumn::make('regions')->label('Regions')->badge()
+                ->state(fn (Extra $e): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::STORAGE_CLASS)->where('product_id', $e->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
+                ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
+        ])->recordActions([
+            EditAction::make()
+                ->mutateRecordDataUsing(fn (array $data, Extra $record): array => [...$data, 'price' => $record->priceReference()?->key()])
+                ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),
+        ]);
+    }
+
+    public static function getPages(): array
+    {
+        return ['index' => Pages\ManageStorageClasses::route('/'), 'view' => Pages\ViewStorageClass::route('/{record}')];
+    }
+}

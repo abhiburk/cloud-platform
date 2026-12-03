@@ -18,6 +18,9 @@ available ─► deleting ─► deleted
 - 10–2,000 GB, in one region; attaches to at most one machine there (shown inside it as /dev/vdb, /dev/vdc…).
 - **Billed while it exists, attached or not**: registered with CloudBill (`storage.volume`, quantity = GB) once the
   disk exists, terminated when deleted. A failed create is never billed.
+- **Storage class** (SSD, HDD…; admin → Catalog → Storage classes): chosen on Create volume among the classes with a
+  disk offering in the region (the region's first by default); the volume is created with that offering and billed
+  with the class's prices.
 - **Billing**: Hourly (per GB-hour on `storage.volume.hours`), Monthly or Yearly (the fixed-term offering, per GB),
   chosen in the order summary, like machines. Prices come from the "SSD block storage" option (admin → Catalog →
   Options and licences, priced per GB).

@@ -130,10 +130,19 @@ final readonly class CustomerCatalog
                     'services' => $o->services, 'egress_default_allow' => $o->egress_default_allow, 'prices' => $prices, 'paid_monthly' => $paidMonthly($o->term_offering, $prices)];
             }, $networkOfferings->all()))),
             // Disks (boot disks of sizes without one, and volumes): price per GB for each cycle, and the bounds.
-            'disk' => ($storage = $extras->firstWhere('kind', 'volume')) === null ? null : ['name' => $storage->name, 'prices' => $option($storage),
+            'disk' => ($storage = $extras->where('kind', Extra::VOLUME)->sortBy('sort')->first()) === null ? null : ['name' => $storage->name, 'prices' => $option($storage),
                 'paid_monthly' => $paidMonthly($storage->term_offering, $option($storage)),
                 'min_boot_gb' => config()->integer('platform.compute.min_boot_disk_gb'), 'min_gb' => 10, 'max_gb' => 2000,
                 'max_volumes_with_machine' => config()->integer('platform.compute.max_volumes_with_machine')],
+            // Storage classes for volumes (docs/ADMIN_PLAN.md S3b): per GB, in the regions with a disk offering for them.
+            'storage_classes' => array_values(array_filter($extras->where('kind', Extra::VOLUME)->sortBy('sort')->map(function (Extra $c) use ($option, $paidMonthly, $offeredRegions, $profile): ?array {
+                $regionIds = array_values(array_intersect(ProductOffering::query()->where('product_type', ProductOffering::STORAGE_CLASS)->where('product_id', $c->id)->pluck('region_id')->all(), $offeredRegions));
+                $prices = $option($c);
+
+                // Unpriced on a set-up account: not sold; before billing is set up, shown without prices.
+                return $regionIds === [] || ($profile?->isSetUp() === true && array_filter($prices) === []) ? null
+                    : ['id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'description' => $c->description, 'prices' => $prices, 'paid_monthly' => $paidMonthly($c->term_offering, $prices), 'region_ids' => $regionIds];
+            })->all())),
             // Machine add-ons (docs/ADDONS.md): price per unit (machine, vCPU or GB of boot disk) for each machine cycle.
             'addons' => array_values($extras->where('kind', Extra::ADDON)->sortBy([['sort', 'asc'], ['name', 'asc']])->map(static fn (Extra $e): array => [
                 'code' => $e->code, 'name' => $e->name, 'description' => $e->description, 'details' => $e->details, 'per' => $e->quantity_basis,

@@ -6,6 +6,7 @@ namespace Modules\Catalog\Domain;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\PriceReference;
 
 /**
@@ -35,6 +36,9 @@ class Extra extends Model
     use HasUuids;
 
     public const string PUBLIC_IPV4 = 'public_ipv4';
+
+    /** A storage class (SSD, HDD…): volumes and boot disks, per GB (docs/ADMIN_PLAN.md S3b). */
+    public const string VOLUME = 'volume';
 
     public const string ADDON = 'addon';
 
@@ -86,5 +90,25 @@ class Extra extends Model
     {
         return $this->cloudbill_offering === null || $this->cloudbill_charge_type === null || $this->price_unit === null ? null
             : new PriceReference($this->cloudbill_offering, $this->cloudbill_charge_type, $this->cloudbill_meter, $this->cloudbill_billing_cycle, $this->price_unit);
+    }
+
+    /** A storage class's disk offering in a region (null: the class is not available there). */
+    public function offeringIn(string $regionId): ?ProductOffering
+    {
+        return ProductOffering::for(ProductOffering::STORAGE_CLASS, $this->id, $regionId);
+    }
+
+    /**
+     * The storage class a customer asked for, or the region's first one: offered and mapped in the region.
+     *
+     * @throws ValidationException
+     */
+    public static function storageClass(?string $id, string $regionId, string $field = 'storage_class_id'): self
+    {
+        $class = self::query()->where('kind', self::VOLUME)->where('is_enabled', true)
+            ->whereIn('id', ProductOffering::query()->where('product_type', ProductOffering::STORAGE_CLASS)->where('region_id', $regionId)->select('product_id'))
+            ->when($id !== null, fn ($q) => $q->whereKey($id))->orderBy('sort')->orderBy('name')->first();
+
+        return $class ?? throw ValidationException::withMessages([$field => $id === null ? 'Disks are not offered in this region.' : 'This storage class is not offered in this region.']);
     }
 }

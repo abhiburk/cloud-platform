@@ -17,6 +17,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Modules\Catalog\Domain\Extra;
 
 /** Options billed on their own next to a machine (public IPv4, licences, machine add-ons). Offered only with a CloudBill price, like sizes. */
@@ -36,6 +37,12 @@ class ExtraResource extends Resource
     protected static ?int $navigationSort = 4;
 
     /** Staff create add-ons (docs/ADDONS.md); the other options come with the platform. */
+    /** Storage classes have their own page (Catalog → Storage classes). */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->where('kind', '!=', Extra::VOLUME);
+    }
+
     public static function canCreate(): bool
     {
         return true;

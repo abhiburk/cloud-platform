@@ -6,7 +6,7 @@ namespace App\Filament\Resources\Catalog\Pages;
 
 use App\Filament\Resources\Catalog\SizeResource;
 use App\Filament\Resources\DetailRecordPage;
-use App\Filament\Support\PlanOfferings;
+use App\Filament\Support\ProductAvailability;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Notifications\Notification;
@@ -60,7 +60,7 @@ class ViewSize extends DetailRecordPage
             Action::make('suggest')->label('Suggest matches')->icon('heroicon-o-sparkles')->color('gray')
                 ->modalDescription('In each region without one, uses the compute offering with the same vCPU, memory and boot disk, if the cloud has exactly one.')->requiresConfirmation()
                 ->action(function (): void {
-                    $n = PlanOfferings::suggest($this->plan());
+                    $n = ProductAvailability::plan($this->plan())->suggest();
                     Notification::make()->success()->title($n === 0 ? 'No new matches' : "Matched in {$n} region(s)")->send();
                 }),
             EditAction::make()->icon('heroicon-o-pencil-square')

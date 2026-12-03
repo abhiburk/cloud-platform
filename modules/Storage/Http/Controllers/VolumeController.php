@@ -40,7 +40,7 @@ final readonly class VolumeController
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['virtual_machine_id' => ['nullable', 'uuid'], 'project_id' => ['nullable', 'uuid']]);
         $gone = ['deleted', 'failed'];
-        $page = FilteredPage::of($request, Volume::query()->where('organization_id', $organization->id)->when(Membership::of($request, $organization)->projectIds() !== null, fn ($q) => $q->whereIn('project_id', Membership::of($request, $organization)->projectIds() ?? []))->with(['region', 'machine', 'project'])
+        $page = FilteredPage::of($request, Volume::query()->where('organization_id', $organization->id)->when(Membership::of($request, $organization)->projectIds() !== null, fn ($q) => $q->whereIn('project_id', Membership::of($request, $organization)->projectIds() ?? []))->with(['region', 'machine', 'project', 'storageClass'])
             ->when($request->filled('project_id'), fn ($q) => $q->where('project_id', $request->string('project_id')->toString()))
             // A machine's own, including those on their way to it (still being created, then attached).
             ->when($request->filled('virtual_machine_id'), fn ($q) => $q->where(fn ($w) => $w->where('machine_id', $request->string('virtual_machine_id')->toString())
@@ -51,7 +51,7 @@ final readonly class VolumeController
                 'available' => fn ($q) => $q->where('status', 'available'),
                 'gone' => fn ($q) => $q->whereIn('status', $gone),
             ]);
-        $list = $page->items->map(fn (Volume $v): Volume => $v->status->isBusy() ? $this->volumes->refresh($v)->load(['region', 'machine']) : $v);
+        $list = $page->items->map(fn (Volume $v): Volume => $v->status->isBusy() ? $this->volumes->refresh($v)->load(['region', 'machine', 'storageClass']) : $v);
         $prices = $this->priced($organization, $list->values()->all());
         $usedGb = (int) Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', $gone)->sum('size_gb');
 
@@ -65,7 +65,7 @@ final readonly class VolumeController
         $this->authorize($request, $organization, Permission::ManageResources);
         [$volume, $coupon] = app(Coupons::class)->atCheckout(BillingProfile::for($organization), $request->input('coupon'),
             fn (): Volume => $this->volumes->create($organization, $this->user($request), [...$request->volume(), 'project_id' => $this->project($request, $organization)]));
-        $volume->load(['region', 'machine']);
+        $volume->load(['region', 'machine', 'storageClass']);
 
         return new JsonResponse(['data' => [...self::json($volume, $this->priced($organization, [$volume])[$volume->id] ?? null), 'coupon' => $coupon]], 201);
     }
@@ -73,7 +73,7 @@ final readonly class VolumeController
     public function show(Request $request, Organization $organization, string $volume): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $found = $this->volumes->refresh($this->find($organization, $volume))->load(['region', 'machine']);
+        $found = $this->volumes->refresh($this->find($organization, $volume))->load(['region', 'machine', 'storageClass']);
 
         return new JsonResponse(['data' => self::json($found, $this->priced($organization, [$found])[$found->id] ?? null)]);
     }
@@ -83,7 +83,7 @@ final readonly class VolumeController
     {
         $this->authorize($request, $organization, Permission::ManageResources);
 
-        return new JsonResponse(['data' => self::json($this->volumes->delete($this->find($organization, $volume))->load(['region', 'machine']))]);
+        return new JsonResponse(['data' => self::json($this->volumes->delete($this->find($organization, $volume))->load(['region', 'machine', 'storageClass']))]);
     }
 
     public function attach(Request $request, Organization $organization, string $volume): JsonResponse
@@ -92,14 +92,14 @@ final readonly class VolumeController
         $request->validate(['virtual_machine_id' => ['required', 'uuid']]);
         $found = $this->volumes->attach($this->find($organization, $volume), $request->string('virtual_machine_id')->toString());
 
-        return new JsonResponse(['data' => self::json($found->load(['region', 'machine']))]);
+        return new JsonResponse(['data' => self::json($found->load(['region', 'machine', 'storageClass']))]);
     }
 
     public function detach(Request $request, Organization $organization, string $volume): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
 
-        return new JsonResponse(['data' => self::json($this->volumes->detach($this->find($organization, $volume))->load(['region', 'machine']))]);
+        return new JsonResponse(['data' => self::json($this->volumes->detach($this->find($organization, $volume))->load(['region', 'machine', 'storageClass']))]);
     }
 
     /** Changes its billing: now (prorated; unused prepaid time credited) or when its term ends; `paid_monthly` for a year paid monthly. */
@@ -110,7 +110,7 @@ final readonly class VolumeController
         $found = $this->volumes->changeBilling($this->find($organization, $volume), $request->string('billing_cycle')->toString(), $request->boolean('paid_monthly'),
             $request->input('timing') === 'term_end' ? 'term_end' : 'now');
 
-        return new JsonResponse(['data' => self::json($found->load(['region', 'machine']))]);
+        return new JsonResponse(['data' => self::json($found->load(['region', 'machine', 'storageClass']))]);
     }
 
     /** Moves a detached volume to another project. */
@@ -120,7 +120,7 @@ final readonly class VolumeController
         $request->validate(['project_id' => ['required', 'uuid']]);
         ProjectScope::check($request, $organization, $request->string('project_id')->toString());
 
-        return new JsonResponse(['data' => self::json($this->volumes->move($this->find($organization, $volume), $request->string('project_id')->toString())->load(['region', 'machine', 'project']))]);
+        return new JsonResponse(['data' => self::json($this->volumes->move($this->find($organization, $volume), $request->string('project_id')->toString())->load(['region', 'machine', 'project', 'storageClass']))]);
     }
 
     /** Cancels a change of billing scheduled for the end of the term. */
@@ -128,7 +128,7 @@ final readonly class VolumeController
     {
         $this->authorize($request, $organization, Permission::ManageResources);
 
-        return new JsonResponse(['data' => self::json($this->volumes->cancelBillingSwitch($this->find($organization, $volume))->load(['region', 'machine']))]);
+        return new JsonResponse(['data' => self::json($this->volumes->cancelBillingSwitch($this->find($organization, $volume))->load(['region', 'machine', 'storageClass']))]);
     }
 
     /** Grows a volume (boot disk or data) to a larger size; never shrinks. */
@@ -137,17 +137,20 @@ final readonly class VolumeController
         $this->authorize($request, $organization, Permission::ManageResources);
         $request->validate(['size_gb' => ['required', 'integer', 'between:1,2000']]);
 
-        return new JsonResponse(['data' => self::json($this->volumes->grow($this->find($organization, $volume), $request->integer('size_gb'))->load(['region', 'machine']))]);
+        return new JsonResponse(['data' => self::json($this->volumes->grow($this->find($organization, $volume), $request->integer('size_gb'))->load(['region', 'machine', 'storageClass']))]);
     }
 
     /** CloudBill's total for one period of a volume size (hourly: about a month) and, for a prepaid fixed term, whether the wallet covers it. */
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'paid_monthly' => ['sometimes', 'boolean'], 'coupon' => ['nullable', 'string', 'max:50']]);
+        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'], 'region_id' => ['sometimes', 'uuid'], 'storage_class_id' => ['sometimes', 'nullable', 'uuid'], 'paid_monthly' => ['sometimes', 'boolean'], 'coupon' => ['nullable', 'string', 'max:50']]);
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
-        $price = $profile?->isSetUp() ? $this->volumes->price($profile, $request->integer('size_gb'), $cycle) : null;
+        // The class asked for in the region (or its first one); without a region: the first class offered anywhere.
+        $class = $request->filled('region_id') ? Extra::storageClass($request->input('storage_class_id'), $request->string('region_id')->toString())
+            : Extra::query()->where('kind', Extra::VOLUME)->where('is_enabled', true)->when($request->filled('storage_class_id'), fn ($q) => $q->whereKey($request->input('storage_class_id')))->orderBy('sort')->first();
+        $price = $profile?->isSetUp() && $class !== null ? $this->volumes->price($profile, $request->integer('size_gb'), $cycle, $class) : null;
         $total = $profile !== null && $price !== null ? $this->ordering->total($profile, [$price]) : null;
 
         // Yearly, paid monthly: what is charged now is the first instalment.
@@ -161,7 +164,7 @@ final readonly class VolumeController
             'unit_price' => $price === null ? null : ($this->prices->quote($profile, ['u' => $price->times(1)])['u'] ?? null),
             'total' => $total, 'wallet_covers' => $total === null || $cycle === BillingCycle::Hourly || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
             // Yearly, paid monthly (when offered): the first instalment, the year's total and how many.
-            'paid_monthly' => app(Commitments::class)->rulesFor(Extra::query()->where('kind', 'volume')->where('is_enabled', true)->value('term_offering')),
+            'paid_monthly' => app(Commitments::class)->rulesFor($class?->term_offering),
             'instalments' => $instalments,
             'excludes_tax' => true]]);
     }
@@ -177,6 +180,7 @@ final readonly class VolumeController
             'billing_cycle' => $v->billing_cycle, 'paid_monthly' => $v->paid_monthly,
             'billing_switch' => $v->billing_switch_to === null ? null : ['to' => $v->billing_switch_to, 'paid_monthly' => $v->billing_switch_paid_monthly, 'at' => $v->billing_switch_at?->toIso8601ZuluString()], 'failure_message' => $v->failure_message,
             'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name, 'country_code' => $v->region->country_code],
+            'storage_class' => $v->storageClass === null ? null : ['id' => $v->storageClass->id, 'name' => $v->storageClass->name],
             'kind' => $v->kind, 'project' => ['id' => $v->project_id, 'name' => $v->project->name], 'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
             'price' => $price, 'created_at' => $v->created_at->toIso8601ZuluString(), 'ready_at' => $v->ready_at?->toIso8601ZuluString(),
         ];

@@ -54,6 +54,8 @@ export interface Catalog {
   one_time: { code: string; name: string; description: string | null; details: string | null; price: Price }[]
   network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null }[]
   /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
+  /** Storage classes for volumes (SSD, HDD…), per GB, in the regions with a disk offering for them. */
+  storage_classes: { id: string; code: string; name: string; description: string | null; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null; region_ids: string[] }[]
   disk: { name: string; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null
 }
 
@@ -223,6 +225,7 @@ export interface Volume {
   billing_switch: { to: BillingCycle; paid_monthly: boolean; at: string | null } | null
   failure_message: string | null
   region: { id: string; code: string; name: string; country_code: string | null }
+  storage_class: { id: string; name: string } | null
   virtual_machine: { id: string; name: string } | null
   device: string | null
   price: Price | null
@@ -268,8 +271,8 @@ export const storageApi = {
     (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/billing`, { billing_cycle: cycle, timing, paid_monthly: paidMonthly })).data.data,
   cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}/billing-switch`)).data.data,
   move: async (org: string, id: string, projectId: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/move`, { project_id: projectId })).data.data,
-  estimate: async (org: string, sizeGb: number, cycle: BillingCycle, paidMonthly = false, coupon?: string) =>
-    (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle, paid_monthly: paidMonthly, coupon: coupon || undefined })).data.data,
+  estimate: async (org: string, sizeGb: number, cycle: BillingCycle, paidMonthly = false, coupon?: string, place?: { region_id: string; storage_class_id: string }) =>
+    (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle, paid_monthly: paidMonthly, coupon: coupon || undefined, ...place })).data.data,
 }
 
 /** An isolated guest network (Network). */

@@ -103,11 +103,12 @@ it('turns a zone into a region from the connection page, and keeps each service\
     expect($region->provider_zone_id)->toBe($zone)->and($region->country_code)->toBe('IN')->and($region->is_enabled)->toBeFalse();
     Livewire::test(InventoryTable::class, ['connectionId' => $sim->id, 'kind' => 'zones'])->assertSee('Mumbai 7 (hidden)');
 
-    $disk = array_key_first(app(Connections::class)->options($sim, InventoryKind::DiskOfferings));
+    $options = app(Connections::class)->options($sim, InventoryKind::NetworkOfferings);
+    $network = array_key_first($options);
     Livewire::test(RelatedRecordsTable::class, ['scope' => 'region.services', 'ownerId' => $region->id])
         ->assertSee('Volumes')->assertDontSee('Load balancers')   // only what the connection provides
-        ->callTableAction('configure', CloudService::query()->findOrFail('volumes'), data: ['settings' => ['disk_offering' => $disk]])->assertHasNoTableActionErrors()
-        ->assertSee('Disk offering for volumes: SSD (custom size)');
-    expect(app(Connections::class)->regionSetting($region->id, 'volumes', 'disk_offering'))->toBe($disk);
+        ->callTableAction('configure', CloudService::query()->findOrFail('isolated_networks'), data: ['settings' => ['network_offerings' => [], 'default_network_offering' => $network]])->assertHasNoTableActionErrors()
+        ->assertSee('Default for a customer\'s first network: '.$options[$network]);
+    expect(app(Connections::class)->regionSetting($region->id, 'isolated_networks', 'default_network_offering'))->toBe($network);
     Livewire::test(ViewRegion::class, ['record' => $region->id])->assertSee('Services in this region')->assertSee('Mumbai 7');
 });

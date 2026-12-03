@@ -17,6 +17,8 @@ final class VolumeRequest extends FormRequest
             'name' => ['required', 'string', 'max:63', 'regex:/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/D'],
             'region_id' => ['required', 'uuid'],
             'size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB],
+            /** The storage class (SSD, HDD…); the region's first one when left out. */
+            'storage_class_id' => ['nullable', 'uuid'],
             'billing_cycle' => ['sometimes', 'in:hourly,monthly,annual'],
             'coupon' => ['nullable', 'string', 'max:50'],
             /** Yearly billing collected in 12 monthly instalments (a one-year commitment). */
@@ -37,6 +39,7 @@ final class VolumeRequest extends FormRequest
     {
         return ['name' => $this->string('name')->toString(), 'region_id' => $this->string('region_id')->toString(), 'size_gb' => $this->integer('size_gb'),
             'billing_cycle' => $this->string('billing_cycle', 'hourly')->toString(), 'paid_monthly' => $this->boolean('paid_monthly'),
-            'virtual_machine_id' => $this->filled('virtual_machine_id') ? $this->string('virtual_machine_id')->toString() : null];
+            'virtual_machine_id' => $this->filled('virtual_machine_id') ? $this->string('virtual_machine_id')->toString() : null,
+            'storage_class_id' => $this->filled('storage_class_id') ? $this->string('storage_class_id')->toString() : null];
     }
 }
