@@ -309,4 +309,10 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
 2. ✓ **Region page: Sold in this region**: every product with a cloud offering in the zone, by kind, with its offering
    and whether customers see it (Sold, Hidden, No price), linking to the product; the summary flags kinds the region
    sells nothing of ("No compute plans sold").
+3. ✓ **Staff roles and the audit log**: each staff member has a role (Admin: everything; Operations: customers, orders,
+   support, products, pricing, infrastructure; Support: customers, support, orders; Finance: customers, billing,
+   pricing). Pages are hidden from the menu and refused by URL outside the role (GatedByRole); dashboard cards
+   follow. Existing staff are admins. Settings → Team (admins): add staff with a one-time password, change roles,
+   block sign-in, reset two-factor. Settings → Audit log (admins): every change staff make to products, prices,
+   regions, connections, organizations, quota tiers and staff, with old → new values; secrets never written.
 

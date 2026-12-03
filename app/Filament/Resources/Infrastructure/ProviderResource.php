@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Infrastructure;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\FileUpload;
@@ -22,6 +23,8 @@ use Modules\Infrastructure\Domain\Provider;
 /** Cloud providers (docs/ADMIN_PLAN.md §3): the kinds of cloud this release has connectors for. Seeded, not created. */
 class ProviderResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = Provider::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCubeTransparent;

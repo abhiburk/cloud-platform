@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Catalog;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
@@ -34,6 +35,8 @@ use Modules\Infrastructure\Services\Definitions;
  */
 class CloudServiceResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = CloudService::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSquare3Stack3d;

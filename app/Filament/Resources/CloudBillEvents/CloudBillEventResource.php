@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CloudBillEvents;
 
+use App\Filament\Concerns\GatedByRole;
 use App\Filament\Resources\CloudBillEvents\Pages\ListCloudBillEvents;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -20,6 +21,8 @@ use Modules\Billing\Domain\CloudBillEvent;
 /** The CloudBill webhook inbox: every signed event received, once, and whether it was processed. Read-only. */
 class CloudBillEventResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = CloudBillEvent::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedInboxArrowDown;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Support;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\MarkdownEditor;
@@ -26,6 +27,8 @@ use Modules\Support\Domain\HelpTopic;
 /** Help guides customers read on Support (docs/SUPPORT.md §4), in Markdown. */
 class HelpArticleResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = HelpArticle::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBookOpen;

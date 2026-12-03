@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Support;
 
+use App\Filament\Concerns\GatedByRole;
 use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Models\Staff;
 use BackedEnum;
@@ -28,6 +29,8 @@ use Modules\Support\Domain\Ticket;
 /** Support tickets (docs/SUPPORT.md §2): the queue staff work from, and each ticket's conversation. */
 class TicketResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = Ticket::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedLifebuoy;

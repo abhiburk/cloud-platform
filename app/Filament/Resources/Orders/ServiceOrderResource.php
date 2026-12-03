@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Orders;
 
+use App\Filament\Concerns\GatedByRole;
 use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Models\Staff;
 use BackedEnum;
@@ -22,6 +23,8 @@ use Modules\Organizations\Domain\Organization;
 /** Account services organizations subscribed to (docs/ADDONS.md §2): those staff set up wait here; marking one set up starts its billing. */
 class ServiceOrderResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = ServiceSubscription::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedLifebuoy;

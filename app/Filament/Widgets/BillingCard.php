@@ -16,6 +16,12 @@ use Modules\Billing\Domain\BillingProfile;
  */
 class BillingCard extends GlanceCard
 {
+    /** Only for staff whose role sees Billing (docs/ADMIN_PLAN.md §7.3). */
+    public static function canView(): bool
+    {
+        return auth('staff')->user()?->role->sees('Billing') ?? false;
+    }
+
     protected static ?int $sort = 4;
 
     protected function card(): array

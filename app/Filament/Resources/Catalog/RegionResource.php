@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Catalog;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\FileUpload;
@@ -26,6 +27,8 @@ use Throwable;
 /** Regions (provider zones) customers can choose. New ones are hidden until enabled. */
 class RegionResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = Region::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedGlobeAsiaAustralia;

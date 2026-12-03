@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Catalog;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -23,6 +24,8 @@ use Modules\Catalog\Domain\ProductOffering;
 /** Storage classes (docs/ADMIN_PLAN.md S3b): SSD, HDD… for volumes, priced per GB, each mapped per region to a disk offering. */
 class StorageClassResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = Extra::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCircleStack;

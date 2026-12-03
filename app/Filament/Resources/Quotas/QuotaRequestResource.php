@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Quotas;
 
+use App\Filament\Concerns\GatedByRole;
 use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Models\Staff;
 use BackedEnum;
@@ -22,6 +23,8 @@ use Modules\Quotas\Domain\QuotaRequest;
 /** Customers asking for higher limits: approve (it becomes the organization's override) or decline, with a note. */
 class QuotaRequestResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = QuotaRequest::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowTrendingUp;

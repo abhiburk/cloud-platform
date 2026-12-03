@@ -12,6 +12,12 @@ use Modules\Compute\Domain\MachineStatus;
 /** Each region with its running machines and recent failures. */
 class RegionsCard extends GlanceCard
 {
+    /** Only for staff whose role sees Infrastructure (docs/ADMIN_PLAN.md §7.3). */
+    public static function canView(): bool
+    {
+        return auth('staff')->user()?->role->sees('Infrastructure') ?? false;
+    }
+
     protected static ?int $sort = 3;
 
     protected function card(): array

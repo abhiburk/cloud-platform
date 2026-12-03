@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Support;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -19,6 +20,8 @@ use Modules\Support\Domain\SavedReply;
 /** Replies staff use often, picked when answering a ticket. */
 class SavedReplyResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = SavedReply::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBookmark;

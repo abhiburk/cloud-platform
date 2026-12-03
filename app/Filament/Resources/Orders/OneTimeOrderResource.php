@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Orders;
 
+use App\Filament\Concerns\GatedByRole;
 use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Models\Staff;
 use BackedEnum;
@@ -22,6 +23,8 @@ use Modules\Organizations\Domain\Organization;
 /** One-time services ordered (docs/ADDONS.md §3): staff do the work, then mark it done, which charges it once in CloudBill. */
 class OneTimeOrderResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = ServiceOrder::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;

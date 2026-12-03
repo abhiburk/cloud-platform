@@ -79,7 +79,8 @@ class AdminPanelProvider extends PanelProvider
             ->navigationItems([
                 // Deep links and one-time sign-in come with A3 (docs/ADMIN_PLAN.md §6).
                 NavigationItem::make('Open CloudBill')->group('Billing')->icon(Heroicon::OutlinedArrowTopRightOnSquare)
-                    ->url(static fn (): string => CloudBillLinks::home(), shouldOpenInNewTab: true),
+                    ->url(static fn (): string => CloudBillLinks::home(), shouldOpenInNewTab: true)
+                    ->visible(static fn (): bool => auth('staff')->user()?->role->sees('Billing') ?? false),
             ])
             ->multiFactorAuthentication([AppAuthentication::make()->recoverable()], isRequired: static fn (): bool => config()->boolean('platform.admin.mfa_required'))
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')

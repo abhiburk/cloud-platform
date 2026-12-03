@@ -17,6 +17,12 @@ use Modules\Catalog\Domain\ProductOffering;
 /** What stops the catalogue from selling, each with how many and where to fix it (docs/ADMIN_PLAN.md §7). */
 class ReadyToSell extends NeedsAttention
 {
+    /** Only for staff whose role sees Products (docs/ADMIN_PLAN.md §7.3). */
+    public static function canView(): bool
+    {
+        return auth('staff')->user()?->role->sees('Products') ?? false;
+    }
+
     protected static ?int $sort = 3;
 
     public function icon(): string

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Marketplace;
 
+use App\Filament\Concerns\GatedByRole;
 use App\Models\Staff;
 use BackedEnum;
 use Filament\Actions\EditAction;
@@ -34,6 +35,8 @@ use Modules\Marketplace\Domain\App;
  */
 class AppResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = App::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSquares2x2;

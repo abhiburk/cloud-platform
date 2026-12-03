@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Models\Passkey;
 use App\Models\PersonalAccessToken;
+use App\Support\AdminAudit;
 use App\Support\OrganizationTeardown;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
@@ -34,6 +35,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Model::shouldBeStrict(! $this->app->isProduction());
+        AdminAudit::register();   // what staff change in the admin (docs/ADMIN_PLAN.md §7.3)
         Passkeys::usePasskeyModel(Passkey::class);
 
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);

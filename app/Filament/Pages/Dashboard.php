@@ -34,7 +34,7 @@ class Dashboard extends BaseDashboard
     {
         return [
             Action::make('openCloudBill')->label('Open CloudBill')->icon('heroicon-o-arrow-top-right-on-square')->color('gray')
-                ->url(CloudBillLinks::home(), shouldOpenInNewTab: true),
+                ->url(CloudBillLinks::home(), shouldOpenInNewTab: true)->visible(fn (): bool => auth('staff')->user()?->role->sees('Billing') ?? false),
         ];
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Organizations;
 
+use App\Filament\Concerns\GatedByRole;
 use App\Filament\Resources\Organizations\Pages\ListOrganizations;
 use App\Filament\Resources\Organizations\Pages\ViewOrganization;
 use App\Models\User;
@@ -32,6 +33,8 @@ use Modules\Organizations\Domain\Role;
  */
 class OrganizationResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = Organization::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingOffice2;

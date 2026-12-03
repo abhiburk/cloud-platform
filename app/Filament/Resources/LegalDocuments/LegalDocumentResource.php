@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\LegalDocuments;
 
+use App\Filament\Concerns\GatedByRole;
 use App\Filament\Resources\LegalDocuments\Pages\ListLegalDocuments;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -36,6 +37,8 @@ use Modules\Site\Domain\LegalKind;
  */
 class LegalDocumentResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = LegalDocument::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedScale;

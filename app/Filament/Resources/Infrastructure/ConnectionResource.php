@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Infrastructure;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\KeyValue;
@@ -29,6 +30,8 @@ use Modules\Infrastructure\Providers\Setting;
  */
 class ConnectionResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = Connection::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedServerStack;

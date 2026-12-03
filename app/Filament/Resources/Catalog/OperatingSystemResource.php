@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Catalog;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -21,6 +22,8 @@ use Modules\Catalog\Domain\OperatingSystem;
 /** Operating systems (docs/ADMIN_PLAN.md S3c): what customers pick first, with its icon; versions are the images. */
 class OperatingSystemResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = OperatingSystem::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedComputerDesktop;

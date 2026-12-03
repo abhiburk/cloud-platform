@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
@@ -31,6 +32,8 @@ use Throwable;
  */
 class Branding extends Page
 {
+    use GatedByRole;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSwatch;
 
     protected static string|\UnitEnum|null $navigationGroup = 'Settings';

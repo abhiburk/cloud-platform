@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Catalog;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -21,6 +22,8 @@ use Modules\Catalog\Domain\Size;
 /** Plan categories and their tiers (docs/ADMIN_PLAN.md S3a): what customers pick first on Create machine. */
 class PlanCategoryResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = PlanCategory::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleGroup;

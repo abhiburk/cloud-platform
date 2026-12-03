@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Support;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -20,6 +21,8 @@ use Modules\Support\Domain\Ticket;
 /** Topics the help guides are grouped in (the cards on Support). */
 class HelpTopicResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = HelpTopic::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedFolder;

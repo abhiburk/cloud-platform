@@ -24,10 +24,11 @@ use SensitiveParameter;
  * @property string $name
  * @property string $email
  * @property bool $is_active
+ * @property StaffRole $role what they work on: which parts of the admin they see
  * @property string|null $app_authentication_secret
  * @property array<string>|null $app_authentication_recovery_codes
  */
-#[Fillable(['name', 'email', 'password', 'is_active'])]
+#[Fillable(['name', 'email', 'password', 'is_active', 'role'])]
 #[Hidden(['password', 'remember_token', 'app_authentication_secret', 'app_authentication_recovery_codes'])]
 class Staff extends Authenticatable implements FilamentUser, HasAppAuthentication, HasAppAuthenticationRecovery, HasName
 {
@@ -35,12 +36,16 @@ class Staff extends Authenticatable implements FilamentUser, HasAppAuthenticatio
 
     protected $table = 'staff';
 
+    /** @var array<string, mixed> new staff are admins unless given a role */
+    protected $attributes = ['role' => 'admin'];
+
     /** @return array<string, string> */
     protected function casts(): array
     {
         return [
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'role' => StaffRole::class,
             'app_authentication_secret' => 'encrypted',
             'app_authentication_recovery_codes' => 'encrypted:array',
             'last_signed_in_at' => 'immutable_datetime',

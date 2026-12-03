@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Catalog;
 
+use App\Filament\Concerns\GatedByRole;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -27,6 +28,8 @@ use Modules\Catalog\Domain\ProductOffering;
  */
 class NetworkOfferingResource extends Resource
 {
+    use GatedByRole;
+
     protected static ?string $model = NetworkOffering::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShare;
