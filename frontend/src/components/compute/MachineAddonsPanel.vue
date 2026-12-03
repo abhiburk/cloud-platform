@@ -30,7 +30,8 @@ const choosing = ref('')
 const busy = ref(false)
 const error = ref('')
 const removing = ref<MachineAddon | null>(null)
-const confirmOpen = computed({ get: () => removing.value !== null, set: (v) => { if (!v) removing.value = null } })
+// Kept after the dialog closes: its action runs after it has closed.
+const confirmOpen = ref(false)
 const refresh = () => queries.invalidateQueries({ queryKey: ['machine', props.org, props.machine.id] })
 
 async function add(): Promise<void> {
@@ -73,7 +74,7 @@ async function remove(): Promise<void> {
             {{ a.status === 'pending' ? 'Being set up by our team · not billed yet' : priceOf(a.code) || 'Active' }}</p>
           <p v-if="a.note" class="mt-1 text-[13px] break-words whitespace-pre-line text-foreground/80">{{ a.note }}</p>
         </div>
-        <Button v-if="canManage" variant="ghost" size="icon" class="size-8 shrink-0" :aria-label="`Remove ${a.name}`" @click="removing = a"><X class="size-4" aria-hidden="true" /></Button>
+        <Button v-if="canManage" variant="ghost" size="icon" class="size-8 shrink-0" :aria-label="`Remove ${a.name}`" @click="removing = a; confirmOpen = true"><X class="size-4" aria-hidden="true" /></Button>
       </li>
     </ul>
     <div v-if="canManage && live && addable.length" class="flex flex-col gap-2">

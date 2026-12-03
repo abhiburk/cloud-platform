@@ -4,8 +4,10 @@ import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import AppTile from '@/components/marketplace/AppTile.vue'
+import PurchaseDialog from '@/components/marketplace/PurchaseDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import type { CatalogService, Price } from '@/lib/compute'
 import { marketplaceApi, type ServiceSubscription } from '@/lib/marketplace'
@@ -13,7 +15,7 @@ import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
 /** Account services (docs/ADDONS.md §2): what the organization has, and what it can subscribe to, monthly or yearly. */
-const props = defineProps<{ services: CatalogService[]; search: string }>()
+const props = defineProps<{ services: CatalogService[]; search: string; loading?: boolean }>()
 const auth = useAuth()
 const queries = useQueryClient()
 const org = computed(() => auth.organization!.id)
@@ -29,36 +31,74 @@ const money = (p: Price) => formatMoney(p.amount.amount, p.amount.currency)
 const has = (code: string) => live.value.find((s) => s.code === code)
 const sameGroup = (s: CatalogService) => (s.group ? live.value.find((m) => m.group === s.group && m.code !== s.code) : undefined)
 
-// Subscribing asks first: what is charged now, and which plan it replaces.
+// Subscribing opens the purchase dialog: what is charged now, what it renews at, what it replaces.
 const asking = ref<{ service: CatalogService; cycle: 'monthly' | 'annual' } | null>(null)
 const askOpen = computed({ get: () => asking.value !== null, set: (v) => { if (!v) asking.value = null } })
-const askText = computed(() => {
+const busy = ref(false)
+const error = ref('')
+const period = (c: 'monthly' | 'annual') => (c === 'annual' ? 'year' : 'month')
+/** What a year costs less than twelve months, when both are offered. */
+function saving(s: CatalogService): string | null {
+  const m = s.prices.monthly
+  const y = s.prices.annual
+  if (!m || !y) return null
+  const saved = Number(m.amount.amount) * 12 - Number(y.amount.amount)
+  return saved > 0 ? formatMoney(saved.toFixed(2), y.amount.currency) : null
+}
+const rows = computed(() => {
   const a = asking.value
-  if (!a) return ''
+  if (!a) return []
   const p = a.service.prices[a.cycle]!
   const replaces = sameGroup(a.service)
-  return `${money(p)} plus tax is charged now for the first ${a.cycle === 'annual' ? 'year' : 'month'}${a.service.delivery === 'staff' ? ' once our team has set it up' : ''}, then each ${a.cycle === 'annual' ? 'year' : 'month'} until you cancel.`
-    + (replaces ? ` It replaces ${replaces.name}, which ends now; its unused time is credited.` : '')
+  return [
+    { label: 'Service', value: a.service.name },
+    { label: 'Billed', value: a.cycle === 'annual' ? 'Yearly' : 'Monthly' },
+    { label: 'Price', value: `${money(p)} / ${period(a.cycle)}`, strong: true },
+    { label: 'Tax', value: 'Added on the invoice' },
+    { label: 'First charge', value: money(p), strong: true },
+    { label: 'Charged', value: a.service.delivery === 'staff' ? 'Once our team has set it up' : 'Now' },
+    ...(replaces ? [{ label: 'Replaces', value: `${replaces.name} (ends now)` }] : []),
+  ]
 })
-const ending = ref<ServiceSubscription | null>(null)
-const endOpen = computed({ get: () => ending.value !== null, set: (v) => { if (!v) ending.value = null } })
+const notes = computed(() => {
+  const a = asking.value
+  if (!a) return []
+  const save = a.cycle === 'annual' ? saving(a.service) : null
+  return [
+    `Renews every ${period(a.cycle)} until you cancel. Cancel anytime; the unused part is credited to your account.`,
+    ...(save ? [`Yearly saves ${save} compared with paying monthly.`] : []),
+    ...(sameGroup(a.service) ? [`${sameGroup(a.service)!.name} ends now and its unused time is credited.`] : []),
+  ]
+})
+function choose(service: CatalogService, cycle: 'monthly' | 'annual'): void {
+  error.value = ''
+  asking.value = { service, cycle }
+}
 
 async function subscribe(): Promise<void> {
   const a = asking.value
   if (!a) return
+  busy.value = true
+  error.value = ''
   try {
     const s = await marketplaceApi.subscribe(org.value, a.service.code, a.cycle)
+    asking.value = null
     toast.success(s.status === 'pending' ? `${s.name} ordered` : `${s.name} is active`, { description: s.status === 'pending' ? 'Our team sets it up; billing starts once it is ready.' : undefined })
     await queries.invalidateQueries({ queryKey: ['services', org.value] })
     queries.invalidateQueries({ queryKey: ['billing-balance', org.value] })
   } catch (e) {
     const f = fieldErrors(e)
-    toast.error(f?.billing_cycle ?? f?.code ?? errorMessage(e))
+    error.value = f?.billing_cycle ?? f?.code ?? errorMessage(e)
+  } finally {
+    busy.value = false
   }
 }
 
-async function cancel(): Promise<void> {
-  const s = ending.value
+// Kept after the dialog closes: its action runs after it has closed.
+const ending = ref<ServiceSubscription | null>(null)
+const endOpen = ref(false)
+
+async function cancel(s: ServiceSubscription | null): Promise<void> {
   if (!s) return
   try {
     await marketplaceApi.cancel(org.value, s.id)
@@ -82,12 +122,13 @@ async function cancel(): Promise<void> {
             {{ s.status === 'pending' ? 'Being set up by our team · not billed yet' : `Active · billed ${s.billing_cycle === 'annual' ? 'yearly' : 'monthly'}` }}</p>
           <p v-if="s.note" class="mt-1 text-[13px] whitespace-pre-line text-foreground/80">{{ s.note }}</p>
         </div>
-        <Button v-if="canManage" variant="outline" size="sm" @click="ending = s">Cancel</Button>
+        <Button v-if="canManage" variant="outline" size="sm" @click="ending = s; endOpen = true">Cancel</Button>
       </div>
     </section>
 
-    <section v-if="!shown.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ search ? 'No service matches your search.' : 'No services are offered yet.' }}</section>
-    <div v-else class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+    <div v-if="loading" class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))]"><Skeleton v-for="n in 3" :key="n" class="h-72 rounded-[20px]" /></div>
+    <section v-else-if="!shown.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ search ? 'No service matches your search.' : 'No services are offered yet.' }}</section>
+    <div v-else class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))]">
       <article v-for="s in shown" :key="s.code" class="flex flex-col gap-3 rounded-[20px] border bg-card p-5">
         <div class="flex items-center gap-3">
           <AppTile :name="s.name" :logo="null" />
@@ -99,17 +140,22 @@ async function cancel(): Promise<void> {
         <div v-else class="flex-1" />
         <p v-if="s.delivery === 'staff'" class="text-[12.5px] text-muted-foreground">Our team sets it up; billed from when it's ready.</p>
         <p v-if="has(s.code)" class="rounded-[10px] bg-secondary py-2.5 text-center text-sm font-semibold text-primary">{{ has(s.code)!.status === 'pending' ? 'Being set up' : 'Active' }}</p>
-        <div v-else class="grid gap-2" :class="s.prices.monthly && s.prices.annual ? 'grid-cols-2' : 'grid-cols-1'">
-          <Button v-for="c in (['monthly', 'annual'] as const).filter((c) => s.prices[c])" :key="c" :variant="c === 'monthly' ? 'outline' : 'default'" class="h-auto flex-col gap-0 py-2"
-            :disabled="!canManage" :title="canManage ? undefined : 'Only those who manage billing can subscribe.'" @click="asking = { service: s, cycle: c }">
-            <span class="font-mono">{{ money(s.prices[c]!) }}</span><span class="text-[12px] font-normal opacity-80">{{ c === 'annual' ? 'a year' : 'a month' }}</span>
-          </Button>
+        <div v-else class="flex flex-col divide-y rounded-2xl border">
+          <div v-for="c in (['monthly', 'annual'] as const).filter((c) => s.prices[c])" :key="c" class="flex items-center gap-3 px-4 py-3">
+            <div class="min-w-0 flex-1">
+              <p class="text-[12px] text-muted-foreground">{{ c === 'annual' ? 'Yearly' : 'Monthly' }}</p>
+              <p class="whitespace-nowrap"><span class="font-mono font-semibold">{{ money(s.prices[c]!) }}</span><span class="text-[13px] text-muted-foreground"> / {{ period(c) }}</span></p>
+              <p v-if="c === 'annual' && saving(s)" class="text-[12px] font-medium text-primary">Save {{ saving(s) }} a year</p>
+            </div>
+            <Button variant="outline" size="sm" class="rounded-[10px] border-primary text-primary hover:bg-secondary" :disabled="!canManage" :title="canManage ? undefined : 'Only those who manage billing can subscribe.'" @click="choose(s, c)">Subscribe</Button>
+          </div>
         </div>
       </article>
     </div>
 
-    <ConfirmDialog v-model:open="askOpen" :title="`Subscribe to ${asking?.service.name ?? ''}?`" :description="askText" confirm="Subscribe" @confirmed="subscribe" />
+    <PurchaseDialog v-model:open="askOpen" :title="`Subscribe to ${asking?.service.name ?? ''}`" :description="asking?.service.description ?? undefined" :rows="rows" :notes="notes"
+      :due="asking ? asking.service.prices[asking.cycle]!.amount : null" confirm="Subscribe" :busy="busy" :error="error" @confirm="subscribe" />
     <ConfirmDialog v-model:open="endOpen" :title="`Cancel ${ending?.name ?? ''}?`"
-      :description="ending?.status === 'pending' ? 'It hasn\'t been set up yet, so nothing is charged.' : 'It ends now; the unused part of what you paid is credited to your account.'" confirm="Cancel it" destructive @confirmed="cancel" />
+      :description="ending?.status === 'pending' ? 'It hasn\'t been set up yet, so nothing is charged.' : 'It ends now; the unused part of what you paid is credited to your account.'" confirm="Cancel it" destructive @confirmed="cancel(ending)" />
   </div>
 </template>

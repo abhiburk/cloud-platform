@@ -51,7 +51,11 @@ final readonly class AccountServices
         if ($reference === null || $this->ordering->first($profile, [$reference]) === null) {
             throw ValidationException::withMessages(['billing_cycle' => "{$extra->name} isn't offered {$billingCycle->label()} for your account."]);
         }
-        $this->ordering->check($profile, [$reference], $billingCycle->unit());
+        // Charged in advance: a prepaid wallet must cover the first period.
+        $total = $this->ordering->total($profile, [$reference]);
+        if ($profile->payment_model === 'prepaid' && ! $this->ordering->covers($profile, $total)) {
+            throw ValidationException::withMessages(['billing_cycle' => "The first {$billingCycle->unit()} is charged in advance: {$total['currency']} {$total['amount']} plus tax. Add funds to your wallet first."]);
+        }
 
         [$subscription, $replaced] = DB::transaction(function () use ($organization, $extra, $billingCycle, $reference, $user): array {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();

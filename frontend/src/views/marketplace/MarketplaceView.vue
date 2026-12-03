@@ -7,9 +7,10 @@ import SearchBox from '@/components/compute/SearchBox.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import OneTimeServices from '@/components/marketplace/OneTimeServices.vue'
+import PriceBlock from '@/components/marketplace/PriceBlock.vue'
 import ServicesTab from '@/components/marketplace/ServicesTab.vue'
 import { Skeleton } from '@/components/ui/skeleton'
-import { computeApi, unitShort, type CatalogAddon } from '@/lib/compute'
+import { computeApi, type CatalogAddon } from '@/lib/compute'
 import { appTags, useMarketplace } from '@/lib/marketplace'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
@@ -32,18 +33,22 @@ const shown = computed(() => {
 const route = useRoute()
 const router = useRouter()
 const tab = computed<'apps' | 'addons' | 'services'>({ get: () => (route.query.tab === 'addons' || route.query.tab === 'services' ? route.query.tab : 'apps'), set: (t) => router.replace({ query: t === 'apps' ? {} : { tab: t } }) })
-const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', auth.organization?.id]), queryFn: () => computeApi.catalog(auth.organization!.id), staleTime: 5 * 60 * 1000,
+const { data: catalog, isLoading: catalogLoading } = useQuery({ queryKey: computed(() => ['catalog', auth.organization?.id]), queryFn: () => computeApi.catalog(auth.organization!.id), staleTime: 5 * 60 * 1000,
   enabled: computed(() => !!auth.organization) })
 const addons = computed(() => {
   const q = search.value.trim().toLowerCase()
   return (catalog.value?.addons ?? []).filter((a) => !q || `${a.name} ${a.description ?? ''}`.toLowerCase().includes(q))
 })
-const per = { machine: 'a machine', vcpu: 'a vCPU', gb: 'a GB of boot disk' }
-/** "₹2.00/h, or ₹1,200.00/mo" for an add-on, per its unit. */
-function priceLine(a: CatalogAddon): string {
-  const parts = (['hourly', 'monthly', 'annual'] as const).map((c) => a.prices[c]).filter((p) => !!p)
-    .map((p) => `${formatMoney(p!.amount.amount, p!.amount.currency)}/${unitShort[p!.unit] ?? p!.unit}`)
-  return parts.length ? `${[...new Set(parts)].join(', or ')} for ${per[a.per]}` : ''
+const per = { machine: 'Per machine', vcpu: 'Per vCPU', gb: 'Per GB of boot disk' }
+const unitWord: Record<string, string> = { hour: 'hour', month: 'month', year: 'year' }
+/** An add-on's main price (monthly, else hourly, else yearly) and its other prices, for the card's price block. */
+function addonPrice(a: CatalogAddon): { amount: string; unit: string; lines: string[] } | null {
+  const order = (['monthly', 'hourly', 'annual'] as const).filter((c) => a.prices[c])
+  const main = order[0] ? a.prices[order[0]]! : null
+  if (!main) return null
+  const others = [...new Set(order.slice(1).map((c) => a.prices[c]!).filter((p) => p.unit !== main.unit)
+    .map((p) => `or ${formatMoney(p.amount.amount, p.amount.currency)} a ${unitWord[p.unit] ?? p.unit}`))]
+  return { amount: formatMoney(main.amount.amount, main.amount.currency), unit: `/ ${unitWord[main.unit] ?? main.unit}`, lines: [`${per[a.per]} · plus tax`, ...others] }
 }
 const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' : 'border-border bg-card text-foreground/80 hover:bg-muted')
 </script>
@@ -60,13 +65,14 @@ const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' :
     </div>
 
     <template v-if="tab === 'services'">
-      <ServicesTab :services="catalog?.services ?? []" :search="search" />
+      <ServicesTab :services="catalog?.services ?? []" :search="search" :loading="catalogLoading" />
       <OneTimeServices :services="catalog?.one_time ?? []" :search="search" />
     </template>
 
     <template v-else-if="tab === 'addons'">
       <p class="text-sm text-muted-foreground">Paid services for a machine, billed with it. Choose them when you create a machine, or add them from a machine's page.</p>
-      <section v-if="!addons.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ search ? 'No add-on matches your search.' : 'No add-ons are offered yet.' }}</section>
+      <div v-if="catalogLoading" class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]"><Skeleton v-for="n in 4" :key="n" class="h-72 rounded-[20px]" /></div>
+      <section v-else-if="!addons.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ search ? 'No add-on matches your search.' : 'No add-ons are offered yet.' }}</section>
       <div v-else class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
         <article v-for="a in addons" :key="a.code" class="flex flex-col gap-3 rounded-[20px] border bg-card p-5">
           <div class="flex items-center gap-3">
@@ -77,7 +83,7 @@ const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' :
           <p class="text-sm leading-relaxed text-foreground/80">{{ a.description }}</p>
           <p v-if="a.details" class="flex-1 text-[13px] leading-relaxed whitespace-pre-line text-muted-foreground">{{ a.details }}</p>
           <div v-else class="flex-1" />
-          <p class="font-mono text-sm">{{ priceLine(a) }}</p>
+          <PriceBlock v-if="addonPrice(a)" v-bind="addonPrice(a)!" />
           <p v-if="a.delivery === 'staff'" class="text-[12.5px] text-muted-foreground">Our team sets it up; billed from when it's ready.</p>
           <RouterLink :to="{ name: 'virtual-machines.create', query: { addon: a.code } }" class="rounded-[10px] border border-primary py-2.5 text-center text-sm font-semibold text-primary hover:bg-secondary">Create a machine with it</RouterLink>
         </article>
