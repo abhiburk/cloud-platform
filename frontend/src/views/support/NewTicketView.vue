@@ -68,7 +68,6 @@ async function send(): Promise<void> {
 
 <template>
   <div class="flex flex-col gap-5">
-    <RouterLink :to="{ name: 'support' }" class="text-sm font-semibold text-primary hover:underline">← Support</RouterLink>
     <h1 class="text-[26px] font-bold">New ticket</h1>
     <div class="flex flex-wrap items-start gap-5">
       <form class="flex min-w-0 flex-[999_1_560px] flex-col gap-5 rounded-[22px] border bg-card p-6" @submit.prevent="send">

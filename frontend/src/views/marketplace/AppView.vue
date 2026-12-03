@@ -34,7 +34,6 @@ const steps = computed(() => (app.value?.after_install ? withoutMachine(app.valu
 
 <template>
   <div class="flex flex-col gap-5">
-    <RouterLink :to="{ name: 'marketplace' }" class="text-sm font-semibold text-primary hover:underline">← Marketplace</RouterLink>
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!app" class="h-64 rounded-[22px]" />
     <template v-else>

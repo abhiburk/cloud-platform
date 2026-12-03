@@ -16,7 +16,6 @@ const { data: guides, isLoading } = useQuery({ queryKey: computed(() => ['help-g
 
 <template>
   <div class="flex flex-col gap-5">
-    <RouterLink :to="{ name: 'support' }" class="text-sm font-semibold text-primary hover:underline">← Support</RouterLink>
     <div>
       <h1 class="text-[26px] font-bold">{{ topic?.name ?? 'Guides' }}</h1>
       <p v-if="topic?.description" class="mt-1 text-muted-foreground">{{ topic.description }}</p>

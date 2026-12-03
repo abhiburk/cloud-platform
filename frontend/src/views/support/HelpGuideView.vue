@@ -17,7 +17,6 @@ const { data: guide, error } = useQuery({ queryKey: computed(() => ['help-guide'
 
 <template>
   <div class="flex flex-col gap-5">
-    <RouterLink :to="guide ? { name: 'support.topic', params: { topic: guide.topic.slug } } : { name: 'support' }" class="text-sm font-semibold text-primary hover:underline">← {{ guide?.topic.name ?? 'Support' }}</RouterLink>
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!guide" class="h-80 rounded-[22px]" />
     <div v-else class="flex flex-wrap items-start gap-5">
