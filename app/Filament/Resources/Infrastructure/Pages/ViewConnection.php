@@ -93,22 +93,32 @@ class ViewConnection extends DetailRecordPage
     public function content(Schema $schema): Schema
     {
         $id = $this->connection()->id;
-        $card = fn (string $title, string $description, string $icon, array $kinds): Section => Section::make($title)->description($description)->icon($icon)->compact()
-            ->extraAttributes(['class' => 'cb-detail-section'])->visible(fn (): bool => $this->connection()->status === 'connected')
-            ->schema([count($kinds) === 1
-                ? Livewire::make(InventoryTable::class, ['connectionId' => $id, 'kind' => $kinds[0]->value])->key("inv-{$kinds[0]->value}")
-                : Tabs::make($title)->contained(false)->tabs(array_map(static fn (InventoryKind $k): Tab => Tab::make($k->label())
-                    ->schema([Livewire::make(InventoryTable::class, ['connectionId' => $id, 'kind' => $k->value])->lazy()->key("inv-{$k->value}")]), $kinds))]);
+        // One card per kind of inventory, read live from the cloud in the parent domain (kept a few minutes).
+        $card = static fn (InventoryKind $kind, string $description, string $icon): Section => Section::make($kind->label())->description($description)->icon($icon)->compact()
+            ->extraAttributes(['class' => 'cb-detail-section'])
+            ->schema([Livewire::make(InventoryTable::class, ['connectionId' => $id, 'kind' => $kind->value])->lazy()->key("inv-{$kind->value}")]);
+        $tab = static fn (string $label, string $icon, array $cards): Tab => Tab::make($label)->icon($icon)->schema($cards);
 
-        // Read live from the cloud in the parent domain (kept a few minutes); every picker in the catalogue chooses from these.
         return $schema->components([
             View::make('filament.detail-summary')->viewData($this->summary()),
-            $card('Zones', 'Each zone can be one region customers choose. "Use as region" adds it, hidden until you offer it.', 'heroicon-o-globe-asia-australia', [InventoryKind::Zones]),
-            $card('Offerings', 'What plans, storage classes, networks and backups are built from.', 'heroicon-o-rectangle-stack',
-                [InventoryKind::ComputeOfferings, InventoryKind::DiskOfferings, InventoryKind::NetworkOfferings, InventoryKind::VpcOfferings, InventoryKind::BackupOfferings]),
-            $card('Images', 'Templates and ISOs machines can start from.', 'heroicon-o-command-line', [InventoryKind::Templates, InventoryKind::Isos]),
-            $card('Storage', 'Where disks and objects are kept. Primary storage needs root administrator keys to be listed.', 'heroicon-o-circle-stack',
-                [InventoryKind::PrimaryStorage, InventoryKind::ObjectStorage]),
+            Tabs::make('cloud')->contained(false)->persistTabInQueryString()->visible(fn (): bool => $this->connection()->status === 'connected')->tabs([
+                $tab('Zones', 'heroicon-o-globe-asia-australia', [$card(InventoryKind::Zones, 'Each zone can be one region customers choose. "Use as region" adds it, hidden until you offer it.', 'heroicon-o-globe-asia-australia')]),
+                $tab('Offerings', 'heroicon-o-rectangle-stack', [
+                    $card(InventoryKind::ComputeOfferings, 'Machine sizes in the cloud; compute plans use them.', 'heroicon-o-cpu-chip'),
+                    $card(InventoryKind::DiskOfferings, 'Disk types and sizes; storage classes use them.', 'heroicon-o-circle-stack'),
+                    $card(InventoryKind::NetworkOfferings, 'Network types (isolated, shared, for VPCs).', 'heroicon-o-share'),
+                    $card(InventoryKind::VpcOfferings, 'VPC types.', 'heroicon-o-squares-2x2'),
+                    $card(InventoryKind::BackupOfferings, 'Backup policies the cloud offers.', 'heroicon-o-archive-box'),
+                ]),
+                $tab('Images', 'heroicon-o-command-line', [
+                    $card(InventoryKind::Templates, 'Operating system templates machines start from.', 'heroicon-o-command-line'),
+                    $card(InventoryKind::Isos, 'ISOs machines can boot or install from.', 'heroicon-o-play-circle'),
+                ]),
+                $tab('Storage', 'heroicon-o-server', [
+                    $card(InventoryKind::PrimaryStorage, 'Where machine disks live. Listing needs root administrator keys.', 'heroicon-o-server'),
+                    $card(InventoryKind::ObjectStorage, 'S3-compatible object stores.', 'heroicon-o-cloud'),
+                ]),
+            ]),
         ]);
     }
 

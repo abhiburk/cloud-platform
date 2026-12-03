@@ -334,4 +334,8 @@
     /* Forms: a chosen option stays on one line ("…" when long), so fields side by side keep the same height. */
     .fi-select-input .fi-select-input-value-ctn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; word-break: normal; display: block; }
     .fi-select-input .fi-select-input-value-ctn { min-width: 0; }
+
+    /* Record pages: top-level tabs sit apart from the summary, and the cards inside a tab are spaced like page sections. */
+    .fi-sc-tabs:not(.fi-contained) { margin-top: .5rem; }
+    .fi-sc-tabs:not(.fi-contained) > .fi-sc-tabs-tab.fi-active { margin-top: 1rem; display: grid; gap: 1.25rem; }
 </style>
