@@ -12,7 +12,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { ALL_LIVE, computeApi } from '@/lib/compute'
-import { marketplaceApi } from '@/lib/marketplace'
 import { categoryText, priorityText, supportApi, type TicketCategory, type TicketPriority } from '@/lib/support'
 import { useAuth } from '@/stores/auth'
 
@@ -35,8 +34,9 @@ const failure = ref('')
 const busy = ref(false)
 const aboutMachine = computed(() => ['machines', 'network', 'storage'].includes(category.value))
 const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value, 'support']), queryFn: () => computeApi.machines(org.value, ALL_LIVE), enabled: aboutMachine })
-const { data: services } = useQuery({ queryKey: computed(() => ['services', org.value]), queryFn: () => marketplaceApi.services(org.value), enabled: computed(() => auth.can('billing.view')) })
-const plan = computed(() => services.value?.find((s) => s.group === 'support' && s.status === 'active')?.name ?? null)
+// The plan and its answer times, from the tickets list (cached with it).
+const { data: list } = useQuery({ queryKey: computed(() => ['support-tickets', org.value, 'active', '']), queryFn: () => supportApi.tickets(org.value, 'active', '') })
+const plan = computed(() => list.value?.plan ?? null)
 const choice = (on: boolean) => (on ? 'border-2 border-primary bg-secondary' : 'border bg-card hover:bg-muted/50')
 
 async function send(): Promise<void> {
@@ -119,8 +119,14 @@ async function send(): Promise<void> {
         <section class="flex flex-col gap-2 rounded-[22px] border bg-card p-5">
           <h2 class="text-[15px] font-bold">What happens next</h2>
           <p class="text-sm leading-relaxed">We answer here, and email you when we do. Reply here any time; mark it resolved when it's sorted.</p>
-          <p class="text-sm text-muted-foreground">Your plan: <span class="font-semibold text-foreground">{{ plan ?? 'Standard support' }}</span></p>
-          <RouterLink v-if="!plan" :to="{ name: 'marketplace', query: { tab: 'services' } }" class="text-sm font-semibold text-primary hover:underline">Faster answers with a support plan</RouterLink>
+          <template v-if="plan">
+            <p class="text-sm text-muted-foreground">Your plan: <span class="font-semibold text-foreground">{{ plan.name }}</span>. First answer within:</p>
+            <dl class="flex flex-col gap-1 text-sm">
+              <div v-for="p in (['normal', 'high', 'urgent'] as const)" :key="p" class="flex justify-between gap-3" :class="priority === p || (p === 'normal' && priority === 'low') ? 'font-semibold' : ''">
+                <dt>{{ p === 'normal' ? 'Low and normal' : priorityText[p] }}</dt><dd>{{ plan.answers[p] }}</dd></div>
+            </dl>
+            <RouterLink v-if="plan.name === 'Standard support'" :to="{ name: 'marketplace', query: { tab: 'services' } }" class="text-sm font-semibold text-primary hover:underline">Faster answers with a support plan</RouterLink>
+          </template>
         </section>
       </aside>
     </div>

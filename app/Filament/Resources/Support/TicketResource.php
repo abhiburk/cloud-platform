@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Support;
 use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Models\Staff;
 use BackedEnum;
+use Carbon\CarbonInterface;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -19,6 +20,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
+use Modules\Support\Application\ResponseTargets;
 use Modules\Support\Domain\Attachment;
 use Modules\Support\Domain\Message;
 use Modules\Support\Domain\Ticket;
@@ -39,12 +41,17 @@ class TicketResource extends Resource
     /** Status as staff say it (customers see "Waiting on you"). */
     public const array STAFF_STATUSES = ['open' => 'Our turn', 'waiting_on_customer' => 'Waiting on customer', 'resolved' => 'Resolved'];
 
-    /** Tickets waiting for us. */
+    /** Tickets waiting for us; red when one is past its response target. */
     public static function getNavigationBadge(): ?string
     {
         $ours = Ticket::query()->where('status', 'open')->count();
 
         return $ours > 0 ? (string) $ours : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return Ticket::query()->where('status', 'open')->where('respond_by', '<', now())->exists() ? 'danger' : 'warning';
     }
 
     public static function canCreate(): bool
@@ -58,7 +65,7 @@ class TicketResource extends Resource
             'open' => 'warning', 'waiting_on_customer' => 'info', default => 'gray'
         };
 
-        return $table->defaultSort('last_message_at', 'desc')
+        return $table->defaultSort(fn (Builder $query): Builder => $query->orderByRaw('respond_by IS NULL')->orderBy('respond_by')->orderByDesc('last_message_at'))
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['organization', 'assignee']))
             ->columns([
                 TextColumn::make('subject')->label('Ticket')->weight('semibold')->searchable()->wrap()
@@ -72,6 +79,11 @@ class TicketResource extends Resource
                     'open' => 'Our turn', 'waiting_on_customer' => 'Waiting on customer', default => 'Resolved'
                 }),
                 TextColumn::make('assignee.name')->label('Assigned')->placeholder('Nobody'),
+                // The response target (§3): overdue in red, due within the hour in amber.
+                TextColumn::make('respond_by')->label('Answer by')->placeholder('—')->sortable()
+                    ->formatStateUsing(fn (Ticket $t): string => $t->respond_by === null ? '—' : ($t->respond_by->isPast() ? 'Overdue '.$t->respond_by->diffForHumans(syntax: CarbonInterface::DIFF_ABSOLUTE) : 'In '.now()->diffForHumans($t->respond_by, syntax: CarbonInterface::DIFF_ABSOLUTE)))
+                    ->color(fn (Ticket $t): string => $t->respond_by === null ? 'gray' : ($t->respond_by->isPast() ? 'danger' : ($t->respond_by->lessThan(now()->addHour()) ? 'warning' : 'gray')))
+                    ->description(fn (Ticket $t): ?string => $t->target_plan),
                 TextColumn::make('last_message_at')->label('Last message')->since()->sortable()
                     ->description(fn (Ticket $t): string => $t->last_message_by === 'customer' ? 'from the customer' : 'from us'),
             ])
@@ -85,6 +97,12 @@ class TicketResource extends Resource
                         default => $query,
                     }),
                 SelectFilter::make('category')->options(Ticket::CATEGORIES),
+                SelectFilter::make('due')->label('Answer by')->options(['overdue' => 'Overdue', 'hour' => 'Within the hour'])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'overdue' => $query->where('respond_by', '<', now()),
+                        'hour' => $query->whereBetween('respond_by', [now(), now()->addHour()]),
+                        default => $query,
+                    }),
             ])
             ->recordActions([ViewAction::make()])
             ->recordUrl(fn (Ticket $t): string => self::getUrl('view', ['record' => $t]));
@@ -105,6 +123,11 @@ class TicketResource extends Resource
                 TextEntry::make('created_at')->label('Opened')->dateTime('j M Y, H:i'),
                 TextEntry::make('last_message_at')->label('Last message')->since(),
                 TextEntry::make('number')->label('Number')->formatStateUsing(fn (Ticket $t): string => $t->reference()),
+                TextEntry::make('respond_by')->label('Answer by')->placeholder('Not our turn')->dateTime('j M Y, H:i')
+                    ->color(fn (Ticket $t): string => $t->respond_by?->isPast() ? 'danger' : 'gray'),
+                TextEntry::make('target_plan')->label('Target')->placeholder('—')
+                    ->formatStateUsing(fn (?string $state, Ticket $t): string => $t->target_minutes === null ? '—' : "{$state}: ".ResponseTargets::describe($t->target_minutes, $t->target_around_the_clock)),
+                TextEntry::make('first_response_at')->label('First answer')->placeholder('Not yet')->dateTime('j M Y, H:i'),
             ]),
             Section::make('Conversation')->columnSpanFull()->schema([
                 RepeatableEntry::make('conversation')->hiddenLabel()->state(fn (Ticket $t) => $t->conversation()->get())->schema([

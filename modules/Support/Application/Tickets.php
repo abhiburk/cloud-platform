@@ -23,6 +23,8 @@ final readonly class Tickets
 {
     public const string DISK = 'local';
 
+    public function __construct(private ResponseTargets $targets) {}
+
     /**
      * @param  array{subject: string, category: string, priority: string, body: string, machine_id?: string|null, reference?: string|null}  $input
      * @param  list<UploadedFile>  $files
@@ -37,6 +39,8 @@ final readonly class Tickets
                 'priority' => $input['priority'], 'status' => 'open', 'resource_type' => $type, 'resource_id' => $id, 'resource_label' => $label, 'created_by' => $user->id,
                 'last_message_at' => now(), 'last_message_by' => 'customer']);
             $this->message($ticket, $user, $input['body'], $files);
+            $this->targets->start($ticket);
+            $ticket->save();
 
             return $ticket;
         });
@@ -48,7 +52,12 @@ final readonly class Tickets
         return DB::transaction(function () use ($ticket, $user, $body, $files): Message {
             $message = $this->message($ticket, $user, $body, $files);
             // The customer answered (or came back to a resolved ticket): staff's turn.
-            $ticket->forceFill(['status' => 'open', 'resolved_at' => null, 'last_message_at' => $message->created_at, 'last_message_by' => 'customer'])->save();
+            $ticket->forceFill(['status' => 'open', 'resolved_at' => null, 'last_message_at' => $message->created_at, 'last_message_by' => 'customer']);
+            // Already our turn: the clock keeps running from their earlier message; else it starts now.
+            if ($ticket->respond_by === null) {
+                $this->targets->start($ticket, $message->created_at);
+            }
+            $ticket->save();
 
             return $message;
         });
@@ -57,7 +66,9 @@ final readonly class Tickets
     public function resolve(Ticket $ticket): Ticket
     {
         if ($ticket->status !== 'resolved') {
-            $ticket->forceFill(['status' => 'resolved', 'resolved_at' => now()])->save();
+            $ticket->forceFill(['status' => 'resolved', 'resolved_at' => now()]);
+            $this->targets->stop($ticket);
+            $ticket->save();
         }
 
         return $ticket;
@@ -105,7 +116,11 @@ final readonly class Tickets
         return ['id' => $ticket->id, 'number' => $ticket->reference(), 'subject' => $ticket->subject, 'category' => $ticket->category, 'priority' => $ticket->priority,
             'status' => $ticket->status, 'about' => $ticket->resource_type === null ? null : ['type' => $ticket->resource_type, 'id' => $ticket->resource_id, 'label' => $ticket->resource_label],
             'last_message_at' => $ticket->last_message_at->toIso8601ZuluString(), 'last_message_by' => $ticket->last_message_by, 'preview' => $preview,
-            'resolved_at' => $ticket->resolved_at?->toIso8601ZuluString(), 'created_at' => $ticket->created_at->toIso8601ZuluString()];
+            'resolved_at' => $ticket->resolved_at?->toIso8601ZuluString(), 'created_at' => $ticket->created_at->toIso8601ZuluString(),
+            // Response target (§3): when we answer by, and what was promised.
+            'respond_by' => $ticket->respond_by?->toIso8601ZuluString(), 'first_response_at' => $ticket->first_response_at?->toIso8601ZuluString(),
+            'target' => $ticket->target_minutes === null ? null : ['plan' => $ticket->target_plan, 'minutes' => $ticket->target_minutes,
+                'text' => ResponseTargets::describe($ticket->target_minutes, $ticket->target_around_the_clock)]];
     }
 
     /** @return array<string, mixed> a ticket with its conversation (internal notes left out) */

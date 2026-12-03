@@ -4,7 +4,7 @@ Customers ask for help with tickets; staff answer them. Built in pieces:
 
 1. **Tickets** (customer side): open, reply, files, resolve. Built.
 2. **Staff queue** in admin: assignment, replies, internal notes, saved replies, status. Built.
-3. Response targets from the organization's support plan (Marketplace → Services, group `support`).
+3. **Response targets** from the organization's support plan (Marketplace → Services, group `support`). Built.
 4. Help guides: articles staff write, in the topic cards and search, and suggested on New ticket.
 5. Notifications: email and in-app on replies and status changes.
 
@@ -58,3 +58,18 @@ Admin → Support:
 - **Saved replies**: title and text; `{{name}}` becomes the first name of whoever opened the ticket.
 
 Staff messages carry the staff member's name; the customer sees it as "Name (support)".
+
+## 3. Response targets
+
+- **Admin → Support → Response targets**: support hours (time zone, open days, opening and closing time) and one row
+  of targets per plan: *Standard (no plan)*, required, and any support service (group `support`). Each row: hours
+  to the first answer for low and normal, high, and urgent tickets, counted in support hours or around the clock.
+- **The clock**: a customer message starts it (opening a ticket, or replying when it wasn't our turn); a staff
+  answer stops it, so it never runs while a ticket waits on the customer. "Keep it with us" starts it again from
+  the answer. A priority change by staff recomputes it from the customer's last message. Resolving stops it.
+- The ticket keeps the target it was given (plan, minutes, around the clock), so changing the targets affects new
+  messages only. `first_response_at` records the first staff answer.
+- **Customers** see their plan and its answer time on Support, the times per urgency on New ticket, and on a
+  ticket "We aim to answer by …", then "First answer in … (target: …)".
+- **Staff**: the queue sorts by *Answer by* (soonest first), red when overdue, amber within the hour, with a filter
+  for both; the menu badge turns red when any ticket is overdue.

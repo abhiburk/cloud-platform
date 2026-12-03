@@ -21,6 +21,13 @@ const body = ref('')
 const files = ref<File[]>([])
 const busy = ref(false)
 const replyError = ref('')
+/** "48 min", "3 h 10 min", "2 days" between two times. */
+function took(from: string, to: string): string {
+  const minutes = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 60000))
+  if (minutes < 60) return `${minutes} min`
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`
+  return `${Math.round(minutes / 1440)} days`
+}
 const refresh = async () => {
   await queries.invalidateQueries({ queryKey: ['support-ticket', props.org, props.id] })
   queries.invalidateQueries({ queryKey: ['support-tickets', props.org] })
@@ -70,6 +77,11 @@ async function resolve(): Promise<void> {
         </div>
         <span class="rounded-full px-2.5 py-1 text-[12.5px] font-semibold" :class="statusClass[ticket.status]">{{ statusText[ticket.status] }}</span>
       </header>
+      <!-- Response target (§3): when we aim to answer, or how fast we first did. -->
+      <p v-if="ticket.respond_by && ticket.status === 'open'" class="border-b bg-muted/40 px-6 py-2.5 text-[13px] text-muted-foreground">
+        We aim to answer by <span class="font-semibold text-foreground">{{ dateTimeText(ticket.respond_by) }}</span><template v-if="ticket.target"> ({{ ticket.target.plan }}: {{ ticket.target.text }})</template>.</p>
+      <p v-else-if="ticket.first_response_at" class="border-b bg-muted/40 px-6 py-2.5 text-[13px] text-muted-foreground">
+        First answer in <span class="font-semibold text-foreground">{{ took(ticket.created_at, ticket.first_response_at) }}</span><template v-if="ticket.target"> (target: {{ ticket.target.text }})</template>.</p>
       <ol class="flex flex-1 flex-col gap-4 px-6 py-5">
         <li v-for="m in ticket.messages" :key="m.id" class="flex" :class="m.from === 'customer' ? 'justify-end' : ''">
           <div class="max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[78%]" :class="m.from === 'customer' ? 'rounded-br-sm bg-secondary' : 'rounded-bl-sm bg-muted'">

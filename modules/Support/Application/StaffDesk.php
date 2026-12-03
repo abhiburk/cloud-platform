@@ -20,6 +20,8 @@ use Modules\Support\Domain\Ticket;
  */
 final readonly class StaffDesk
 {
+    public function __construct(private ResponseTargets $targets) {}
+
     /**
      * @param  array<string, string>  $files  stored path → the name it was uploaded with
      * @param  string  $then  the ticket's status after the answer: waiting_on_customer (default), open, resolved
@@ -33,7 +35,10 @@ final readonly class StaffDesk
         return DB::transaction(function () use ($ticket, $staff, $body, $files, $then): Message {
             $message = $this->message($ticket, $staff, $body, $files, internal: false);
             $ticket->forceFill(['status' => $then, 'resolved_at' => $then === 'resolved' ? now() : null, 'last_message_at' => $message->created_at, 'last_message_by' => 'staff',
-                'assigned_to' => $ticket->assigned_to ?? $staff->id])->save();
+                'assigned_to' => $ticket->assigned_to ?? $staff->id, 'first_response_at' => $ticket->first_response_at ?? $message->created_at]);
+            // Answered: the clock stops (kept with us, it starts again for the next answer).
+            $then === 'open' ? $this->targets->start($ticket, $message->created_at) : $this->targets->stop($ticket);
+            $ticket->save();
 
             return $message;
         });
@@ -63,8 +68,14 @@ final readonly class StaffDesk
         if (! isset(Ticket::STATUSES[$status]) || ! isset(Ticket::PRIORITIES[$priority])) {
             throw ValidationException::withMessages(['status' => 'Choose a status and a priority.']);
         }
+        $changed = $status !== $ticket->status || $priority !== $ticket->priority;
         $ticket->forceFill(['status' => $status, 'priority' => $priority,
-            'resolved_at' => $status === 'resolved' ? ($ticket->resolved_at ?? now()) : null])->save();
+            'resolved_at' => $status === 'resolved' ? ($ticket->resolved_at ?? now()) : null]);
+        // Our turn: the target follows the (new) priority, from the customer's last message; otherwise no clock.
+        if ($changed) {
+            $status === 'open' ? $this->targets->start($ticket, $ticket->last_message_by === 'customer' ? $ticket->last_message_at : null) : $this->targets->stop($ticket);
+        }
+        $ticket->save();
 
         return $ticket;
     }

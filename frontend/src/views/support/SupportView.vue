@@ -9,7 +9,6 @@ import FilterTabs from '@/components/compute/FilterTabs.vue'
 import TicketConversation from '@/components/support/TicketConversation.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dateTimeText } from '@/lib/dates'
-import { marketplaceApi } from '@/lib/marketplace'
 import { statusClass, statusText, supportApi, type TicketStatus } from '@/lib/support'
 import { useAuth } from '@/stores/auth'
 
@@ -37,9 +36,8 @@ const selected = computed(() => (typeof route.params.ticket === 'string' ? route
 watch(tickets, (list) => {
   if (!selected.value && list[0] && window.matchMedia('(min-width: 1024px)').matches) router.replace({ name: 'support.ticket', params: { ticket: list[0].id } })
 })
-// The plan the organization pays for (a support service), shown in the panel.
-const { data: services } = useQuery({ queryKey: computed(() => ['services', org.value]), queryFn: () => marketplaceApi.services(org.value), enabled: computed(() => auth.can('billing.view')) })
-const plan = computed(() => services.value?.find((s) => s.group === 'support' && s.status === 'active')?.name ?? null)
+// The organization's support plan and how soon we answer (normal priority), shown in the panel.
+const plan = computed(() => data.value?.plan ?? null)
 </script>
 
 <template>
@@ -51,7 +49,7 @@ const plan = computed(() => services.value?.find((s) => s.group === 'support' &&
         <input v-model="search" type="search" placeholder="Search your tickets" aria-label="Search your tickets" class="flex-1 bg-transparent text-[15px] outline-none" />
       </label>
       <div class="flex flex-wrap items-center justify-center gap-3">
-        <span class="text-sm">{{ plan ?? 'Standard support' }}<template v-if="!plan"> · <RouterLink :to="{ name: 'marketplace', query: { tab: 'services' } }" class="font-semibold text-white underline">faster answers with a support plan</RouterLink></template></span>
+        <span v-if="plan" class="text-sm">{{ plan.name }} · first answer within {{ plan.answers.normal }}<template v-if="plan.name === 'Standard support'"> · <RouterLink :to="{ name: 'marketplace', query: { tab: 'services' } }" class="font-semibold text-white underline">faster with a support plan</RouterLink></template></span>
         <RouterLink :to="{ name: 'support.new' }" class="rounded-[10px] bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted">New ticket</RouterLink>
       </div>
     </section>

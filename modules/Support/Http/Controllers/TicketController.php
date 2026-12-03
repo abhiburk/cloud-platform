@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Http\Membership;
+use Modules\Support\Application\ResponseTargets;
 use Modules\Support\Application\Tickets;
 use Modules\Support\Domain\Attachment;
 use Modules\Support\Domain\Message;
@@ -23,7 +24,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 /** An organization's support tickets (docs/SUPPORT.md). Every member can open, read and answer them. */
 final class TicketController
 {
-    public function __construct(private Tickets $tickets) {}
+    public function __construct(private Tickets $tickets, private ResponseTargets $targets) {}
 
     /** Newest activity first; `status` open (ours or theirs), waiting_on_customer, resolved; `q` searches subject and number. */
     public function index(Request $request, Organization $organization): JsonResponse
@@ -42,7 +43,12 @@ final class TicketController
             ->mapWithKeys(static fn (Message $m): array => [$m->ticket_id => ($m->author_type === 'staff' ? $m->author_name : 'You').': '.mb_substr(preg_replace('/\s+/', ' ', $m->body) ?? '', 0, 140)]);
         $counts = (clone $base)->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
 
-        return new JsonResponse(['data' => array_values($list->map(fn (Ticket $t): array => Tickets::summary($t, $previews[$t->id] ?? null))->all()),
+        // The organization's plan and how soon we answer, by priority (§3).
+        $target = $this->targets->for($organization->id);
+        $plan = ['name' => $target['plan'], 'around_the_clock' => $target['around_the_clock'],
+            'answers' => array_map(fn (int $m): string => ResponseTargets::describe($m, $target['around_the_clock']), $target['minutes'])];
+
+        return new JsonResponse(['plan' => $plan, 'data' => array_values($list->map(fn (Ticket $t): array => Tickets::summary($t, $previews[$t->id] ?? null))->all()),
             'counts' => ['open' => (int) ($counts['open'] ?? 0), 'waiting_on_customer' => (int) ($counts['waiting_on_customer'] ?? 0), 'resolved' => (int) ($counts['resolved'] ?? 0)]]);
     }
 

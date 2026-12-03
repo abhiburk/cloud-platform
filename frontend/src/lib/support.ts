@@ -18,7 +18,13 @@ export interface TicketSummary {
   preview: string | null
   resolved_at: string | null
   created_at: string
+  /** When we aim to answer your latest message (null: not our turn), and the target it was given. */
+  respond_by: string | null
+  first_response_at: string | null
+  target: { plan: string | null; minutes: number; text: string } | null
 }
+/** The organization's support plan and how soon we answer, by priority. */
+export interface SupportPlan { name: string; around_the_clock: boolean; answers: Record<TicketPriority, string> }
 export interface TicketMessage { id: string; from: 'customer' | 'staff'; author: string; body: string; created_at: string; attachments: { id: string; name: string; mime: string; size: number }[] }
 export interface Ticket extends TicketSummary { messages: TicketMessage[] }
 
@@ -38,7 +44,7 @@ function form(fields: Record<string, string | null | undefined>, files: File[]):
 
 export const supportApi = {
   tickets: async (org: string, status: 'active' | TicketStatus, q: string) =>
-    (await api.get<{ data: TicketSummary[]; counts: Record<TicketStatus, number> }>(`${base(org)}/tickets`, { params: { status, q: q || undefined } })).data,
+    (await api.get<{ data: TicketSummary[]; counts: Record<TicketStatus, number>; plan: SupportPlan }>(`${base(org)}/tickets`, { params: { status, q: q || undefined } })).data,
   ticket: async (org: string, id: string) => (await api.get<{ data: Ticket }>(`${base(org)}/tickets/${id}`)).data.data,
   open: async (org: string, fields: { subject: string; category: TicketCategory; priority: TicketPriority; body: string; machine_id?: string | null; reference?: string | null }, files: File[]) =>
     (await api.post<{ data: Ticket }>(`${base(org)}/tickets`, form(fields, files))).data.data,

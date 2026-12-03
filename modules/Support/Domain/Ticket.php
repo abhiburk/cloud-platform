@@ -30,6 +30,11 @@ use Modules\Organizations\Domain\Organization;
  * @property 'customer'|'staff' $last_message_by
  * @property CarbonImmutable|null $resolved_at
  * @property string|null $assigned_to the staff member handling it
+ * @property CarbonImmutable|null $respond_by when staff should answer (null: not our turn)
+ * @property string|null $target_plan
+ * @property int|null $target_minutes
+ * @property bool $target_around_the_clock
+ * @property CarbonImmutable|null $first_response_at
  * @property-read Staff|null $assignee
  * @property-read Organization $organization
  * @property CarbonImmutable $created_at
@@ -51,7 +56,7 @@ class Ticket extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['number' => 'integer', 'last_message_at' => 'immutable_datetime', 'resolved_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+        return ['number' => 'integer', 'respond_by' => 'immutable_datetime', 'first_response_at' => 'immutable_datetime', 'target_minutes' => 'integer', 'target_around_the_clock' => 'boolean', 'last_message_at' => 'immutable_datetime', 'resolved_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
     /** @return HasMany<Message, $this> */
