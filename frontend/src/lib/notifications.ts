@@ -8,7 +8,7 @@ import type { ListMeta } from '@/lib/compute'
 export type NotificationLevel = 'info' | 'success' | 'warning' | 'danger'
 export interface PortalNotification {
   id: string
-  category: 'security' | 'resources' | 'billing' | 'team' | 'product' | null
+  category: 'security' | 'resources' | 'billing' | 'team' | 'support' | 'product' | null
   title: string
   body: string
   /** a portal path to open, e.g. /virtual-machines/… */

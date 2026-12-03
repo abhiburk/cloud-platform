@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, Bell, CheckCircle2, CreditCard, Server, ShieldCheck, Users } from 'lucide-vue-next'
+import { AlertTriangle, Bell, CheckCircle2, CreditCard, LifeBuoy, Server, ShieldCheck, Users } from 'lucide-vue-next'
 import { computed } from 'vue'
 
 import { agoText } from '@/lib/dates'
@@ -7,7 +7,7 @@ import type { PortalNotification } from '@/lib/notifications'
 
 /** One notification: what it is about (icon), the words, how long ago, and whether it is unread. */
 const props = defineProps<{ notification: PortalNotification; compact?: boolean }>()
-const icon = computed(() => ({ security: ShieldCheck, resources: Server, billing: CreditCard, team: Users, product: Bell })[props.notification.category ?? 'product'] ?? Bell)
+const icon = computed(() => ({ security: ShieldCheck, resources: Server, billing: CreditCard, team: Users, support: LifeBuoy, product: Bell })[props.notification.category ?? 'product'] ?? Bell)
 const tone = computed(() => ({
   danger: 'bg-destructive/10 text-destructive', warning: 'bg-warning text-warning-foreground', success: 'bg-success text-success-foreground', info: 'bg-secondary text-primary',
 })[props.notification.level])

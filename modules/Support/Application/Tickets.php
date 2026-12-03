@@ -23,7 +23,7 @@ final readonly class Tickets
 {
     public const string DISK = 'local';
 
-    public function __construct(private ResponseTargets $targets) {}
+    public function __construct(private ResponseTargets $targets, private SupportNotices $notices) {}
 
     /**
      * @param  array{subject: string, category: string, priority: string, body: string, machine_id?: string|null, reference?: string|null}  $input
@@ -33,7 +33,7 @@ final readonly class Tickets
     {
         [$type, $id, $label] = $this->about($organization, $input);
 
-        return DB::transaction(function () use ($organization, $user, $input, $files, $type, $id, $label): Ticket {
+        $ticket = DB::transaction(function () use ($organization, $user, $input, $files, $type, $id, $label): Ticket {
             $number = (int) DB::selectOne("SELECT nextval('support_ticket_number_seq') AS n")->n;
             $ticket = Ticket::query()->create(['organization_id' => $organization->id, 'number' => $number, 'subject' => $input['subject'], 'category' => $input['category'],
                 'priority' => $input['priority'], 'status' => 'open', 'resource_type' => $type, 'resource_id' => $id, 'resource_label' => $label, 'created_by' => $user->id,
@@ -44,12 +44,15 @@ final readonly class Tickets
 
             return $ticket;
         });
+        $this->notices->opened($ticket, $ticket->messages()->sole());
+
+        return $ticket;
     }
 
     /** @param  list<UploadedFile>  $files */
     public function reply(Ticket $ticket, User $user, string $body, array $files): Message
     {
-        return DB::transaction(function () use ($ticket, $user, $body, $files): Message {
+        $message = DB::transaction(function () use ($ticket, $user, $body, $files): Message {
             $message = $this->message($ticket, $user, $body, $files);
             // The customer answered (or came back to a resolved ticket): staff's turn.
             $ticket->forceFill(['status' => 'open', 'resolved_at' => null, 'last_message_at' => $message->created_at, 'last_message_by' => 'customer']);
@@ -61,6 +64,9 @@ final readonly class Tickets
 
             return $message;
         });
+        $this->notices->customerReplied($ticket, $message);
+
+        return $message;
     }
 
     public function resolve(Ticket $ticket): Ticket

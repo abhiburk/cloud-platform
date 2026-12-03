@@ -35,7 +35,9 @@ final class ResponseTargets
     {
         $target = $this->for($ticket->organization_id);
         $minutes = $target['minutes'][$ticket->priority];
+        // A new clock: staff will be told again when it is due soon or overdue.
         $ticket->forceFill(['respond_by' => $this->due($from ?? CarbonImmutable::now(), $minutes, $target['around_the_clock']), 'target_plan' => $target['plan'],
+            'due_soon_noticed_at' => null, 'overdue_noticed_at' => null,
             'target_minutes' => $minutes, 'target_around_the_clock' => $target['around_the_clock']]);
     }
 

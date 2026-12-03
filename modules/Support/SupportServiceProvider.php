@@ -14,6 +14,9 @@ final class SupportServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
         Route::middleware('api')->prefix('api/v1')->group(__DIR__.'/Http/routes.php');
+        if ($this->app->runningInConsole()) {
+            $this->commands([Console\SupportTargetsCommand::class]);
+        }
 
     }
 }

@@ -6,7 +6,7 @@ Customers ask for help with tickets; staff answer them. Built in pieces:
 2. **Staff queue** in admin: assignment, replies, internal notes, saved replies, status. Built.
 3. **Response targets** from the organization's support plan (Marketplace → Services, group `support`). Built.
 4. **Help guides**: articles staff write, in the topic cards and search, and suggested on New ticket. Built.
-5. Notifications: email and in-app on replies and status changes.
+5. **Notifications**: email and in-app on replies and status changes. Built.
 
 ## 1. Tickets
 
@@ -93,3 +93,12 @@ Staff messages carry the staff member's name; the customer sees it as "Name (sup
 | `GET /api/v1/help/topics` | topics with published guides, and how many |
 | `GET /api/v1/help/articles?topic=&q=&category=&limit=` | published guides |
 | `GET /api/v1/help/articles/{slug}` | one guide: `html`, `ticket_category`, `related` |
+
+## 5. Notifications
+
+- **Customers** (category *Support*, on until turned off per organization in notification settings): a staff reply
+  ("T-1001: Asha replied", with the start of the reply), and staff resolving a ticket. In the inbox and by email,
+  to whoever opened the ticket (else the organization's members). Internal notes never notify.
+- **Staff** (email, linking to the ticket in admin): a new ticket and a customer reply go to the assignee, else to
+  every active staff member; `platform:support:targets` (every five minutes) tells them once when an answer is due
+  within 30 minutes and once when it is overdue. A new customer message starts a new clock, so they hear again.

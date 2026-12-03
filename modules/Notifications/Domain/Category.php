@@ -14,6 +14,7 @@ enum Category: string
     case Resources = 'resources';
     case Billing = 'billing';
     case Team = 'team';
+    case Support = 'support';
     case Product = 'product';
 
     public function label(): string
@@ -23,6 +24,7 @@ enum Category: string
             self::Resources => 'Resources',
             self::Billing => 'Billing alerts',
             self::Team => 'Team',
+            self::Support => 'Support',
             self::Product => 'Product news',
         };
     }
@@ -34,6 +36,7 @@ enum Category: string
             self::Resources => 'A machine you created is ready or failed, a resize finished, an action failed.',
             self::Billing => 'Wallet running low or empty, a failed payment, service about to stop, a new invoice.',
             self::Team => 'Your role changed, someone joined the organization.',
+            self::Support => 'A reply to your ticket, and when one is resolved.',
             self::Product => 'New regions and features, now and then.',
         };
     }
@@ -41,6 +44,6 @@ enum Category: string
     /** Settings people choose per organization (security and product news are the person's own). */
     public function perOrganization(): bool
     {
-        return in_array($this, [self::Resources, self::Billing, self::Team], true);
+        return in_array($this, [self::Resources, self::Billing, self::Team, self::Support], true);
     }
 }
