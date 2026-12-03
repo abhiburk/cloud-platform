@@ -21,3 +21,4 @@ Schedule::command('platform:billing:enforcement')->everyMinute()->withoutOverlap
 Schedule::command('platform:billing:renewal-reminders')->dailyAt('04:30')->withoutOverlapping();
 Schedule::command('platform:volumes:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:networks:sync')->everyMinute()->withoutOverlapping();
+Schedule::command('platform:cloud:health')->everyFiveMinutes()->withoutOverlapping();

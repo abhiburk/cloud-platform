@@ -65,6 +65,8 @@ class AdminPanelProvider extends PanelProvider
             // Canvas option B with option A's menu: Filament's layout and top bar (notifications, profile), the portal's dark green sidebar.
             ->sidebarCollapsibleOnDesktop()
             ->renderHook(PanelsRenderHook::HEAD_END, static fn (): string => view('filament.admin-styles')->render())
+            // The bell: staff alerts (cloud health and others; docs/ADMIN_PLAN.md §7.7).
+            ->databaseNotifications()->databaseNotificationsPolling('60s')
             ->navigationGroups([
                 // Daily work first; what is sold, then where it runs; billing and settings last.
                 NavigationGroup::make('Customers'),

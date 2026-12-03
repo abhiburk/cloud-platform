@@ -331,4 +331,8 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
    not the in-app notification. Fixed on the way: Livewire's morph markers compiled into Blade broke email markdown
    ("# Hello!" shown raw) for emails rendered after a web request; the mail layout now strips them
    (resources/views/vendor/mail/html/layout.blade.php).
+7. ✓ **Cloud health**: `platform:cloud:health` every 5 minutes checks each active connection (fresh inventory) and the
+   offerings offered products use. Admins and operations get an alert (admin bell + email) when a connection goes
+   down or comes back, and once when an offering in use leaves the cloud. Dashboard → Cloud health lists each
+   connection's state. The admin has a notification bell now (database notifications, polled every minute).
 

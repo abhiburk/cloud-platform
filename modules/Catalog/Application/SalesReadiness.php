@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Catalog\Application;
 
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
@@ -58,7 +59,7 @@ final readonly class SalesReadiness
                 'hint' => 'Priced and available in a region; turn on "Offered" to sell them.',
                 'count' => $products->filter(fn (Model $p): bool => ! $p->getAttribute('is_enabled') && $inRegions->contains($p->getKey()) && $priced($p))->count()];
         }
-        foreach ($this->gone($mapped) as $type => $count) {
+        foreach ($this->gone() as $type => $count) {
             $issues[] = ['key' => "{$type}.gone", 'type' => $type, 'label' => self::TYPES[$type][0].': offering gone from the cloud', 'tone' => 'danger',
                 'hint' => 'Mapped to a cloud offering the region\'s cloud no longer has: deploys there fail.', 'count' => $count];
         }
@@ -71,8 +72,8 @@ final readonly class SalesReadiness
         return array_values(array_filter($issues, static fn (array $i): bool => $i['count'] > 0));
     }
 
-    /** @return \Illuminate\Database\Eloquent\Collection<int, Size>|\Illuminate\Database\Eloquent\Collection<int, Extra>|\Illuminate\Database\Eloquent\Collection<int, NetworkOffering>|\Illuminate\Database\Eloquent\Collection<int, Image> */
-    private function products(string $type): \Illuminate\Database\Eloquent\Collection
+    /** @return Collection<int, Size>|Collection<int, Extra>|Collection<int, NetworkOffering>|Collection<int, Image> */
+    private function products(string $type): Collection
     {
         return match ($type) {
             ProductOffering::PLAN => Size::query()->get(),
@@ -87,27 +88,27 @@ final readonly class SalesReadiness
      * Offered products' mappings whose offering the region's cloud no longer lists (cached inventory; a cloud that
      * can't be read is left out, it shows as a connection problem).
      *
-     * @param  array<int|string, \Illuminate\Database\Eloquent\Collection<int, ProductOffering>>  $mapped
-     * @return array<string, int>
+     * @return list<array{type: string, kind: string, product: string, region: string, key: string}>
      */
-    private function gone(array $mapped): array
+    public function goneOfferings(): array
     {
         $regions = Region::query()->with('connection.provider')->get()->keyBy('id');
         $gone = [];
-        foreach (self::TYPES as $type => [, , $kind]) {
-            $offered = $this->products($type)->filter(fn (Model $p): bool => (bool) $p->getAttribute('is_enabled'))->modelKeys();
-            foreach (($mapped[$type] ?? collect())->whereIn('product_id', $offered) as $m) {
-                $connection = $regions[$m->region_id]->connection ?? null;
-                if ($connection === null || $connection->status !== 'connected') {
+        foreach (self::TYPES as $type => [$label, , $kind]) {
+            $offered = $this->products($type)->filter(fn (Model $p): bool => (bool) $p->getAttribute('is_enabled'))->keyBy(fn (Model $p): string => (string) $p->getKey());
+            foreach (ProductOffering::query()->where('product_type', $type)->whereIn('product_id', $offered->keys())->get() as $m) {
+                $region = $regions[$m->region_id] ?? null;
+                $connection = $region?->connection;
+                if ($region === null || $connection === null || $connection->status !== 'connected') {
                     continue;
                 }
                 try {
-                    $ids = array_column(array_map(static fn ($i): array => ['id' => $i->id], $this->connections->inventory($connection, $kind)), 'id');
+                    $ids = array_map(static fn ($i): string => $i->id, $this->connections->inventory($connection, $kind));
                 } catch (Throwable) {
                     continue;
                 }
                 if (! in_array($m->offering_id, $ids, true)) {
-                    $gone[$type] = ($gone[$type] ?? 0) + 1;
+                    $gone[] = ['type' => $type, 'kind' => $label, 'product' => (string) $offered->get($m->product_id)?->getAttribute('name'), 'region' => $region->name, 'key' => "{$type}:{$m->product_id}:{$m->region_id}"];
                 }
             }
         }
@@ -115,7 +116,13 @@ final readonly class SalesReadiness
         return $gone;
     }
 
-    /** @param  array<int|string, \Illuminate\Database\Eloquent\Collection<int, ProductOffering>>  $mapped */
+    /** @return array<string, int> per product type */
+    private function gone(): array
+    {
+        return array_count_values(array_column($this->goneOfferings(), 'type'));
+    }
+
+    /** @param  array<int|string, Collection<int, ProductOffering>>  $mapped */
     private function emptyRegions(array $mapped): int
     {
         $offeredPlans = Size::query()->where('is_enabled', true)->pluck('id');
