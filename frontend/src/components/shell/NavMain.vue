@@ -19,6 +19,8 @@ import type { NavSection } from './navigation'
 
 defineProps<{ sections: NavSection[] }>()
 const route = useRoute()
+// A top-level link is active on its pages too (/support/tickets, /marketplace/wordpress); the dashboard only on "/".
+const sectionActive = (section: NavSection) => !!section.to && (route.path === section.to || (section.to !== '/' && route.path.startsWith(`${section.to}/`)))
 const opensOnCurrent = (section: NavSection) => section.items?.some((i) => i.to === route.path) ?? false
 </script>
 
@@ -28,7 +30,7 @@ const opensOnCurrent = (section: NavSection) => section.items?.some((i) => i.to 
     <SidebarMenu>
       <template v-for="section in sections" :key="section.title">
         <SidebarMenuItem v-if="section.to">
-          <SidebarMenuButton as-child :tooltip="section.title" :is-active="route.path === section.to">
+          <SidebarMenuButton as-child :tooltip="section.title" :is-active="sectionActive(section)">
             <RouterLink :to="section.to"><component :is="section.icon" /><span>{{ section.title }}</span></RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>

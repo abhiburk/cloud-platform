@@ -47,6 +47,7 @@ const router = createRouter({
         { path: 'support/new', name: 'support.new', component: () => import('@/views/support/NewTicketView.vue'), meta: { section: 'Support', title: 'New ticket' } },
         { path: 'support/topics/:topic', name: 'support.topic', component: () => import('@/views/support/HelpTopicView.vue'), meta: { section: 'Support', title: 'Help topic' } },
         { path: 'support/guides/:guide', name: 'support.guide', component: () => import('@/views/support/HelpGuideView.vue'), meta: { section: 'Support', title: 'Guide' } },
+        { path: 'support/tickets', name: 'support.tickets', component: () => import('@/views/support/SupportView.vue'), meta: { title: 'Support' } },
         { path: 'support/:ticket([0-9a-f-]{36})', name: 'support.ticket', component: () => import('@/views/support/SupportView.vue'), meta: { title: 'Support' } },
         { path: 'marketplace', name: 'marketplace', component: () => import('@/views/marketplace/MarketplaceView.vue'), meta: { title: 'Marketplace' } },
         { path: 'marketplace/:app', name: 'marketplace.app', component: () => import('@/views/marketplace/AppView.vue'), meta: { section: 'Marketplace', title: 'App' } },

@@ -116,7 +116,7 @@ async function send(): Promise<void> {
           <p v-if="errors.files" class="text-[13px] text-destructive" role="alert">{{ errors.files }}</p>
         </div>
         <div class="flex justify-end gap-2">
-          <Button type="button" variant="outline" @click="router.push({ name: 'support' })">Cancel</Button>
+          <Button type="button" variant="outline" @click="router.push({ name: 'support.tickets' })">Cancel</Button>
           <Button type="submit" :disabled="busy || subject.trim().length < 4 || body.trim().length < 10">{{ busy ? 'Sending…' : 'Send to support' }}</Button>
         </div>
       </form>
