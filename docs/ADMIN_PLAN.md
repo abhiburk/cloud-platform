@@ -135,8 +135,14 @@ services → Bandwidth, minus a plan's included traffic).
     remember their class and are priced and grown by it. Boot disks and volumes ordered with a machine use the
     region's first class (shortcut until customers choose there; CloudStack's overridediskofferingid for boot disks).
     The region's "Disk offering for volumes" setting became today's class's mapping.
-  - **S3c** images (OS family › OS ›
-    version) → templates, tenant ISOs → ISOs; **S3d** backup plans → backup offerings.
+  - **S3c** ✓ images: one per OS version (OS family › OS › version, e.g. Linux › Ubuntu › 24.04 LTS) with sign-in
+    details and licence, mapped per region to that zone's template (Suggest: the template of the same name). **Import
+    images** starts them from a connection; the sync no longer copies templates. Customers pick an OS card, then its
+    version. Existing per-region copies merged by name (machines keep their image). ISOs customers attach come with
+    the machine features (S4), as they need attach/detach on machines.
+  - **S3d** backup plans → backup offerings.
+  - **Next**: billing cycles of any length (6 months, 3 years…) read from CloudBill instead of hourly/monthly/yearly
+    in code; the fixed-term offering keeps one price per cycle, so the admin form does not change.
   - Network and VPC plans only if the tenant sells several kinds; they then join this list with no code change.
 - **Internal to CloudStack → a default per region** (the service's Configure on the region page): default network
   offering, VPC offering and VPC tier offering, LB-capable network offering, root disk offering when a plan has no disk.

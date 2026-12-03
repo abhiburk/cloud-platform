@@ -13,6 +13,7 @@ use Filament\Tables\Grouping\Group;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
 use Modules\Catalog\Domain\Extra;
+use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Domain\Machine;
@@ -87,6 +88,7 @@ final class RelatedTables
             ], 'empty' => 'No regions on this connection yet'],
             'region.services' => RegionServices::table($owner),
             'plan.regions' => ProductAvailability::plan(Size::query()->findOrFail($owner))->table(),
+            'image.regions' => ProductAvailability::image(Image::query()->findOrFail($owner))->table(),
             'storage_class.regions' => ProductAvailability::storageClass(Extra::query()->where('kind', Extra::VOLUME)->findOrFail($owner))->table(),
             default => throw new InvalidArgumentException("Unknown related table {$scope}."),
         };

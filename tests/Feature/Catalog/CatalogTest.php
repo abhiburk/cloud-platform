@@ -16,6 +16,7 @@ use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
@@ -67,8 +68,8 @@ function price(Size $size, string $offering): void
     $size->forceFill(['cloudbill_offering' => $offering, 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true])->save();
 }
 
-it('imports the cloud\'s places as hidden regions once, imports plans and copies images hidden, keeps staff names, and marks what the cloud dropped', function (): void {
-    expect(importCatalog())->toBe(['regions' => 2, 'regions_sync' => 0, 'images' => 8, 'sizes' => 10, 'network_offerings' => 2, 'missing' => 0])
+it('imports the cloud\'s places as hidden regions once, imports plans and images hidden (one image per name, its template in each region), keeps staff names, and marks what the cloud dropped', function (): void {
+    expect(importCatalog())->toBe(['regions' => 2, 'regions_sync' => 0, 'images' => 4, 'sizes' => 10, 'network_offerings' => 2, 'missing' => 0])
         ->and(importCatalog())->toBe(['regions' => 0, 'regions_sync' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0])
         ->and(Region::query()->where('is_enabled', true)->count() + Image::query()->where('is_enabled', true)->count() + Size::query()->where('is_enabled', true)->count())->toBe(0);
 
@@ -93,7 +94,9 @@ it('shows members only what staff enabled, with CloudBill\'s price for their acc
     $mumbai->update(['is_enabled' => true, 'location' => 'Mumbai, India']);
     Region::query()->where('code', 'in-pnq-1')->update(['is_enabled' => true]);
     Image::query()->where('name', 'Ubuntu 24.04 LTS')->update(['is_enabled' => true]);
-    Image::query()->where('name', 'Debian 12')->where('region_id', $mumbai->id)->update(['is_enabled' => true]);
+    $debian = Image::query()->where('name', 'Debian 12')->sole();
+    $debian->update(['is_enabled' => true]);
+    ProductOffering::query()->where('product_id', $debian->id)->where('region_id', '!=', $mumbai->id)->delete();   // Debian: Mumbai only
     price(Size::query()->where('code', 'starter')->sole(), 'compute.gp.small');
     price(Size::query()->where('code', 'standard')->sole(), 'compute.gp.large');
     price(Size::query()->where('code', 'memory')->sole(), 'compute.hm.large');   // CloudBill has no price for it

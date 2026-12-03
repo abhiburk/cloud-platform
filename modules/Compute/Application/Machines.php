@@ -74,8 +74,9 @@ final readonly class Machines
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose hourly, monthly or yearly.']);
         $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
-        $image = Image::query()->offered()->with('licence')->where('region_id', $region->id)->find($input['image_id'])
-            ?? throw ValidationException::withMessages(['image_id' => 'This image is not offered in the chosen region.']);
+        $image = Image::query()->offered()->with('licence')->find($input['image_id']);
+        // The image's template in this region (docs/ADMIN_PLAN.md S3c).
+        $template = $image?->offeringIn($region->id) ?? throw ValidationException::withMessages(['image_id' => 'This image is not offered in the chosen region.']);
         $size = Size::query()->offered()->find($input['size_id']) ?? throw ValidationException::withMessages(['size_id' => 'Choose one of the offered sizes.']);
         // The plan's compute offering in this region (docs/ADMIN_PLAN.md S3a): not mapped here, not offered here.
         $offering = $size->offeringIn($region->id) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not available in {$region->name}. Choose another size."]);
@@ -149,7 +150,7 @@ final readonly class Machines
             $appVersion === null ? null : Apps::fill($appVersion->script, ['machine_name' => $machine->name, 'hostname' => $machine->name,
                 'username' => $image->defaultUsername(), 'organization' => $organization->name])]);
         try {
-            $job = $this->connections->forRegion($region->id)->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $image->provider_template_id,
+            $job = $this->connections->forRegion($region->id)->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $template->offering_id,
                 $offering->offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData,
                 $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null));
             $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id])->save();

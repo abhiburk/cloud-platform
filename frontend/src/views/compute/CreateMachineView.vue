@@ -73,6 +73,19 @@ watch(() => form.value.region, () => {
 })
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
 const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image))
+// OS family › OS › version (docs/ADMIN_PLAN.md S3c): one card per OS; its versions in a dropdown on the card.
+const osGroups = computed(() => {
+  const groups: { os: string; family: string; icon: string | null; versions: typeof imagesHere.value }[] = []
+  for (const i of imagesHere.value) {
+    const group = groups.find((g) => g.os === i.os_name)
+    if (group) group.versions.push(i)
+    else groups.push({ os: i.os_name, family: i.os_family, icon: i.icon_url, versions: [i] })
+  }
+  return groups
+})
+const chosenVersion = ref<Record<string, string>>({})
+const pickOs = (g: { os: string; versions: { name: string }[] }) => { form.value.image = chosenVersion.value[g.os] ?? g.versions[0]!.name }
+const pickVersion = (os: string, name: unknown) => { chosenVersion.value[os] = String(name); form.value.image = String(name) }
 // Add-on codes chosen (docs/ADDONS.md); an app's suggested one is added with it.
 const addons = ref<string[]>(route.query.addon ? [String(route.query.addon)] : [])
 // Marketplace apps (docs/MARKETPLACE.md): an app picks its image; sizes too small for it and "no public IP" are ruled out.
@@ -261,11 +274,19 @@ const appNotice = computed(() => {
             <p v-else class="text-sm text-muted-foreground">Choose an app: it installs on the machine's first boot. Apps are free; you pay for the machine.</p>
           </template>
           <p v-if="imageTab === 'os' && !imagesHere.length" class="text-sm text-muted-foreground">No images are offered in this region yet.</p>
-          <div v-if="imageTab === 'os'" role="radiogroup" aria-label="Image" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <button v-for="i in imagesHere" :key="i.name" type="button" role="radio" :aria-checked="form.image === i.name" class="flex items-center gap-3 rounded-2xl border p-4 text-left" :class="choice(form.image === i.name)" @click="form.image = i.name">
-              <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-sm font-bold text-primary">{{ i.name.slice(0, 2) }}</span>
-              <span><span class="block font-semibold">{{ i.name }}</span><span class="block text-[13px] text-muted-foreground capitalize">{{ i.os_family }}</span></span>
-            </button>
+          <div v-if="imageTab === 'os'" role="radiogroup" aria-label="Operating system" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div v-for="g in osGroups" :key="g.os" class="flex flex-col gap-3 rounded-2xl border p-4" :class="choice(image?.os_name === g.os)">
+              <button type="button" role="radio" :aria-checked="image?.os_name === g.os" class="flex items-center gap-3 text-left" @click="pickOs(g)">
+                <img v-if="g.icon" :src="g.icon" alt="" class="size-10 shrink-0 rounded-xl object-contain" />
+                <span v-else class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-sm font-bold text-primary">{{ g.os.slice(0, 2) }}</span>
+                <span><span class="block font-semibold">{{ g.os }}</span><span class="block text-[13px] text-muted-foreground capitalize">{{ g.family }}</span></span>
+              </button>
+              <Select v-if="g.versions.length > 1" :model-value="g.versions.some((v) => v.name === form.image) ? form.image : (chosenVersion[g.os] ?? g.versions[0]!.name)" @update:model-value="pickVersion(g.os, $event)">
+                <SelectTrigger :aria-label="`${g.os} version`" class="h-9 w-full"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem v-for="v in g.versions" :key="v.name" :value="v.name">{{ v.os_version ?? v.name }}</SelectItem></SelectContent>
+              </Select>
+              <p v-else class="text-[13px] text-muted-foreground">{{ g.versions[0]!.os_version ?? g.versions[0]!.name }}</p>
+            </div>
           </div>
         </section>
 

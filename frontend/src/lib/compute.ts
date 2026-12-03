@@ -41,7 +41,8 @@ export interface Catalog {
   billing_cycles: { code: BillingCycle; label: string; unit: string }[]
   regions: { id: string; code: string; name: string; location: string | null; country_code: string | null; icon_url?: string | null }[]
   /** `per`: the price is per machine, or per vCPU (billed × the machine's vCPUs). Prices per cycle of the machine. */
-  images: { name: string; os_family: string; min_disk_gb: number; access: ImageAccess; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
+  /** OS family › OS (os_name) › version (docs/ADMIN_PLAN.md S3c). */
+  images: { name: string; os_family: string; os_name: string; os_version: string | null; icon_url: string | null; min_disk_gb: number; access: ImageAccess; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
   /** `paid_monthly`: CloudBill's rules for paying its yearly price monthly (null: not offered). */
   /** region_ids: the regions where the plan has a compute offering. */
   sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; region_ids: string[]; prices: CyclePrices; price: Price; paid_monthly: PaidMonthlyRules | null }[]

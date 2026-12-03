@@ -11,6 +11,7 @@ use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Catalog\Domain\Extra;
+use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
@@ -56,6 +57,16 @@ final class ProductAvailability
             static fn (InventoryItem $i): string => $i->name.' · '.($i->details['Size'] ?? '?').(filled($tags = $i->details['Tags'] ?? $i->details['Storage tags'] ?? '') ? " · tags {$tags}" : ''),
             static fn (InventoryItem $i): string => $custom($i) ? 'Ready' : 'Fixed size (needs a custom-size offering)',
             static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => $custom($i) && $mentions($i))));
+    }
+
+    public static function image(Image $image): self
+    {
+        $same = static fn (InventoryItem $i): bool => mb_strtolower(trim($i->name)) === mb_strtolower(trim($image->name));
+
+        return new self(ProductOffering::IMAGE, $image->id, $image->name, InventoryKind::Templates, 'virtual_machines', 'template',
+            static fn (InventoryItem $i): string => $i->name.(filled($os = $i->details['OS'] ?? '') ? " · {$os}" : ''),
+            static fn (InventoryItem $i): string => in_array($i->details['Ready'] ?? true, [false, 'false', 'no'], true) ? 'Template not ready' : 'Ready',
+            static fn (array $items): array => array_values(array_filter($items, $same)));
     }
 
     /** @return array{query: Closure(): Builder<Region>, columns: list<TextColumn>, sort: string, empty: string, actions: list<Action>} */
@@ -151,7 +162,17 @@ final class ProductAvailability
     private function inventory(Region $region): array
     {
         try {
-            return $region->connection === null ? [] : app(Connections::class)->inventory($region->connection, $this->kind);
+            if ($region->connection === null) {
+                return [];
+            }
+            $items = app(Connections::class)->inventory($region->connection, $this->kind);
+            if ($this->kind !== InventoryKind::Templates) {
+                return $items;
+            }
+            // Templates are listed per zone: only the region's.
+            $zone = collect(app(Connections::class)->inventory($region->connection, InventoryKind::Zones))->firstWhere('id', $region->provider_zone_id)?->name;
+
+            return array_values(array_filter($items, static fn (InventoryItem $i): bool => ($i->details['Zone'] ?? $zone) === $zone));
         } catch (Throwable $exception) {
             report($exception);
 

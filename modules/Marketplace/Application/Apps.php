@@ -115,7 +115,7 @@ final class Apps
      */
     public function catalog(): array
     {
-        $offered = Image::query()->where('is_enabled', true)->whereNull('missing_at')->whereHas('region', fn ($q) => $q->where('is_enabled', true))->get();
+        $offered = Image::query()->offered()->get();
         $apps = [];
         foreach (App::query()->with('addon')->where('is_enabled', true)->orderBy('sort')->orderBy('name')->get() as $app) {
             $images = array_values(array_filter($app->imageNames(), fn (string $name): bool => $offered->contains(fn (Image $i): bool => $i->name === $name && $i->userDataSupported())));

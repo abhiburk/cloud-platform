@@ -32,7 +32,10 @@ final readonly class CustomerCatalog
     public function for(Organization $organization): array
     {
         $regions = Region::query()->offered()->orderBy('sort')->orderBy('name')->get();
-        $images = Image::query()->offered()->with('licence')->whereIn('region_id', $regions->modelKeys())->orderBy('sort')->orderBy('name')->get();
+        $images = Image::query()->offered()->with('licence')->orderBy('sort')->orderBy('name')->get();
+        // Where each image has a template (docs/ADMIN_PLAN.md S3c), among the offered regions.
+        $templates = ProductOffering::query()->where('product_type', ProductOffering::IMAGE)->whereIn('product_id', $images->modelKeys())->whereIn('region_id', $regions->modelKeys())
+            ->get(['product_id', 'region_id'])->groupBy('product_id');
         $sizes = Size::query()->offered()->orderBy('sort')->orderBy('cpu')->orderBy('memory_mb')->get();
         $extras = Extra::query()->where('is_enabled', true)->orderBy('name')->get();
         $networkOfferings = NetworkOffering::query()->offered()->orderBy('sort')->orderBy('name')->get();
@@ -87,8 +90,9 @@ final readonly class CustomerCatalog
             if ($needs === false || ($needs !== null && array_filter($needs['prices']) === [])) {
                 continue;   // its licence is not offered or not priced: it can't be billed
             }
-            $grouped[$image->name] ??= ['name' => $image->name, 'os_family' => $image->os_family, 'min_disk_gb' => $image->min_disk_gb, 'licence' => $needs, 'access' => $image->access(), 'regions' => []];
-            $grouped[$image->name]['regions'][] = ['region_id' => $image->region_id, 'image_id' => $image->id];
+            $grouped[$image->name] = ['name' => $image->name, 'os_family' => $image->os_family, 'os_name' => $image->os_name ?? $image->name, 'os_version' => $image->os_version,
+                'icon_url' => $image->iconUrl(), 'min_disk_gb' => $image->min_disk_gb, 'licence' => $needs, 'access' => $image->access(),
+                'regions' => array_values(($templates[$image->id] ?? collect())->map(fn (ProductOffering $t): array => ['region_id' => $t->region_id, 'image_id' => $image->id])->all())];
         }
 
         // Yearly, paid monthly, per item: the rules of CloudBill's commitment for its yearly offering (null: not offered).

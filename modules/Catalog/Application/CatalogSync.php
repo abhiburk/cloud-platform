@@ -16,9 +16,9 @@ use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Domain\Connection;
 
 /**
- * Brings each region's templates from its cloud, and compute and network offerings from the configured cloud. New items arrive hidden (staff enable and,
- * for sizes, price them); specs follow the provider; names staff changed are kept; items the provider dropped are
- * marked missing and hidden, never deleted.
+ * Checks each region's place in its cloud (a dropped zone hides its region) and brings network offerings from the
+ * configured cloud. Plans and images are the tenant's: Import as plans / Import images start them, hidden, from a
+ * connection; their region rows show when the cloud drops what they use. Nothing is deleted.
  */
 final readonly class CatalogSync
 {
@@ -69,13 +69,41 @@ final readonly class CatalogSync
         return $added;
     }
 
+    /**
+     * Import images: for each template in the zones of the connection's regions, the image of that name (a new hidden
+     * one, OS and version read from the name) with that template in the region, unless the image has one there.
+     */
+    public function importImages(Connection $connection): int
+    {
+        $connector = $this->connections->for($connection);
+        $added = 0;
+        foreach (Region::query()->where('connection_id', $connection->id)->get() as $region) {
+            foreach ($connector->templates($region->provider_zone_id) as $template) {
+                $image = Image::query()->firstOrNew(['name' => $template->name]);
+                if (! $image->exists) {
+                    preg_match('/^(.*?)\s+(\d.*)$/', $template->name, $m);
+                    $image->fill(['os_family' => $template->osFamily, 'os_name' => $m[1] ?? $template->name, 'os_version' => $m[2] ?? null,
+                        'min_disk_gb' => $template->minDiskGb, 'is_enabled' => false])->save();
+                    $added++;
+                }
+                if ($image->offeringIn($region->id) === null) {
+                    ProductOffering::query()->create(['product_type' => ProductOffering::IMAGE, 'product_id' => $image->id, 'region_id' => $region->id,
+                        'offering_id' => $template->id, 'details' => ['name' => $template->name]]);
+                }
+            }
+        }
+
+        return $added;
+    }
+
     /** @return array{regions: int, images: int, sizes: int, network_offerings: int, missing: int} new items, and items newly missing */
     public function sync(): array
     {
-        // Regions are created by staff (ADMIN_PLAN §3); for each, its cloud's place and templates. A cloud without a
-        // connector, or one that cannot be reached, is skipped (its regions keep what they had).
+        // Regions are created by staff (ADMIN_PLAN §3); for each, whether its cloud still has its place. A cloud without
+        // a connector, or one that cannot be reached, is skipped. Images (S3c) and plans (S3a) are the tenant's: the
+        // Import actions start them from a connection; their region rows show when the cloud drops what they use.
         $places = [];
-        $templates = [];
+        $present = [];
         foreach (Region::query()->whereNull('missing_at')->get() as $region) {
             $connection = Connection::query()->with('provider')->whereKey($region->connection_id)->first();
             if ($connection === null || $connection->status !== 'connected') {
@@ -83,29 +111,21 @@ final readonly class CatalogSync
             }
             $connector = $this->connections->for($connection);
             $places[$connection->id] ??= array_map(static fn ($zone): string => $zone->id, $connector->zones());
-            $templates[$region->id] = in_array($region->provider_zone_id, $places[$connection->id], true) ? $connector->templates($region->provider_zone_id) : null;
+            $present[$region->id] = in_array($region->provider_zone_id, $places[$connection->id], true) ? [] : null;
         }
         // shortcut: network offerings still come from the configured cloud until networks are per region (S3d). Plans are
         // the tenant's (S3a): Import as plans starts them from a connection's compute offerings.
         $networkOfferings = $this->provider->networkOfferings();
 
-        return DB::transaction(function () use ($templates, $networkOfferings): array {
+        return DB::transaction(function () use ($present, $networkOfferings): array {
             $count = ['regions' => 0, 'images' => 0, 'sizes' => 0, 'network_offerings' => 0, 'missing' => 0];
             $now = now();
-            foreach ($templates as $regionId => $list) {
+            foreach ($present as $regionId => $list) {
                 if ($list === null) {   // the cloud no longer has this region's place
                     $count['missing'] += Region::query()->whereKey($regionId)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
 
                     continue;
                 }
-                $seenImages = [];
-                foreach ($list as $template) {
-                    $image = Image::query()->firstOrNew(['region_id' => $regionId, 'provider_template_id' => $template->id]);
-                    $count['images'] += $image->exists ? 0 : 1;
-                    $image->fill(['os_family' => $template->osFamily, 'min_disk_gb' => $template->minDiskGb, 'missing_at' => null] + ($image->exists ? [] : ['name' => $template->name]))->save();
-                    $seenImages[] = $image->id;
-                }
-                $count['missing'] += Image::query()->where('region_id', $regionId)->whereNotIn('id', $seenImages)->whereNull('missing_at')->update(['missing_at' => $now, 'is_enabled' => false]);
             }
 
             $seenNetworks = [];

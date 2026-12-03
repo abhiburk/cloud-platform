@@ -164,7 +164,7 @@ function order(array $overrides = []): array
 {
     $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
 
-    return ['name' => 'web-prod-01', 'region_id' => $mumbai->id, 'image_id' => Image::query()->where('region_id', $mumbai->id)->where('name', 'Ubuntu 24.04 LTS')->value('id'),
+    return ['name' => 'web-prod-01', 'region_id' => $mumbai->id, 'image_id' => Image::query()->where('name', 'Ubuntu 24.04 LTS')->value('id'),
         'size_id' => Size::query()->where('code', 'starter')->value('id'), 'ssh_key_id' => test()->key, 'public_ipv4' => true, ...$overrides];
 }
 
@@ -266,6 +266,8 @@ it('keeps to the organization\'s limits and only builds when CloudBill says the 
 
 it('refuses choices that are not offered and checks roles', function (): void {
     $pune = Region::query()->where('code', 'in-pnq-1')->sole();
+    // An image without a template in the region (docs/ADMIN_PLAN.md S3c) can't be used there.
+    ProductOffering::query()->where('product_type', ProductOffering::IMAGE)->where('region_id', $pune->id)->where('product_id', Image::query()->where('name', 'Ubuntu 24.04 LTS')->value('id'))->delete();
     $this->postJson("{$this->base}/virtual-machines", order(['region_id' => $pune->id]))->assertUnprocessable()->assertJsonValidationErrors(['image_id' => 'not offered in the chosen region']);
     $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'memory')->value('id')]))->assertUnprocessable()->assertJsonValidationErrors('size_id');
     // A plan without a compute offering in the region (docs/ADMIN_PLAN.md S3a) is neither listed there nor deployable.
@@ -323,7 +325,7 @@ it('sells a fixed term upfront from the wallet, with the options following the t
 
 it('creates a Windows machine with its licence and a one-time Administrator password', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
-    $windows = Image::query()->where('region_id', $mumbai->id)->where('os_family', 'windows')->sole();
+    $windows = Image::query()->where('os_family', 'windows')->sole();
     $catalog = $this->getJson("{$this->base}/catalog")->json('data');
     $licence = collect($catalog['images'])->firstWhere('os_family', 'windows')['licence'];
     expect($licence['per'])->toBe('vcpu')->and($licence['prices']['hourly']['amount']['amount'])->toBe('0.40')->and($licence['prices']['annual']['amount']['amount'])->toBe('2500.00')
@@ -994,7 +996,7 @@ it('keeps a project within its own limits', function (): void {
 });
 
 it('resets a stopped Windows machine\'s password, shown once and never kept', function (): void {
-    $windows = Image::query()->whereHas('region', fn ($q) => $q->where('code', 'in-mum-1'))->where('os_family', 'windows')->sole();
+    $windows = Image::query()->where('os_family', 'windows')->sole();
     $id = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'win-01', 'image_id' => $windows->id, 'ssh_key_id' => null, 'public_ipv4' => false]))->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
@@ -1171,7 +1173,7 @@ it('limits public IPv4 addresses, memory and a region of its own, and says which
     $pune = Region::query()->where('code', 'in-pnq-1')->sole();
     app(Quotas::class)->setOverride($this->org, 'compute.machines', $pune->id, 0);
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'pnq-01', 'public_ipv4' => false, 'region_id' => $pune->id,
-        'image_id' => Image::query()->where('region_id', $pune->id)->where('os_family', 'linux')->value('id')]))->assertUnprocessable()
+        'image_id' => Image::query()->where('os_family', 'linux')->value('id')]))->assertUnprocessable()
         ->assertJsonValidationErrors(['size_id' => 'This would use 1 of the 0 machines your organization can have in Pune 1.']);
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-03', 'public_ipv4' => false]))->assertCreated();
 });
@@ -1192,12 +1194,12 @@ it('limits snapshots by count and by GB', function (): void {
 });
 
 it('follows the template: the SSH key by startup script, or a password set and resettable, and the right sign-in', function (): void {
-    $image = Image::query()->where('region_id', Region::query()->where('code', 'in-mum-1')->value('id'))->where('name', 'Ubuntu 24.04 LTS')->sole();
+    $image = Image::query()->where('name', 'Ubuntu 24.04 LTS')->sole();
     $image->forceFill(['ssh_key_method' => 'user_data', 'default_username' => 'ubuntu', 'login_port' => 2222])->save();
 
     $id = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'by-script', 'public_ipv4' => false]))->assertCreated()
         ->assertJsonPath('data.image.access', ['protocol' => 'ssh', 'port' => 2222, 'username' => 'ubuntu', 'password' => false, 'password_reset' => false, 'ssh_key' => true,
-            'startup_script' => true, 'os_version' => null])->json('data.id');
+            'startup_script' => true, 'os_version' => '24.04 LTS'])->json('data.id');
     $vm = DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($id)->provider_vm_id)->first();
     expect($vm->ssh_public_key)->toBeNull()                       // not the cloud's key pair…
         ->and($vm->user_data)->toStartWith("#cloud-config\nusers:\n  - default\n  - name: \"ubuntu\"")->toContain(ED25519);   // …the startup script
@@ -1270,7 +1272,7 @@ it('refuses an app on a machine that does not meet it, and sends the SSH key and
     $app->forceFill(['min_memory_mb' => null])->save();
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'blog-01', 'app_id' => $app->id, 'public_ipv4' => false]))->assertUnprocessable()
         ->assertJsonValidationErrors(['app_id' => 'WordPress needs a public IPv4 address.']);
-    $debian = Image::query()->where('region_id', Region::query()->where('code', 'in-mum-1')->value('id'))->where('name', '!=', 'Ubuntu 24.04 LTS')->where('os_family', 'linux')->first();
+    $debian = Image::query()->where('name', '!=', 'Ubuntu 24.04 LTS')->where('os_family', 'linux')->first();
     if ($debian !== null) {
         $this->postJson("{$this->base}/virtual-machines", order(['name' => 'blog-01', 'app_id' => $app->id, 'image_id' => $debian->id]))->assertUnprocessable()
             ->assertJsonValidationErrors(['app_id' => 'WordPress runs on Ubuntu 24.04 LTS.']);

@@ -17,10 +17,11 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
-use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\ProductOffering;
 
 /** Operating system images per region. Customers see an image by its name, in every region it is enabled in. */
 class ImageResource extends Resource
@@ -32,14 +33,18 @@ class ImageResource extends Resource
     protected static string|\UnitEnum|null $navigationGroup = 'Catalog';
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
-    public const string DESCRIPTION = 'Operating systems customers can install, per region. Templates arrive hidden from the cloud; show, rename and set sign-in details here.';
+    public const string DESCRIPTION = 'Operating systems customers install, by OS family › OS › version, with sign-in details. Open an image to choose the template it uses in each region.';
 
     protected static ?int $navigationSort = 2;
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('name')->required()->maxLength(100)->helperText('The same name in several regions shows as one image.'),
+            TextInput::make('name')->required()->maxLength(100)->unique(ignoreRecord: true)->placeholder('Ubuntu 24.04 LTS'),
+            Select::make('os_family')->label('OS family')->options(['linux' => 'Linux', 'windows' => 'Windows', 'bsd' => 'BSD', 'other' => 'Other'])->required()->default('linux')->native(false),
+            TextInput::make('os_name')->label('OS')->required()->maxLength(60)->placeholder('Ubuntu')->helperText('Customers pick the OS, then its version.'),
+            TextInput::make('os_version')->label('Version')->maxLength(60)->placeholder('24.04 LTS'),
+            TextInput::make('min_disk_gb')->label('Minimum disk (GB)')->required()->integer()->minValue(1)->default(10),
             TextInput::make('sort')->numeric()->default(0),
             // PNG or WebP only: an SVG on the public disk could carry script.
             FileUpload::make('icon_path')->label('Icon')->image()->acceptedFileTypes(['image/png', 'image/webp'])->maxSize(512)
@@ -52,7 +57,6 @@ class ImageResource extends Resource
             Section::make('Template')->columns(2)->columnSpanFull()
                 ->description('What this template supports, so customers are asked for the right things. Leave a field empty for the default of its OS family.')
                 ->schema([
-                    TextInput::make('os_version')->label('OS version')->maxLength(60)->placeholder('24.04 LTS'),
                     TextInput::make('default_username')->label('Default username')->maxLength(32)->regex('/^[A-Za-z_][A-Za-z0-9_.-]*$/')
                         ->placeholder(fn (?Image $record): string => $record?->windows() ? 'Administrator' : 'root'),
                     Select::make('login_protocol')->label('Sign in with')->options(['ssh' => 'SSH', 'rdp' => 'Remote Desktop (RDP)'])
@@ -75,21 +79,21 @@ class ImageResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('sort')->defaultGroup('region.name')->columns([
-            ImageColumn::make('icon_path')->label('')->disk('public')->square()->imageSize(28),
-            TextColumn::make('name')->weight('semibold')->searchable(),
-            TextColumn::make('os_family')->label('OS')->badge(),
-            TextColumn::make('licence.name')->label('Licence')->placeholder('—'),
-            TextColumn::make('min_disk_gb')->label('Min disk')->suffix(' GB'),
-            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Image $i) => $i->missing_at !== null),
-            TextColumn::make('missing_at')->label('Provider')->badge()->state(fn (Image $i) => $i->missing_at === null ? 'Available' : 'Gone')
-                ->color(fn (string $state) => $state === 'Gone' ? 'danger' : 'gray'),
-        ])->filters([SelectFilter::make('region')->relationship('region', 'name')])
-            ->recordActions([EditAction::make()]);
+        return $table->defaultSort('sort')->paginated(false)->recordUrl(fn (Image $record): string => static::getUrl('view', ['record' => $record]))
+            ->defaultGroup(Group::make('os_name')->label('')->getTitleFromRecordUsing(fn (Image $i): string => ucfirst($i->os_family).' › '.($i->os_name ?? $i->name)))->columns([
+                ImageColumn::make('icon_path')->label('')->disk('public')->square()->imageSize(28),
+                TextColumn::make('name')->weight('semibold')->searchable()->description(fn (Image $i): ?string => $i->os_version),
+                TextColumn::make('licence.name')->label('Licence')->placeholder('—'),
+                TextColumn::make('min_disk_gb')->label('Min disk')->suffix(' GB'),
+                ToggleColumn::make('is_enabled')->label('Offered'),
+                TextColumn::make('regions')->label('Regions')->badge()
+                    ->state(fn (Image $i): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::IMAGE)->where('product_id', $i->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
+                    ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
+            ])->recordActions([EditAction::make()]);
     }
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ManageImages::route('/')];
+        return ['index' => Pages\ManageImages::route('/'), 'view' => Pages\ViewImage::route('/{record}')];
     }
 }

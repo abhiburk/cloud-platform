@@ -12,11 +12,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * An operating system image (a provider template) in one region.
+ * An operating system image customers pick (OS family › OS › version), mapped per region to a template of that
+ * zone's cloud (ProductOffering, type image; docs/ADMIN_PLAN.md S3c).
  *
  * @property string $id
- * @property string $region_id
- * @property string $provider_template_id
+ * @property string|null $region_id former region (kept for history)
+ * @property string|null $provider_template_id former template (kept for history)
+ * @property string|null $os_name the OS customers pick first (Ubuntu, Windows Server)
  * @property string $name
  * @property string $os_family
  * @property string|null $icon_path on the public disk; null: the portal's icon for its OS family
@@ -33,7 +35,6 @@ use Illuminate\Support\Facades\Storage;
  * @property string|null $ssh_key_method provider (the cloud's key pair) | user_data (the startup script) | none
  * @property bool|null $user_data_supported runs a startup script on first boot (cloud-init / cloudbase-init)
  * @property string|null $os_version
- * @property-read Region $region
  */
 class Image extends Model
 {
@@ -101,12 +102,6 @@ class Image extends Model
             'password_reset' => $this->passwordReset(), 'ssh_key' => $this->sshKeyMethod() !== 'none', 'startup_script' => $this->userDataSupported(), 'os_version' => $this->os_version];
     }
 
-    /** @return BelongsTo<Region, $this> */
-    public function region(): BelongsTo
-    {
-        return $this->belongsTo(Region::class);
-    }
-
     /** @return BelongsTo<Extra, $this> the licence this image needs (Windows), billed with the machine */
     public function licence(): BelongsTo
     {
@@ -120,8 +115,20 @@ class Image extends Model
     }
 
     /** @param  Builder<self>  $query */
+    /**
+     * Enabled, and with a template in at least one offered region.
+     *
+     * @param  Builder<self>  $query
+     */
     public function scopeOffered(Builder $query): void
     {
-        $query->where('is_enabled', true)->whereNull('missing_at')->whereHas('region', fn (Builder $r) => $r->where('is_enabled', true)->whereNull('missing_at'));
+        $query->where('is_enabled', true)->whereIn('id', ProductOffering::query()->where('product_type', ProductOffering::IMAGE)
+            ->whereIn('region_id', Region::query()->offered()->select('id'))->select('product_id'));
+    }
+
+    /** The template this image uses in a region (null: not available there). */
+    public function offeringIn(string $regionId): ?ProductOffering
+    {
+        return ProductOffering::for(ProductOffering::IMAGE, $this->id, $regionId);
     }
 }
