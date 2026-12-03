@@ -174,7 +174,7 @@ const grandTotal = computed(() => {
   return money(addAmounts(amounts))
 })
 
-const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
+const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'addons', label: 'Add-ons' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
 const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
 // The billing choices: the cycles, and a year paid monthly (when offered and the size has a yearly price).
@@ -315,22 +315,6 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
               </dl>
             </section>
 
-            <MachineAddonsPanel :org="org" :machine="machine" :can-manage="canManage" />
-
-            <section v-if="machineApp" aria-labelledby="app-panel" class="flex flex-col gap-3">
-              <h2 id="app-panel" class="text-[12px] font-bold tracking-wider text-muted-foreground uppercase">App</h2>
-              <div class="flex items-center gap-2.5">
-                <AppTile :name="machineApp.name" :logo="machineApp.logo_url" size="sm" />
-                <div class="min-w-0 flex-1">
-                  <RouterLink :to="{ name: 'marketplace.app', params: { app: machineApp.slug } }" class="font-semibold hover:underline">{{ machineApp.name }}</RouterLink>
-                  <p class="text-[12.5px]" :class="machineApp.installing ? 'text-warning-foreground' : 'text-muted-foreground'">
-                    {{ machineApp.installing ? (machineApp.ready_at ? `Installing · ready about ${timeText(machineApp.ready_at)}` : 'Installs once the machine runs') : 'Installed on first boot' }}</p>
-                </div>
-              </div>
-              <ol v-if="appSteps.length" class="list-decimal pl-4.5 text-[13.5px] leading-relaxed text-foreground/80"><li v-for="(s, i) in appSteps" :key="i" class="break-words">{{ s }}</li></ol>
-              <p v-if="machineApp.ports.length" class="text-[12.5px] text-muted-foreground">Ports: {{ machineApp.ports.map((p) => `${p.port}/${p.protocol} ${p.purpose}`).join(' · ') }}</p>
-            </section>
-
             <UsageNow :org="org" :machine="machine" />
 
             <section aria-labelledby="details" class="flex flex-col gap-3 border-t pt-4">
@@ -369,7 +353,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
           <nav aria-label="Machine sections" class="flex gap-1 overflow-x-auto rounded-2xl border bg-card p-1">
             <RouterLink v-for="t in tabs" :key="t.key" :to="{ name: 'virtual-machines.show', params: { virtualMachine: machine.id, tab: t.key === tabs[0]!.key ? undefined : t.key } }"
               :aria-current="tab === t.key ? 'page' : undefined" class="rounded-xl px-3.5 py-2 text-sm font-semibold whitespace-nowrap"
-              :class="tab === t.key ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'">{{ t.label }}</RouterLink>
+              :class="tab === t.key ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'">{{ t.key === 'addons' && machineApp ? 'App & add-ons' : t.label }}</RouterLink>
           </nav>
 
           <MachineMetricsTab v-if="tab === 'metrics'" :org="org" :machine="machine" />
@@ -405,6 +389,23 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
             </div>
           </section>
 
+          <div v-else-if="tab === 'addons'" class="flex flex-col gap-4">
+              <section v-if="machineApp" aria-labelledby="app-panel" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+                <h2 id="app-panel" class="text-[17px] font-bold">App</h2>
+                <div class="flex items-center gap-2.5">
+                  <AppTile :name="machineApp.name" :logo="machineApp.logo_url" />
+                  <div class="min-w-0 flex-1">
+                    <RouterLink :to="{ name: 'marketplace.app', params: { app: machineApp.slug } }" class="font-semibold hover:underline">{{ machineApp.name }}</RouterLink>
+                    <p class="text-[12.5px]" :class="machineApp.installing ? 'text-warning-foreground' : 'text-muted-foreground'">
+                      {{ machineApp.installing ? (machineApp.ready_at ? `Installing · ready about ${timeText(machineApp.ready_at)}` : 'Installs once the machine runs') : 'Installed on first boot' }}</p>
+                  </div>
+                </div>
+                <p v-if="appSteps.length" class="text-[13px] font-semibold">Once it is installed</p>
+                <ol v-if="appSteps.length" class="list-decimal pl-5 text-[14px] leading-relaxed text-foreground/80"><li v-for="(s, i) in appSteps" :key="i" class="break-words">{{ s }}</li></ol>
+                <p v-if="machineApp.ports.length" class="text-[12.5px] text-muted-foreground">Ports: {{ machineApp.ports.map((p) => `${p.port}/${p.protocol} ${p.purpose}`).join(' · ') }}</p>
+              </section>
+            <MachineAddonsPanel :org="org" :machine="machine" :can-manage="canManage" />
+          </div>
           <section v-else-if="tab === 'billing'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Billing" hint="What this machine and its disks cost: CloudBill's prices for your account, before tax.">
               <span class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">{{ billingLabel(machine) }}</span>
