@@ -48,28 +48,37 @@ CloudBill                                              how it is charged: servic
 
 CloudBill stays independent: it learns about generic services and offerings, never about CloudStack.
 
-## 3. Clouds and regions (multi-provider)
+## 3. Providers, connections and regions (agreed 2026-12-03)
 
-- **Cloud connections** (Infrastructure → Clouds): type (CloudStack, OpenStack, Proxmox, Simulator), endpoint,
-  credentials (encrypted, never shown again), status and last check.
-- **Region** belongs to one cloud connection and points at its place there: CloudStack zone, OpenStack
-  region/availability zone, Proxmox cluster. Code, name, location, country, flag, order, enabled.
-- **Capabilities**: each adapter reports what its cloud supports, and the admin forms adapt to it:
+```
+Cloud Provider   CloudStack · Proxmox · OpenStack · Ceph    the kind of cloud; one per connector we ship (code: cloudstack, …)
+   └ Connection  "Mumbai CloudStack" (cs-mum)               one installation: endpoint, keys, parent domain, services,
+                                                            active/inactive, typed settings, free settings, live inventory
+        └ Region → service → connection + place             "Mumbai 1": compute, block storage, networks on cs-mum zone A;
+                                                            object storage on the Ceph cluster. Flag from the country, or an icon.
+```
 
-| Capability | CloudStack | OpenStack | Proxmox |
-|---|---|---|---|
-| Sizes | compute offerings (import or create) | flavors (import or create) | none: CPU/RAM sent per machine |
-| Storage classes | disk offerings / storage tags | volume types | storages (lvm-thin, ceph, zfs…) |
-| Images | templates (per zone) | Glance images | VM templates (per node/cluster) |
-| Networks | network offerings (isolated, VPC) | Neutron networks/routers | bridges / SDN |
-| Machine snapshots | yes | via instance snapshots | yes |
-| Resize while running | depends on offering | no | yes |
+- **Providers** are seeded, not created: a provider works only with a connector in code. Staff enable them, rename
+  them and set a logo. Each provider declares (in code) the services it can offer, its credential fields, and its
+  typed settings (text, number, yes/no, choice, or a list read from the cloud).
+- **Connections**: provider, name, code, API endpoint, API key and secret (encrypted, never shown again), **parent
+  domain ID (required for CloudStack)**: a key may be root or a domain's; everything the portal lists or creates is
+  scoped to that domain and below. Services offered (ticked from the provider's), **Active/Inactive** (staff; inactive =
+  nothing new is created through it), health (Check now), typed settings, and free key → value settings.
+- **Inventory, never hard-coded**: everything else comes from the cloud, listed live on the connection (cached a few
+  minutes): regions, zones, primary storage, object storage, domains, compute offerings, disk offerings, network
+  offerings, VPC offerings, templates, ISOs, backup offerings. Every later picker chooses from it (plans → compute
+  offerings, storage classes → disk offerings/storage tags, networks → network/VPC offerings, images → templates,
+  backups → backup offerings, regions → zones).
+- **CloudStack settings** (typed): default network offering (from the cloud), expunge machines on delete, hypervisor,
+  template filter, POST for user data, public IP handling (static NAT / port forwarding), API timeout, job poll interval.
+- **Regions**: flag from the country, or an uploaded icon; a table *region → service → connection + place*; every
+  action asks for the connection that serves that service in that region.
+- The simulator is a CloudStack connection in **simulator mode** (development and tests only).
 
-  A form field appears only when the region's cloud supports it, so a Proxmox region never asks for a "compute
-  offering" and a CloudStack region shows its storage tags.
-- Code: the single `CloudProvider` binding becomes a **resolver by region** (`Clouds::for($region)`), each adapter
-  implementing the same contract plus `capabilities()`. The simulator stays the first adapter; real CloudStack next;
-  OpenStack and Proxmox later, behind the same contract.
+Steps: (1) ✓ providers and connections with parent domain, services, status, settings and inventory; (2) region icon and
+region → service → connection mapping, routing by service; (3) the real CloudStack connector (signed API, all of the
+above lists, jobs); then A5.
 
 ## 4. What we sell: categories, plans and classes
 

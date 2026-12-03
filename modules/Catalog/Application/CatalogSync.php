@@ -9,9 +9,9 @@ use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
-use Modules\Infrastructure\Application\Clouds;
+use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\CloudProvider;
-use Modules\Infrastructure\Domain\Cloud;
+use Modules\Infrastructure\Domain\Connection;
 
 /**
  * Brings each region's templates from its cloud, and compute and network offerings from the configured cloud. New items arrive hidden (staff enable and,
@@ -20,22 +20,22 @@ use Modules\Infrastructure\Domain\Cloud;
  */
 final readonly class CatalogSync
 {
-    public function __construct(private CloudProvider $provider, private Clouds $clouds) {}
+    public function __construct(private CloudProvider $provider, private Connections $connections) {}
 
     /**
      * Import from cloud: a hidden region for each of the cloud's places that is not a region yet, named after it, so
      * a first setup needs no typing. Staff then rename, set the country and offer each one.
      */
-    public function import(Cloud $cloud): int
+    public function import(Connection $connection): int
     {
-        $known = Region::query()->where('cloud_id', $cloud->id)->pluck('provider_zone_id')->all();
+        $known = Region::query()->where('connection_id', $connection->id)->pluck('provider_zone_id')->all();
         $added = 0;
-        foreach ($this->clouds->for($cloud)->zones() as $zone) {
+        foreach ($this->connections->for($connection)->zones() as $zone) {
             if (in_array($zone->id, $known, true)) {
                 continue;
             }
-            $code = Region::query()->where('code', $zone->code)->exists() ? "{$zone->code}-".substr($cloud->id, -4) : $zone->code;
-            Region::query()->create(['cloud_id' => $cloud->id, 'provider_zone_id' => $zone->id, 'code' => $code, 'name' => $zone->name, 'is_enabled' => false]);
+            $code = Region::query()->where('code', $zone->code)->exists() ? "{$zone->code}-".substr($connection->id, -4) : $zone->code;
+            Region::query()->create(['connection_id' => $connection->id, 'provider_zone_id' => $zone->id, 'code' => $code, 'name' => $zone->name, 'is_enabled' => false]);
             $added++;
         }
 
@@ -50,13 +50,13 @@ final readonly class CatalogSync
         $places = [];
         $templates = [];
         foreach (Region::query()->whereNull('missing_at')->get() as $region) {
-            $cloud = Cloud::query()->whereKey($region->cloud_id)->first();
-            if ($cloud === null || ! $cloud->type->hasConnector()) {
+            $connection = Connection::query()->with('provider')->whereKey($region->connection_id)->first();
+            if ($connection === null || $connection->status !== 'connected') {
                 continue;
             }
-            $connector = $this->clouds->for($cloud);
-            $places[$cloud->id] ??= array_map(static fn ($zone): string => $zone->id, $connector->zones());
-            $templates[$region->id] = in_array($region->provider_zone_id, $places[$cloud->id], true) ? $connector->templates($region->provider_zone_id) : null;
+            $connector = $this->connections->for($connection);
+            $places[$connection->id] ??= array_map(static fn ($zone): string => $zone->id, $connector->zones());
+            $templates[$region->id] = in_array($region->provider_zone_id, $places[$connection->id], true) ? $connector->templates($region->provider_zone_id) : null;
         }
         // shortcut: sizes and network offerings still come from the configured cloud until plans (A5) and networks (A7) are per region.
         $offerings = $this->provider->computeOfferings();

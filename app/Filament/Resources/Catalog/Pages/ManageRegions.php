@@ -12,7 +12,7 @@ use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ManageRecords;
 use Modules\Catalog\Application\CatalogSync;
-use Modules\Infrastructure\Domain\Cloud;
+use Modules\Infrastructure\Domain\Connection;
 use Throwable;
 
 class ManageRegions extends ManageRecords
@@ -24,13 +24,13 @@ class ManageRegions extends ManageRecords
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('import')->label('Import from cloud')->icon('heroicon-o-arrow-down-tray')->color('gray')
-                ->modalDescription('Adds a hidden region for each place of the cloud that is not a region yet; then rename, set the country and offer each one.')
-                ->schema([Select::make('cloud_id')->label('Cloud')->required()->native(false)
-                    ->options(fn (): array => Cloud::query()->orderBy('name')->get()->filter(fn (Cloud $c): bool => $c->type->hasConnector())->pluck('name', 'id')->all())])
+            Action::make('import')->label('Import zones')->icon('heroicon-o-arrow-down-tray')->color('gray')
+                ->modalDescription('Adds a hidden region for each zone of the connection that is not a region yet; then rename, set the country and offer each one.')
+                ->schema([Select::make('connection_id')->label('Connection')->required()->native(false)
+                    ->options(fn (): array => Connection::query()->where('status', 'connected')->orderBy('name')->pluck('name', 'id')->all())])
                 ->action(function (array $data, CatalogSync $sync): void {
                     try {
-                        $added = $sync->import(Cloud::query()->whereKey($data['cloud_id'])->firstOrFail());
+                        $added = $sync->import(Connection::query()->with('provider')->whereKey($data['connection_id'])->firstOrFail());
                         Notification::make()->success()->title($added === 0 ? 'Nothing new' : "{$added} region(s) added, hidden")->send();
                     } catch (Throwable $exception) {
                         report($exception);

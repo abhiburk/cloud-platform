@@ -30,7 +30,7 @@ use Modules\Compute\Domain\MachineStatus;
 use Modules\Compute\Domain\SshKey;
 use Modules\Compute\Events\MachineDeployed;
 use Modules\Compute\Events\MachineDestroyed;
-use Modules\Infrastructure\Application\Clouds;
+use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -63,7 +63,7 @@ final readonly class Machines
     /** Scheduled billing changes happen this long before the term renews, so the next term is never charged. */
     public const int SWITCH_LEAD_MINUTES = 15;
 
-    public function __construct(private Clouds $clouds, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps, private MachineAddons $addons) {}
+    public function __construct(private Connections $connections, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps, private MachineAddons $addons) {}
 
     /**
      * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null, addons?: list<string>}  $input
@@ -147,7 +147,7 @@ final readonly class Machines
             $appVersion === null ? null : Apps::fill($appVersion->script, ['machine_name' => $machine->name, 'hostname' => $machine->name,
                 'username' => $image->defaultUsername(), 'organization' => $organization->name])]);
         try {
-            $job = $this->clouds->forRegion($region->id)->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $image->provider_template_id,
+            $job = $this->connections->forRegion($region->id)->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $image->provider_template_id,
                 $size->provider_offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData));
             $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
@@ -334,7 +334,7 @@ final readonly class Machines
             $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle->unit());
         }
         try {
-            $job = $this->clouds->forRegion($machine->region_id)->scaleVirtualMachine((string) $machine->provider_vm_id, $size->provider_offering_id);
+            $job = $this->connections->forRegion($machine->region_id)->scaleVirtualMachine((string) $machine->provider_vm_id, $size->provider_offering_id);
         } catch (ProviderError $error) {
             throw new ConflictHttpException($error->getMessage());
         }
@@ -360,7 +360,7 @@ final readonly class Machines
         }
         $password = Str::password(20, symbols: false);
         try {
-            $job = $this->clouds->forRegion($machine->region_id)->resetPassword($machine->provider_vm_id, $password);
+            $job = $this->connections->forRegion($machine->region_id)->resetPassword($machine->provider_vm_id, $password);
         } catch (ProviderError $error) {
             $this->log($machine, 'reset_password', 'failed', $error->getMessage(), $user);
             throw new ConflictHttpException($error->getMessage());
@@ -388,10 +388,10 @@ final readonly class Machines
         }
         try {
             $job = match ($action) {
-                'start' => $this->clouds->forRegion($machine->region_id)->startVirtualMachine($machine->provider_vm_id),
-                'stop' => $this->clouds->forRegion($machine->region_id)->stopVirtualMachine($machine->provider_vm_id),
-                'reboot' => $this->clouds->forRegion($machine->region_id)->rebootVirtualMachine($machine->provider_vm_id),
-                default => $this->clouds->forRegion($machine->region_id)->destroyVirtualMachine($machine->provider_vm_id),
+                'start' => $this->connections->forRegion($machine->region_id)->startVirtualMachine($machine->provider_vm_id),
+                'stop' => $this->connections->forRegion($machine->region_id)->stopVirtualMachine($machine->provider_vm_id),
+                'reboot' => $this->connections->forRegion($machine->region_id)->rebootVirtualMachine($machine->provider_vm_id),
+                default => $this->connections->forRegion($machine->region_id)->destroyVirtualMachine($machine->provider_vm_id),
             };
         } catch (ProviderError $error) {
             $this->log($machine, $action, 'failed', $error->getMessage(), $user);
@@ -409,7 +409,7 @@ final readonly class Machines
     public function refresh(Machine $machine): Machine
     {
         if ($machine->provider_job_id !== null && $machine->pending_operation !== null) {
-            $job = $this->clouds->forRegion($machine->region_id)->job($machine->provider_job_id);
+            $job = $this->connections->forRegion($machine->region_id)->job($machine->provider_job_id);
             if ($job->isFinished()) {
                 $machine = DB::transaction(function () use ($machine, $job): Machine {
                     $locked = Machine::query()->whereKey($machine->id)->lockForUpdate()->firstOrFail();
@@ -482,7 +482,7 @@ final readonly class Machines
     {
         $operation = (string) $machine->pending_operation;
         $ok = $job->status === 'succeeded';
-        $vm = $machine->provider_vm_id === null ? null : $this->clouds->forRegion($machine->region_id)->virtualMachine($machine->provider_vm_id);
+        $vm = $machine->provider_vm_id === null ? null : $this->connections->forRegion($machine->region_id)->virtualMachine($machine->provider_vm_id);
         $changes = ['pending_operation' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500)];
         $changes['status'] = match (true) {
             $operation === 'deploy' => $ok ? MachineStatus::Running : MachineStatus::Failed,
@@ -518,7 +518,7 @@ final readonly class Machines
         if ($operation === 'deploy' && ! $ok && $machine->provider_vm_id !== null) {
             // Free what the failed machine holds (its address); it was never billed.
             try {
-                $this->clouds->forRegion($machine->region_id)->destroyVirtualMachine($machine->provider_vm_id);
+                $this->connections->forRegion($machine->region_id)->destroyVirtualMachine($machine->provider_vm_id);
             } catch (Throwable $exception) {
                 report($exception);
             }

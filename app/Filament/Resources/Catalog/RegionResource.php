@@ -18,8 +18,8 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 use Modules\Catalog\Domain\Region;
-use Modules\Infrastructure\Application\Clouds;
-use Modules\Infrastructure\Domain\Cloud;
+use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\Domain\Connection;
 use Throwable;
 
 /** Regions (provider zones) customers can choose. New ones are hidden until enabled. */
@@ -32,22 +32,23 @@ class RegionResource extends Resource
     protected static string|\UnitEnum|null $navigationGroup = 'Infrastructure';
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
-    public const string DESCRIPTION = 'Where customers create resources. Each region runs on one cloud, in one of its places; create them here or import a cloud\'s places, then offer them.';
+    public const string DESCRIPTION = 'Where customers create resources. Each region runs on a connection, in one of its zones; create them here or import a connection\'s zones, then offer them.';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 2;
 
     public static function form(Schema $schema): Schema
     {
         return $schema->columns(2)->components([
-            // Where it runs (ADMIN_PLAN §3): the cloud, then its place there, read live from the cloud. Fixed once created.
-            Select::make('cloud_id')->label('Cloud')->required()->live()->native(false)
-                ->options(fn (): array => Cloud::query()->orderBy('name')->get()->mapWithKeys(fn (Cloud $c): array => [$c->id => $c->name.' · '.$c->type->label()])->all())
-                ->disableOptionWhen(fn (string $value): bool => ! (Cloud::query()->whereKey($value)->first()?->type->hasConnector() ?? false))
+            // Where it runs (ADMIN_PLAN §3): the connection, then its zone, read live from the cloud. Fixed once created.
+            Select::make('connection_id')->label('Connection')->required()->live()->native(false)
+                ->options(fn (): array => Connection::query()->with('provider')->where('is_active', true)->where('status', 'connected')->orderBy('name')->get()
+                    ->filter(fn (Connection $c): bool => $c->offers('compute'))->mapWithKeys(fn (Connection $c): array => [$c->id => $c->name.' · '.$c->provider->name])->all())
+                ->helperText('Active, connected connections that offer compute.')
                 ->afterStateUpdated(fn (Set $set) => $set('provider_zone_id', null))
                 ->disabled(fn (string $operation): bool => $operation === 'edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
-            Select::make('provider_zone_id')->label(fn (Get $get): string => 'Place in the cloud ('.(Cloud::query()->whereKey($get('cloud_id'))->first()?->type->placeLabel() ?? 'zone').')')
-                ->required()->native(false)->options(fn (Get $get, ?Region $record): array => self::freePlaces($get('cloud_id'), $record))
-                ->helperText('From the cloud now; places already used by another region are left out.')
+            Select::make('provider_zone_id')->label(fn (Get $get): string => is_string($get('connection_id')) ? (Connection::query()->with('provider')->whereKey($get('connection_id'))->first()?->provider->definition()->placeLabel ?? 'Zone') : 'Zone')
+                ->required()->native(false)->options(fn (Get $get, ?Region $record): array => self::freePlaces($get('connection_id'), $record))
+                ->helperText('From the cloud now; zones already used by another region are left out.')
                 ->disabled(fn (string $operation): bool => $operation === 'edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
             TextInput::make('code')->required()->maxLength(40)->regex('/^[a-z0-9][a-z0-9-]*$/')->unique(ignoreRecord: true)
                 ->placeholder('in-mum-1')->helperText('Lower case, digits and dashes; used in the API.')
@@ -62,21 +63,21 @@ class RegionResource extends Resource
         ]);
     }
 
-    /** @return array<string, string> the cloud's places not used by another region (and this region's own) */
-    public static function freePlaces(mixed $cloudId, ?Region $record = null): array
+    /** @return array<string, string> the connection's zones not used by another region (and this region's own) */
+    public static function freePlaces(mixed $connectionId, ?Region $record = null): array
     {
-        $cloud = is_string($cloudId) ? Cloud::query()->whereKey($cloudId)->first() : null;
-        if ($cloud === null || ! $cloud->type->hasConnector()) {
+        $connection = is_string($connectionId) ? Connection::query()->with('provider')->whereKey($connectionId)->first() : null;
+        if ($connection === null) {
             return [];
         }
         try {
-            $places = app(Clouds::class)->places($cloud);
+            $places = app(Connections::class)->places($connection);
         } catch (Throwable $exception) {
             report($exception);
 
             return [];
         }
-        $used = Region::query()->where('cloud_id', $cloud->id)->when($record?->id, fn ($q, string $own) => $q->whereKeyNot($own))->pluck('provider_zone_id')->all();
+        $used = Region::query()->where('connection_id', $connection->id)->when($record?->id, fn ($q, string $own) => $q->whereKeyNot($own))->pluck('provider_zone_id')->all();
 
         return array_diff_key($places, array_flip($used));
     }
@@ -86,7 +87,7 @@ class RegionResource extends Resource
         return $table->defaultSort('sort')->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (Region $r) => $r->location),
             TextColumn::make('code')->fontFamily('mono'),
-            TextColumn::make('cloud.name')->label('Cloud')->placeholder('—'),
+            TextColumn::make('connection.name')->label('Connection')->placeholder('—'),
             TextColumn::make('country_code')->label('Country')->placeholder('—'),
             TextColumn::make('images_count')->counts(['images' => fn ($q) => $q->where('is_enabled', true)->whereNull('missing_at')])->label('Images offered'),
             ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Region $r) => $r->missing_at !== null),

@@ -14,6 +14,13 @@ interface CloudProvider
     /** What this cloud supports (the admin's forms follow it). */
     public function capabilities(): Capabilities;
 
+    /**
+     * What the cloud has of one kind, within a domain and its children when given (CloudStack's parent domain).
+     *
+     * @return list<InventoryItem>
+     */
+    public function inventory(InventoryKind $kind, ?string $domainId = null): array;
+
     /** @return list<Zone> */
     public function zones(): array;
 

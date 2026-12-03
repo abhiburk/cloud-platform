@@ -15,6 +15,8 @@ use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
+use Modules\Infrastructure\Contracts\InventoryItem;
+use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Contracts\Network;
 use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -48,6 +50,42 @@ final readonly class SimulatedCloudStack implements CloudProvider
     {
         // As CloudStack: offerings for sizes and disks, templates per zone, isolated networks, VM snapshots.
         return new Capabilities('offerings', 'disk_offerings', true, ['isolated'], true, false);
+    }
+
+    /** The simulator's two domains: ROOT and one below it (as a reseller's). */
+    private const array DOMAINS = ['sim-domain-root' => ['ROOT', '/', null], 'sim-domain-jeev' => ['jeev', 'ROOT/jeev', 'sim-domain-root']];
+
+    public function inventory(InventoryKind $kind, ?string $domainId = null): array
+    {
+        if ($domainId !== null && ! isset(self::DOMAINS[$domainId])) {
+            return [];   // a domain this cloud does not have: nothing is visible
+        }
+        $zones = $this->db->table('sim_zones')->orderBy('name')->get();
+        $item = static fn (string $id, string $name, array $details = []): InventoryItem => new InventoryItem($id, $name, $details);
+
+        return match ($kind) {
+            InventoryKind::Regions => [$item('sim-region-1', 'Simulated region', ['Endpoint' => 'simulator'])],
+            InventoryKind::Zones => array_values($zones->map(static fn (stdClass $z): InventoryItem => $item($z->id, $z->name, ['Code' => $z->code, 'Network' => 'Advanced']))->all()),
+            InventoryKind::PrimaryStorage => array_values($zones->flatMap(static fn (stdClass $z): array => [
+                $item("ps-{$z->code}-ssd", "ceph-ssd-{$z->code}", ['Zone' => $z->name, 'Type' => 'RBD', 'Tags' => 'ssd', 'Capacity' => '40 TB']),
+                $item("ps-{$z->code}-hdd", "zfs-hdd-{$z->code}", ['Zone' => $z->name, 'Type' => 'NetworkFilesystem', 'Tags' => 'hdd', 'Capacity' => '120 TB']),
+            ])->all()),
+            InventoryKind::ObjectStorage => [$item('os-minio-1', 'minio-mumbai', ['Provider' => 'MinIO', 'URL' => 'https://s3.sim.local'])],
+            InventoryKind::Domains => (array_map(static fn (string $id, array $d): InventoryItem => $item($id, $d[0], ['Path' => $d[1]]),
+                array_keys($visible = array_filter(self::DOMAINS, static fn (array $d, string $id): bool => $domainId === null || $id === $domainId || $d[2] === $domainId, ARRAY_FILTER_USE_BOTH)), $visible)),
+            InventoryKind::ComputeOfferings => (array_map(static fn (ComputeOffering $o): InventoryItem => $item($o->id, $o->name,
+                ['Code' => $o->code, 'CPU' => (string) $o->cpu, 'Memory' => ($o->memoryMb / 1024).' GB', 'Root disk' => $o->diskGb > 0 ? "{$o->diskGb} GB" : 'from template']), $this->computeOfferings())),
+            InventoryKind::DiskOfferings => [$item('do-ssd', 'SSD (custom size)', ['Tags' => 'ssd', 'Size' => 'custom', 'IOPS' => '3000']),
+                $item('do-hdd', 'HDD (custom size)', ['Tags' => 'hdd', 'Size' => 'custom', 'IOPS' => '500'])],
+            InventoryKind::NetworkOfferings => (array_map(static fn (NetworkOffering $o): InventoryItem => $item($o->id, $o->name,
+                ['Code' => $o->code, 'Services' => implode(', ', $o->services)]), $this->networkOfferings())),
+            InventoryKind::VpcOfferings => [$item('vpc-default', 'Default VPC offering', ['Services' => 'Dhcp, Dns, SourceNat, StaticNat, NetworkACL, Lb'])],
+            InventoryKind::Templates => array_values($this->db->table('sim_templates')->join('sim_zones', 'sim_zones.id', '=', 'sim_templates.zone_id')->orderBy('sim_templates.name')
+                ->get(['sim_templates.id', 'sim_templates.name', 'sim_templates.os_family', 'sim_templates.min_disk_gb', 'sim_zones.name as zone'])
+                ->map(static fn (stdClass $t): InventoryItem => $item($t->id, $t->name, ['Zone' => $t->zone, 'OS' => $t->os_family, 'Min disk' => "{$t->min_disk_gb} GB"]))->all()),
+            InventoryKind::Isos => [$item('iso-sysrescue', 'SystemRescue 11', ['OS' => 'linux', 'Bootable' => 'yes'])],
+            InventoryKind::BackupOfferings => [$item('bo-daily', 'Daily backup (7 kept)', ['Provider' => 'dummy'])],
+        };
     }
 
     public function zones(): array

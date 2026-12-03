@@ -14,7 +14,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\Extra;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
-use Modules\Infrastructure\Application\Clouds;
+use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -37,7 +37,7 @@ final class Snapshots
     /** Kept per volume or machine at once, like CloudStack's snapshot limits. */
     public const int MAX_PER_VOLUME = 10;
 
-    public function __construct(private Clouds $clouds, private BillableResources $billing, private Ordering $ordering, private Quotas $quotas) {}
+    public function __construct(private Connections $connections, private BillableResources $billing, private Ordering $ordering, private Quotas $quotas) {}
 
     public function price(BillingProfile $profile, int $sizeGb): ?PriceReference
     {
@@ -61,7 +61,7 @@ final class Snapshots
             self::checkRoom('volume_id', $volume->id, 'volume', $name);
             $this->quotas->check($organization->id, $volume->project_id, $volume->region_id, ['storage.snapshots' => 1, 'storage.snapshot_gb' => $volume->size_gb], 'name');
             try {
-                $job = $this->clouds->forRegion($volume->region_id)->createSnapshot((string) $volume->provider_volume_id, $name);
+                $job = $this->connections->forRegion($volume->region_id)->createSnapshot((string) $volume->provider_volume_id, $name);
             } catch (ProviderError $error) {
                 throw new ConflictHttpException($error->getMessage());
             }
@@ -89,7 +89,7 @@ final class Snapshots
             self::checkRoom('machine_id', $machine->id, 'machine', $name);
             $this->quotas->check($organization->id, $machine->project_id, $machine->region_id, ['storage.snapshots' => 1, 'storage.snapshot_gb' => $sizeGb], 'name');
             try {
-                $job = $this->clouds->forRegion($machine->region_id)->createVmSnapshot((string) $machine->provider_vm_id, $name);
+                $job = $this->connections->forRegion($machine->region_id)->createVmSnapshot((string) $machine->provider_vm_id, $name);
             } catch (ProviderError $error) {
                 throw new ConflictHttpException($error->getMessage());
             }
@@ -244,6 +244,6 @@ final class Snapshots
     {
         $regionId = $snapshot->kind === 'machine' ? Machine::query()->whereKey($snapshot->machine_id)->value('region_id') : Volume::query()->whereKey($snapshot->volume_id)->value('region_id');
 
-        return $this->clouds->forRegion((string) $regionId);
+        return $this->connections->forRegion((string) $regionId);
     }
 }
