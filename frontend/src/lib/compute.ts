@@ -32,6 +32,9 @@ export interface CatalogAddon { code: string; name: string; description: string 
 /** An add-on on a machine: `pending` while staff set it up (not billed yet). */
 export interface MachineAddon { id: string; code: string; name: string; status: 'pending' | 'active'; per: 'machine' | 'vcpu' | 'gb'; note: string | null; delivered_at: string | null; created_at: string }
 
+/** An account service on offer (support plan, managed service). */
+export interface CatalogService { code: string; name: string; description: string | null; details: string | null; group: string | null; delivery: 'automatic' | 'staff'; prices: { monthly?: Price | null; annual?: Price | null } }
+
 export interface Catalog {
   currency: string | null
   prices_available: boolean
@@ -44,6 +47,8 @@ export interface Catalog {
   extras: { code: string; name: string; description: string | null; per: 'machine' | 'vcpu'; prices: CyclePrices }[]
   /** Machine add-ons (docs/ADDONS.md): price per machine, vCPU or GB of boot disk, for each machine cycle. */
   addons: CatalogAddon[]
+  /** Account services (docs/ADDONS.md §2): monthly and yearly prices; one per `group` at a time (support plans). */
+  services: CatalogService[]
   network_offerings: { id: string; code: string; name: string; description: string | null; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null }[]
   /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
   disk: { name: string; prices: CyclePrices; paid_monthly: PaidMonthlyRules | null; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null

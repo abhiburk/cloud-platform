@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import SearchBox from '@/components/compute/SearchBox.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import AppTile from '@/components/marketplace/AppTile.vue'
+import ServicesTab from '@/components/marketplace/ServicesTab.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { computeApi, unitShort, type CatalogAddon } from '@/lib/compute'
 import { appTags, useMarketplace } from '@/lib/marketplace'
@@ -29,7 +30,7 @@ const shown = computed(() => {
 // Tabs: apps (free, installed on first boot) and add-ons (paid services for a machine, docs/ADDONS.md).
 const route = useRoute()
 const router = useRouter()
-const tab = computed<'apps' | 'addons'>({ get: () => (route.query.tab === 'addons' ? 'addons' : 'apps'), set: (t) => router.replace({ query: t === 'apps' ? {} : { tab: t } }) })
+const tab = computed<'apps' | 'addons' | 'services'>({ get: () => (route.query.tab === 'addons' || route.query.tab === 'services' ? route.query.tab : 'apps'), set: (t) => router.replace({ query: t === 'apps' ? {} : { tab: t } }) })
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', auth.organization?.id]), queryFn: () => computeApi.catalog(auth.organization!.id), staleTime: 5 * 60 * 1000,
   enabled: computed(() => !!auth.organization) })
 const addons = computed(() => {
@@ -52,12 +53,14 @@ const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' :
       <template #actions><SearchBox v-model="search" label="Search the marketplace" placeholder="Search" class="w-40 sm:w-64" /></template>
     </PageHeader>
 
-    <div role="tablist" aria-label="Apps or add-ons" class="inline-flex self-start rounded-xl bg-muted p-1">
-      <button v-for="t in ([['apps', 'Apps'], ['addons', 'Add-ons']] as const)" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]"
+    <div role="tablist" aria-label="Apps, add-ons or services" class="inline-flex self-start rounded-xl bg-muted p-1">
+      <button v-for="t in ([['apps', 'Apps'], ['addons', 'Add-ons'], ['services', 'Services']] as const)" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]"
         class="rounded-[9px] px-4 py-2 text-sm font-semibold" :class="tab === t[0] ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'" @click="tab = t[0]">{{ t[1] }}</button>
     </div>
 
-    <template v-if="tab === 'addons'">
+    <ServicesTab v-if="tab === 'services'" :services="catalog?.services ?? []" :search="search" />
+
+    <template v-else-if="tab === 'addons'">
       <p class="text-sm text-muted-foreground">Paid services for a machine, billed with it. Choose them when you create a machine, or add them from a machine's page.</p>
       <section v-if="!addons.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ search ? 'No add-on matches your search.' : 'No add-ons are offered yet.' }}</section>
       <div v-else class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">

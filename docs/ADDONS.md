@@ -3,7 +3,7 @@
 Products the cloud doesn't provide, sold through the Marketplace. Three kinds, built in order:
 
 1. **Machine add-ons**: tied to one machine (managed backup, a cPanel licence, monitoring, managed OS). Built.
-2. **Account services**: not tied to a resource (support plans, managed services). Next.
+2. **Account services**: not tied to a resource (support plans, managed services). Built.
 3. **One-time services**: setup, migration, hours of help. After that.
 
 Every price lives in CloudBill; the portal only says which offering an add-on is sold at.
@@ -65,3 +65,45 @@ customer) starts billing and notifies them; *Can't set up* cancels it with a rea
 - shortcut: the wallet check on order covers what is charged upfront for fixed-term machines; a monthly add-on on an
   hourly machine is charged by CloudBill once registered, not checked against the wallet first.
 - Growing a boot disk doesn't change a per-GB add-on's quantity yet (a resize does change per-vCPU ones).
+
+## 2. Account services
+
+Sold to the organization, monthly or yearly: support plans, a dedicated account manager, managed services.
+
+### Setting one up (staff)
+
+1. In **CloudBill**: an offering in the `addons` service with a recurring price, monthly and/or annual, per currency.
+2. In the portal admin, Catalog → *Options and licences* → **New add-on or service** → *Account service*: code, name,
+   summary, details, delivery (at once, or staff set it up first), **group** (services in one group replace each
+   other: `support` for support plans), the fixed-term offering, then *Offered to customers*.
+
+### Billing
+
+- Each subscription is its own CloudBill resource, type `service.account`, id = the subscription's id, on the
+  organization's subscription, at the cycle chosen (monthly or annual, charged in advance).
+- A prepaid wallet must cover the first period when subscribing; the account must be ready (`billing.ready`).
+- Registered from when it works (staff-delivered ones once staff mark them set up); terminated when cancelled.
+  CloudBill prorates: cancelling or switching plans credits the unused time.
+- Choosing another service of the same group ends the current one now and starts the new one.
+- Closing or terminating the organization ends them all (`OrganizationTeardown`).
+- `platform:services:sync` (every minute) retries any CloudBill call left open.
+
+### Customer screens
+
+Marketplace → **Services**: *Your services* (status, staff's note, cancel) and a card per service with its monthly
+and yearly price. Subscribing asks first, saying what is charged now and which plan it replaces. Subscribing and
+cancelling need *billing.manage*; seeing them, *billing.view*.
+
+### Staff queue
+
+Admin → Orders → **Account services**: those waiting to be set up; *Mark as set up* (billing starts, the customer is
+told) or *Can't set up* (cancelled with a reason, never billed).
+
+### API
+
+| | |
+|---|---|
+| `GET /organizations/{org}/catalog` | `services[]`: code, name, description, details, group, delivery, prices (monthly, annual) |
+| `GET …/marketplace/services` | the organization's services (live, and those ended in the last 90 days) |
+| `POST …/marketplace/services` | `{ code, billing_cycle: monthly \| annual }` |
+| `DELETE …/marketplace/services/{id}` | ends it now |

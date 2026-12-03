@@ -26,8 +26,10 @@ use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
+use Modules\Marketplace\Application\AccountServices;
 use Modules\Marketplace\Application\Apps;
 use Modules\Marketplace\Domain\App;
+use Modules\Marketplace\Domain\ServiceSubscription;
 use Modules\Network\Domain\Network;
 use Modules\Organizations\Domain\Member;
 use Modules\Quotas\Application\Quotas;
@@ -187,7 +189,7 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
+        'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/service.account', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
     expect($registered['compute.instance']['offering_reference'])->toBe('compute.vm.starter')
@@ -206,13 +208,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(18);
+    expect(billingCalls())->toHaveCount(20);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 18))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 20))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -1350,4 +1352,71 @@ it('moves add-ons along when the machine changes billing cycle or size', functio
     expect($change['type'])->toBe('updated')->and($change['changes']['offering_reference'])->toBe('addon.cpanel_licence.term')->and($change['billing_cycle'])->toBe('monthly')
         ->and($change['event_id'])->toStartWith('billing:addon:');
     expect(MachineAddon::query()->where('machine_id', $id)->sole()->price_reference['offering'])->toBe('addon.cpanel_licence.term');
+});
+
+/** An account service priced in CloudBill (docs/ADDONS.md §2): monthly and yearly. */
+function accountService(string $code, string $monthly, string $delivery = 'automatic', ?string $group = null): Extra
+{
+    test()->rates += ["service.{$code}|monthly" => $monthly, "service.{$code}|annual" => bcmul($monthly, '10', 2)];
+
+    return Extra::query()->create(['code' => $code, 'kind' => 'service', 'name' => ucfirst(str_replace('_', ' ', $code)), 'quantity_basis' => 'machine', 'delivery' => $delivery,
+        'service_group' => $group, 'term_offering' => "service.{$code}", 'is_enabled' => true]);
+}
+
+/** @return list<Request> the CloudBill calls about account services */
+function serviceCalls(): array
+{
+    return array_values(array_filter(test()->sent, fn (Request $r) => preg_match('#/resource(s|-events)$#', (string) parse_url($r->url(), PHP_URL_PATH)) === 1
+        && ($r['external_resource_type'] ?? null) === 'service.account'));
+}
+
+it('sells account services monthly or yearly, one support plan at a time, billed from when they work', function (): void {
+    accountService('business_support', '2999.00', group: 'support');
+    accountService('premium_support', '9999.00', group: 'support');
+    accountService('account_manager', '4999.00', 'staff');
+    $this->wallet = '200000.00';   // a year of premium support is charged upfront
+    $services = $this->getJson("{$this->base}/catalog")->assertOk()->json('data.services');
+    expect(collect($services)->pluck('code')->all())->toBe(['account_manager', 'business_support', 'premium_support'])
+        ->and($services[1]['prices']['monthly']['amount']['amount'])->toBe('2999.00')->and($services[1]['prices']['annual']['amount']['amount'])->toBe('29990.00')
+        ->and($services[1])->not->toHaveKey('prices.hourly');
+
+    $business = $this->postJson("{$this->base}/marketplace/services", ['code' => 'business_support', 'billing_cycle' => 'monthly'])->assertCreated()
+        ->assertJsonPath('data.status', 'active')->json('data');
+    $registered = serviceCalls();
+    expect($registered)->toHaveCount(1)->and($registered[0]['offering_reference'])->toBe('service.business_support')->and($registered[0]['billing_cycle'])->toBe('monthly')
+        ->and($registered[0]['external_resource_id'])->toBe($business['id']);
+    $this->postJson("{$this->base}/marketplace/services", ['code' => 'business_support', 'billing_cycle' => 'annual'])->assertUnprocessable()
+        ->assertJsonPath('errors.code.0', 'You already have Business support.');
+
+    // Another support plan replaces it: the old one ends now (CloudBill credits the rest), the new one starts.
+    $this->postJson("{$this->base}/marketplace/services", ['code' => 'premium_support', 'billing_cycle' => 'annual'])->assertCreated();
+    expect(collect(serviceCalls())->map(fn (Request $r) => ($r['type'] ?? 'registered').':'.$r['external_resource_id'])->slice(1)->values()->all())
+        ->toBe(["terminated:{$business['id']}", 'registered:'.collect($this->getJson("{$this->base}/marketplace/services")->json('data'))->firstWhere('code', 'premium_support')['id']]);
+    $list = collect($this->getJson("{$this->base}/marketplace/services")->assertOk()->json('data'));
+    expect($list->pluck('status', 'code')->all())->toBe(['premium_support' => 'active', 'business_support' => 'ended']);
+
+    // Set up by staff: billed only once it is ready; the customer hears about it.
+    $manager = $this->postJson("{$this->base}/marketplace/services", ['code' => 'account_manager', 'billing_cycle' => 'monthly'])->assertCreated()->assertJsonPath('data.status', 'pending')->json('data');
+    $this->artisan('platform:services:sync')->assertSuccessful();
+    expect(serviceCalls())->toHaveCount(3);
+    app(AccountServices::class)->deliver(ServiceSubscription::query()->findOrFail($manager['id']), 'Asha (support)', 'Ravi is your account manager.');
+    expect(serviceCalls())->toHaveCount(4)->and($this->owner->notifications()->get()->pluck('data.title')->all())->toContain('Account manager is ready');
+
+    // Cancelled: billing ends now; closing the organization ends what is left.
+    $this->deleteJson("{$this->base}/marketplace/services/{$manager['id']}")->assertOk()->assertJsonPath('data.status', 'ended');
+    app(AccountServices::class)->endAll($this->org);
+    expect(collect(serviceCalls())->filter(fn (Request $r) => ($r['type'] ?? null) === 'terminated'))->toHaveCount(3)
+        ->and(ServiceSubscription::query()->whereIn('status', ['pending', 'active'])->count())->toBe(0);
+});
+
+it('charges an account service upfront from a prepaid wallet, and keeps it to those who manage billing', function (): void {
+    accountService('premium_support', '9999.00', group: 'support');
+    $this->wallet = '500.00';
+    $this->postJson("{$this->base}/marketplace/services", ['code' => 'premium_support', 'billing_cycle' => 'monthly'])->assertUnprocessable()->assertJsonValidationErrors('billing_cycle');
+    $this->postJson("{$this->base}/marketplace/services", ['code' => 'nope', 'billing_cycle' => 'monthly'])->assertUnprocessable()->assertJsonValidationErrors('code');
+    expect(serviceCalls())->toBe([]);
+
+    $member = User::factory()->create();
+    Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
+    $this->actingAs($member)->postJson("{$this->base}/marketplace/services", ['code' => 'premium_support', 'billing_cycle' => 'monthly'])->assertForbidden();
 });

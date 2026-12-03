@@ -28,6 +28,7 @@ use Modules\Billing\Application\PriceReference;
  * @property 'linux'|'windows'|null $os_family an add-on only for machines of this OS family
  * @property string|null $details
  * @property int $sort
+ * @property string|null $service_group account services that replace each other (support plans)
  */
 class Extra extends Model
 {
@@ -36,6 +37,8 @@ class Extra extends Model
     public const string PUBLIC_IPV4 = 'public_ipv4';
 
     public const string ADDON = 'addon';
+
+    public const string SERVICE = 'service';
 
     protected $table = 'catalog_extras';
 

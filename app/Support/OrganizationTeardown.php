@@ -8,6 +8,7 @@ use Modules\Billing\Contracts\ResourceTeardown;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
+use Modules\Marketplace\Application\AccountServices;
 use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
@@ -25,10 +26,12 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 final readonly class OrganizationTeardown implements ResourceTeardown
 {
-    public function __construct(private Machines $machines, private Volumes $volumes, private Snapshots $snapshots, private Networks $networks) {}
+    public function __construct(private Machines $machines, private Volumes $volumes, private Snapshots $snapshots, private Networks $networks, private AccountServices $services) {}
 
     public function tearDown(string $organizationId): bool
     {
+        // Account services end at once (docs/ADDONS.md §2); machines' add-ons end with their machines.
+        $this->services->endAll($organizationId);
         $machines = Machine::query()->where('organization_id', $organizationId)->whereNotIn('status', [MachineStatus::Destroyed, MachineStatus::Failed])->get();
         foreach ($machines as $machine) {
             if (in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true)) {

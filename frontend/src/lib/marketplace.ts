@@ -24,10 +24,16 @@ export interface MarketplaceApp {
   after_install?: string | null
 }
 
+/** One of the organization's account services: `pending` while staff set it up (not billed yet), `ended` once cancelled. */
+export interface ServiceSubscription { id: string; code: string; name: string; group: string | null; status: 'pending' | 'active' | 'ended' | 'cancelled'; billing_cycle: 'monthly' | 'annual'; note: string | null; delivered_at: string | null; ended_at: string | null; created_at: string }
+
 const base = (org: string) => `/api/v1/organizations/${org}/marketplace`
 export const marketplaceApi = {
   apps: async (org: string) => (await api.get<{ data: MarketplaceApp[] }>(`${base(org)}/apps`)).data.data,
   app: async (org: string, slug: string) => (await api.get<{ data: MarketplaceApp }>(`${base(org)}/apps/${slug}`)).data.data,
+  services: async (org: string) => (await api.get<{ data: ServiceSubscription[] }>(`${base(org)}/services`)).data.data,
+  subscribe: async (org: string, code: string, billing_cycle: 'monthly' | 'annual') => (await api.post<{ data: ServiceSubscription }>(`${base(org)}/services`, { code, billing_cycle })).data.data,
+  cancel: async (org: string, id: string) => (await api.delete<{ data: ServiceSubscription }>(`${base(org)}/services/${id}`)).data.data,
 }
 
 export function useMarketplace(org: Ref<string | undefined>) {
