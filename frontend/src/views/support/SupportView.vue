@@ -96,12 +96,15 @@ const plan = computed(() => data.value?.plan ?? null)
     </template>
 
     <template v-else>
-    <div class="flex flex-wrap items-center gap-3">
-      <label class="flex h-10 min-w-0 flex-[1_1_260px] items-center gap-2 rounded-xl border bg-card px-3 sm:max-w-sm">
+    <!-- The same two columns as the list and the conversation below, so the search is exactly as wide as the list. -->
+    <div class="flex flex-wrap items-center gap-4">
+      <label class="flex h-10 min-w-0 flex-[1_1_320px] items-center gap-2 rounded-xl border bg-card px-3 lg:max-w-[400px]">
         <Search class="size-4 text-muted-foreground" aria-hidden="true" />
         <input v-model="ticketSearch" type="search" placeholder="Search by subject or number" aria-label="Search your tickets" class="flex-1 bg-transparent text-sm outline-none" />
       </label>
-      <RouterLink :to="{ name: 'support.new' }" class="ml-auto rounded-[10px] bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">New ticket</RouterLink>
+      <div class="flex min-w-0 flex-[999_1_520px] justify-end">
+        <RouterLink :to="{ name: 'support.new' }" class="rounded-[10px] bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">New ticket</RouterLink>
+      </div>
     </div>
     <div class="flex flex-wrap items-stretch gap-4">
       <aside aria-label="Tickets" class="min-w-0 flex-[1_1_320px] flex-col overflow-hidden rounded-[22px] border bg-card lg:max-w-[400px]" :class="selected ? 'hidden lg:flex' : 'flex'">
