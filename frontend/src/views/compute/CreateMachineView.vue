@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Server as ServerIcon } from 'lucide-vue-next'
+import NotOffered from '@/components/layout/NotOffered.vue'
 import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
 import TargetProject from '@/components/projects/TargetProject.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
@@ -240,7 +242,9 @@ const appNotice = computed(() => {
     </Alert>
 
     <div v-if="!catalog" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><Skeleton class="h-[600px] rounded-[22px]" /><Skeleton class="h-80 rounded-[22px]" /></div>
-    <Alert v-else-if="!catalog.regions.length || !catalog.sizes.length"><AlertDescription>No machines are offered yet. Please check back soon.</AlertDescription></Alert>
+    <NotOffered v-else-if="!catalog.regions.length || !catalog.sizes.length" :icon="ServerIcon" title="Machines aren't available yet"
+      description="We're getting our regions and plans ready. Ask our team and we'll tell you when you can create your first machine."
+      :ask="{ category: 'machines', subject: 'When can we create machines?' }" />
 
     <div v-else class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div class="flex flex-col gap-5">

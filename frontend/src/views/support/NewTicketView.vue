@@ -28,7 +28,7 @@ const category = ref<TicketCategory>((route.query.category as TicketCategory) in
 const priority = ref<TicketPriority>('normal')
 const machine = ref(typeof route.query.machine === 'string' ? route.query.machine : 'none')
 const reference = ref('')
-const subject = ref('')
+const subject = ref(typeof route.query.subject === 'string' ? route.query.subject.slice(0, 150) : '')
 const body = ref('')
 const files = ref<File[]>([])
 const errors = ref<FieldErrors>({})

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Boxes } from 'lucide-vue-next'
+import NotOffered from '@/components/layout/NotOffered.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -81,7 +83,9 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
     <Alert v-if="Object.keys(errors).length" variant="destructive"><AlertDescription><ul class="list-disc pl-5"><li v-for="(message, field) in errors" :key="field">{{ message }}</li></ul></AlertDescription></Alert>
 
     <div v-if="!catalog" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><Skeleton class="h-96 rounded-[22px]" /><Skeleton class="h-72 rounded-[22px]" /></div>
-    <Alert v-else-if="!allTypes.length || !regions.length"><AlertDescription>VPCs are not offered yet.</AlertDescription></Alert>
+    <NotOffered v-else-if="!allTypes.length || !regions.length" :icon="Boxes" title="VPCs aren't available yet"
+      description="We're getting VPCs ready in our regions. Meanwhile, private networks give each group of machines its own range and router."
+      :alternative="{ label: 'Create a private network', to: { name: 'networks.create' } }" :ask="{ category: 'network', subject: 'Please enable VPCs for us' }" />
     <div v-else class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div class="flex flex-col gap-5">
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">

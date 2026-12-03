@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Puzzle as PuzzleIcon, Store as StoreIcon } from 'lucide-vue-next'
+import NotOffered from '@/components/layout/NotOffered.vue'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -73,7 +75,9 @@ const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' :
     <template v-else-if="tab === 'addons'">
       <p class="text-sm text-muted-foreground">Paid services for a machine, billed with it. Choose them when you create a machine, or add them from a machine's page.</p>
       <div v-if="catalogLoading" class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]"><Skeleton v-for="n in 4" :key="n" class="h-72 rounded-[20px]" /></div>
-      <section v-else-if="!addons.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ search ? 'No add-on matches your search.' : 'No add-ons are offered yet.' }}</section>
+      <section v-else-if="!addons.length && search" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">No add-on matches your search.</section>
+      <NotOffered v-else-if="!addons.length" :icon="PuzzleIcon" title="No add-ons yet" description="Extras for your machines (monitoring, backups, licences) will appear here once our team offers them."
+        :ask="{ category: 'other', subject: 'Which machine add-ons can you offer?' }" />
       <div v-else class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
         <article v-for="a in addons" :key="a.code" class="flex flex-col gap-3 rounded-[20px] border bg-card p-5">
           <div class="flex items-center gap-3">
@@ -99,8 +103,9 @@ const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' :
     </div>
 
     <div v-if="isLoading" class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]"><Skeleton v-for="n in 4" :key="n" class="h-56 rounded-[20px]" /></div>
-    <section v-else-if="!shown.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">
-      {{ (apps ?? []).length ? 'No app matches your search.' : 'No apps are offered yet.' }}</section>
+    <section v-else-if="!shown.length && (apps ?? []).length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">No app matches your search.</section>
+    <NotOffered v-else-if="!shown.length" :icon="StoreIcon" title="No apps yet" description="Ready-made apps that install on a new machine will appear here once our team offers them."
+      :alternative="{ label: 'Create a machine', to: { name: 'virtual-machines.create' } }" :ask="{ category: 'other', subject: 'Which marketplace apps can you offer?' }" />
     <div v-else class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
       <article v-for="a in shown" :key="a.id" class="flex flex-col gap-3 rounded-[20px] border bg-card p-5">
         <RouterLink :to="{ name: 'marketplace.app', params: { app: a.slug } }" class="flex items-center gap-3 hover:underline">

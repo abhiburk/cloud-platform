@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Network as NetworkIcon } from 'lucide-vue-next'
+import NotOffered from '@/components/layout/NotOffered.vue'
 import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
 import TargetProject from '@/components/projects/TargetProject.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
@@ -106,7 +108,9 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
     <Alert v-if="Object.keys(errors).length" variant="destructive"><AlertDescription><ul class="list-disc pl-5"><li v-for="(message, field) in errors" :key="field">{{ message }}</li></ul></AlertDescription></Alert>
 
     <div v-if="!catalog" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><Skeleton class="h-96 rounded-[22px]" /><Skeleton class="h-72 rounded-[22px]" /></div>
-    <Alert v-else-if="!catalog.network_offerings.length"><AlertDescription>Networks are not offered yet.</AlertDescription></Alert>
+    <NotOffered v-else-if="!catalog.network_offerings.some((o) => o.kind === 'isolated')" :icon="NetworkIcon" title="Networks aren't available yet"
+      description="Creating your own networks isn't offered right now. Each machine still gets a default network in its region automatically."
+      :alternative="{ label: 'Create a machine', to: { name: 'virtual-machines.create' } }" :ask="{ category: 'network', subject: 'Please enable private networks for us' }" />
     <div v-else class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div class="flex flex-col gap-5">
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">

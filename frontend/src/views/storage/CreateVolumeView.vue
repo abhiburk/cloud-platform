@@ -121,7 +121,7 @@ async function create(): Promise<void> {
         </section>
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
           <SectionHeader title="Storage class" hint="The kind of disk. Each is priced per GB." />
-          <p v-if="!classesHere.length" class="text-sm text-muted-foreground">No disks are offered in this region yet. Choose another region.</p>
+          <p v-if="!classesHere.length" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">Volumes aren't available in this region yet. Choose another region, or <RouterLink :to="{ name: 'support.new', query: { category: 'storage', subject: 'Please offer volumes in this region' } }" class="font-semibold text-primary underline underline-offset-2">ask our team</RouterLink>.</p>
           <div v-else role="radiogroup" aria-label="Storage class" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button v-for="c in classesHere" :key="c.id" type="button" role="radio" :aria-checked="form.storageClass === c.id" class="rounded-2xl border p-4 text-left"
               :class="form.storageClass === c.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.storageClass = c.id">

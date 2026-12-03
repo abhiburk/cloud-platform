@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Briefcase as BriefcaseIcon } from 'lucide-vue-next'
+import NotOffered from '@/components/layout/NotOffered.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
@@ -130,7 +132,9 @@ async function cancel(s: ServiceSubscription | null): Promise<void> {
     </section>
 
     <div v-if="loading" class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))]"><Skeleton v-for="n in 3" :key="n" class="h-72 rounded-[20px]" /></div>
-    <section v-else-if="!shown.length" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">{{ search ? 'No service matches your search.' : 'No services are offered yet.' }}</section>
+    <section v-else-if="!shown.length && search" class="rounded-[22px] border bg-card p-10 text-center text-muted-foreground">No service matches your search.</section>
+    <NotOffered v-else-if="!shown.length" :icon="BriefcaseIcon" title="No services yet" description="Support plans and managed services for your organization will appear here once our team offers them."
+      :ask="{ category: 'other', subject: 'Which services can you offer?' }" />
     <div v-else class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))]">
       <article v-for="s in shown" :key="s.code" class="flex flex-col gap-3 rounded-[20px] border bg-card p-5">
         <div class="flex items-center gap-3">
