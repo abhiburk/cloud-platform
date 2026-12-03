@@ -22,6 +22,7 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import MachineAddonsPanel from '@/components/compute/MachineAddonsPanel.vue'
+import FirewallPanel from '@/components/network/FirewallPanel.vue'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, cycleLabel, cycleUnit, earlyTerminationText, paidMonthlyLabel, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine, type MachineApp } from '@/lib/compute'
 import { formatMoney, type Money } from '@/lib/onboarding'
@@ -389,7 +390,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
             </ul>
           </section>
 
-          <section v-else-if="tab === 'networking'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+          <div v-else-if="tab === 'networking'" class="flex flex-col gap-4">
+          <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Networking" hint="The machine's interface on its network, and its public address." />
             <p v-if="['destroyed', 'failed'].includes(machine.status)" class="text-sm text-muted-foreground">{{ machine.status === 'failed' ? 'No addresses: the machine was never created.' : 'Released when the machine was destroyed.' }}</p>
             <div v-else class="overflow-x-auto">
@@ -404,6 +406,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
               </table>
             </div>
           </section>
+          <FirewallPanel v-if="machine.public_ip_id && !['destroyed', 'failed'].includes(machine.status)" :org="org" :public-ip-id="machine.public_ip_id" :can-manage="canManage" />
+          </div>
 
           <div v-else-if="tab === 'addons'" class="flex flex-col gap-4">
               <section v-if="machineApp" aria-labelledby="app-panel" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">

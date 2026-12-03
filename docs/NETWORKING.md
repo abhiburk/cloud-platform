@@ -108,7 +108,7 @@ Create machine sends `network_id` (or `new_network`) and `public_ip: {enabled, a
 | Slice | Scope |
 |---|---|
 | **N1 Networks** ✓ | network offerings (catalog + admin), simulator networks/VR, create/list/detail/delete, machines created in a network (default network auto-created), network billing, cards/list view on every resource list. The machine's IPv4 switch stays until N2 |
-| **N2 Public IPs and firewall** | acquire/release, static NAT, firewall rules, the create-machine "public IP + open SSH/RDP" shortcut, IP billing, machine Networking card |
+| **N2 Public IPs and firewall** ✓ (machine IPs) | acquire/release, static NAT, firewall rules, the create-machine "public IP + open SSH/RDP" shortcut, machine Networking card. Still to come: extra IPs acquired on a network by hand (billed per IP), "only my current IP" |
 | **N3 Port forwarding and egress** | port forwarding rules, egress rules, network detail tabs complete |
 | Later | load balancers, VPC with tiers and ACLs, VPN, shared networks, bandwidth metering, IPv6 |
 
@@ -141,6 +141,22 @@ Create machine sends `network_id` (or `new_network`) and `public_ip: {enabled, a
   on the create-machine page; the network on the machine page. Machines, volumes and networks remember the cards/list
   choice per page in the browser.
 - **Existing machines** created before N1 have no network; they keep working and show none.
+
+## N2 as built (2026-12-04)
+
+- A machine ordered with a public IPv4 on an isolated network: once it runs, the portal acquires an IP on its network
+  (`associateIpAddress`), points it at the machine (`enableStaticNat`) and opens the sign-in port (SSH 22, RDP 3389
+  for Windows) from anywhere (`createFirewallRule`). The machine's `public_ip` is that address. Billing is unchanged:
+  the machine's IPv4 price (`network.ip_address`, registered with the machine). Destroying the machine releases the IP
+  (`disassociateIpAddress`), its rules with it.
+- `public_ips` (acquiring → ready → releasing → released, or failed) and `firewall_rules` (adding → active → deleting →
+  deleted, or failed) follow CloudStack's jobs; settled when read and by `platform:networks:sync`.
+- API: `GET /public-ips/{id}` (address, rules), `POST /public-ips/{id}/firewall-rules` (protocol tcp/udp/icmp, ports,
+  IPv4 sources; anywhere when left out; at most 50 per IP), `DELETE /firewall-rules/{id}`. Machine JSON has
+  `public_ip_id`. Portal: machine → Networking → Firewall (presets SSH, RDP, HTTP, HTTPS, Ping).
+- L2, shared networks and VPC tiers get no public IPv4 from us (VPC tiers: with network ACLs, later).
+- QA CloudStack (2026-12-04): acquire, firewall rules (TCP and ICMP), delete and release verified; static NAT not yet
+  (zone CS-SIM1 had no capacity for a machine), its parameters are pinned by a connector test.
 
 ## Network kinds
 

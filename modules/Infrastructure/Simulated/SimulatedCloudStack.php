@@ -20,6 +20,7 @@ use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Contracts\Network;
 use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Infrastructure\Contracts\PublicIp;
 use Modules\Infrastructure\Contracts\Snapshot;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
@@ -143,7 +144,8 @@ final readonly class SimulatedCloudStack implements CloudProvider
             $this->db->table('sim_virtual_machines')->insert([
                 'id' => $id, 'name' => $request->name, 'state' => 'Starting', 'zone_id' => $request->zoneId, 'template_id' => $request->templateId,
                 'compute_offering_id' => $request->computeOfferingId, 'ssh_public_key' => $request->sshPublicKey, 'network_id' => $request->networkId, 'user_data' => $request->userData,
-                'public_ip' => $request->publicIp ? $this->freePublicIp($request->zoneId) : null, 'private_ip' => $privateIp,
+                // A public IPv4 comes later: an IP acquired on the network, pointed at the machine by static NAT (as CloudStack).
+                'public_ip' => null, 'private_ip' => $privateIp,
                 'created_at' => $this->now(), 'updated_at' => $this->now(),
             ]);
             if ($rootGb !== null) {
@@ -275,6 +277,81 @@ final readonly class SimulatedCloudStack implements CloudProvider
             'state' => 'Creating', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
         return $this->startJob('create_vpc', null, $id);
+    }
+
+    public function acquirePublicIp(string $networkId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($networkId): AsyncJob {
+            $network = $this->db->table('sim_networks')->where('id', $networkId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown network.');
+            if ($network->state === 'Destroyed' || $network->guest_type !== 'Isolated' || $network->vpc_id !== null) {
+                throw new ProviderError('Public IPs are acquired on an isolated network that exists.');
+            }
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_public_ips')->insert(['id' => $id, 'network_id' => $networkId, 'address' => $this->freePublicIp($network->zone_id), 'state' => 'Allocating',
+                'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('acquire_ip', null, $id);
+        });
+    }
+
+    public function publicIp(string $publicIpId): ?PublicIp
+    {
+        $this->settle($this->pendingJobIds($publicIpId, 'resource_id'));
+        $ip = $this->db->table('sim_public_ips')->where('id', $publicIpId)->first();
+
+        return $ip === null ? null : new PublicIp($ip->id, $ip->address, $ip->state, $ip->virtual_machine_id);
+    }
+
+    public function enableStaticNat(string $publicIpId, string $virtualMachineId, string $networkId): void
+    {
+        $this->db->transaction(function () use ($publicIpId, $virtualMachineId, $networkId): void {
+            $this->settle($this->pendingJobIds($publicIpId, 'resource_id'));
+            $ip = $this->db->table('sim_public_ips')->where('id', $publicIpId)->lockForUpdate()->first();
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->lockForUpdate()->first();
+            if ($ip === null || $ip->state !== 'Allocated') {
+                throw new ProviderError('The IP is not allocated.');
+            }
+            if ($vm === null || $vm->state === 'Destroyed' || $vm->network_id !== $ip->network_id || $networkId !== $ip->network_id) {
+                throw new ProviderError('The machine must be on the IP\'s network.');
+            }
+            if ($ip->virtual_machine_id !== null || $vm->public_ip !== null) {
+                throw new ProviderError('Static NAT is already enabled for this IP or machine.');
+            }
+            $this->db->table('sim_public_ips')->where('id', $publicIpId)->update(['virtual_machine_id' => $virtualMachineId, 'updated_at' => $this->now()]);
+            $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->update(['public_ip' => $ip->address, 'updated_at' => $this->now()]);
+        });
+    }
+
+    public function releasePublicIp(string $publicIpId): AsyncJob
+    {
+        $ip = $this->db->table('sim_public_ips')->where('id', $publicIpId)->first();
+        if ($ip === null || $ip->state === 'Released') {
+            throw new ProviderError('Unknown public IP.');
+        }
+
+        return $this->startJob('release_ip', null, $publicIpId);
+    }
+
+    public function createFirewallRule(string $publicIpId, string $protocol, ?int $startPort, ?int $endPort, array $cidrs): AsyncJob
+    {
+        $this->settle($this->pendingJobIds($publicIpId, 'resource_id'));
+        if ($this->db->table('sim_public_ips')->where('id', $publicIpId)->value('state') !== 'Allocated') {
+            throw new ProviderError('The IP is not allocated.');
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_firewall_rules')->insert(['id' => $id, 'public_ip_id' => $publicIpId, 'protocol' => $protocol, 'start_port' => $startPort, 'end_port' => $endPort ?? $startPort,
+            'cidrs' => implode(',', $cidrs), 'state' => 'Add', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('add_firewall', null, $id);
+    }
+
+    public function deleteFirewallRule(string $ruleId): AsyncJob
+    {
+        if (! in_array($this->db->table('sim_firewall_rules')->where('id', $ruleId)->value('state'), ['Add', 'Active'], true)) {
+            throw new ProviderError('Unknown firewall rule.');
+        }
+
+        return $this->startJob('delete_firewall', null, $ruleId);
     }
 
     public function vpc(string $vpcId): ?Vpc
@@ -633,6 +710,8 @@ final readonly class SimulatedCloudStack implements CloudProvider
                         ->update(['state' => $state, 'updated_at' => $this->now(), ...($state === 'Destroyed' ? ['public_ip' => null] : [])]);
                 }
                 if ($state === 'Destroyed') {
+                    // Its static NAT ends; the IP stays on the network until released (CloudStack).
+                    $this->db->table('sim_public_ips')->where('virtual_machine_id', $job->virtual_machine_id)->update(['virtual_machine_id' => null, 'updated_at' => $this->now()]);
                     // A destroyed machine's VM snapshots go with it (CloudStack).
                     $this->db->table('sim_vm_snapshots')->where('virtual_machine_id', $job->virtual_machine_id)->update(['state' => 'Removed', 'updated_at' => $this->now()]);
                     // The boot disk goes with the machine; data disks are kept, detached (CloudStack).
@@ -649,6 +728,28 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if (str_ends_with($job->operation, '_ip')) {
+            $ip = $this->db->table('sim_public_ips')->where('id', $job->resource_id)->first();
+            if ($job->operation === 'acquire_ip') {
+                $this->db->table('sim_public_ips')->where('id', $job->resource_id)->update(['state' => $failed ? 'Released' : 'Allocated', 'updated_at' => $now]);
+            } elseif (! $failed && $ip !== null) {
+                // Released: its static NAT and firewall rules go with it.
+                $this->db->table('sim_public_ips')->where('id', $ip->id)->update(['state' => 'Released', 'virtual_machine_id' => null, 'updated_at' => $now]);
+                $this->db->table('sim_virtual_machines')->where('public_ip', $ip->address)->update(['public_ip' => null, 'updated_at' => $now]);
+                $this->db->table('sim_firewall_rules')->where('public_ip_id', $ip->id)->update(['state' => 'Revoked', 'updated_at' => $now]);
+            }
+
+            return;
+        }
+        if (str_ends_with($job->operation, '_firewall')) {
+            $rules = $this->db->table('sim_firewall_rules')->where('id', $job->resource_id);
+            match ($job->operation) {
+                'add_firewall' => $rules->update(['state' => $failed ? 'Revoked' : 'Active', 'updated_at' => $now]),
+                default => $failed ? null : $rules->update(['state' => 'Revoked', 'updated_at' => $now]),
+            };
+
+            return;
+        }
         if (str_ends_with($job->operation, '_vpc')) {
             $vpcs = $this->db->table('sim_vpcs')->where('id', $job->resource_id);
             match ($job->operation) {
@@ -710,7 +811,8 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $prefix = (string) $this->db->table('sim_zones')->where('id', $zoneId)->value('public_ip_prefix');
         $used = [...$this->db->table('sim_virtual_machines')->whereNotNull('public_ip')->where('public_ip', 'like', $prefix.'%')->pluck('public_ip')->all(),
             ...$this->db->table('sim_networks')->whereNotNull('source_nat_ip')->where('source_nat_ip', 'like', $prefix.'%')->pluck('source_nat_ip')->all(),
-            ...$this->db->table('sim_vpcs')->whereNotNull('source_nat_ip')->where('source_nat_ip', 'like', $prefix.'%')->pluck('source_nat_ip')->all()];
+            ...$this->db->table('sim_vpcs')->whereNotNull('source_nat_ip')->where('source_nat_ip', 'like', $prefix.'%')->pluck('source_nat_ip')->all(),
+            ...$this->db->table('sim_public_ips')->where('state', '!=', 'Released')->where('address', 'like', $prefix.'%')->pluck('address')->all()];
         for ($octet = 10; $octet <= 254; $octet++) {
             if (! in_array($prefix.$octet, $used, true)) {
                 return $prefix.$octet;

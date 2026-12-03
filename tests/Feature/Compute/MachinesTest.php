@@ -191,7 +191,10 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
 
     $this->travel(9)->seconds();
     $shown = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertOk()->assertJsonPath('data.status', 'running')->json('data');
-    expect($shown['public_ip'])->not->toBeNull()->and($shown['private_ip'])->not->toBeNull();
+    expect($shown['public_ip'])->toBeNull()->and($shown['private_ip'])->not->toBeNull();   // its IP is being acquired on its network
+    $this->travel(9)->seconds();
+    $shown = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertOk()->json('data');
+    expect($shown['public_ip'])->toStartWith('103.21.58.')->and($shown['public_ip_id'])->not->toBeNull();
     // The person who created it hears it is ready (inbox and email).
     expect($this->owner->notifications()->get()->map(fn ($n) => $n->data['title'])->all())->toBe(["{$machine['name']} is ready"]);
     // The page shows the region's flag and its OS's icon: the built-in one, or one staff uploaded for the OS.
@@ -485,6 +488,45 @@ function standardOffering(): string
 {
     return NetworkOffering::query()->where('code', 'isolated-standard')->value('id');
 }
+
+it('gives a machine its public IPv4 by static NAT with the sign-in port open, lets customers add and delete firewall rules, and releases it with the machine', function (): void {
+    $id = $this->postJson("{$this->base}/virtual-machines", order())->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.public_ip', null);
+    $this->travel(9)->seconds();
+    $machine = $this->getJson("{$this->base}/virtual-machines/{$id}")->json('data');
+    $ipId = $machine['public_ip_id'];
+    $vm = Machine::query()->findOrFail($id);
+    expect($machine['public_ip'])->toBe(DB::table('sim_virtual_machines')->where('id', $vm->provider_vm_id)->value('public_ip'))->not->toBeNull();
+
+    // The sign-in port (SSH) is opened from anywhere; everything else is refused until allowed.
+    $this->travel(9)->seconds();
+    $ip = $this->getJson("{$this->base}/public-ips/{$ipId}")->assertOk()->assertJsonPath('data.address', $machine['public_ip'])->json('data');
+    expect($ip['firewall_rules'])->toHaveCount(1)->and($ip['firewall_rules'][0])->toMatchArray(['protocol' => 'tcp', 'start_port' => 22, 'end_port' => 22, 'cidrs' => ['0.0.0.0/0'], 'status' => 'active']);
+
+    $web = $this->postJson("{$this->base}/public-ips/{$ipId}/firewall-rules", ['protocol' => 'tcp', 'start_port' => 80, 'end_port' => 443, 'cidrs' => ['203.0.113.0/24', '198.51.100.7']])
+        ->assertCreated()->assertJsonPath('data.status', 'adding')->assertJsonPath('data.cidrs', ['203.0.113.0/24', '198.51.100.7/32'])->json('data.id');
+    $this->postJson("{$this->base}/public-ips/{$ipId}/firewall-rules", ['protocol' => 'tcp', 'start_port' => 80, 'end_port' => 443, 'cidrs' => ['203.0.113.0/24', '198.51.100.7']])
+        ->assertUnprocessable()->assertJsonValidationErrors(['start_port' => 'already there']);
+    $this->postJson("{$this->base}/public-ips/{$ipId}/firewall-rules", ['protocol' => 'icmp', 'start_port' => 8])->assertUnprocessable()->assertJsonValidationErrors('start_port');
+    $this->postJson("{$this->base}/public-ips/{$ipId}/firewall-rules", ['protocol' => 'udp', 'start_port' => 53, 'cidrs' => ['10.0.0.300/8']])->assertUnprocessable()->assertJsonValidationErrors('cidrs.0');
+    $this->deleteJson("{$this->base}/firewall-rules/{$web}")->assertStatus(409);   // still being added
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ipId}")->assertJsonPath('data.firewall_rules.1.status', 'active');
+    $this->deleteJson("{$this->base}/firewall-rules/{$web}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ipId}")->assertJsonCount(1, 'data.firewall_rules');
+
+    // Destroyed: the IP goes back to the cloud, its rules with it.
+    $this->deleteJson("{$this->base}/virtual-machines/{$id}", ['confirm_name' => 'web-prod-01'])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'destroyed');
+    $this->travel(9)->seconds();
+    $this->artisan('platform:networks:sync')->assertSuccessful();
+    expect(DB::table('public_ips')->where('id', $ipId)->value('status'))->toBe('released')
+        ->and(DB::table('firewall_rules')->where('public_ip_id', $ipId)->where('status', '!=', 'deleted')->count())->toBe(0)
+        ->and(DB::table('sim_public_ips')->where('id', DB::table('public_ips')->where('id', $ipId)->value('provider_ip_id'))->value('state'))->toBe('Released');
+});
 
 it('creates L2 networks without a range, joins shared networks for free, and gives neither a public IPv4', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
@@ -1379,6 +1421,8 @@ it('installs a marketplace app at first boot: its script filled in and sent as u
         ->and(DB::table('sim_virtual_machines')->where('id', $machine->provider_vm_id)->value('user_data'))->toBe("#!/bin/bash\necho blog-01 > /etc/motd\napt-get install -y wordpress");
 
     $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertOk();
+    $this->travel(9)->seconds();   // its public IP
     $shown = $this->getJson("{$this->base}/virtual-machines/{$id}")->assertOk()->json('data.app');
     expect($shown)->toMatchArray(['slug' => 'wordpress', 'version' => 1, 'installing' => true])
         ->and($shown['after_install'])->toBe('Open https://'.Machine::query()->findOrFail($id)->public_ip.'/wp-admin and sign in; SSH as root.');

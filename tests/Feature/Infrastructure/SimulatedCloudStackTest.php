@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\DB;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -45,11 +46,11 @@ it('deploys asynchronously: Starting until the job finishes, then Running with a
     $vm = $this->cloud->virtualMachine($job->virtualMachineId);
     expect($this->cloud->job($job->id)->status)->toBe('succeeded')
         ->and($vm->state)->toBe('Running')
-        ->and($vm->publicIp)->toBe('103.21.58.10')
+        ->and($vm->publicIp)->toBeNull()   // a public IP comes by static NAT (below)
         ->and($vm->privateIp)->toStartWith('10.20.');
 });
 
-it('stops, starts and destroys following CloudStack state rules, releasing the public IP', function (): void {
+it('stops, starts and destroys following CloudStack state rules', function (): void {
     [$deploy] = deploy($this->cloud);
     $id = $deploy->virtualMachineId;
     expect(fn () => $this->cloud->startVirtualMachine($id))->toThrow(ProviderError::class, 'Cannot start a machine that is Starting.');
@@ -67,12 +68,43 @@ it('stops, starts and destroys following CloudStack state rules, releasing the p
     $destroy = $this->cloud->destroyVirtualMachine($id);
     $this->travel(8)->seconds();
     expect($this->cloud->job($destroy->id)->status)->toBe('succeeded')
-        ->and($this->cloud->virtualMachine($id)->state)->toBe('Destroyed')
-        ->and($this->cloud->virtualMachine($id)->publicIp)->toBeNull();
+        ->and($this->cloud->virtualMachine($id)->state)->toBe('Destroyed');
+});
 
-    // The freed address is handed out again.
-    [$next] = deploy($this->cloud, 'web-prod-02');
-    expect($this->cloud->virtualMachine($next->virtualMachineId)->publicIp)->toBe('103.21.58.10');
+it('acquires public IPs on isolated networks, points one at one machine by static NAT, filters it, and frees it on release', function (): void {
+    $zone = $this->cloud->zones()[0];
+    $offering = DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id');
+    $net = $this->cloud->createNetwork('web', $zone->id, $offering, '10.5.0.0/24');
+    $other = $this->cloud->createNetwork('db', $zone->id, $offering, '10.6.0.0/24');
+    $deploy = fn (string $name, string $network) => $this->cloud->deployVirtualMachine(new DeployVirtualMachine($name, $zone->id, $this->cloud->templates($zone->id)[0]->id,
+        collect($this->cloud->computeOfferings())->firstWhere('code', 'basic')->id, networkId: $network))->virtualMachineId;
+    $vm = $deploy('web-1', $net->id);
+    $elsewhere = $deploy('db-1', $other->id);
+    $this->travel(8)->seconds();
+
+    $job = $this->cloud->acquirePublicIp($net->id);
+    expect($this->cloud->publicIp($job->resourceId)->state)->toBe('Allocating');
+    expect(fn () => $this->cloud->enableStaticNat($job->resourceId, $vm, $net->id))->toThrow(ProviderError::class, 'not allocated');
+    $this->travel(8)->seconds();
+    $ip = $this->cloud->publicIp($job->resourceId);
+    expect($ip->state)->toBe('Allocated')->and($ip->address)->toStartWith('103.21.58.');
+
+    // Static NAT: the machine must be on the IP's network; one machine per IP.
+    expect(fn () => $this->cloud->enableStaticNat($ip->id, $elsewhere, $net->id))->toThrow(ProviderError::class, 'IP\'s network');
+    $this->cloud->enableStaticNat($ip->id, $vm, $net->id);
+    expect($this->cloud->virtualMachine($vm)->publicIp)->toBe($ip->address)->and($this->cloud->publicIp($ip->id)->staticNatVirtualMachineId)->toBe($vm);
+    expect(fn () => $this->cloud->enableStaticNat($ip->id, $vm, $net->id))->toThrow(ProviderError::class, 'already enabled');
+
+    // Firewall rules are jobs; releasing the IP revokes them and frees the address.
+    $rule = $this->cloud->createFirewallRule($ip->id, 'tcp', 22, 22, ['0.0.0.0/0']);
+    $this->travel(8)->seconds();
+    expect($this->cloud->job($rule->id)->status)->toBe('succeeded')->and(DB::table('sim_firewall_rules')->where('id', $rule->resourceId)->value('state'))->toBe('Active');
+    $release = $this->cloud->releasePublicIp($ip->id);
+    $this->travel(8)->seconds();
+    expect($this->cloud->job($release->id)->status)->toBe('succeeded')->and($this->cloud->publicIp($ip->id)->state)->toBe('Released')
+        ->and($this->cloud->virtualMachine($vm)->publicIp)->toBeNull()->and(DB::table('sim_firewall_rules')->where('id', $rule->resourceId)->value('state'))->toBe('Revoked');
+    $again = $this->cloud->acquirePublicIp($net->id);
+    expect($this->cloud->publicIp($again->resourceId)->address)->toBe($ip->address);   // handed out again
 });
 
 it('fails the next job on request, leaving the machine in the state CloudStack would', function (): void {

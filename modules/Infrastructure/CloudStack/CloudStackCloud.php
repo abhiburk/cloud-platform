@@ -15,6 +15,7 @@ use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Contracts\Network;
 use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Infrastructure\Contracts\PublicIp;
 use Modules\Infrastructure\Contracts\Snapshot;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
@@ -29,8 +30,7 @@ use Modules\Infrastructure\Contracts\Zone;
  * Settings come from the connection (template filter, expunge on delete, timeouts); choices per zone (e.g. the disk
  * offering for volumes) come from the region's services. The template decides the hypervisor; user data goes by POST.
  *
- * shortcut: a machine's own public IPv4 (associateIpAddress + static NAT) arrives with networking N2; until then
- * machines reach the internet through their network's source NAT.
+ * A machine's public IPv4 is an IP acquired on its network and pointed at it by static NAT (docs/NETWORKING.md).
  */
 final readonly class CloudStackCloud implements CloudProvider
 {
@@ -204,6 +204,48 @@ final readonly class CloudStackCloud implements CloudProvider
         $r = $this->api->call('createVPC', ['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'vpcofferingid' => $offeringId, 'cidr' => $cidr, 'start' => true]);
 
         return new AsyncJob((string) $r['jobid'], 'create_vpc', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function acquirePublicIp(string $networkId): AsyncJob
+    {
+        $r = $this->api->call('associateIpAddress', ['networkid' => $networkId]);
+
+        return new AsyncJob((string) $r['jobid'], 'acquire_ip', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function publicIp(string $publicIpId): ?PublicIp
+    {
+        $ip = $this->api->list('listPublicIpAddresses', 'publicipaddress', ['id' => $publicIpId, 'listall' => true])[0] ?? null;
+
+        return $ip === null ? null : new PublicIp((string) $ip['id'], isset($ip['ipaddress']) ? (string) $ip['ipaddress'] : null, (string) ($ip['state'] ?? 'Allocating'),
+            ($ip['isstaticnat'] ?? false) && isset($ip['virtualmachineid']) ? (string) $ip['virtualmachineid'] : null);
+    }
+
+    public function enableStaticNat(string $publicIpId, string $virtualMachineId, string $networkId): void
+    {
+        $this->api->call('enableStaticNat', ['ipaddressid' => $publicIpId, 'virtualmachineid' => $virtualMachineId, 'networkid' => $networkId]);
+    }
+
+    public function releasePublicIp(string $publicIpId): AsyncJob
+    {
+        $r = $this->api->call('disassociateIpAddress', ['id' => $publicIpId]);
+
+        return new AsyncJob((string) $r['jobid'], 'release_ip', 'pending', null, null, $publicIpId);
+    }
+
+    public function createFirewallRule(string $publicIpId, string $protocol, ?int $startPort, ?int $endPort, array $cidrs): AsyncJob
+    {
+        $r = $this->api->call('createFirewallRule', ['ipaddressid' => $publicIpId, 'protocol' => $protocol, 'cidrlist' => implode(',', $cidrs),
+            ...($protocol === 'icmp' ? ['icmptype' => -1, 'icmpcode' => -1] : ['startport' => $startPort, 'endport' => $endPort ?? $startPort])]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_firewall', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function deleteFirewallRule(string $ruleId): AsyncJob
+    {
+        $r = $this->api->call('deleteFirewallRule', ['id' => $ruleId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_firewall', 'pending', null, null, $ruleId);
     }
 
     public function vpc(string $vpcId): ?Vpc

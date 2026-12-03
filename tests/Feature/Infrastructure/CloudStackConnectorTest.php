@@ -8,6 +8,7 @@ use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Infrastructure\Contracts\PublicIp;
 use Modules\Infrastructure\Domain\Connection;
 use Modules\Infrastructure\Domain\Provider;
 
@@ -89,6 +90,32 @@ it('gives custom offerings the plan\'s CPU and memory, and a CPU speed only when
     Http::assertSent(fn (Request $r): bool => str_contains($r->body(), 'command=deployVirtualMachine') && str_contains($r->body(), 'cpuNumber=2&details%5B0%5D.cpuSpeed=2500&details%5B0%5D.memory=4096'));
     $cloud->scaleVirtualMachine('vm-1', 'fixed', 4, 8192);
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=scaleVirtualMachine') && str_contains($r->url(), 'cpuNumber=4') && ! str_contains($r->url(), 'cpuSpeed'));
+});
+
+it('acquires an IP on the network, points it at a machine, and adds ICMP and port rules as CloudStack expects', function (): void {
+    Http::fake([
+        'cs.test/*command=associateIpAddress*' => Http::response(answer('associateIpAddress', ['id' => 'ip-1', 'jobid' => 'job-ip'])),
+        'cs.test/*command=listPublicIpAddresses*' => Http::response(answer('listPublicIpAddresses', ['count' => 1, 'publicipaddress' => [['id' => 'ip-1', 'ipaddress' => '203.0.113.9', 'state' => 'Allocated', 'isstaticnat' => true, 'virtualmachineid' => 'vm-1']]])),
+        'cs.test/*command=enableStaticNat*' => Http::response(answer('enableStaticNat', ['success' => true])),
+        'cs.test/*command=createFirewallRule*' => Http::response(answer('createFirewallRule', ['id' => 'fw-1', 'jobid' => 'job-fw'])),
+        'cs.test/*command=disassociateIpAddress*' => Http::response(answer('disassociateIpAddress', ['jobid' => 'job-rel'])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->acquirePublicIp('n1')->resourceId)->toBe('ip-1')
+        ->and($cloud->publicIp('ip-1'))->toEqual(new PublicIp('ip-1', '203.0.113.9', 'Allocated', 'vm-1'));
+    $cloud->enableStaticNat('ip-1', 'vm-1', 'n1');
+    expect($cloud->createFirewallRule('ip-1', 'icmp', null, null, ['0.0.0.0/0'])->resourceId)->toBe('fw-1');
+    $cloud->createFirewallRule('ip-1', 'tcp', 80, 443, ['203.0.113.0/24', '198.51.100.7/32']);
+    expect($cloud->releasePublicIp('ip-1')->id)->toBe('job-rel');
+    $q = fn (Request $r): array => (function () use ($r) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $out);
+
+        return $out;
+    })();
+    Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'enableStaticNat' && $q($r)['ipaddressid'] === 'ip-1' && $q($r)['virtualmachineid'] === 'vm-1' && $q($r)['networkid'] === 'n1');
+    Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'createFirewallRule' && $q($r)['protocol'] === 'icmp' && $q($r)['icmptype'] === '-1' && ! isset($q($r)['startport']));
+    Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'createFirewallRule' && $q($r)['protocol'] === 'tcp' && $q($r)['startport'] === '80' && $q($r)['endport'] === '443'
+        && $q($r)['cidrlist'] === '203.0.113.0/24,198.51.100.7/32');
 });
 
 it('needs the region\'s disk offering for volumes before creating a volume', function (): void {

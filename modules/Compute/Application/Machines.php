@@ -36,6 +36,7 @@ use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Marketplace\Application\Apps;
 use Modules\Network\Application\Networks;
+use Modules\Network\Application\PublicIps;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
 use Modules\Notifications\Application\Notifier;
@@ -63,7 +64,7 @@ final readonly class Machines
     /** Scheduled billing changes happen this long before the term renews, so the next term is never charged. */
     public const int SWITCH_LEAD_MINUTES = 15;
 
-    public function __construct(private Connections $connections, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps, private MachineAddons $addons) {}
+    public function __construct(private Connections $connections, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps, private MachineAddons $addons, private PublicIps $publicIps) {}
 
     /**
      * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, shared_network_type_id?: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null, addons?: list<string>}  $input
@@ -100,8 +101,12 @@ final readonly class Machines
             $network = $this->networks->sharedFor($organization, $user, $region, $input['shared_network_type_id'], $input['project_id']);
         }
         // L2 networks have no router, shared ones address machines themselves: no public IPv4 from us on either.
-        if ($network !== null && in_array($network->kind, ['l2', 'shared'], true) && $input['public_ipv4']) {
-            throw ValidationException::withMessages(['public_ipv4' => $network->kind === 'l2' ? 'A machine on an L2 network has no router to give it a public IPv4.' : 'A shared network gives its machines their addresses: no public IPv4 is added.']);
+        if ($network !== null && in_array($network->kind, ['l2', 'shared', 'vpc_tier'], true) && $input['public_ipv4']) {
+            throw ValidationException::withMessages(['public_ipv4' => match ($network->kind) {
+                'l2' => 'A machine on an L2 network has no router to give it a public IPv4.',
+                'shared' => 'A shared network gives its machines their addresses: no public IPv4 is added.',
+                default => 'Public IPs on VPC tiers come with network ACLs (not yet): order it without a public IPv4.',
+            }]);
         }
         // The organization's keys and the project's own.
         $key = $input['ssh_key_id'] === null ? null : (SshKey::query()->where('organization_id', $organization->id)
@@ -435,6 +440,11 @@ final readonly class Machines
                 });
             }
         }
+        // Its public IP on the way (acquired → static NAT → sign-in port open).
+        if ($machine->public_ipv4 && $machine->public_ip === null && $machine->status === MachineStatus::Running && ($ip = $this->publicIps->ofMachine($machine->id)) !== null) {
+            $this->publicIps->settle($ip);
+            $machine->refresh();
+        }
         $this->syncBilling($machine);
         $this->addons->syncMachine($machine);
         if ($machine->pending_billing_change !== null && $machine->status !== MachineStatus::Destroyed) {
@@ -519,6 +529,7 @@ final readonly class Machines
         $machine->forceFill($changes)->save();
         if ($operation === 'destroy' && $ok) {
             MachineDestroyed::dispatch($machine->id);
+            $this->publicIps->releaseForMachine($machine->id);
         }
         if ($operation === 'deploy' && $ok) {
             MachineDeployed::dispatch($machine->id, $vm?->rootVolumeId);
@@ -530,6 +541,10 @@ final readonly class Machines
         $network = $operation === 'deploy' && $ok && $machine->network_id !== null ? Network::query()->whereKey($machine->network_id)->first() : null;
         if ($network !== null) {
             $this->networks->refresh($network);
+        }
+        // Its public IPv4: an IP on its network pointed at it, the sign-in port open (docs/NETWORKING.md, N2).
+        if ($network !== null && $machine->public_ipv4 && $network->kind === 'isolated' && $machine->provider_vm_id !== null) {
+            $this->publicIps->forMachine($machine->organization_id, $network, $machine->id, $machine->provider_vm_id, $machine->image->os_family === 'windows' ? 3389 : 22);
         }
         $this->log($machine, $operation === 'deploy' ? 'create' : $operation, $ok ? 'succeeded' : 'failed', $ok ? null : $job->error);
 

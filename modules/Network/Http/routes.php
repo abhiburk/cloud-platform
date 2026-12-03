@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
 use Modules\Network\Http\Controllers\NetworkController;
+use Modules\Network\Http\Controllers\PublicIpController;
 use Modules\Network\Http\Controllers\VpcController;
 
 // Mounted under /api/v1 with the API middleware (NetworkServiceProvider); Laravel resource routes.
@@ -21,5 +22,9 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::apiResource('vpcs', VpcController::class)->only(['index', 'store', 'show', 'destroy'])
         ->names('api.v1.vpcs')->middlewareFor('store', ['billing.ready', 'throttle:20,1'])->middlewareFor('destroy', 'throttle:30,1')
         ->where(['vpc' => '[0-9a-f-]{36}']);
+    // Public IPs and their firewall rules (docs/NETWORKING.md, N2).
+    Route::get('/public-ips/{public_ip}', [PublicIpController::class, 'show'])->whereUuid('public_ip')->name('api.v1.public-ips.show');
+    Route::post('/public-ips/{public_ip}/firewall-rules', [PublicIpController::class, 'storeRule'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.firewall-rules.store');
+    Route::delete('/firewall-rules/{firewall_rule}', [PublicIpController::class, 'destroyRule'])->whereUuid('firewall_rule')->middleware('throttle:30,1')->name('api.v1.firewall-rules.destroy');
     Route::post('/vpcs/{vpc}/tiers', [VpcController::class, 'storeTier'])->whereUuid('vpc')->middleware(['billing.ready', 'throttle:30,1'])->name('api.v1.vpcs.tiers.store');
 });

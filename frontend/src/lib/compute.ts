@@ -158,6 +158,8 @@ export interface Machine {
   licence_name: string | null
   public_ipv4: boolean
   public_ip: string | null
+  /** Its public IP record (firewall rules), once one is being acquired. */
+  public_ip_id?: string | null
   private_ip: string | null
   ssh_key_name: string | null
   price: Price | null
@@ -330,6 +332,34 @@ export interface Network {
   created_at: string
   implemented_at: string | null
   machines?: { id: string; name: string; status: string; busy: boolean; private_ip: string | null; public_ip: string | null; image: string; size: string }[]
+}
+
+/** An inbound firewall rule on a public IP (docs/NETWORKING.md, N2). */
+export interface FirewallRule {
+  id: string
+  protocol: 'tcp' | 'udp' | 'icmp'
+  start_port: number | null
+  end_port: number | null
+  cidrs: string[]
+  status: 'adding' | 'active' | 'deleting' | 'deleted' | 'failed'
+  busy: boolean
+  failure_message: string | null
+}
+
+export interface PublicIp {
+  id: string
+  address: string | null
+  status: 'acquiring' | 'ready' | 'releasing' | 'released' | 'failed'
+  busy: boolean
+  failure_message: string | null
+  firewall_rules: FirewallRule[]
+}
+
+export const publicIpApi = {
+  show: async (org: string, id: string) => (await api.get<{ data: PublicIp }>(`${base(org)}/public-ips/${id}`)).data.data,
+  addRule: async (org: string, id: string, body: { protocol: string; start_port?: number | null; end_port?: number | null; cidrs?: string[] }) =>
+    (await api.post<{ data: FirewallRule }>(`${base(org)}/public-ips/${id}/firewall-rules`, body)).data.data,
+  deleteRule: async (org: string, id: string) => (await api.delete<{ data: FirewallRule }>(`${base(org)}/firewall-rules/${id}`)).data.data,
 }
 
 export const networkApi = {

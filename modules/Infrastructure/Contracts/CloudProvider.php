@@ -59,6 +59,26 @@ interface CloudProvider
     /** An L2 network: no router, DHCP or addresses (customers address their machines); docs/NETWORKING.md. */
     public function createL2Network(string $name, string $zoneId, string $offeringId): Network;
 
+    /** A public IP on an isolated network (docs/NETWORKING.md §1): a job; its resourceId is the IP. */
+    public function acquirePublicIp(string $networkId): AsyncJob;
+
+    public function publicIp(string $publicIpId): ?PublicIp;
+
+    /** Static NAT: the IP sends everything to the machine, which must be on the IP's network (answers at once). */
+    public function enableStaticNat(string $publicIpId, string $virtualMachineId, string $networkId): void;
+
+    /** Gives the IP back (its static NAT and firewall rules go with it). */
+    public function releasePublicIp(string $publicIpId): AsyncJob;
+
+    /**
+     * Allows inbound traffic to the IP (everything else is refused): TCP/UDP ports, or ICMP without ports.
+     *
+     * @param  list<string>  $cidrs  where it may come from
+     */
+    public function createFirewallRule(string $publicIpId, string $protocol, ?int $startPort, ?int $endPort, array $cidrs): AsyncJob;
+
+    public function deleteFirewallRule(string $ruleId): AsyncJob;
+
     /** A VPC (docs/NETWORKING.md, VPCs): created by a job (resourceId: the VPC), Enabled once its router runs. */
     public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob;
 
