@@ -5,6 +5,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import SearchBox from '@/components/compute/SearchBox.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import SectionTabs from '@/components/layout/SectionTabs.vue'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import OneTimeServices from '@/components/marketplace/OneTimeServices.vue'
 import PriceBlock from '@/components/marketplace/PriceBlock.vue'
@@ -30,6 +31,7 @@ const shown = computed(() => {
   return (apps.value ?? []).filter((a) => (!category.value || a.category === category.value) && (!q || `${a.name} ${a.summary} ${a.category_name}`.toLowerCase().includes(q)))
 })
 // Tabs: apps (free, installed on first boot) and add-ons (paid services for a machine, docs/ADDONS.md).
+const sections = [{ value: 'apps' as const, label: 'Apps' }, { value: 'addons' as const, label: 'Add-ons' }, { value: 'services' as const, label: 'Services' }]
 const route = useRoute()
 const router = useRouter()
 const tab = computed<'apps' | 'addons' | 'services'>({ get: () => (route.query.tab === 'addons' || route.query.tab === 'services' ? route.query.tab : 'apps'), set: (t) => router.replace({ query: t === 'apps' ? {} : { tab: t } }) })
@@ -61,10 +63,7 @@ const chip = (on: boolean) => (on ? 'border-primary bg-secondary text-primary' :
       <template #actions><SearchBox v-model="search" label="Search the marketplace" placeholder="Search" class="w-40 sm:w-64" /></template>
     </PageHeader>
 
-    <div role="tablist" aria-label="Apps, add-ons or services" class="inline-flex self-start rounded-xl bg-muted p-1">
-      <button v-for="t in ([['apps', 'Apps'], ['addons', 'Add-ons'], ['services', 'Services']] as const)" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]"
-        class="rounded-[9px] px-4 py-2 text-sm font-semibold" :class="tab === t[0] ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'" @click="tab = t[0]">{{ t[1] }}</button>
-    </div>
+    <SectionTabs v-model="tab" :options="sections" label="Marketplace sections" />
 
     <template v-if="tab === 'services'">
       <ServicesTab :services="catalog?.services ?? []" :search="search" :loading="catalogLoading" />
