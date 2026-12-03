@@ -338,4 +338,9 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
 8. ✓ **Global search** (top bar, ⌘K / Ctrl+K): organizations (name, account number, owner email), machines (name,
    public or private IP; opens the organization), tickets (T-number or subject) and invoices (number, looked up in
    CloudBill only for an invoice-like query; opens in CloudBill). Each kind only for roles that see it.
+   **Update:** every customer email now has ready-to-use default text (Modules\Notifications\Application\EmailCatalog,
+   synced into `email_templates` by migration and when the page opens) and is always sent from its template; the
+   Settings → Email templates table has search (name, subject, key, text), filters (category, customised/default,
+   sent/coming), grouping by category, edit, preview and Reset to default. Emails for coming features (backups,
+   public IPs, load balancers, Kubernetes) are ready and marked Coming.
 

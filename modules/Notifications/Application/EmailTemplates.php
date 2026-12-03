@@ -7,26 +7,30 @@ namespace Modules\Notifications\Application;
 use Modules\Notifications\Domain\EmailTemplate;
 
 /**
- * Staff's wording of customer emails (docs/ADMIN_PLAN.md §7.6): each sender names its email by a key and passes its
- * variables (subject, body: the built-in text, name, organization, link, and its own). Without an enabled template
- * the built-in text is sent. The list of emails is the admin's (App\Filament\Support\EmailCatalog).
+ * Customer emails from their templates (docs/ADMIN_PLAN.md §7.6): each sender names its email by a key and passes its
+ * variables; the template (staff's wording, else EmailCatalog's default) is filled in. An email without a key keeps
+ * its built-in text.
  */
 final class EmailTemplates
 {
     /**
-     * The subject and paragraphs to send, from the enabled template of this key, else null (send the built-in text).
+     * The subject and paragraphs of an email from its template (staff's wording, else the default), null for an email
+     * without one (the built-in text is sent).
      *
      * @param  array<string, string|int|float|null>  $vars
      * @return array{subject: string, lines: list<string>}|null
      */
     public static function render(?string $key, array $vars): ?array
     {
-        $template = $key === null ? null : EmailTemplate::query()->whereKey($key)->first();
-        if ($template === null || ! $template->is_enabled) {
+        if ($key === null) {
             return null;
         }
+        $template = EmailTemplate::query()->whereKey($key)->first();
+        $default = EmailCatalog::all()[$key] ?? null;
+        $subject = $template->subject ?? $default['subject'] ?? null;
+        $body = $template->body ?? $default['body'] ?? null;
 
-        return self::fill($template->subject, $template->body, $vars);
+        return $subject === null || $body === null ? null : self::fill($subject, $body, $vars);
     }
 
     /**

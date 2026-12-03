@@ -63,7 +63,7 @@ final class PortalMessage extends Notification
         $custom = EmailTemplates::render($this->template, [...$this->vars, 'subject' => $this->title, 'body' => $this->body,
             'name' => $notifiable instanceof Model ? (string) ($notifiable->getAttributes()['name'] ?? '') : '',
             'organization' => $this->organizationId === null ? '' : (string) Organization::query()->whereKey($this->organizationId)->value('name'),
-            'link' => $this->link === null ? $portal : $portal.$this->link]);
+            'link' => $this->link === null ? $portal : $portal.$this->link, 'brand' => Brand::current()->name]);
         $mail = (new MailMessage)->subject($custom['subject'] ?? $this->title);
         foreach ($custom['lines'] ?? [$this->body] as $line) {
             $mail->line($line);
