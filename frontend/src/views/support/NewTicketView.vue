@@ -1,0 +1,128 @@
+<script setup lang="ts">
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
+
+import FormField from '@/components/forms/FormField.vue'
+import FilePicker from '@/components/support/FilePicker.vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
+import { ALL_LIVE, computeApi } from '@/lib/compute'
+import { marketplaceApi } from '@/lib/marketplace'
+import { categoryText, priorityText, supportApi, type TicketCategory, type TicketPriority } from '@/lib/support'
+import { useAuth } from '@/stores/auth'
+
+/** A new ticket: what it is about, which machine (or an invoice number), how urgent, what happened, files. */
+const auth = useAuth()
+const route = useRoute()
+const router = useRouter()
+const queries = useQueryClient()
+const org = computed(() => auth.organization!.id)
+const hints: Record<TicketCategory, string> = { machines: 'Not starting, slow, access', network: 'IPs, ports, firewall', storage: 'Volumes, snapshots', billing: 'Invoices, wallet, tax', account: 'Team, sign-in', other: 'Anything else' }
+const category = ref<TicketCategory>((route.query.category as TicketCategory) in hints ? (route.query.category as TicketCategory) : 'machines')
+const priority = ref<TicketPriority>('normal')
+const machine = ref(typeof route.query.machine === 'string' ? route.query.machine : 'none')
+const reference = ref('')
+const subject = ref('')
+const body = ref('')
+const files = ref<File[]>([])
+const errors = ref<FieldErrors>({})
+const failure = ref('')
+const busy = ref(false)
+const aboutMachine = computed(() => ['machines', 'network', 'storage'].includes(category.value))
+const { data: machines } = useQuery({ queryKey: computed(() => ['machines', org.value, 'support']), queryFn: () => computeApi.machines(org.value, ALL_LIVE), enabled: aboutMachine })
+const { data: services } = useQuery({ queryKey: computed(() => ['services', org.value]), queryFn: () => marketplaceApi.services(org.value), enabled: computed(() => auth.can('billing.view')) })
+const plan = computed(() => services.value?.find((s) => s.group === 'support' && s.status === 'active')?.name ?? null)
+const choice = (on: boolean) => (on ? 'border-2 border-primary bg-secondary' : 'border bg-card hover:bg-muted/50')
+
+async function send(): Promise<void> {
+  busy.value = true
+  errors.value = {}
+  failure.value = ''
+  try {
+    const t = await supportApi.open(org.value, { subject: subject.value.trim(), category: category.value, priority: priority.value, body: body.value.trim(),
+      machine_id: aboutMachine.value && machine.value !== 'none' ? machine.value : null, reference: aboutMachine.value ? null : reference.value.trim() || null }, files.value)
+    queries.invalidateQueries({ queryKey: ['support-tickets', org.value] })
+    toast.success(`${t.number} sent`, { description: 'We\'ll answer here and by email.' })
+    await router.push({ name: 'support.ticket', params: { ticket: t.id } })
+  } catch (e) {
+    const f = fieldErrors(e)
+    if (f) errors.value = { ...f, files: Object.entries(f).find(([k]) => k.startsWith('files'))?.[1] ?? '' }
+    else failure.value = errorMessage(e)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-5">
+    <RouterLink :to="{ name: 'support' }" class="text-sm font-semibold text-primary hover:underline">← Support</RouterLink>
+    <h1 class="text-[26px] font-bold">New ticket</h1>
+    <div class="flex flex-wrap items-start gap-5">
+      <form class="flex min-w-0 flex-[999_1_560px] flex-col gap-5 rounded-[22px] border bg-card p-6" @submit.prevent="send">
+        <p v-if="failure" class="text-sm text-destructive" role="alert">{{ failure }}</p>
+        <fieldset class="flex flex-col gap-2.5">
+          <legend class="mb-2.5 text-[15px] font-bold">What is it about?</legend>
+          <div role="radiogroup" aria-label="Category" class="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))]">
+            <button v-for="(label, key) in categoryText" :key="key" type="button" role="radio" :aria-checked="category === key" class="flex flex-col items-start gap-0.5 rounded-2xl px-3.5 py-3 text-left" :class="choice(category === key)" @click="category = key">
+              <span class="font-semibold">{{ label }}</span><span class="text-[12.5px] text-muted-foreground">{{ hints[key] }}</span>
+            </button>
+          </div>
+        </fieldset>
+
+        <FormField v-if="aboutMachine" id="ticket-machine" label="Which machine?" :error="errors.machine_id">
+          <Select v-model="machine">
+            <SelectTrigger id="ticket-machine" class="h-10 w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Not about one machine</SelectItem>
+              <SelectItem v-for="m in machines?.data ?? []" :key="m.id" :value="m.id">{{ m.name }} · {{ m.region.name }}</SelectItem>
+            </SelectContent>
+          </Select>
+        </FormField>
+        <FormField v-else id="ticket-reference" :label="category === 'billing' ? 'Invoice or payment (optional)' : 'What it is about (optional)'" :error="errors.reference">
+          <Input id="ticket-reference" v-model="reference" class="h-10" maxlength="120" :placeholder="category === 'billing' ? 'INV/26-27/00007' : ''" />
+        </FormField>
+
+        <FormField id="ticket-subject" label="Subject" :error="errors.subject">
+          <Input id="ticket-subject" v-model="subject" class="h-10" maxlength="150" placeholder="Website down after reboot" />
+        </FormField>
+
+        <fieldset>
+          <legend class="mb-2 text-sm font-semibold">How urgent?</legend>
+          <div role="radiogroup" aria-label="Priority" class="inline-flex flex-wrap gap-1 rounded-xl bg-muted p-1">
+            <button v-for="(label, key) in priorityText" :key="key" type="button" role="radio" :aria-checked="priority === key" class="rounded-[9px] px-3.5 py-2 text-sm font-semibold"
+              :class="priority === key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'" @click="priority = key">{{ label }}</button>
+          </div>
+          <p class="mt-2 text-[13px] text-muted-foreground">High: something important doesn't work. Urgent: your service is down for your customers.</p>
+        </fieldset>
+
+        <FormField id="ticket-body" label="What happened?" :error="errors.body" hint="Never paste passwords or private keys: we never need them.">
+          <Textarea id="ticket-body" v-model="body" rows="6" maxlength="10000" placeholder="What you see, since when, and what you have tried." />
+        </FormField>
+        <div class="flex flex-col gap-1.5">
+          <p class="text-sm font-semibold">Screenshots or logs <span class="font-normal text-muted-foreground">(up to 5 files, 10 MB each)</span></p>
+          <FilePicker v-model="files" />
+          <p v-if="errors.files" class="text-[13px] text-destructive" role="alert">{{ errors.files }}</p>
+        </div>
+        <div class="flex justify-end gap-2">
+          <Button type="button" variant="outline" @click="router.push({ name: 'support' })">Cancel</Button>
+          <Button type="submit" :disabled="busy || subject.trim().length < 4 || body.trim().length < 10">{{ busy ? 'Sending…' : 'Send to support' }}</Button>
+        </div>
+      </form>
+
+      <aside class="flex min-w-0 flex-[1_1_280px] flex-col gap-4">
+        <section class="flex flex-col gap-2 rounded-[22px] border bg-card p-5">
+          <h2 class="text-[15px] font-bold">What happens next</h2>
+          <p class="text-sm leading-relaxed">We answer here, and email you when we do. Reply here any time; mark it resolved when it's sorted.</p>
+          <p class="text-sm text-muted-foreground">Your plan: <span class="font-semibold text-foreground">{{ plan ?? 'Standard support' }}</span></p>
+          <RouterLink v-if="!plan" :to="{ name: 'marketplace', query: { tab: 'services' } }" class="text-sm font-semibold text-primary hover:underline">Faster answers with a support plan</RouterLink>
+        </section>
+      </aside>
+    </div>
+  </div>
+</template>

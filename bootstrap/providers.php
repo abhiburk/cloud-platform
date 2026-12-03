@@ -14,6 +14,7 @@ use Modules\Organizations\OrganizationsServiceProvider;
 use Modules\Quotas\QuotasServiceProvider;
 use Modules\Site\SiteServiceProvider;
 use Modules\Storage\StorageServiceProvider;
+use Modules\Support\SupportServiceProvider;
 
 return [
     AppServiceProvider::class,
@@ -30,4 +31,5 @@ return [
     StorageServiceProvider::class,
     NetworkServiceProvider::class,
     NotificationsServiceProvider::class,
+    SupportServiceProvider::class,
 ];
