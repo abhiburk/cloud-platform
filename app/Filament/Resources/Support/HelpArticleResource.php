@@ -66,11 +66,11 @@ class HelpArticleResource extends Resource
             TextColumn::make('topic.name')->label('Topic'),
             ToggleColumn::make('is_published')->label('Published'),
             TextColumn::make('updated_at')->label('Changed')->since(),
-        ])->filters([SelectFilter::make('topic_id')->label('Topic')->relationship('topic', 'name')])->recordActions([EditAction::make()]);
+        ])->filters([SelectFilter::make('topic_id')->label('Topic')->relationship('topic', 'name')])->recordActions([EditAction::make()->modalWidth('4xl')]);
     }
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ListHelpArticles::route('/'), 'create' => Pages\CreateHelpArticle::route('/create'), 'edit' => Pages\EditHelpArticle::route('/{record}/edit')];
+        return ['index' => Pages\ListHelpArticles::route('/')];
     }
 }

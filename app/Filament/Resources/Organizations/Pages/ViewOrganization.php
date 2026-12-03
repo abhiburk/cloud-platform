@@ -31,6 +31,7 @@ use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Compute\Domain\Machine;
 use Modules\Network\Domain\Network;
+use Modules\Organizations\Application\Impersonation;
 use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Domain\Organization;
 use Modules\Quotas\Application\Quotas;
@@ -249,6 +250,24 @@ class ViewOrganization extends ProfileRecordPage
 
         return [
             $named('approveIdentity'), $named('rejectIdentity'), $named('keepOrganization'), $named('terminate'), $named('finalRefund'),
+            // Support: see the portal as one of the organization's people (recorded with a reason; their security and money stay theirs).
+            Action::make('signInAs')->label('Sign in as customer')->icon(Heroicon::OutlinedArrowRightEndOnRectangle)->color('gray')
+                ->visible(fn (): bool => $this->getRecord()->getAttribute('closed_at') === null)
+                ->modalDescription('Opens the customer portal as this person, with a banner saying so. Their password, security, payments and people stay out of reach, and the session is recorded.')
+                ->schema([
+                    Select::make('user_id')->label('Sign in as')->required()->default(fn (): ?string => Member::query()->where('organization_id', $this->organizationId())->where('role', 'owner')->value('user_id'))
+                        ->options(fn (): array => Member::query()->with('user')->where('organization_id', $this->organizationId())->get()
+                            ->mapWithKeys(fn (Member $m): array => [$m->user_id => $m->user->name.' · '.$m->user->email.' · '.ucfirst($m->role->value)])->all()),
+                    Textarea::make('reason')->label('Why (recorded)')->required()->maxLength(500)->placeholder('e.g. Ticket T-1042: checking what they see on the machine page'),
+                ])
+                ->action(function (array $data, Impersonation $impersonation): void {
+                    $staff = auth('staff')->user();
+                    $record = $this->getRecord();
+                    if ($staff instanceof Staff && $record instanceof Organization) {
+                        $impersonation->start(request(), $staff, $record, (string) $data['user_id'], (string) $data['reason']);
+                        $this->redirect(rtrim(config()->string('app.frontend_url'), '/').'/');
+                    }
+                }),
             Action::make('openCloudBill')->label('Open in CloudBill')->icon(Heroicon::OutlinedArrowTopRightOnSquare)->color('gray')
                 ->url(fn (): string => CloudBillLinks::customer($this->getRecord()->getAttribute('cloudbill_customer_id')), shouldOpenInNewTab: true),
             ActionGroup::make([$named('limits'), $named('refreshReadiness')])->label('More')->icon(Heroicon::OutlinedEllipsisHorizontal)->button()->color('gray'),

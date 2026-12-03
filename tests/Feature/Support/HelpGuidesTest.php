@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Filament\Resources\Support\Pages\CreateHelpArticle;
+use App\Filament\Resources\Support\Pages\ListHelpArticles;
 use App\Models\Staff;
 use App\Models\User;
 use Livewire\Livewire;
@@ -49,8 +49,8 @@ it('never shows HTML or unsafe links from a guide', function (): void {
 
 it('lets staff write a guide in admin', function (): void {
     $this->actingAs(Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
-    Livewire::test(CreateHelpArticle::class)
-        ->fillForm(['title' => 'Open a port', 'slug' => 'open-a-port', 'topic_id' => $this->machines->id, 'summary' => 'Allow traffic to a machine.', 'body' => 'Add a firewall rule.', 'is_published' => true])
-        ->call('create')->assertHasNoFormErrors();
+    Livewire::test(ListHelpArticles::class)
+        ->callAction('create', data: ['title' => 'Open a port', 'slug' => 'open-a-port', 'topic_id' => $this->machines->id, 'summary' => 'Allow traffic to a machine.', 'body' => 'Add a firewall rule.', 'is_published' => true])
+        ->assertHasNoActionErrors();
     $this->getJson('/api/v1/help/articles/open-a-port')->assertOk()->assertJsonPath('data.title', 'Open a port');
 });

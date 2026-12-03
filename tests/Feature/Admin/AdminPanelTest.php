@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 use App\Filament\Pages\Branding;
 use App\Filament\Resources\Catalog\Pages\ManageRegions;
-use App\Filament\Resources\LegalDocuments\Pages\CreateLegalDocument;
 use App\Filament\Resources\LegalDocuments\Pages\ListLegalDocuments;
-use App\Filament\Resources\Marketplace\Pages\CreateApp;
-use App\Filament\Resources\Marketplace\Pages\EditApp;
+use App\Filament\Resources\Marketplace\Pages\ListApps;
 use App\Filament\Resources\Organizations\Pages\ListOrganizations;
 use App\Filament\Resources\Organizations\Pages\ViewOrganization;
 use App\Filament\Resources\Quotas\Pages\ManageQuotaRequests;
@@ -85,15 +83,15 @@ it('lets staff edit branding and manage legal documents, keeping published versi
     expect(Brand::current()->headline)->toBe('Servers in Frankfurt, billed by the hour.');
 
     $this->get('/admin/legal-documents')->assertOk();
-    Livewire::test(CreateLegalDocument::class)
-        ->fillForm(['kind' => 'terms', 'title' => 'Terms of service', 'version' => '2026-12', 'effective_at' => now()->subMinute(), 'source' => 'written', 'content' => '<p>Our terms</p>'])
-        ->call('create')->assertHasNoFormErrors();
+    Livewire::test(ListLegalDocuments::class)
+        ->callAction('create', data: ['kind' => 'terms', 'title' => 'Terms of service', 'version' => '2026-12', 'effective_at' => now()->subMinute(), 'source' => 'written', 'content' => '<p>Our terms</p>'])
+        ->assertHasNoActionErrors();
     $document = LegalDocument::query()->sole();
     expect($document->external_url)->toBeNull()->and($document->isPublished())->toBeFalse();
 
     Livewire::test(ListLegalDocuments::class)->callTableAction('publish', $document);
     expect($document->refresh()->isPublished())->toBeTrue();
-    $this->get("/admin/legal-documents/{$document->id}/edit")->assertForbidden();
+    Livewire::test(ListLegalDocuments::class)->assertTableActionHidden('edit', $document);   // published versions never change
 });
 
 it('shows organizations with their CloudBill status, members and the webhook inbox, without creating billing profiles', function (): void {
@@ -235,16 +233,16 @@ it('lets staff make marketplace apps: a script that is a valid cloud-init start,
         'min_memory_mb' => 2048, 'needs_public_ip' => true, 'install_minutes' => 30, 'is_enabled' => true, 'sort' => 1, 'ports' => [],
         'after_install' => 'Open WHM at https://{{public_ip}}:2087 and enter your cPanel licence.'];
 
-    Livewire::test(CreateApp::class)->fillForm([...$form, 'script' => 'curl install'])->call('create')->assertHasFormErrors(['script']);
-    Livewire::test(CreateApp::class)
-        ->fillForm([...$form, 'script' => "#!/bin/bash\ncd /home && curl -o latest -L https://securedownloads.cpanel.net/latest && sh latest"])->call('create')->assertHasNoFormErrors();
+    Livewire::test(ListApps::class)->callAction('create', data: [...$form, 'script' => 'curl install'])->assertHasActionErrors(['script']);
+    Livewire::test(ListApps::class)
+        ->callAction('create', data: [...$form, 'script' => "#!/bin/bash\ncd /home && curl -o latest -L https://securedownloads.cpanel.net/latest && sh latest"])->assertHasNoActionErrors();
     $app = App::query()->where('slug', 'cpanel')->sole();
     expect($app->imageNames())->toBe(['Ubuntu 24.04 LTS'])->and($app->latestVersion()?->version)->toBe(1)->and($app->latestVersion()?->created_by)->toBe('Ops');
 
-    Livewire::test(EditApp::class, ['record' => $app->id])
-        ->assertFormSet(['script' => "#!/bin/bash\ncd /home && curl -o latest -L https://securedownloads.cpanel.net/latest && sh latest", 'images' => ['Ubuntu 24.04 LTS']])
-        ->fillForm(['script' => "#cloud-config\nruncmd:\n  - [sh, -c, 'curl -o /root/latest -L https://securedownloads.cpanel.net/latest && sh /root/latest']"])
-        ->call('save')->assertHasNoFormErrors();
+    Livewire::test(ListApps::class)->mountTableAction('edit', $app)
+        ->assertTableActionDataSet(['script' => "#!/bin/bash\ncd /home && curl -o latest -L https://securedownloads.cpanel.net/latest && sh latest", 'images' => ['Ubuntu 24.04 LTS']])
+        ->setTableActionData(['script' => "#cloud-config\nruncmd:\n  - [sh, -c, 'curl -o /root/latest -L https://securedownloads.cpanel.net/latest && sh /root/latest']"])
+        ->callMountedTableAction()->assertHasNoTableActionErrors();
     expect($app->versions()->pluck('version')->all())->toBe([1, 2]);
 });
 

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\LegalDocuments;
 
-use App\Filament\Resources\LegalDocuments\Pages\CreateLegalDocument;
-use App\Filament\Resources\LegalDocuments\Pages\EditLegalDocument;
 use App\Filament\Resources\LegalDocuments\Pages\ListLegalDocuments;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -128,7 +126,9 @@ class LegalDocumentResource extends Resource
 
                         return redirect(self::getUrl('edit', ['record' => $draft]));
                     }),
-                EditAction::make()->visible(fn (LegalDocument $record) => ! $record->isPublished()),
+                // Published versions never change; a change is a new version.
+                EditAction::make()->visible(fn (LegalDocument $record) => ! $record->isPublished())->modalWidth('5xl')
+                    ->mutateDataUsing(fn (array $data): array => self::body($data)),
                 DeleteAction::make()->visible(fn (LegalDocument $record) => ! $record->isPublished()),
             ]);
     }
@@ -149,8 +149,6 @@ class LegalDocumentResource extends Resource
     {
         return [
             'index' => ListLegalDocuments::route('/'),
-            'create' => CreateLegalDocument::route('/create'),
-            'edit' => EditLegalDocument::route('/{record}/edit'),
         ];
     }
 }

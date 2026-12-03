@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Marketplace;
 
+use App\Models\Staff;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\CheckboxList;
@@ -107,11 +108,33 @@ class AppResource extends Resource
             TextColumn::make('machines')->label('Machines')->state(fn (App $a): int => DB::table('machines')->where('marketplace_app_id', $a->id)->whereNotIn('status', ['destroyed', 'failed'])->count()),
             IconColumn::make('needs_public_ip')->label('Public IP')->boolean(),
             ToggleColumn::make('is_enabled')->label('Offered'),
-        ])->recordActions([EditAction::make()]);
+        ])->recordActions([EditAction::make()->modalWidth('5xl')
+            ->mutateRecordDataUsing(fn (array $data, App $record): array => [...$data, 'script' => $record->latestVersion()->script ?? '', 'images' => $record->imageNames()])
+            ->using(fn (App $record, array $data): App => self::save($record, $data))]);
+    }
+
+    /**
+     * Saves an app from its form: its columns, then its images and install script through Apps (a new script is a new
+     * version, kept for machines already created).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function save(App $app, array $data): App
+    {
+        $script = (string) ($data['script'] ?? '');
+        $images = array_values(array_map('strval', (array) ($data['images'] ?? [])));
+        unset($data['script'], $data['images']);
+        $app->fill($data)->save();
+        $apps = app(Apps::class);
+        $apps->setImages($app, $images);
+        $staff = auth('staff')->user();
+        $apps->saveScript($app, $script, $staff instanceof Staff ? $staff->name : 'staff');
+
+        return $app;
     }
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ListApps::route('/'), 'create' => Pages\CreateApp::route('/create'), 'edit' => Pages\EditApp::route('/{record}/edit')];
+        return ['index' => Pages\ListApps::route('/')];
     }
 }

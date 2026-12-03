@@ -31,6 +31,8 @@ export interface User {
   /** Small portal preferences that follow the user to every device. */
   preferences: { hide_getting_started?: boolean; product_news?: boolean }
   two_factor_enabled: boolean
+  /** Our staff signed in as this person (support); the portal shows a banner. */
+  impersonated_by?: { name: string } | null
   current_organization: Organization | null
   organization_count: number
   /** New versions of legal documents to accept before going on. */

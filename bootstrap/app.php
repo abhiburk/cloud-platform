@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\BlockWhileImpersonating;
 use App\Http\Middleware\RestrictApiTokens;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -20,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->statefulApi();
         // API tokens: only their organization's resources and billing, at most 120 requests a minute per token.
         $middleware->api(append: [RestrictApiTokens::class, 'throttle:api-tokens']);
+        // Staff signed in as a customer: what only the customer may do is refused (sign-in, security, money, people).
+        $middleware->api(append: [BlockWhileImpersonating::class]);
+        $middleware->web(append: [BlockWhileImpersonating::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

@@ -8,6 +8,7 @@ use App\Filament\Resources\Concerns\DescribedList;
 use App\Filament\Resources\Marketplace\AppResource;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
+use Modules\Marketplace\Domain\App;
 
 class ListApps extends ListRecords
 {
@@ -17,6 +18,6 @@ class ListApps extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()->label('New app')];
+        return [CreateAction::make()->label('New app')->modalWidth('5xl')->using(fn (array $data): App => AppResource::save(new App, $data))];
     }
 }

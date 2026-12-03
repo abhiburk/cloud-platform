@@ -17,6 +17,6 @@ class ListHelpArticles extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()->label('New guide')];
+        return [CreateAction::make()->label('New guide')->modalWidth('4xl')];
     }
 }

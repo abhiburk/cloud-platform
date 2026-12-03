@@ -313,4 +313,25 @@
     .pa-dot { width: .5625rem; height: .5625rem; border-radius: 9999px; flex: none; }
     .pa-empty { font-size: .875rem; color: var(--gray-500); padding: .5rem 0; }
     .pa-note { font-size: .75rem; color: var(--gray-500); margin-top: .5rem; }
+
+    /* Tabs: the customer portal's pill style (frontend SectionTabs): a light green pill for the chosen one in a rounded box. */
+    .fi-tabs { gap: .25rem; }
+    .fi-tabs:not(.fi-contained), .fi-tabs.fi-contained { width: fit-content; max-width: 100%; margin-inline: 0; padding: .25rem; border-radius: 1rem;
+        background: #fff; box-shadow: none; border: 1px solid var(--gray-200); }
+    .dark .fi-tabs:not(.fi-contained), .dark .fi-tabs.fi-contained { background: var(--gray-900); border-color: rgb(255 255 255 / .1); }
+    .fi-tabs-item { border-radius: .75rem; padding: .5rem .875rem; font-weight: 600; }
+    .fi-tabs-item .fi-tabs-item-label { color: var(--gray-500); font-weight: 600; }
+    .fi-tabs-item.fi-active { background: #e6f2ef; }
+    .fi-tabs-item.fi-active .fi-tabs-item-label, .fi-tabs-item.fi-active > .fi-icon { color: #0d6b62; }
+    .dark .fi-tabs-item.fi-active { background: rgb(95 212 189 / .15); }
+    .dark .fi-tabs-item.fi-active .fi-tabs-item-label { color: #5fd4bd; }
+    .fi-sc-tabs.fi-contained > .fi-tabs { margin: .75rem .75rem 0; }
+
+    /* Dashboard: widgets in one row stretch to the same height (no ragged gaps). */
+    .fi-wi > .fi-grid-col, .fi-wi-widget { height: 100%; }
+    .fi-wi-widget > .fi-section { height: 100%; }
+
+    /* Forms: a chosen option stays on one line ("…" when long), so fields side by side keep the same height. */
+    .fi-select-input .fi-select-input-value-ctn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; word-break: normal; display: block; }
+    .fi-select-input .fi-select-input-value-ctn { min-width: 0; }
 </style>

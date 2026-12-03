@@ -8,6 +8,9 @@ use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Toggle;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -37,6 +40,10 @@ class AdminPanelProvider extends PanelProvider
             $hasForm = static fn (Action $action): bool => (fn (): bool => $this->schema !== null)->call($action);
             $action->slideOver($hasForm)->modalWidth(static fn (Action $action): ?string => $hasForm($action) ? '2xl' : null);
         });
+        // Forms: on/off switches, ticks and uploads take a whole row (no empty space beside or under them).
+        Toggle::configureUsing(static fn (Toggle $field) => $field->columnSpanFull());
+        Checkbox::configureUsing(static fn (Checkbox $field) => $field->columnSpanFull());
+        FileUpload::configureUsing(static fn (FileUpload $field) => $field->columnSpanFull());
         // Create and edit always carry a form, set later from the resource: always the side panel.
         CreateAction::configureUsing(static fn (CreateAction $action) => $action->slideOver()->modalWidth('2xl'));
         EditAction::configureUsing(static fn (EditAction $action) => $action->slideOver()->modalWidth('2xl'));
