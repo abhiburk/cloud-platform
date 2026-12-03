@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Modules\Notifications\Messages;
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Modules\Notifications\Application\EmailTemplates;
 use Modules\Notifications\Domain\Category;
+use Modules\Organizations\Domain\Organization;
 use Modules\Site\Domain\Brand;
 
 /**
@@ -22,6 +25,7 @@ final class PortalMessage extends Notification
      * @param  string|null  $link  a portal path, e.g. /virtual-machines/{id}
      * @param  'info'|'success'|'warning'|'danger'  $level
      * @param  bool  $email  false when someone else already emails it (CloudBill sends invoices and receipts)
+     * @param  array<string, string|int|float|null>  $vars  this email's own variables (subject, body, name, organization and link are always there)
      * @param  array{0: string, 1: string}|null  $emailAction  [label, portal path] of the email's button instead of opening `link`
      *                                                         (e.g. a one-click signed link that must not sit in the inbox)
      */
@@ -34,6 +38,9 @@ final class PortalMessage extends Notification
         public readonly ?string $organizationId = null,
         public readonly bool $email = true,
         public readonly ?array $emailAction = null,
+        /** The email's key for staff's wording (Settings → Email templates), and its own variables. */
+        public readonly ?string $template = null,
+        public readonly array $vars = [],
     ) {}
 
     /** @return list<string> */
@@ -52,7 +59,15 @@ final class PortalMessage extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $portal = rtrim((string) config('app.frontend_url'), '/');
-        $mail = (new MailMessage)->subject($this->title)->line($this->body);
+        // Staff's wording when they wrote one for this email (docs/ADMIN_PLAN.md §7.6), else the built-in text.
+        $custom = EmailTemplates::render($this->template, [...$this->vars, 'subject' => $this->title, 'body' => $this->body,
+            'name' => $notifiable instanceof Model ? (string) ($notifiable->getAttributes()['name'] ?? '') : '',
+            'organization' => $this->organizationId === null ? '' : (string) Organization::query()->whereKey($this->organizationId)->value('name'),
+            'link' => $this->link === null ? $portal : $portal.$this->link]);
+        $mail = (new MailMessage)->subject($custom['subject'] ?? $this->title);
+        foreach ($custom['lines'] ?? [$this->body] as $line) {
+            $mail->line($line);
+        }
         if ($this->emailAction !== null) {
             $mail->action($this->emailAction[0], $portal.$this->emailAction[1]);
         } elseif ($this->link !== null) {

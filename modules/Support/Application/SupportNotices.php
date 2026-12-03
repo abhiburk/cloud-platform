@@ -61,7 +61,7 @@ final readonly class SupportNotices
     /** @param  'info'|'success'  $level */
     private function toCustomer(Ticket $ticket, string $title, string $body, string $level): void
     {
-        $message = new PortalMessage(Category::Support, $title, $body, "/support/{$ticket->id}", $level, $ticket->organization_id);
+        $message = new PortalMessage(Category::Support, $title, $body, "/support/{$ticket->id}", $level, $ticket->organization_id, template: 'support.update', vars: ['ticket' => $ticket->reference(), 'ticket_subject' => $ticket->subject]);
         $opener = $ticket->created_by === null ? null : User::query()->whereKey($ticket->created_by)->first();
         $opener !== null ? $this->notifier->toUser($opener, $message) : $this->notifier->toMembers(Organization::query()->findOrFail($ticket->organization_id), $message);
     }

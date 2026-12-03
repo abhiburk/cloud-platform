@@ -81,7 +81,7 @@ final readonly class QuotaRequests
     {
         $organization = Organization::query()->find($request->organization_id);
         if ($organization !== null) {
-            $this->notifier->toMembers($organization, new PortalMessage(Category::Resources, $title, $body, '/organization/limits', $level, $organization->id), Permission::UpdateOrganization);
+            $this->notifier->toMembers($organization, new PortalMessage(Category::Resources, $title, $body, '/organization/limits', $level, $organization->id, template: 'quota.request_answered'), Permission::UpdateOrganization);
         }
     }
 }

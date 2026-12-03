@@ -63,7 +63,7 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 
         // Security: the old address hears about it too, in case someone else made the change.
         $notice = static fn (): PortalMessage => new PortalMessage(Category::Security, 'Your sign-in email was changed',
-            "The email for signing in changed from {$old} to {$input['email']}.", '/account/profile', 'warning');
+            "The email for signing in changed from {$old} to {$input['email']}.", '/account/profile', 'warning', template: 'security.email_changed');
         $notifier = app(Notifier::class);
         $notifier->toAddress($old, $notice());
         $notifier->toUser($user, $notice());

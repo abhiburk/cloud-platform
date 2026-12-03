@@ -324,4 +324,11 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
    available in a region (each matched to that zone's offering as Suggest matches; those without a single match are
    listed to map by hand). Prices stay per product (each plan has its own CloudBill offering), so there is no bulk
    price.
+6. ✓ **Email templates** (Settings → Email templates, admins): every customer email by key (machine, volume, network,
+   support, quota, orders, team, closure, security, account, and one per CloudBill billing event). Staff write their own
+   subject and text with {{variables}} (subject, body = the built-in text, name, organization, link, plus the email's
+   own) and turn it on; the built-in text is sent otherwise; Preview shows the real email. Templates change the email,
+   not the in-app notification. Fixed on the way: Livewire's morph markers compiled into Blade broke email markdown
+   ("# Hello!" shown raw) for emails rendered after a web request; the mail layout now strips them
+   (resources/views/vendor/mail/html/layout.blade.php).
 

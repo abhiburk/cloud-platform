@@ -137,7 +137,7 @@ final readonly class MachineAddons
     private function tell(MachineAddon $addon, string $title, string $body, string $level): void
     {
         $machine = $addon->loadMissing('machine')->machine;
-        $message = new PortalMessage(Category::Resources, $title, $body, "/virtual-machines/{$machine->id}", $level, $machine->organization_id);
+        $message = new PortalMessage(Category::Resources, $title, $body, "/virtual-machines/{$machine->id}", $level, $machine->organization_id, template: 'machine.addon');
         $requester = $addon->requested_by === null ? null : User::query()->whereKey($addon->requested_by)->first();
         $requester !== null ? $this->notifier->toUser($requester, $message) : $this->notifier->toMembers(Organization::query()->findOrFail($machine->organization_id), $message);
     }

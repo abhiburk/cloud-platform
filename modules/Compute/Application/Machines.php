@@ -838,9 +838,9 @@ final readonly class Machines
     private function tellRequester(Machine $machine, string $action, string $outcome, ?string $message): void
     {
         $notice = match (true) {
-            $action === 'create' && $outcome === 'succeeded' => ["{$machine->name} is ready", 'Your new machine is running'.($machine->public_ip === null ? '.' : " at {$machine->public_ip}."), 'success'],
-            $action === 'resize' && $outcome === 'succeeded' => ["{$machine->name} was resized", "It is now {$machine->size->name}, stopped; start it when you're ready.", 'success'],
-            $outcome === 'failed' => ["Couldn't {$action} {$machine->name}", $message ?? 'The cloud reported an error.', 'danger'],
+            $action === 'create' && $outcome === 'succeeded' => ["{$machine->name} is ready", 'Your new machine is running'.($machine->public_ip === null ? '.' : " at {$machine->public_ip}."), 'success', 'machine.ready'],
+            $action === 'resize' && $outcome === 'succeeded' => ["{$machine->name} was resized", "It is now {$machine->size->name}, stopped; start it when you're ready.", 'success', 'machine.resized'],
+            $outcome === 'failed' => ["Couldn't {$action} {$machine->name}", $message ?? 'The cloud reported an error.', 'danger', 'machine.failed'],
             default => null,
         };
         if ($notice === null) {
@@ -850,7 +850,7 @@ final readonly class Machines
             ->whereNotNull('user_id')->latest()->value('user_id') ?? ($action === 'create' ? $machine->created_by : null));
         $user = $requester === null ? null : User::query()->whereKey($requester)->first();
         if ($user !== null) {
-            app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, $notice[0], $notice[1], "/virtual-machines/{$machine->id}", $notice[2], $machine->organization_id));
+            app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, $notice[0], $notice[1], "/virtual-machines/{$machine->id}", $notice[2], $machine->organization_id, template: $notice[3], vars: ['machine' => $machine->name, 'ip' => $machine->public_ip, 'size' => $notice[3] === 'machine.resized' ? $machine->size->name : null, 'error' => $message]));
         }
     }
 }

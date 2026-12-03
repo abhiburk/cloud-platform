@@ -87,6 +87,6 @@ final readonly class SecurityNotices
     /** @param  'info'|'success'|'warning'|'danger'  $level */
     private function send(User $user, string $title, string $body, string $link, string $level = 'info'): void
     {
-        $this->notifier->toUser($user, new PortalMessage(Category::Security, $title, $body, $link, $level));
+        $this->notifier->toUser($user, new PortalMessage(Category::Security, $title, $body, $link, $level, template: 'security.notice'));
     }
 }

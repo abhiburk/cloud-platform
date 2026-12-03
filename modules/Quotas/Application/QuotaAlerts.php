@@ -53,7 +53,7 @@ final readonly class QuotaAlerts
                 $full ? "You have reached your limit of {$limit} ".Str::lower($r['label']) : "You are using {$r['used']} of your {$limit} ".Str::lower($r['label']),
                 $full ? 'Nothing more can be added until something is removed or the limit is raised. Ask for more under Organization → Limits.'
                     : 'Ask for a higher limit under Organization → Limits before you need it.',
-                '/organization/limits', $full ? 'warning' : 'info', $organization->id, $full), Permission::UpdateOrganization);
+                '/organization/limits', $full ? 'warning' : 'info', $organization->id, $full, template: 'quota.near_limit'), Permission::UpdateOrganization);
             $sent++;
         }
 

@@ -261,7 +261,7 @@ final readonly class Volumes
         }
         [$title, $body, $level] = $ok ? ["{$volume->name} is ready", "Your {$volume->size_gb} GB volume is ready".($volume->attach_to_machine_id !== null ? ' and being attached.' : ': attach it to a machine to use it.'), 'success']
             : ["Couldn't {$verb} {$volume->name}", $volume->failure_message ?? 'The cloud reported an error.', 'danger'];
-        app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, $title, $body, '/volumes', $level, $volume->organization_id));
+        app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, $title, $body, '/volumes', $level, $volume->organization_id, template: 'volume.notice'));
     }
 
     private static function notBoot(Volume $volume): void

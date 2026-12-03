@@ -66,7 +66,7 @@ final class OrganizationService
         }
         $target->update(['role' => $role]);
         app(Notifier::class)->toUser($target->user, new PortalMessage(Category::Team, "Your role in {$target->organization->name} changed",
-            "You are now {$role->label()} in {$target->organization->name}, which changes what you can see and do there.", '/team', 'info', $target->organization_id));
+            "You are now {$role->label()} in {$target->organization->name}, which changes what you can see and do there.", '/team', 'info', $target->organization_id, template: 'team.role_changed'));
 
         return $target;
     }
@@ -186,7 +186,7 @@ final class OrganizationService
             $invitation->forceFill(['accepted_at' => now(), 'accepted_by' => $user->id])->save();
             $user->forceFill(['current_organization_id' => $organization->id])->save();
             app(Notifier::class)->toMembers($organization, new PortalMessage(Category::Team, "{$user->name} joined {$organization->name}",
-                "{$user->name} ({$user->email}) accepted the invitation and joined as {$member->role->label()}.", '/team', 'success', $organization->id),
+                "{$user->name} ({$user->email}) accepted the invitation and joined as {$member->role->label()}.", '/team', 'success', $organization->id, template: 'team.member_joined'),
                 Permission::ManageMembers, except: $user->id);
 
             return $member;

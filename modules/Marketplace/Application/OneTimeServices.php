@@ -109,7 +109,7 @@ final readonly class OneTimeServices
     /** @param  'success'|'warning'  $level */
     private function tell(ServiceOrder $order, string $title, string $body, string $level): void
     {
-        $message = new PortalMessage(Category::Billing, $title, $body, '/marketplace?tab=services', $level, $order->organization_id);
+        $message = new PortalMessage(Category::Billing, $title, $body, '/marketplace?tab=services', $level, $order->organization_id, template: 'order.one_time');
         $requester = $order->requested_by === null ? null : User::query()->whereKey($order->requested_by)->first();
         $requester !== null ? $this->notifier->toUser($requester, $message) : $this->notifier->toMembers(Organization::query()->findOrFail($order->organization_id), $message);
     }

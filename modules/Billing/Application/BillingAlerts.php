@@ -41,7 +41,7 @@ final readonly class BillingAlerts
         foreach (BillingProfile::query()->where('cloudbill_billing_account_id', $account)->pluck('organization_id') as $organizationId) {
             $organization = Organization::query()->whereKey($organizationId)->first();
             if ($organization !== null) {
-                $this->notifier->toMembers($organization, new PortalMessage(Category::Billing, $message[0], $message[1], $message[2], $message[3], $organization->id, $message[4]),
+                $this->notifier->toMembers($organization, new PortalMessage(Category::Billing, $message[0], $message[1], $message[2], $message[3], $organization->id, $message[4], template: 'billing.'.str_replace('.', '_', $type), vars: ['event' => $type]),
                     Permission::ViewBilling);
             }
         }

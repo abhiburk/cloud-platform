@@ -189,7 +189,7 @@ final readonly class AccountServices
     /** @param  'success'|'warning'  $level */
     private function tell(ServiceSubscription $subscription, string $title, string $body, string $level): void
     {
-        $message = new PortalMessage(Category::Billing, $title, $body, '/marketplace?tab=services', $level, $subscription->organization_id);
+        $message = new PortalMessage(Category::Billing, $title, $body, '/marketplace?tab=services', $level, $subscription->organization_id, template: 'order.account_service');
         $requester = $subscription->requested_by === null ? null : User::query()->whereKey($subscription->requested_by)->first();
         $requester !== null ? $this->notifier->toUser($requester, $message) : $this->notifier->toMembers(Organization::query()->findOrFail($subscription->organization_id), $message);
     }
