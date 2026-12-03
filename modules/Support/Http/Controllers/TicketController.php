@@ -87,6 +87,14 @@ final class TicketController
         return Storage::disk(Tickets::DISK)->download($file->path, $file->name, ['Content-Type' => $file->mime, 'X-Content-Type-Options' => 'nosniff']);
     }
 
+    /** Any ticket's file, for staff signed in to the admin panel (route middleware auth:staff). */
+    public function staffAttachment(string $attachment): StreamedResponse
+    {
+        $file = Attachment::query()->find($attachment) ?? throw new NotFoundHttpException;
+
+        return Storage::disk(Tickets::DISK)->download($file->path, $file->name, ['Content-Type' => $file->mime, 'X-Content-Type-Options' => 'nosniff']);
+    }
+
     private function find(Organization $organization, string $id): Ticket
     {
         return Ticket::query()->where('organization_id', $organization->id)->find($id) ?? throw new NotFoundHttpException;

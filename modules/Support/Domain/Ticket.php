@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Modules\Support\Domain;
 
+use App\Models\Staff;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\Organizations\Domain\Organization;
 
 /**
  * A support ticket (docs/SUPPORT.md).
@@ -26,6 +29,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable $last_message_at
  * @property 'customer'|'staff' $last_message_by
  * @property CarbonImmutable|null $resolved_at
+ * @property string|null $assigned_to the staff member handling it
+ * @property-read Staff|null $assignee
+ * @property-read Organization $organization
  * @property CarbonImmutable $created_at
  */
 class Ticket extends Model
@@ -57,5 +63,23 @@ class Ticket extends Model
     public function reference(): string
     {
         return "T-{$this->number}";
+    }
+
+    /** @return BelongsTo<Staff, $this> */
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(Staff::class, 'assigned_to');
+    }
+
+    /** @return BelongsTo<Organization, $this> */
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
+
+    /** @return HasMany<Message, $this> every message in order, staff notes too (the admin's view) */
+    public function conversation(): HasMany
+    {
+        return $this->messages()->with('attachments')->orderBy('created_at')->orderBy('id');
     }
 }

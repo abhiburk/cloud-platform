@@ -17,7 +17,9 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
+use Modules\Support\Http\Controllers\TicketController;
 
 class AdminPanelProvider extends PanelProvider
 {
@@ -57,6 +59,9 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
-            ]);
+            ])
+            // A ticket's files for staff (docs/SUPPORT.md): behind the panel's own sign-in, two-factor included.
+            ->authenticatedRoutes(fn () => Route::get('support-files/{attachment}', [TicketController::class, 'staffAttachment'])
+                ->whereUuid('attachment')->name('support.attachment'));
     }
 }

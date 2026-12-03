@@ -3,7 +3,7 @@
 Customers ask for help with tickets; staff answer them. Built in pieces:
 
 1. **Tickets** (customer side): open, reply, files, resolve. Built.
-2. Staff queue in admin: assignment, replies, internal notes, saved replies, status.
+2. **Staff queue** in admin: assignment, replies, internal notes, saved replies, status. Built.
 3. Response targets from the organization's support plan (Marketplace → Services, group `support`).
 4. Help guides: articles staff write, in the topic cards and search, and suggested on New ticket.
 5. Notifications: email and in-app on replies and status changes.
@@ -40,3 +40,21 @@ Customers ask for help with tickets; staff answer them. Built in pieces:
 | `POST /tickets/{id}/replies` (multipart) | `body, files[]` |
 | `POST /tickets/{id}/resolve` | |
 | `GET /attachments/{id}` | the file (download) |
+
+## 2. Staff queue
+
+Admin → Support:
+
+- **Tickets**: the queue, *Our turn* first (the menu badge counts them); filters for status, priority, category and
+  who it is assigned to (me, nobody). Each row: subject, number and organization, category, priority, status,
+  assignee, and when the last message came and from whom.
+- **A ticket**: its details and the whole conversation, internal notes marked; files open behind the panel's
+  sign-in (two-factor included). Actions:
+  - **Reply**: start from a saved reply or write one; files; then *wait for the customer* (default), *mark as
+    resolved*, or *keep it with us*. Answering assigns the ticket to you if nobody had it.
+  - **Internal note**: staff only; never shown to the customer, nor its files.
+  - **Assign**: any active staff member, or nobody.
+  - **Status & priority**.
+- **Saved replies**: title and text; `{{name}}` becomes the first name of whoever opened the ticket.
+
+Staff messages carry the staff member's name; the customer sees it as "Name (support)".

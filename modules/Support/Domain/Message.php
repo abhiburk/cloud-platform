@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $ticket_id
  * @property 'customer'|'staff' $author_type
  * @property string|null $user_id
+ * @property string|null $staff_id
  * @property string $author_name
  * @property string $body
  * @property bool $internal
