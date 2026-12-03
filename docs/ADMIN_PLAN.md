@@ -1,0 +1,188 @@
+# Admin plan: setting up the cloud, mapping it to billing, and an admin that is easy to use
+
+Status: **proposed** (2026-12-03). Each piece is designed on a canvas first, then built, tested and pushed one by one.
+
+## 1. Where we are today
+
+| Area | Today | Problem |
+|---|---|---|
+| Regions, images, sizes, network offerings | Copied **from the provider** (`platform:catalog:sync`) into `catalog_*`, arriving hidden; staff enable them and rename | The provider decides what exists; there is no place to *design* what we sell (categories, tiers, storage classes) |
+| Billing | Staff pick an **existing CloudBill price** for each size, network offering and extra; the CloudBill service/offering must first be made in CloudBill by hand | Two admin panels for one product; nothing shows what is not mapped yet |
+| Providers | One provider for the whole platform (`config('infrastructure.provider')`), CloudStack-shaped contract | No OpenStack or Proxmox, no region on a different cloud, no way to know what each cloud supports |
+| Images | One flat row per template per region (`name`, `os_family`, `os_version`, `icon_path`) | No OS family → OS → version structure, icons per image, no lifecycle (deprecated, retired) |
+| Volumes | One storage kind | No SSD / HDD / NVMe classes |
+| Prices per region | Not possible (no region sent to CloudBill) | Some regions cost more to run |
+| CloudBill from the portal admin | No link at all | Staff jump between two apps and sign in twice |
+| Admin itself | Filament lists with few filters; Organization page is the only real detail page; no dashboard; no staff roles; emails are fixed in code | Hard to learn, hard to see what needs attention |
+
+## 2. The principle: provider → portal → CloudBill
+
+```
+Cloud provider (CloudStack / OpenStack / Proxmox)     what physically exists in each region
+        │  discovered (import) or created by the portal
+        ▼
+Cloud Platform admin                                   what we sell: categories, plans, storage classes,
+        │  one "Map to billing" per sellable item        images, networks, regions, availability
+        ▼
+CloudBill                                              how it is charged: service, offering, meter, prices
+```
+
+- **Everything about the cloud is set up in the portal.** The portal holds the product design (categories, plans,
+  storage classes, OS catalogue) and, per region, which provider object delivers it.
+- **The portal creates the billing side, CloudBill keeps the money.** "Map to billing" creates (or links) the
+  CloudBill service and offering with the right code, name and meter through CloudBill's catalog API. **Prices stay in
+  CloudBill** (rule: all billing configuration lives in CloudBill; finance activates prices there). The portal shows
+  each item's prices read-only and opens the exact price page in CloudBill.
+- **Nothing is sold until it is complete.** An item is offered only when it is enabled, available in at least one
+  region with a provider object, mapped to a CloudBill offering, and has an active price. The admin shows a
+  **status** for every item: *Draft → Needs provider → Needs billing → Needs price → Live*.
+
+CloudBill stays independent: it learns about generic services and offerings, never about CloudStack.
+
+## 3. Clouds and regions (multi-provider)
+
+- **Cloud connections** (Infrastructure → Clouds): type (CloudStack, OpenStack, Proxmox, Simulator), endpoint,
+  credentials (encrypted, never shown again), status and last check.
+- **Region** belongs to one cloud connection and points at its place there: CloudStack zone, OpenStack
+  region/availability zone, Proxmox cluster. Code, name, location, country, flag, order, enabled.
+- **Capabilities**: each adapter reports what its cloud supports, and the admin forms adapt to it:
+
+| Capability | CloudStack | OpenStack | Proxmox |
+|---|---|---|---|
+| Sizes | compute offerings (import or create) | flavors (import or create) | none: CPU/RAM sent per machine |
+| Storage classes | disk offerings / storage tags | volume types | storages (lvm-thin, ceph, zfs…) |
+| Images | templates (per zone) | Glance images | VM templates (per node/cluster) |
+| Networks | network offerings (isolated, VPC) | Neutron networks/routers | bridges / SDN |
+| Machine snapshots | yes | via instance snapshots | yes |
+| Resize while running | depends on offering | no | yes |
+
+  A form field appears only when the region's cloud supports it, so a Proxmox region never asks for a "compute
+  offering" and a CloudStack region shows its storage tags.
+- Code: the single `CloudProvider` binding becomes a **resolver by region** (`Clouds::for($region)`), each adapter
+  implementing the same contract plus `capabilities()`. The simulator stays the first adapter; real CloudStack next;
+  OpenStack and Proxmox later, behind the same contract.
+
+## 4. What we sell: categories, plans and classes
+
+**Compute (virtual machines)**
+
+```
+Category            Basic · General purpose · CPU-optimised · Memory-optimised        (staff-defined, ordered)
+  └ Tier            Regular · Premium AMD · Premium Intel                              (per category)
+      └ Plan        2 vCPU · 4 GB · 80 GB  …                                           (CPU, RAM, boot disk, bandwidth)
+          └ Availability per region → provider object (offering/flavor) or Proxmox parameters
+```
+
+The customer's Create machine shows **category tabs → tier → plans**, with only plans live in the chosen region.
+
+**Storage**: **storage classes** (SSD, HDD, NVMe; staff-defined) with min/max size and step; per region → provider
+object (disk offering, volume type or storage). Boot disks use the plan's class. Volumes and snapshots priced per
+class.
+
+**Networks**: network offerings keep their own list, grouped by kind (isolated, VPC later), mapped per region.
+
+**Add-ons, services, apps**: unchanged (already portal-defined); they get the same status and billing mapping.
+
+**Prices per region: yes, as an option.** One price for all regions by default; a region that costs more gets its
+own rate in CloudBill using the **`region` price dimension** (CloudBill already supports dimensions; a rate without a
+dimension is the default). The portal then sends the region code with every usage event and subscription. Staff see
+"Same in every region" or "Different in Mumbai 2" on each plan.
+
+## 5. Images: OS family → OS → version
+
+```
+OS family    Linux · Windows · BSD
+  └ OS       Ubuntu · Debian · Rocky Linux · AlmaLinux · Windows Server       (each with its own icon, upload or built-in)
+      └ Version   24.04 LTS · 22.04 LTS                                        (login user, SSH/RDP, password reset,
+          │                                                                    cloud-init, minimum disk, licence add-on)
+          └ Per region → provider template/image (import from the cloud, or register by URL where the cloud allows it)
+```
+
+- Lifecycle per version: **Active** (offered), **Deprecated** (hidden for new machines, existing keep working,
+  customers warned), **Retired**.
+- Login details live on the version, not on each per-region copy.
+- Marketplace apps keep building on a version.
+- The customer's Create machine shows OS icons → version dropdown.
+
+## 6. CloudBill from the portal admin
+
+Recommended: three layers, from most used to least.
+
+1. **Billing inside the portal** (read-only, through CloudBill's API): the Organization page gets a **Billing** tab
+   (balance and trial credit, credit limit, readiness and enforcement, latest invoices and payments, subscriptions)
+   and the dashboard gets billing figures (revenue this month, overdue, low-balance accounts). Most questions are
+   answered without leaving the portal.
+2. **Deep links**: every invoice, payment, customer and price opens the exact page in CloudBill.
+3. **Single sign-on hand-off**: "Open in CloudBill" signs the staff member in without a second password.
+   The portal asks CloudBill (new integration scope `staff:sso`) for a **one-time, 60-second sign-in link** for the
+   staff member's email. CloudBill checks that the email has a CloudBill staff membership in that tenant, applies its
+   own role and MFA policy, and audits the sign-in. Generic (any integration can use it), needs a CloudBill ADR.
+
+Not recommended: embedding CloudBill in an iframe (clickjacking protection, two sessions, cramped screens).
+
+## 7. Admin redesign (as for CloudBill)
+
+**Navigation**
+
+| Group | Screens |
+|---|---|
+| Overview | Dashboard |
+| Customers | Organizations, People (users), Identity checks, Quota requests, Quota tiers |
+| Infrastructure | Clouds, Regions, Health (provider jobs, failures) |
+| Catalog | Compute (categories, tiers, plans), Storage classes, Images (OS catalogue), Networks, Add-ons & services, Apps, **Billing mapping** (status of everything) |
+| Orders | Add-on, service and one-time orders |
+| Support | Tickets, Saved replies, Help topics & guides, Response targets |
+| Communication | **Email templates**, Announcements (later) |
+| Billing | CloudBill overview (read-only), Open CloudBill |
+| Settings | Branding, Legal documents, **Staff & roles**, CloudBill events |
+
+**Dashboard**: what needs attention (identity checks waiting, quota requests, tickets past target, failed provider
+jobs, orders waiting, items not live), today (sign-ups, machines created, running machines, usage by region),
+billing snapshot from CloudBill.
+
+**Tables**: the same conventions everywhere: a short description at the top, search, filters in one row, status
+badges, times with dates, an empty state that says what to do, row click opens the detail page.
+
+**Detail pages**: header with status and main actions, tabs. Organization: Overview · Members · Resources · Billing ·
+Tickets · Orders · Activity. Plan / image / region: Overview · Availability · Billing · Machines using it.
+
+**Staff & roles**: today every staff member can do everything. Roles (Owner, Admin, Support, Catalog, Read-only)
+with permissions per area, as in CloudBill.
+
+**Add organization and customer account**: Customers → Organizations → *New*: organization name, owner (existing
+user or new: name and email, invited to set a password), optional billing details entered on their behalf (creates
+the CloudBill customer and account) and identity check marked by staff. Audited.
+
+**Email templates (non-billing)**: welcome and email verification, password reset, invitations, identity check
+result, machine ready / failed, quota decisions, ticket replies, security notices, organization closing.
+Subject and body (Markdown) with variables, preview with sample data, send a test, reset to default; branding applied.
+Billing emails stay in CloudBill.
+
+## 8. Order of work
+
+| # | Piece | Includes |
+|---|---|---|
+| A0 | **Design canvas** | dashboard, navigation, a table, Organization detail, catalog plan editor, image catalogue: variants to choose |
+| A1 | Admin foundation | navigation groups, dashboard, table/detail conventions, staff roles |
+| A2 | Organizations | new detail page with tabs, Billing tab from CloudBill, *New organization and customer* |
+| A3 | CloudBill access | deep links everywhere; SSO hand-off (CloudBill ADR + endpoint + scope) |
+| A4 | Clouds and regions | cloud connections, region → cloud, capabilities, resolver by region (simulator) |
+| A5 | Compute catalog | categories, tiers, plans, availability per region; migrate today's sizes; customer Create machine |
+| A6 | Storage classes | SSD/HDD/NVMe, per region; volumes and boot disks; customer screens |
+| A7 | Images | OS family → OS → version with icons, lifecycle, per-region templates; migrate today's images |
+| A8 | Billing mapping | portal creates CloudBill services/offerings (`catalog:write`), status page, regional prices (`region` dimension) |
+| A9 | Email templates | non-billing templates, preview, test send |
+| A10 | Remaining polish | orders, quotas, support, Marketplace screens to the same conventions |
+
+Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (they need test clouds).
+
+## 9. Decisions (recommended defaults; change any)
+
+1. Product design lives in the portal; the provider is the place it runs, not the source of the catalogue.
+2. The portal creates CloudBill services and offerings; **prices are set and activated in CloudBill**.
+3. One price for every region by default; a regional price is an override in CloudBill's `region` dimension.
+4. Categories, tiers and storage classes are staff-defined lists, not fixed enums.
+5. Existing sizes, images and network offerings are migrated, not recreated: today's sizes become plans in a
+   "General purpose / Regular" category, today's images become versions under their OS.
+6. CloudBill access: native read-only billing in the portal + deep links + one-time SSO hand-off; no iframe.
+7. Staff roles come with A1, before more admin screens are added.
