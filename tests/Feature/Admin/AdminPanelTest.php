@@ -291,5 +291,30 @@ it('shows an organization page in tabs, with billing read from CloudBill and qui
     Livewire::test(ViewOrganization::class, ['record' => $org->id])
         ->assertSee('Globex')->assertSee('Owner Ravi Menon')->assertSee('Billing')->assertSee('₹0.00')->assertSee('INV/26-27/00034')->assertSee('₹2,948.82')
         ->assertActionVisible('openCloudBill');
-    expect(CloudBillLinks::customer('cus_9'))->toEndWith('/jeev-demo/customers/cus_9');
+    expect(CloudBillLinks::direct('customers/cus_9'))->toEndWith('/jeev-demo/customers/cus_9');
+});
+
+it('opens CloudBill signed in as the same staff member, or the plain page when CloudBill does not know them', function (): void {
+    config(['cloudbill.key' => 'cbk_test_key', 'cloudbill.tenant_slug' => 'jeev-demo', 'cloudbill.admin_url' => 'https://bill.example/admin']);
+    app()->forgetInstance(CloudBillClient::class);
+    Http::fake([
+        '*/staff-sign-in-links' => Http::sequence()
+            ->push(['data' => ['object' => 'staff_sign_in_link', 'url' => 'https://bill.example/staff-sign-in/'.str_repeat('a', 64), 'expires_at' => '2026-12-03T10:02:00.000000Z']], 201)
+            ->push(['errors' => [['field' => 'email', 'code' => 'invalid', 'message' => 'No active staff member of this tenant has this email.']]], 422),
+        '*/reports/billing-summary*' => Http::response(['data' => ['object' => 'billing_summary', 'timezone' => 'Asia/Kolkata', 'currencies' => [
+            ['currency' => 'INR', 'collected_this_month' => ['amount' => '124500.0000', 'currency' => 'INR'], 'receivables' => ['amount' => '38200.0000', 'currency' => 'INR'],
+                'overdue' => ['amount' => '18400.0000', 'currency' => 'INR'], 'overdue_invoices' => 7]]]]),
+    ]);
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops-cb@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $this->actingAs($staff, 'staff');
+
+    $this->get(CloudBillLinks::customer('cus_9'))->assertRedirect('https://bill.example/staff-sign-in/'.str_repeat('a', 64));
+    Http::assertSent(fn ($r): bool => str_ends_with($r->url(), '/staff-sign-in-links') && $r['email'] === 'ops-cb@jeev.cloud' && $r['path'] === 'customers/cus_9');
+    $this->get(CloudBillLinks::invoice('in_1'))->assertRedirect('https://bill.example/admin/jeev-demo/invoices/in_1');
+    $this->get(route('filament.admin.cloudbill', ['to' => '../../evil']))->assertRedirect('https://bill.example/admin/jeev-demo');
+
+    Livewire::test(BillingCard::class)->assertSee('₹1,24,500.00')->assertSee('₹18,400.00')->assertSee('7 invoice(s)');
+    $this->app['auth']->forgetGuards();
+    $this->flushSession();
+    $this->get(CloudBillLinks::home())->assertRedirect('/admin/login');
 });

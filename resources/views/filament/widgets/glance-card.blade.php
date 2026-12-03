@@ -9,7 +9,7 @@
                     @isset($row['dot'])<span class="pa-dot" style="margin-top: .375rem; background: {{ $row['dot'] }}" aria-hidden="true"></span>@endisset
                     <span class="pa-kv-label">{{ $row['label'] }}@isset($row['hint'])<span class="pa-row-sub" style="display: block">{{ $row['hint'] }}</span>@endisset</span>
                     @if (! empty($row['url']))
-                        <x-filament::link :href="$row['url']" class="pa-kv-value">{{ $row['value'] }}</x-filament::link>
+                        <x-filament::link :href="$row['url']" class="pa-kv-value" :target="($row['external'] ?? false) ? '_blank' : null">{{ $row['value'] }}</x-filament::link>
                     @else
                         <span class="pa-kv-value">{{ $row['value'] }}</span>
                     @endif

@@ -3,6 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Support\CloudBillLinks;
+use App\Http\Controllers\Admin\OpenCloudBillController;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -77,7 +78,10 @@ class AdminPanelProvider extends PanelProvider
                 Authenticate::class,
             ])
             // A ticket's files for staff (docs/SUPPORT.md): behind the panel's own sign-in, two-factor included.
-            ->authenticatedRoutes(fn () => Route::get('support-files/{attachment}', [TicketController::class, 'staffAttachment'])
-                ->whereUuid('attachment')->name('support.attachment'));
+            ->authenticatedRoutes(function (): void {
+                Route::get('support-files/{attachment}', [TicketController::class, 'staffAttachment'])->whereUuid('attachment')->name('support.attachment');
+                // Opens a CloudBill page signed in as the same staff member (CloudBill ADR-0063).
+                Route::get('cloudbill', OpenCloudBillController::class)->name('cloudbill');
+            });
     }
 }

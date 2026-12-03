@@ -5,21 +5,38 @@ declare(strict_types=1);
 namespace App\Filament\Support;
 
 /**
- * Links into CloudBill's staff panel (docs/ADMIN_PLAN.md §6). Without a tenant slug configured they open CloudBill's
- * home; the one-time sign-in hand-off comes with A3.
+ * Links into CloudBill's staff panel (docs/ADMIN_PLAN.md §6). They go through our admin route, which signs the staff
+ * member in with a one-time link when CloudBill knows them (CloudBill ADR-0063); otherwise CloudBill asks for a password.
+ * Pages under the tenant need its slug (`CLOUDBILL_TENANT_SLUG`); without it every link opens CloudBill's home.
  */
 final class CloudBillLinks
 {
     public static function home(): string
     {
-        $slug = config('cloudbill.tenant_slug');
-
-        return config()->string('cloudbill.admin_url').(is_string($slug) ? "/{$slug}" : '');
+        return self::open('');
     }
 
-    /** CloudBill's page for a customer, when we know both the tenant and the customer. */
     public static function customer(?string $customerId): string
     {
-        return is_string(config('cloudbill.tenant_slug')) && $customerId !== null ? self::home()."/customers/{$customerId}" : self::home();
+        return self::open($customerId === null ? '' : "customers/{$customerId}");
+    }
+
+    public static function invoice(?string $invoiceId): string
+    {
+        return self::open($invoiceId === null ? 'invoices' : "invoices/{$invoiceId}");
+    }
+
+    /** The page itself, without signing in (CloudBill asks for a password). */
+    public static function direct(string $path): string
+    {
+        $slug = config('cloudbill.tenant_slug');
+        $base = config()->string('cloudbill.admin_url');
+
+        return is_string($slug) ? $base."/{$slug}".($path === '' ? '' : "/{$path}") : $base;
+    }
+
+    private static function open(string $path): string
+    {
+        return route('filament.admin.cloudbill', $path === '' ? [] : ['to' => $path]);
     }
 }

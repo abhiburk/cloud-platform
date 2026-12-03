@@ -15,6 +15,7 @@ use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Support\Enums\TextSize;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 use Modules\Organizations\Domain\Organization;
 use Modules\Support\Domain\Ticket;
 
@@ -118,19 +119,25 @@ final class OrganizationTabs
     /**
      * A read-only table (Filament's repeatable entry as a table) over rows the callback returns.
      *
-     * @param  callable(Organization): list<array<string, string>>  $rows
+     * @param  callable(Organization): list<array<string, string|HtmlString>>  $rows
      * @param  array<string, string>  $columns  heading => row key
      */
     private static function table(string $name, callable $rows, array $columns, string $empty): RepeatableEntry
     {
         $keys = array_values($columns);
 
-        return RepeatableEntry::make($name)->hiddenLabel()->state(fn (Organization $o): array => $rows($o))->placeholder($empty)
+        // A row's `url` makes its first cell a link (Filament renders an Htmlable state as HTML; text is escaped).
+        $linked = static fn (array $row): array => isset($row['url'], $row[$keys[0]])
+            ? [...$row, $keys[0] => new HtmlString('<a href="'.e($row['url']).'"'.(str_starts_with($row['url'], route('filament.admin.cloudbill')) ? ' target="_blank" rel="noopener"' : '')
+                .' class="font-semibold text-primary-600 hover:underline dark:text-primary-400">'.e($row[$keys[0]]).'</a>')]
+            : $row;
+
+        return RepeatableEntry::make($name)->hiddenLabel()->state(fn (Organization $o): array => array_map($linked, $rows($o)))->placeholder($empty)
             ->table(array_map(static fn (string $heading): TableColumn => TableColumn::make($heading), array_keys($columns)))
             ->schema(array_map(static fn (string $key, int $i): TextEntry => match (true) {
                 $key === 'status' => TextEntry::make($key)->badge()->formatStateUsing(fn (string $state): string => ucfirst($state))
                     ->color(fn (string $state): string => self::STATUS_COLORS[$state] ?? 'gray'),
-                $i === 0 => TextEntry::make($key)->weight('semibold')->url(fn (mixed $state, mixed $record = null): ?string => is_array($record) ? ($record['url'] ?? null) : null),
+                $i === 0 => TextEntry::make($key)->weight('semibold'),
                 default => TextEntry::make($key),
             }, $keys, array_keys($keys)));
     }

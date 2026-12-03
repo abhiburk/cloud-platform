@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Organizations;
 
+use App\Filament\Support\CloudBillLinks;
 use App\Filament\Support\Money;
 use Carbon\CarbonImmutable;
 use Modules\Billing\Application\Balance;
@@ -123,7 +124,8 @@ final class BillingSnapshot
             },
             'date' => is_string($i['issue_date'] ?? null) ? CarbonImmutable::parse($i['issue_date'])->format('j M Y') : '—',
             'total' => Money::of($i['total'] ?? null) ?? '—',
-            'status' => ucfirst(str_replace('_', ' ', (string) ($i['status'] ?? ''))),
+            'status' => str_replace('_', ' ', (string) ($i['status'] ?? '')),
+            'url' => CloudBillLinks::invoice(is_string($i['id'] ?? null) ? $i['id'] : null),
         ], $this->invoices ?? []);
     }
 
