@@ -21,7 +21,7 @@ import { startTask } from '@/lib/tasks'
  * Remote access VPN on an isolated network or a VPC (CloudStack's "Enable VPN" on its source NAT address): your VPN
  * users connect with L2TP/IPsec using the pre-shared key, and get an address from its range.
  */
-const props = defineProps<{ org: string; kind: 'networks' | 'vpcs'; id: string; name: string; canManage: boolean }>()
+const props = defineProps<{ org: string; kind: 'networks' | 'vpcs'; id: string; name: string; canManage: boolean; always?: boolean }>()
 const queryClient = useQueryClient()
 const key = computed(() => ['remote-vpn', props.org, props.kind, props.id])
 const { data } = useQuery({ queryKey: key, queryFn: () => remoteVpnApi.state(props.org, props.kind, props.id), refetchInterval: (q) => (q.state.data?.vpn?.busy ? 3000 : false) })
@@ -79,7 +79,8 @@ async function copy(text: string) {
 </script>
 
 <template>
-  <section v-if="data && data.offered" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+  <section v-if="data && !data.offered && always" class="rounded-[22px] border bg-card p-6 text-sm text-muted-foreground">Remote access VPN isn't offered yet.</section>
+  <section v-else-if="data && data.offered" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
     <SectionHeader title="Remote access VPN" :hint="`Connect laptops and phones to ${name} over L2TP/IPsec, as your VPN users.`">
       <template v-if="canManage && data.available">
         <Button v-if="!data.vpn || data.vpn.status === 'failed'" size="sm" variant="outline" class="bg-card shadow-none" @click="error = ''; rangeError = ''; ipRange = ''; enabling = true"><KeyRound class="size-4" aria-hidden="true" />Turn on</Button>

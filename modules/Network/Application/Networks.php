@@ -273,10 +273,24 @@ final readonly class Networks
     /** The cloud no longer has it (platform:cloud:reconcile): deleted, so its billing ends. */
     public function markGone(Network $network): Network
     {
+        self::forgetSourceNat($network->id);
         $network->forceFill(['status' => NetworkStatus::Deleted, 'pending_operation' => null, 'provider_job_id' => null, 'removed_at' => now(), 'source_nat_ip' => null,
             'missing_since' => null, 'failure_message' => 'It no longer exists in the cloud.'])->save();
 
         return $this->refresh($network);
+    }
+
+    /** A deleted network's outbound address goes with it, and what was on it (the cloud removed them). */
+    private static function forgetSourceNat(string $networkId): void
+    {
+        $ips = DB::table('public_ips')->where('network_id', $networkId)->where('source_nat', true)->where('status', '!=', 'released')->pluck('id');
+        if ($ips->isEmpty()) {
+            return;
+        }
+        DB::table('firewall_rules')->whereIn('public_ip_id', $ips)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);
+        DB::table('port_forwarding_rules')->whereIn('public_ip_id', $ips)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);
+        DB::table('load_balancers')->whereIn('public_ip_id', $ips)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);
+        DB::table('public_ips')->whereIn('id', $ips)->update(['status' => 'released', 'released_at' => now(), 'pending_operation' => null, 'provider_job_id' => null]);
     }
 
     /** Reads the provider's state (implemented by a machine, deleted), then finishes any CloudBill call still open. */
@@ -288,6 +302,9 @@ final readonly class Networks
                 $ok = $job->status === 'succeeded';
                 $network->forceFill(['pending_operation' => null, 'status' => $ok ? NetworkStatus::Deleted : ($network->implemented_at !== null ? NetworkStatus::Implemented : NetworkStatus::Allocated),
                     'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500), ...($ok ? ['removed_at' => now(), 'source_nat_ip' => null] : [])])->save();
+                if ($ok) {
+                    self::forgetSourceNat($network->id);
+                }
                 // The person who created it hears when deleting fails (networks don't record who started a later operation).
                 $creator = $ok || $network->created_by === null ? null : User::query()->find($network->created_by);
                 if ($creator !== null) {

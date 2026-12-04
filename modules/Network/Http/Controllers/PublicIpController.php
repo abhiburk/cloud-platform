@@ -39,17 +39,37 @@ final class PublicIpController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $found = $this->network($request, $organization, $network);
+        $pending = $this->sourceNatRecords(collect([$found->loadMissing('region')]));
         $ips = PublicIp::query()->with('network.region')->where('network_id', $found->id)->where(fn ($q) => $q->whereIn('status', ['acquiring', 'ready', 'releasing'])
-            ->orWhere(fn ($r) => $r->where('status', 'failed')->where('updated_at', '>', now()->subDay())))->orderBy('created_at')->get();
+            ->orWhere(fn ($r) => $r->where('status', 'failed')->where('updated_at', '>', now()->subDay())))->orderByDesc('source_nat')->orderBy('created_at')->get();
 
         $rows = array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all());
 
-        return new JsonResponse(['data' => [...self::sourceNat(collect([$found->loadMissing('region')])), ...$rows]]);
+        return new JsonResponse(['data' => [...self::sourceNat($pending), ...$rows]]);
     }
 
     /**
-     * A network's source NAT address: its router's outbound IP (CloudStack's "Source NAT"), shown with the IPs; it comes
-     * with the network and is managed there.
+     * Makes sure each network's source NAT address is a public IP of its own; returns the networks whose address the
+     * cloud couldn't name yet (shown as a plain row meanwhile).
+     *
+     * @param  Collection<int, Network>  $networks
+     * @return Collection<int, Network>
+     */
+    private function sourceNatRecords(Collection $networks): Collection
+    {
+        return $networks->filter(function (Network $n): bool {
+            try {
+                return $this->ips->sourceNatOf($n) === null;
+            } catch (\Throwable $exception) {
+                report($exception);
+
+                return true;
+            }
+        })->values();
+    }
+
+    /**
+     * A network's source NAT address the cloud couldn't name yet, as a plain row (it becomes a public IP of its own).
      *
      * @param  Collection<int, Network>  $networks
      * @return list<array<string, mixed>>
@@ -70,20 +90,22 @@ final class PublicIpController
         $this->authorize($request, $organization, Permission::ViewResources);
         $request->validate(['project_id' => ['nullable', 'uuid']]);
         $allowed = Membership::of($request, $organization)->projectIds();
+        // Each isolated network's outbound address as a public IP of its own (listed below with the others).
+        $networks = Network::query()->with('region')->where('organization_id', $organization->id)->where('kind', 'isolated')->whereNotNull('source_nat_ip')->where('status', '!=', 'deleted')
+            ->when($allowed !== null, fn ($n) => $n->whereIn('project_id', $allowed ?? []))
+            ->when($request->filled('project_id'), fn ($n) => $n->where('project_id', $request->string('project_id')->toString()))->orderBy('created_at')->get();
+        $pending = $this->sourceNatRecords($networks);
         $ips = PublicIp::query()->with('network.region')->where('organization_id', $organization->id)
             ->whereHas('network', fn ($q) => $q->when($allowed !== null, fn ($n) => $n->whereIn('project_id', $allowed ?? []))
                 ->when($request->filled('project_id'), fn ($n) => $n->where('project_id', $request->string('project_id')->toString())))
             ->where(fn ($q) => $q->whereIn('status', ['acquiring', 'ready', 'releasing'])->orWhere(fn ($r) => $r->where('status', 'failed')->where('updated_at', '>', now()->subDay())))
-            ->orderBy('created_at')->get();
-        $networks = Network::query()->with('region')->where('organization_id', $organization->id)->where('kind', 'isolated')->whereNotNull('source_nat_ip')->where('status', '!=', 'deleted')
-            ->when($allowed !== null, fn ($n) => $n->whereIn('project_id', $allowed ?? []))
-            ->when($request->filled('project_id'), fn ($n) => $n->where('project_id', $request->string('project_id')->toString()))->orderBy('created_at')->get();
+            ->orderByDesc('source_nat')->orderBy('created_at')->get();
 
         $vpcs = Vpc::query()->with('region')->where('organization_id', $organization->id)->where('status', 'ready')->whereNotNull('source_nat_ip')
             ->when($allowed !== null, fn ($n) => $n->whereIn('project_id', $allowed ?? []))
             ->when($request->filled('project_id'), fn ($n) => $n->where('project_id', $request->string('project_id')->toString()))->orderBy('created_at')->get();
 
-        return new JsonResponse(['data' => [...self::sourceNat($networks), ...self::vpcSourceNat($vpcs),
+        return new JsonResponse(['data' => [...self::sourceNat($pending), ...self::vpcSourceNat($vpcs),
             ...array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all())]]);
     }
 
@@ -98,7 +120,7 @@ final class PublicIpController
         }
         $ips = PublicIp::query()->with(['network.region', 'network.vpc'])->whereIn('network_id', Network::query()->where('vpc_id', $found->id)->select('id'))
             ->where(fn ($q) => $q->whereIn('status', ['acquiring', 'ready', 'releasing'])->orWhere(fn ($r) => $r->where('status', 'failed')->where('updated_at', '>', now()->subDay())))
-            ->orderBy('created_at')->get();
+            ->orderByDesc('source_nat')->orderBy('created_at')->get();
 
         return new JsonResponse(['data' => [...self::vpcSourceNat(collect([$found])), ...array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all())]]);
     }
@@ -257,7 +279,7 @@ final class PublicIpController
     {
         $ip->loadMissing(['network.region', 'network.vpc']);
 
-        return ['object' => 'public_ip', 'id' => $ip->id, 'address' => $ip->address, 'status' => $ip->status, 'busy' => $ip->pending_operation !== null || $ip->status === 'acquiring', 'source_nat' => false,
+        return ['object' => 'public_ip', 'id' => $ip->id, 'address' => $ip->address, 'status' => $ip->status, 'busy' => $ip->pending_operation !== null || $ip->status === 'acquiring', 'source_nat' => $ip->source_nat,
             'failure_message' => $ip->failure_message, 'virtual_machine_id' => $ip->machine_id, 'network_id' => $ip->network_id,
             'network' => ['id' => $ip->network->id, 'name' => $ip->network->name, 'region' => ['name' => $ip->network->region->name, 'country_code' => $ip->network->region->country_code]],
             /** The VPC whose tier the IP serves (network ACLs instead of a firewall); null on an isolated network. */
@@ -266,7 +288,7 @@ final class PublicIpController
             'created_at' => $ip->created_at->toIso8601ZuluString(),
             /** extra: acquired by hand, billed per IP; otherwise a machine's own (static NAT), billed with it */
             /** static: all its ports go to virtual_machine (firewall rules only); null: an extra IP for port forwarding and load balancing */
-            'nat' => $ip->machine_id !== null ? 'static' : null,
+            'nat' => $ip->source_nat ? 'source' : ($ip->machine_id !== null ? 'static' : null),
             'extra' => $ip->isExtra(), 'price' => $ip->price_reference === null ? null : ['offering' => $ip->price_reference['offering'], 'billing_cycle' => $ip->price_reference['billing_cycle']],
             'firewall_rules' => array_values($ip->firewallRules()->where('status', '!=', 'deleted')->orderBy('created_at')->get()->map(self::rule(...))->all()),
             'port_forwarding_rules' => array_values($ip->portForwardingRules()->where('status', '!=', 'deleted')->orderBy('public_start')->get()->map(self::forward(...))->all()),

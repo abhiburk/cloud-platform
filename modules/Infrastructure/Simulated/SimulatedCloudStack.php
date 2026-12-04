@@ -62,7 +62,20 @@ final readonly class SimulatedCloudStack implements CloudProvider
     {
         $owner = $vpcId !== null ? $this->db->table('sim_vpcs')->where('id', $vpcId)->first() : ($networkId === null ? null : $this->db->table('sim_networks')->where('id', $networkId)->first());
 
-        return $owner === null || $owner->source_nat_ip === null ? null : 'snat:'.($vpcId ?? $networkId);
+        if ($owner === null || $owner->source_nat_ip === null) {
+            return null;
+        }
+        // As CloudStack: the outbound address is an IP of the network (or VPC) with an id of its own.
+        $column = $vpcId !== null ? 'vpc_id' : 'network_id';
+        $found = $this->db->table('sim_public_ips')->where($column, $vpcId ?? $networkId)->where('address', $owner->source_nat_ip)->value('id');
+        if (is_string($found)) {
+            return $found;
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_public_ips')->insert(['id' => $id, $column => $vpcId ?? $networkId, 'address' => $owner->source_nat_ip, 'state' => 'Allocated',
+            'account' => $owner->account ?? null, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $id;
     }
 
     public function createRemoteAccessVpn(string $publicIpId, ?string $ipRange): AsyncJob
@@ -74,12 +87,12 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $this->db->table('sim_remote_access_vpns')->updateOrInsert(['public_ip_id' => $publicIpId], ['public_ip' => $address, 'account' => $this->account, 'ip_range' => $ipRange ?? '10.1.2.1-10.1.2.8',
             'preshared_key' => Str::random(24), 'state' => 'Added', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
-        return $this->startJob('add_ravpn', null, substr($publicIpId, 5));   // jobs keep the network's (or VPC's) id
+        return $this->startJob('add_ravpn', null, $publicIpId);
     }
 
     public function remoteAccessVpn(string $publicIpId): ?array
     {
-        $this->settle($this->pendingJobIds(substr($publicIpId, 5), 'resource_id'));
+        $this->settle($this->pendingJobIds($publicIpId, 'resource_id'));
         $v = $this->db->table('sim_remote_access_vpns')->where('public_ip_id', $publicIpId)->whereIn('state', ['Added', 'Running'])->first();
 
         return $v === null ? null : ['preshared_key' => $v->preshared_key, 'ip_range' => $v->ip_range, 'public_ip' => $v->public_ip, 'state' => $v->state];
@@ -91,7 +104,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
             throw new ProviderError('Remote access VPN is not on for this address.');
         }
 
-        return $this->startJob('delete_ravpn', null, substr($publicIpId, 5));
+        return $this->startJob('delete_ravpn', null, $publicIpId);
     }
 
     public function addVpnUser(string $username, #[\SensitiveParameter] string $password): AsyncJob
@@ -114,12 +127,13 @@ final readonly class SimulatedCloudStack implements CloudProvider
 
     private function sourceNatAddress(string $publicIpId): ?string
     {
-        [$prefix, $id] = array_pad(explode(':', $publicIpId, 2), 2, '');
-        if ($prefix !== 'snat') {
+        $ip = $this->db->table('sim_public_ips')->where('id', $publicIpId)->first();
+        if ($ip === null) {
             return null;
         }
+        $nat = $ip->vpc_id !== null ? $this->db->table('sim_vpcs')->where('id', $ip->vpc_id)->value('source_nat_ip') : $this->db->table('sim_networks')->where('id', $ip->network_id)->value('source_nat_ip');
 
-        return $this->db->table('sim_networks')->where('id', $id)->value('source_nat_ip') ?? $this->db->table('sim_vpcs')->where('id', $id)->value('source_nat_ip');
+        return $nat === $ip->address ? $ip->address : null;
     }
 
     public function hasAccount(string $name): bool
@@ -1690,7 +1704,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
         if (str_ends_with($job->operation, '_ravpn')) {
             $users = str_contains($job->operation, '_user_');
-            $rows = $users ? $this->db->table('sim_vpn_users')->where('id', $job->resource_id) : $this->db->table('sim_remote_access_vpns')->where('public_ip_id', 'snat:'.$job->resource_id);
+            $rows = $users ? $this->db->table('sim_vpn_users')->where('id', $job->resource_id) : $this->db->table('sim_remote_access_vpns')->where('public_ip_id', $job->resource_id);
             if (str_starts_with($job->operation, 'add_')) {
                 $rows->update(['state' => $failed ? 'Removed' : ($users ? 'Active' : 'Running'), 'updated_at' => $now]);
             } elseif (! $failed) {

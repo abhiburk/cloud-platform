@@ -621,6 +621,9 @@ export function usageChargedText(model: 'prepaid' | 'postpaid' | undefined): str
 }
 
 /** What a public IP is, CloudStack's way: Source NAT, Static NAT (to a machine), or an extra IP for rules. */
+/** An IP with a page of its own: all but a VPC's source NAT address (or one the cloud hasn't named yet), shown with their VPC or network. */
+export const hasPage = (ip: PublicIp) => !ip.id.startsWith('source-nat:')
+
 export function ipKind(ip: PublicIp): { label: string; hint: string } {
   if (ip.nat === 'source') return { label: 'Source NAT', hint: 'the network\'s outbound address' }
   if (ip.nat === 'static') return { label: 'Static NAT', hint: `all ports to ${ip.virtual_machine?.name ?? 'its machine'}${ip.extra ? ' · billed per hour' : ' · with the machine'}` }

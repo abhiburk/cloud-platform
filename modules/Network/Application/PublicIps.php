@@ -97,7 +97,7 @@ final class PublicIps
     {
         $ip = $this->settle($ip);
         if (! $ip->isExtra()) {
-            throw new ConflictHttpException('This is a machine\'s own IP: it is released when the machine is destroyed.');
+            throw new ConflictHttpException($ip->source_nat ? 'This is the network\'s outbound address: it goes when the network is deleted.' : 'This is a machine\'s own IP: it is released when the machine is destroyed.');
         }
         if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
             throw new ConflictHttpException("This IP is {$ip->status}; it can't be released now.");
@@ -121,7 +121,7 @@ final class PublicIps
     {
         $ip = $this->settle($ip);
         if (! $ip->isExtra()) {
-            throw ValidationException::withMessages(['virtual_machine_id' => 'A machine\'s own IP already points at its machine.']);
+            throw ValidationException::withMessages(['virtual_machine_id' => $ip->source_nat ? 'The network\'s outbound address can\'t point at one machine (static NAT): forward ports instead.' : 'A machine\'s own IP already points at its machine.']);
         }
         if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
             throw new ConflictHttpException('The public IP is not ready yet. Try again in a moment.');
@@ -193,7 +193,7 @@ final class PublicIps
     public function addForward(PublicIp $ip, array $input, ?string $userId): PortForwardingRule
     {
         $ip = $this->settle($ip);
-        if (! $ip->isExtra() || $ip->machine_id !== null) {
+        if (! $ip->takesRules()) {
             throw ValidationException::withMessages(['public_start' => 'A static NAT IP sends its machine all ports: add firewall rules instead.']);
         }
         if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
@@ -260,6 +260,25 @@ final class PublicIps
     }
 
     /** Gives back the IPs of a destroyed machine. */
+    /**
+     * An isolated network's source NAT address as a public IP of its own (made on first look, free): it takes firewall
+     * rules, port forwarding and load balancers like an extra IP, but is never released or pointed at one machine.
+     */
+    public function sourceNatOf(Network $network): ?PublicIp
+    {
+        if ($network->kind !== 'isolated' || $network->vpc_id !== null || $network->source_nat_ip === null || $network->status !== NetworkStatus::Implemented) {
+            return null;
+        }
+        $found = PublicIp::query()->where('network_id', $network->id)->where('source_nat', true)->whereNotIn('status', ['released', 'failed'])->first();
+        if ($found !== null) {
+            return $found;
+        }
+        $providerId = $this->cloud($network)->sourceNatIpId((string) $network->provider_network_id);
+
+        return $providerId === null ? null : PublicIp::query()->create(['organization_id' => $network->organization_id, 'network_id' => $network->id, 'address' => $network->source_nat_ip,
+            'provider_ip_id' => $providerId, 'status' => 'ready', 'source_nat' => true, 'price_reference' => null]);
+    }
+
     public function releaseForMachine(string $machineId): void
     {
         foreach (PublicIp::query()->where('machine_id', $machineId)->whereIn('status', ['acquiring', 'ready'])->get() as $ip) {

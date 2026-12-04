@@ -1306,6 +1306,21 @@ it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, fo
     expect(DB::table('sim_public_ips')->where('id', $provider)->value('network_id'))->toBe(DB::table('networks')->where('id', $web)->value('provider_network_id'));   // now the tier's
 });
 
+it('treats a network\'s source NAT address as a public IP of its own: rules yes, release and static NAT no', function (): void {
+    $machine = runningMachine();
+    $network = Machine::query()->findOrFail($machine)->network_id;
+    $snat = collect($this->getJson("{$this->base}/public-ips")->assertOk()->json('data'))->firstWhere('nat', 'source');
+    expect($snat['id'])->toMatch('/^[0-9a-f-]{36}$/')->and($snat['source_nat'])->toBeTrue()->and($snat['extra'])->toBeFalse()
+        ->and($snat['address'])->toBe(Network::query()->findOrFail($network)->source_nat_ip);
+    $this->getJson("{$this->base}/public-ips")->assertJsonCount(collect($this->getJson("{$this->base}/public-ips")->json('data'))->count(), 'data');   // listed once, again
+    expect(DB::table('public_ips')->where('network_id', $network)->where('source_nat', true)->count())->toBe(1);
+    $this->getJson("{$this->base}/public-ips/{$snat['id']}")->assertOk()->assertJsonPath('data.nat', 'source');
+
+    $this->postJson("{$this->base}/public-ips/{$snat['id']}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 2222, 'private_start' => 22, 'virtual_machine_id' => $machine])->assertCreated();
+    $this->deleteJson("{$this->base}/public-ips/{$snat['id']}")->assertConflict()->assertJsonPath('message', fn (string $m) => str_contains($m, 'outbound address'));
+    $this->postJson("{$this->base}/public-ips/{$snat['id']}/static-nat", ['virtual_machine_id' => $machine])->assertUnprocessable();
+});
+
 it('adds and deletes an isolated network\'s egress rules, against its type\'s default', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $net = $this->postJson("{$this->base}/networks", ['name' => 'out', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.70.0.0/24'])->assertCreated()->json('data.id');

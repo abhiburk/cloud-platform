@@ -331,3 +331,11 @@ createEgressFirewallRule): protocol tcp, udp, icmp or all, ports for tcp/udp, fr
 network when none given) to destinations (anywhere when none). The network type's default decides what a rule means:
 with "allow all" a rule blocks that traffic, with "deny all" it allows it (`meta.default_allow`). VPC tiers use their
 network ACL. Jobs, settled when read and by platform:networks:sync. Verified on QA.
+
+## Source NAT address as a public IP
+
+An isolated network's source NAT (outbound) address is a public IP of its own (`public_ips.source_nat`, made on first
+listing from CloudStack's address id; free, `price_reference` null): its page has Firewall, Port forwarding, Load
+balancing (CloudStack allows all three on it) and VPN (the network's remote access VPN). It is never released (it goes,
+with its rules, when the network is deleted) nor pointed at one machine (static NAT). A VPC's source NAT address stays
+shown with its VPC.

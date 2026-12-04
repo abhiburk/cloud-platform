@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * A public IP on a network (docs/NETWORKING.md, N2/N3): a machine's own (static NAT, billed with the machine), or an
  * extra one acquired by hand (billed per IP), used for port forwarding.
  *
+ * @property bool $source_nat a network's source NAT address (free; not released, no static NAT)
  * @property string $id
  * @property string $organization_id
  * @property string $network_id
@@ -46,7 +47,7 @@ final class PublicIp extends Model
 
     protected function casts(): array
     {
-        return ['price_reference' => 'array', 'billed_at' => 'immutable_datetime', 'released_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime',
+        return ['source_nat' => 'boolean', 'price_reference' => 'array', 'billed_at' => 'immutable_datetime', 'released_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
@@ -60,6 +61,12 @@ final class PublicIp extends Model
     public function isExtra(): bool
     {
         return $this->price_reference !== null;
+    }
+
+    /** Takes port forwarding and load balancers: an extra IP not pointed at a machine, or a network's source NAT address. */
+    public function takesRules(): bool
+    {
+        return ($this->isExtra() || $this->source_nat) && $this->machine_id === null;
     }
 
     /** @return HasMany<LoadBalancer, $this> */

@@ -10,7 +10,7 @@ import AcquireIpDialog from '@/components/network/AcquireIpDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/api'
-import { computeApi, ipKind, publicIpApi, unitShort, type Network, type PublicIp } from '@/lib/compute'
+import { computeApi, hasPage, ipKind, publicIpApi, unitShort, type Network, type PublicIp } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 import { startTask } from '@/lib/tasks'
 
@@ -57,11 +57,11 @@ const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiring�
       <p v-else-if="ips && !ips.length" class="flex items-center gap-2 text-sm text-muted-foreground"><Globe class="size-4" aria-hidden="true" />No public IPs yet. Machines ordered with a public IPv4 get their own; acquire one to forward ports.</p>
       <ul v-else class="divide-y">
         <li v-for="ip in ips ?? []" :key="ip.id" class="flex flex-wrap items-center gap-3 py-3 text-sm">
-          <RouterLink v-if="!ip.source_nat" :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }" class="w-36 font-mono font-semibold hover:underline">{{ ip.address ?? '—' }}</RouterLink>
+          <RouterLink v-if="hasPage(ip)" :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }" class="w-36 font-mono font-semibold hover:underline">{{ ip.address ?? '—' }}</RouterLink>
           <span v-else class="w-36 font-mono font-semibold">{{ ip.address }}</span>
           <span class="min-w-48 flex-1 text-muted-foreground"><span class="mr-1.5 rounded-full bg-muted px-2 py-0.5 text-[12px] font-semibold text-foreground">{{ ipKind(ip).label }}</span>{{ ipKind(ip).hint }}</span>
           <span :class="ip.status === 'failed' ? 'text-destructive' : ip.busy ? 'text-muted-foreground' : ''" :title="ip.failure_message ?? undefined">{{ statusText[ip.status] }}</span>
-          <Button v-if="!ip.source_nat" size="sm" variant="outline" class="bg-card shadow-none" as-child><RouterLink :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }">Manage</RouterLink></Button>
+          <Button v-if="hasPage(ip)" size="sm" variant="outline" class="bg-card shadow-none" as-child><RouterLink :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }">Manage</RouterLink></Button>
           <Button variant="danger-outline" v-if="canManage && ip.extra && !ip.source_nat && ip.status === 'ready'" size="sm" @click="releasing = ip">Release</Button>
         </li>
       </ul>

@@ -12,7 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { ipKind, networkApi, publicIpApi, type PublicIp } from '@/lib/compute'
+import { hasPage, ipKind, networkApi, publicIpApi, type PublicIp } from '@/lib/compute'
 import { dateText, dateTimeText } from '@/lib/dates'
 import { useProjects } from '@/lib/projects'
 import { matches } from '@/lib/search'
@@ -47,13 +47,12 @@ async function acquired() {
   await queryClient.invalidateQueries({ queryKey: key.value })
 }
 const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiring…', ready: 'Ready', releasing: 'Releasing…', released: 'Released', failed: 'Failed' }
-const use = (ip: PublicIp) => (ip.nat === 'source' ? 'Outbound traffic of the network'
+const use = (ip: PublicIp) => (ip.nat === 'source' && !hasPage(ip) ? 'Outbound traffic of the network'
   : ip.nat === 'static' ? `${ip.firewall_rules.length} firewall ${ip.firewall_rules.length === 1 ? 'rule' : 'rules'}`
   : `${ip.port_forwarding_rules.length} forwarded ${ip.port_forwarding_rules.length === 1 ? 'port' : 'ports'} · ${ip.load_balancers.length} load ${ip.load_balancers.length === 1 ? 'balancer' : 'balancers'}`)
-// A source NAT address is managed with its network; the others have their own page.
-const linkOf = (ip: PublicIp) => (ip.source_nat
-  ? (ip.vpc ? { name: 'vpcs.show', params: { vpc: ip.vpc.id } } : { name: 'networks.show', params: { network: ip.network.id } })
-  : { name: 'public-ips.show', params: { publicIp: ip.id } })
+// Every IP has its page, a network's source NAT address too; a VPC's (or one the cloud hasn't named yet) is shown with its VPC or network.
+const linkOf = (ip: PublicIp) => (hasPage(ip) ? { name: 'public-ips.show', params: { publicIp: ip.id } }
+  : ip.vpc ? { name: 'vpcs.show', params: { vpc: ip.vpc.id } } : { name: 'networks.show', params: { network: ip.network.id } })
 </script>
 
 <template>

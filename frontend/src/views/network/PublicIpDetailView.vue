@@ -12,6 +12,7 @@ import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import FirewallPanel from '@/components/network/FirewallPanel.vue'
 import LoadBalancerPanel from '@/components/network/LoadBalancerPanel.vue'
+import RemoteAccessVpnCard from '@/components/network/RemoteAccessVpnCard.vue'
 import PortForwardingPanel from '@/components/network/PortForwardingPanel.vue'
 import FormField from '@/components/forms/FormField.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
@@ -50,14 +51,16 @@ const { data: network } = useQuery({
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), enabled: computed(() => !!ip.value?.extra) })
 const hourly = computed(() => catalog.value?.extras.find((e) => e.code === 'public_ipv4')?.prices.hourly ?? null)
 
-type Tab = 'overview' | 'firewall' | 'forwarding' | 'balancing'
+type Tab = 'overview' | 'firewall' | 'forwarding' | 'balancing' | 'vpn'
 const tab = ref<Tab>((route.query.tab as Tab) ?? 'overview')
 watch(tab, (t) => router.replace({ query: { ...route.query, tab: t === 'overview' ? undefined : t } }))
 // Static NAT sends every port to one machine: firewall only. An extra IP without NAT takes forwarding and balancing.
-const forRules = computed(() => !!ip.value?.extra && ip.value.nat === null)
+const forRules = computed(() => (!!ip.value?.extra && ip.value.nat === null) || !!ip.value?.source_nat)
 // A VPC's IP has no firewall: its tier's network ACL decides what gets in.
 const tabs = computed(() => [['overview', 'Overview', ''], ...(ip.value?.vpc ? [] : [['firewall', 'Firewall', String(ip.value?.firewall_rules.length ?? 0)]]),
-  ...(forRules.value && ip.value ? [['forwarding', 'Port forwarding', String(ip.value.port_forwarding_rules.length)], ['balancing', 'Load balancing', String(ip.value.load_balancers.length)]] : [])] as [Tab, string, string][])
+  ...(forRules.value && ip.value ? [['forwarding', 'Port forwarding', String(ip.value.port_forwarding_rules.length)], ['balancing', 'Load balancing', String(ip.value.load_balancers.length)]] : []),
+  // The network's outbound address carries its remote access VPN.
+  ...(ip.value?.source_nat && !ip.value.vpc ? [['vpn', 'VPN', '']] : [])] as [Tab, string, string][])
 
 const releasing = ref(false)
 watch(forRules, (yes) => { if (!yes && (tab.value === 'forwarding' || tab.value === 'balancing')) tab.value = 'overview' })
@@ -155,6 +158,7 @@ async function copy(text: string) {
       <section v-else-if="tab === 'forwarding'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
         <PortForwardingPanel :org="org" :ip="ip" :machines="network?.machines ?? []" :can-manage="canManage" :query-key="key" />
       </section>
+      <RemoteAccessVpnCard v-else-if="tab === 'vpn'" :org="org" kind="networks" :id="ip.network.id" :name="ip.network.name" :can-manage="canManage" always />
       <LoadBalancerPanel v-else-if="tab === 'balancing'" :org="org" :ip="ip" :machines="network?.machines ?? []" :can-manage="canManage" :query-key="key" />
 
       <Dialog v-model:open="natOpen">
