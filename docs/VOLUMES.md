@@ -27,6 +27,11 @@ available ─► deleting ─► deleted
 - **Resize** (grow only): to a larger plan of its class (CloudStack `changeOfferingForVolume` with the plan's offering),
   or to a larger custom size (a plan's volume moves to the class's custom-size offering with the size; a custom one is
   `resizeVolume`d). Not to another storage class (that would change its price).
+- **Recurring snapshots** (volume menu → Recurring snapshots…): CloudStack snapshot policies, one per interval (hourly at
+  a minute; daily at a time; weekly on a weekday; monthly on day 1–28), in a timezone, keeping the newest 1–8. CloudStack
+  takes them; `platform:volumes:sync` (every minute) and opening the dialog record each as a snapshot (`schedule_id`),
+  billed per GB-hour like a manual one (`storage.snapshot`), and end those CloudStack rotated out (billing stops).
+  Deleting a schedule keeps the snapshots it took. Creating one needs the wallet to cover a snapshot, like a manual one.
 - **Only what a Domain Admin may do** (the connection's role): no rename or delete protection (`updateVolume` is
   root-only) and no snapshot download (`extractSnapshot` is root-only).
 - **Billing**: Hourly (per GB-hour on `storage.volume.hours`), Monthly or Yearly (the fixed-term offering, per GB),

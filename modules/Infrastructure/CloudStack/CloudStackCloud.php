@@ -812,6 +812,30 @@ final readonly class CloudStackCloud implements CloudProvider
         return $vm === null ? null : new Snapshot((string) $vm['id'], '', (string) $vm['state'], 0);
     }
 
+    public function createSnapshotPolicy(string $volumeId, string $interval, string $schedule, string $timezone, int $keep): string
+    {
+        $r = $this->api->call('createSnapshotPolicy', ['volumeid' => $volumeId, 'intervaltype' => strtoupper($interval), 'schedule' => $schedule, 'timezone' => $timezone, 'maxsnaps' => $keep]);
+
+        return (string) ($r['snapshotpolicy']['id'] ?? throw new ProviderError('CloudStack did not return the snapshot policy.'));
+    }
+
+    public function deleteSnapshotPolicy(string $policyId): void
+    {
+        $this->api->call('deleteSnapshotPolicies', ['id' => $policyId]);
+    }
+
+    public function recurringSnapshots(string $volumeId): array
+    {
+        $found = [];
+        foreach ($this->api->list('listSnapshots', 'snapshot', ['volumeid' => $volumeId, 'listall' => true]) as $s) {
+            if (strtoupper((string) ($s['snapshottype'] ?? 'MANUAL')) !== 'MANUAL' && ($s['state'] ?? '') === 'BackedUp') {
+                $found[] = new Snapshot((string) $s['id'], $volumeId, 'BackedUp', self::gb($s['virtualsize'] ?? $s['physicalsize'] ?? 0), (string) ($s['name'] ?? ''), isset($s['created']) ? (string) $s['created'] : null);
+            }
+        }
+
+        return $found;
+    }
+
     public function createVmSnapshot(string $virtualMachineId, string $name, bool $withMemory = false): AsyncJob
     {
         $r = $this->api->call('createVMSnapshot', ['virtualmachineid' => $virtualMachineId, 'name' => $name, 'snapshotmemory' => $withMemory]);

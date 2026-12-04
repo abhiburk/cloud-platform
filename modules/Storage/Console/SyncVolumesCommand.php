@@ -6,6 +6,7 @@ namespace Modules\Storage\Console;
 
 use Illuminate\Console\Command;
 use Modules\Storage\Application\Snapshots;
+use Modules\Storage\Application\SnapshotSchedules;
 use Modules\Storage\Application\Volumes;
 use Modules\Storage\Domain\Snapshot;
 use Modules\Storage\Domain\Volume;
@@ -31,6 +32,7 @@ final class SyncVolumesCommand extends Command
                 report($exception);
             }
         }
+        app(SnapshotSchedules::class)->collectAll();   // recurring snapshots CloudStack took (or rotated out)
         $snapshots = Snapshot::query()->where(fn ($q) => $q->whereNotNull('pending_operation')
             ->orWhere(fn ($q) => $q->whereNotNull('ready_at')->whereNull('billed_at'))
             ->orWhere(fn ($q) => $q->where('status', 'deleted')->whereNotNull('billed_at')->whereNull('billing_ended_at')))->limit(500)->get();

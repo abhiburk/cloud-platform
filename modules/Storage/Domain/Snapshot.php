@@ -19,6 +19,7 @@ use Modules\Compute\Domain\Machine;
  * @property string $organization_id
  * @property string $project_id
  * @property string $kind volume | machine
+ * @property string|null $schedule_id taken by a recurring schedule (SnapshotSchedule)
  * @property string|null $volume_id
  * @property-read Volume|null $volume
  * @property string|null $machine_id

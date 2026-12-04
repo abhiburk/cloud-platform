@@ -320,7 +320,14 @@ export const snapshotApi = {
   remove: async (org: string, id: string) => (await api.delete<{ data: Snapshot }>(`${base(org)}/snapshots/${id}`)).data.data,
 }
 
+/** A volume's recurring snapshots (CloudStack snapshot policy). */
+export interface SnapshotSchedule { id: string; volume_id: string; interval: 'hourly' | 'daily' | 'weekly' | 'monthly'; minute: number; hour: number | null; day: number | null; timezone: string; keep: number; snapshots: number; created_at: string }
+
 export const storageApi = {
+  snapshotSchedules: async (org: string, volumeId: string) => (await api.get<{ data: SnapshotSchedule[] }>(`${base(org)}/volumes/${volumeId}/snapshot-schedules`)).data.data,
+  addSnapshotSchedule: async (org: string, volumeId: string, body: { interval: string; minute: number; hour: number | null; day: number | null; timezone: string; keep: number }) =>
+    (await api.post<{ data: SnapshotSchedule }>(`${base(org)}/volumes/${volumeId}/snapshot-schedules`, body)).data.data,
+  removeSnapshotSchedule: async (org: string, id: string) => { await api.delete(`${base(org)}/snapshot-schedules/${id}`) },
   /** All volumes, or those of one machine (including ones on their way to it). */
   volumes: async (org: string, query: ListQuery & { virtual_machine_id?: string } = {}) =>
     (await api.get<{ data: Volume[]; meta: ListMeta; limits: { max_volume_gb: number; volume_gb: number; min_gb: number; max_gb: number } }>(`${base(org)}/volumes`, { params: query })).data,

@@ -415,6 +415,21 @@ interface CloudProvider
 
     public function snapshot(string $snapshotId): ?Snapshot;
 
+    /**
+     * CloudStack createSnapshotPolicy: recurring snapshots of a volume, one policy per interval (hourly, daily, weekly,
+     * monthly); $schedule as CloudStack's ("MM", "MM:HH", "MM:HH:D", "MM:HH:DD"); keeps the newest $keep. Returns its id.
+     */
+    public function createSnapshotPolicy(string $volumeId, string $interval, string $schedule, string $timezone, int $keep): string;
+
+    public function deleteSnapshotPolicy(string $policyId): void;
+
+    /**
+     * The recurring snapshots the cloud has taken of a volume (not manual ones), backed up.
+     *
+     * @return list<Snapshot>
+     */
+    public function recurringSnapshots(string $volumeId): array;
+
     /** CloudStack createVMSnapshot (disk-only): every disk of the machine at once, running or stopped. */
     public function createVmSnapshot(string $virtualMachineId, string $name, bool $withMemory = false): AsyncJob;
 

@@ -12,5 +12,8 @@ final readonly class Snapshot
         public string $volumeId,
         public string $state,
         public int $sizeGb,
+        public ?string $name = null,
+        /** ISO 8601, when it was taken. */
+        public ?string $createdAt = null,
     ) {}
 }

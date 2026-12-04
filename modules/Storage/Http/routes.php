@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
 use Modules\Storage\Http\Controllers\SnapshotController;
+use Modules\Storage\Http\Controllers\SnapshotScheduleController;
 use Modules\Storage\Http\Controllers\VolumeController;
 
 // Mounted under /api/v1 with the API middleware (StorageServiceProvider); Laravel resource routes, actions as POST.
@@ -12,6 +13,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::apiResource('snapshots', SnapshotController::class)->only(['index', 'store', 'destroy'])->whereUuid('snapshot')->names('api.v1.snapshots')
         ->middlewareFor('store', ['billing.ready', 'throttle:30,1'])->middlewareFor('destroy', 'throttle:30,1');
     Route::post('/snapshots/{snapshot}/revert', [SnapshotController::class, 'revert'])->whereUuid('snapshot')->middleware('throttle:30,1')->name('api.v1.snapshots.revert');
+    Route::delete('/snapshot-schedules/{snapshot_schedule}', [SnapshotScheduleController::class, 'destroy'])->whereUuid('snapshot_schedule')->middleware('throttle:30,1')->name('api.v1.snapshot-schedules.destroy');
     Route::post('/volumes/estimate', [VolumeController::class, 'estimate'])->middleware('throttle:60,1')->name('api.v1.volumes.estimate');
     // Creating a volume makes it cost money: only while CloudBill says the account is ready.
     Route::apiResource('volumes', VolumeController::class)->only(['index', 'store', 'show', 'destroy'])
@@ -22,6 +24,8 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/detach', [VolumeController::class, 'detach'])->name('detach');
         Route::post('/resize', [VolumeController::class, 'resize'])->middleware('billing.ready')->name('resize');
         Route::post('/billing', [VolumeController::class, 'billing'])->middleware('billing.ready')->name('billing');
+        Route::get('/snapshot-schedules', [SnapshotScheduleController::class, 'index'])->name('snapshot-schedules.index');
+        Route::post('/snapshot-schedules', [SnapshotScheduleController::class, 'store'])->middleware('billing.ready')->name('snapshot-schedules.store');
         Route::delete('/billing-switch', [VolumeController::class, 'cancelBillingSwitch'])->name('billing-switch');
     });
 });

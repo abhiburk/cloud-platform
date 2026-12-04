@@ -491,6 +491,37 @@ it('sells volume plans (fixed sizes of a class) besides custom sizes, and moves 
     $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.size_gb', 150)->assertJsonPath('data.plan', null);
 });
 
+it('takes recurring snapshots on a schedule, billed like manual ones, keeping the newest', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'db-data', 'region_id' => $mumbai, 'size_gb' => 40])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available');
+
+    $this->postJson("{$this->base}/volumes/{$volume}/snapshot-schedules", ['interval' => 'weekly', 'minute' => 0, 'hour' => 2, 'timezone' => 'Asia/Kolkata', 'keep' => 2])
+        ->assertUnprocessable()->assertJsonValidationErrors('day');
+    $schedule = $this->postJson("{$this->base}/volumes/{$volume}/snapshot-schedules", ['interval' => 'hourly', 'minute' => 15, 'timezone' => 'Asia/Kolkata', 'keep' => 2])
+        ->assertCreated()->assertJsonPath('data.interval', 'hourly')->json('data.id');
+    $this->postJson("{$this->base}/volumes/{$volume}/snapshot-schedules", ['interval' => 'hourly', 'minute' => 30, 'timezone' => 'Asia/Kolkata', 'keep' => 2])
+        ->assertUnprocessable()->assertJsonValidationErrors(['interval' => 'taking snapshots hourly']);
+    expect(DB::table('snapshot_schedules')->where('id', $schedule)->value('provider_policy_id'))->not->toBeNull();
+
+    // Three hours on: CloudStack took three and kept the newest two; the oldest ends here and its billing stops.
+    foreach (range(1, 3) as $hour) {   // the sync runs every minute: each hour's snapshot is seen
+        $this->travel(1)->hours();
+        $this->artisan('platform:volumes:sync')->assertSuccessful();
+    }
+    $this->getJson("{$this->base}/volumes/{$volume}/snapshot-schedules")->assertJsonPath('data.0.snapshots', 2);
+    $taken = DB::table('snapshots')->where('schedule_id', $schedule)->orderBy('ready_at')->get();
+    expect($taken)->toHaveCount(3)->and($taken[0]->status)->toBe('deleted')->and($taken[1]->status)->toBe('ready');
+    $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.snapshot');
+    expect($registered)->toHaveCount(3)->and($registered->first()['offering_reference'])->toBe('storage.snapshot.hourly');
+    expect(collect($this->sent)->contains(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $taken[0]->id && $r['type'] === 'terminated'))->toBeTrue();
+
+    $this->deleteJson("{$this->base}/snapshot-schedules/{$schedule}")->assertNoContent();
+    $this->getJson("{$this->base}/volumes/{$volume}/snapshot-schedules")->assertJsonCount(0, 'data');
+    expect(DB::table('sim_snapshot_policies')->count())->toBe(0);
+});
+
 it('keeps to the volume storage limit and refuses a machine in another region', function (): void {
     limits(['storage.disk_gb' => 150]);
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');

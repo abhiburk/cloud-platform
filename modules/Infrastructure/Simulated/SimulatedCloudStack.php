@@ -1278,6 +1278,50 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $s === null ? null : new Snapshot($s->id, $s->volume_id, $s->state, (int) $s->size_gb);
     }
 
+    public function createSnapshotPolicy(string $volumeId, string $interval, string $schedule, string $timezone, int $keep): string
+    {
+        if ($this->db->table('sim_snapshot_policies')->where('volume_id', $volumeId)->where('interval', $interval)->exists()) {
+            throw new ProviderError("The volume already has a {$interval} snapshot policy.");
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_snapshot_policies')->insert(['id' => $id, 'volume_id' => $volumeId, 'interval' => $interval, 'max_snaps' => $keep,
+            'next_run_at' => $this->now()->add(self::period($interval)), 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $id;
+    }
+
+    public function deleteSnapshotPolicy(string $policyId): void
+    {
+        $this->db->table('sim_snapshot_policies')->where('id', $policyId)->delete();
+    }
+
+    /** Takes the snapshots that came due (as CloudStack's scheduler would), keeping each policy's newest max_snaps. */
+    public function recurringSnapshots(string $volumeId): array
+    {
+        $volume = $this->db->table('sim_volumes')->where('id', $volumeId)->first();
+        foreach ($this->db->table('sim_snapshot_policies')->where('volume_id', $volumeId)->get() as $policy) {
+            $next = CarbonImmutable::parse($policy->next_run_at);
+            for ($n = 0; $volume !== null && $next->lte($this->now()) && $n < 50; $n++) {
+                $this->db->table('sim_snapshots')->insert(['id' => (string) Str::uuid7(), 'volume_id' => $volumeId, 'name' => "{$volume->name}_{$policy->interval}_".$next->format('YmdHis'),
+                    'state' => 'BackedUp', 'size_gb' => $volume->size_gb, 'interval' => $policy->interval, 'created_at' => $next, 'updated_at' => $next]);
+                $next = $next->add(self::period($policy->interval));
+            }
+            $this->db->table('sim_snapshot_policies')->where('id', $policy->id)->update(['next_run_at' => $next]);
+            $keep = $this->db->table('sim_snapshots')->where('volume_id', $volumeId)->where('interval', $policy->interval)->where('state', 'BackedUp')->orderByDesc('created_at')->limit((int) $policy->max_snaps)->pluck('id');
+            $this->db->table('sim_snapshots')->where('volume_id', $volumeId)->where('interval', $policy->interval)->where('state', 'BackedUp')->whereNotIn('id', $keep)->update(['state' => 'Destroyed']);
+        }
+
+        return array_values($this->db->table('sim_snapshots')->where('volume_id', $volumeId)->whereNotNull('interval')->where('state', 'BackedUp')->orderBy('created_at')->get()
+            ->map(fn (object $s): Snapshot => new Snapshot($s->id, $volumeId, 'BackedUp', (int) $s->size_gb, $s->name, CarbonImmutable::parse($s->created_at)->toIso8601ZuluString()))->all());
+    }
+
+    private static function period(string $interval): \DateInterval
+    {
+        return new \DateInterval(match ($interval) {
+            'hourly' => 'PT1H', 'daily' => 'P1D', 'weekly' => 'P7D', default => 'P1M'
+        });
+    }
+
     public function createVmSnapshot(string $virtualMachineId, string $name, bool $withMemory = false): AsyncJob
     {
         return $this->db->transaction(function () use ($virtualMachineId, $name): AsyncJob {
