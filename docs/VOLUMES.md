@@ -32,6 +32,9 @@ available ─► deleting ─► deleted
   takes them; `platform:volumes:sync` (every minute) and opening the dialog record each as a snapshot (`schedule_id`),
   billed per GB-hour like a manual one (`storage.snapshot`), and end those CloudStack rotated out (billing stops).
   Deleting a schedule keeps the snapshots it took. Creating one needs the wallet to cover a snapshot, like a manual one.
+- **Volume from a snapshot** (Snapshots → Volumes → Create volume; `POST /snapshots/{id}/volume {name}`): CloudStack
+  `createVolume snapshotid=`, a new volume of the snapshot's size and its volume's storage class, region, project and
+  cloud account, billed (hourly) as a new volume from when it exists.
 - **Only what a Domain Admin may do** (the connection's role): no rename or delete protection (`updateVolume` is
   root-only) and no snapshot download (`extractSnapshot` is root-only).
 - **Billing**: Hourly (per GB-hour on `storage.volume.hours`), Monthly or Yearly (the fixed-term offering, per GB),

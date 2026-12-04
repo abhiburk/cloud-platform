@@ -30,6 +30,7 @@ use Modules\Notifications\Domain\Category;
 use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Organization;
 use Modules\Quotas\Application\Quotas;
+use Modules\Storage\Domain\Snapshot;
 use Modules\Storage\Domain\Volume;
 use Modules\Storage\Domain\VolumeStatus;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -61,10 +62,20 @@ final readonly class Volumes
     }
 
     /**
+     * A new volume: of a plan, a custom size, or a copy of a volume snapshot ($from: its size, class and cloud account).
+     *
      * @param  array{name: string, region_id: string, size_gb: int, billing_cycle: string, paid_monthly?: bool, virtual_machine_id: string|null, project_id: string, storage_class_id?: string|null, volume_plan_id?: string|null}  $input
      */
-    public function create(Organization $organization, User $user, array $input, bool $prechecked = false): Volume
+    public function create(Organization $organization, User $user, array $input, bool $prechecked = false, ?Snapshot $from = null): Volume
     {
+        $source = null;
+        if ($from !== null) {
+            $source = $from->kind === 'volume' && $from->status === 'ready' && $from->volume_id !== null ? Volume::query()->find($from->volume_id) : null;
+            if ($source === null || $from->organization_id !== $organization->id || $from->provider_snapshot_id === null) {
+                throw new ConflictHttpException('Only a ready snapshot of a volume can become a new volume.');
+            }
+            $input = [...$input, 'region_id' => $source->region_id, 'size_gb' => $from->size_gb, 'storage_class_id' => $this->classOf($source)->id, 'volume_plan_id' => null, 'project_id' => $from->project_id];
+        }
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
@@ -100,16 +111,18 @@ final readonly class Volumes
         });
 
         // Made in the cloud after the response: the organization's first one there also makes its cloud account or project.
-        Background::run(function () use ($volume, $machine, $region, $class, $plan): void {
+        Background::run(function () use ($volume, $machine, $region, $class, $plan, $source, $from): void {
             try {
                 // Made for a machine: in the machine's account (CloudStack attaches only within one account); otherwise the organization's.
-                $cloud = $machine !== null ? $this->connections->forOwner($region->id, 'volumes', $volume->organization_id, $machine->fresh()?->provider_account, $machine->fresh()?->provider_project)
-                    : $this->connections->forOrganization($region->id, 'volumes', $volume->organization_id, $volume->project_id);
-                $job = $plan !== null ? $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $plan->offeringIn($region->id)?->offering_id, fixedSize: true)
-                    : $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $class->offeringIn($region->id)?->offering_id);
+                $cloud = $source !== null ? $this->connections->forOwner($region->id, 'volumes', $volume->organization_id, $source->provider_account, $source->provider_project)
+                    : ($machine !== null ? $this->connections->forOwner($region->id, 'volumes', $volume->organization_id, $machine->fresh()?->provider_account, $machine->fresh()?->provider_project)
+                    : $this->connections->forOrganization($region->id, 'volumes', $volume->organization_id, $volume->project_id));
+                $job = $source !== null ? $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, snapshotId: (string) $from->provider_snapshot_id)
+                    : ($plan !== null ? $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $plan->offeringIn($region->id)?->offering_id, fixedSize: true)
+                    : $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $class->offeringIn($region->id)?->offering_id));
                 $volume->forceFill(['provider_volume_id' => $job->resourceId, 'provider_job_id' => $job->id,
-                    'provider_account' => $machine !== null ? $machine->fresh()?->provider_account : $this->connections->accountOf($region->id, 'volumes', $volume->organization_id),
-                    'provider_project' => $machine !== null ? $machine->fresh()?->provider_project : $this->connections->projectOf($region->id, 'volumes', $volume->project_id)])->save();
+                    'provider_account' => $source !== null ? $source->provider_account : ($machine !== null ? $machine->fresh()?->provider_account : $this->connections->accountOf($region->id, 'volumes', $volume->organization_id)),
+                    'provider_project' => $source !== null ? $source->provider_project : ($machine !== null ? $machine->fresh()?->provider_project : $this->connections->projectOf($region->id, 'volumes', $volume->project_id))])->save();
             } catch (Throwable $error) {
                 $volume->forceFill(['status' => VolumeStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
             }

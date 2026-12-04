@@ -12,6 +12,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     // Snapshots of volumes and machines: billed per GB-hour, so taking one needs a ready billing account.
     Route::apiResource('snapshots', SnapshotController::class)->only(['index', 'store', 'destroy'])->whereUuid('snapshot')->names('api.v1.snapshots')
         ->middlewareFor('store', ['billing.ready', 'throttle:30,1'])->middlewareFor('destroy', 'throttle:30,1');
+    Route::post('/snapshots/{snapshot}/volume', [SnapshotController::class, 'toVolume'])->whereUuid('snapshot')->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.snapshots.volume');
     Route::post('/snapshots/{snapshot}/revert', [SnapshotController::class, 'revert'])->whereUuid('snapshot')->middleware('throttle:30,1')->name('api.v1.snapshots.revert');
     Route::delete('/snapshot-schedules/{snapshot_schedule}', [SnapshotScheduleController::class, 'destroy'])->whereUuid('snapshot_schedule')->middleware('throttle:30,1')->name('api.v1.snapshot-schedules.destroy');
     Route::post('/volumes/estimate', [VolumeController::class, 'estimate'])->middleware('throttle:60,1')->name('api.v1.volumes.estimate');

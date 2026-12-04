@@ -11,12 +11,14 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\BillingCycle;
 use Modules\Compute\Domain\Machine;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
 use Modules\Organizations\Http\ProjectScope;
 use Modules\Storage\Application\Snapshots;
+use Modules\Storage\Application\Volumes;
 use Modules\Storage\Domain\Snapshot;
 use Modules\Storage\Domain\Volume;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -84,6 +86,24 @@ final readonly class SnapshotController
         $this->authorize($request, $organization, Permission::ManageResources);
 
         return new JsonResponse(['data' => self::json($this->snapshots->revert($this->find($organization, $snapshot))->load(['volume', 'machine']))]);
+    }
+
+    /** A new volume from a volume snapshot: its size, storage class, region and project; billed as a new volume. */
+    public function toVolume(Request $request, Organization $organization, string $snapshot): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate([
+            'name' => ['required', 'string', 'max:63', 'regex:/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/D'],
+            'billing_cycle' => ['sometimes', BillingCycle::rule()],
+            'paid_monthly' => ['sometimes', 'boolean'],
+        ], ['name.regex' => 'Use lowercase letters, numbers and hyphens (not at the start or end), like data-restored.']);
+        $found = Snapshot::query()->where('organization_id', $organization->id)->find($snapshot) ?? throw new NotFoundHttpException;
+        ProjectScope::check($request, $organization, $found->project_id);
+        $user = $request->user() instanceof User ? $request->user() : throw new \LogicException;
+        $volume = app(Volumes::class)->create($organization, $user, ['name' => $request->string('name')->toString(), 'region_id' => '', 'size_gb' => 0,
+            'billing_cycle' => $request->string('billing_cycle', 'hourly')->toString(), 'paid_monthly' => $request->boolean('paid_monthly'), 'virtual_machine_id' => null, 'project_id' => ''], from: $found);
+
+        return new JsonResponse(['data' => VolumeController::json($volume->load(['region', 'machine', 'storageClass', 'project']))], 201);
     }
 
     public function destroy(Request $request, Organization $organization, string $snapshot): JsonResponse

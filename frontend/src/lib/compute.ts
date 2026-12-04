@@ -317,6 +317,8 @@ export const snapshotApi = {
     (await api.get<{ data: Snapshot[]; meta: ListMeta & { max: number; offered: boolean; per_gb: Price | null } }>(`${base(org)}/snapshots`, { params: query })).data,
   take: async (org: string, body: { name: string; volume_id?: string; virtual_machine_id?: string; snapshot_memory?: boolean }) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots`, body)).data.data,
   revert: async (org: string, id: string) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots/${id}/revert`)).data.data,
+  /** A new volume from a volume snapshot. */
+  toVolume: async (org: string, id: string, body: { name: string }) => (await api.post<{ data: Volume }>(`${base(org)}/snapshots/${id}/volume`, body)).data.data,
   remove: async (org: string, id: string) => (await api.delete<{ data: Snapshot }>(`${base(org)}/snapshots/${id}`)).data.data,
 }
 

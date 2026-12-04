@@ -2216,6 +2216,14 @@ it('takes, reverts and deletes volume snapshots, billed per GB-hour while they e
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/snapshots?kind=volume&volume_id={$volume}")->assertJsonPath('data.0.status', 'ready');
 
+    // A new volume from it: its size and class, in its region and project, billed as a new volume.
+    $copy = $this->postJson("{$this->base}/snapshots/{$snapshot}/volume", ['name' => 'data-restored'])->assertCreated()->assertJsonPath('data.size_gb', 50)
+        ->assertJsonPath('data.status', 'creating')->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$copy}")->assertJsonPath('data.status', 'available');
+    expect(DB::table('sim_volumes')->where('id', Volume::query()->findOrFail($copy)->provider_volume_id)->value('size_gb'))->toBe(50);
+    Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.volume' && $r['external_resource_id'] === $copy);
+
     $this->deleteJson("{$this->base}/snapshots/{$snapshot}")->assertOk()->assertJsonPath('data.status', 'deleting');
     $this->travel(9)->seconds();
     $this->artisan('platform:volumes:sync')->assertSuccessful();

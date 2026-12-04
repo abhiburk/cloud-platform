@@ -740,8 +740,13 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->startJob('deleteNetwork', 'delete_network', ['id' => $networkId], resourceId: $networkId);
     }
 
-    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null, bool $fixedSize = false): AsyncJob
+    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null, bool $fixedSize = false, ?string $snapshotId = null): AsyncJob
     {
+        if ($snapshotId !== null) {
+            $r = $this->api->call('createVolume', ['name' => $name, 'zoneid' => $zoneId, 'snapshotid' => $snapshotId]);
+
+            return new AsyncJob((string) $r['jobid'], 'create_volume', 'pending', null, null, (string) $r['id']);
+        }
         $offering = $diskOfferingId ?? throw new ProviderError('Choose the disk offering for volumes in the region\'s Volumes service first.');
         $r = $this->api->call('createVolume', ['name' => $name, 'zoneid' => $zoneId, 'diskofferingid' => $offering, 'size' => $fixedSize ? null : $sizeGb]);
 

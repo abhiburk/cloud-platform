@@ -385,8 +385,11 @@ interface CloudProvider
     public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr, ?string $gateway = null, ?string $aclListId = null): Network;
 
     /** A new empty data disk in a zone; the job's resourceId is the volume. */
-    /** A volume of a custom-size offering ($sizeGb), or of a fixed-size one ($fixedSize: the offering's own size). */
-    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null, bool $fixedSize = false): AsyncJob;
+    /**
+     * A volume of a custom-size offering ($sizeGb), or of a fixed-size one ($fixedSize: the offering's own size), or a
+     * copy of a volume snapshot ($snapshotId: its size and offering).
+     */
+    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null, bool $fixedSize = false, ?string $snapshotId = null): AsyncJob;
 
     /** CloudStack changeOfferingForVolume: moves a volume to another disk offering (a custom one with $sizeGb); grow only. Op "resize". */
     public function changeVolumeOffering(string $volumeId, string $diskOfferingId, ?int $sizeGb = null): AsyncJob;

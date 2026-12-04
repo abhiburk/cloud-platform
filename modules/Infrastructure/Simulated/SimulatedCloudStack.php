@@ -1108,8 +1108,12 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
-    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null, bool $fixedSize = false): AsyncJob
+    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null, bool $fixedSize = false, ?string $snapshotId = null): AsyncJob
     {
+        if ($snapshotId !== null) {
+            $snapshot = $this->db->table('sim_snapshots')->where('id', $snapshotId)->where('state', 'BackedUp')->first() ?? throw new ProviderError('Unknown or unfinished snapshot.');
+            $sizeGb = (int) $snapshot->size_gb;
+        }
         if ($fixedSize) {
             $sizeGb = self::FIXED_DISKS[$diskOfferingId] ?? throw new ProviderError('Unknown fixed-size disk offering.');
         }

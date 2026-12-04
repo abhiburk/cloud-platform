@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { refDebounced } from '@vueuse/core'
-import { Camera, RotateCcw, Trash2, X } from 'lucide-vue-next'
+import { Camera, HardDrive, RotateCcw, Trash2, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -13,6 +13,7 @@ import ListPager from '@/components/layout/ListPager.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
+import SnapshotToVolumeDialog from '@/components/storage/SnapshotToVolumeDialog.vue'
 import TakeSnapshotDialog from '@/components/storage/TakeSnapshotDialog.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -73,6 +74,8 @@ const taking = ref(route.query.take === '1')
 const taken = async () => { await refresh(); startTask('Taking the snapshot') }
 
 // Revert and delete ask first: a revert loses what was written since; a delete can't be undone.
+const toVolume = ref<Snapshot | null>(null)
+const toVolumeOpen = ref(false)
 const confirming = ref<{ action: 'revert' | 'delete'; snapshot: Snapshot } | null>(null)
 const confirmOpen = ref(false)
 const ask = (action: 'revert' | 'delete', snapshot: Snapshot) => { confirming.value = { action, snapshot }; confirmOpen.value = true }
@@ -150,6 +153,7 @@ async function confirmed(): Promise<void> {
             <td class="text-right whitespace-nowrap">
               <template v-if="canManage">
                 <Button v-if="s.status === 'ready' && s.of" variant="outline" size="sm" class="bg-card shadow-none" @click="ask('revert', s)"><RotateCcw class="size-4" aria-hidden="true" />Revert</Button>
+                <Button v-if="kind === 'volume' && s.status === 'ready' && s.of" variant="outline" size="sm" class="ml-1 bg-card shadow-none" @click="toVolume = s; toVolumeOpen = true"><HardDrive class="size-4" aria-hidden="true" />Create volume</Button>
                 <Button variant="danger-ghost" size="icon-sm" v-if="s.status === 'ready' || s.status === 'failed'" class="ml-1" :aria-label="`Delete ${s.name}`" @click="ask('delete', s)"><Trash2 class="size-4" aria-hidden="true" /></Button>
               </template>
             </td>
@@ -168,6 +172,7 @@ async function confirmed(): Promise<void> {
           </div>
           <div v-if="canManage && (s.status === 'ready' || s.status === 'failed')" class="flex gap-2">
             <Button v-if="s.status === 'ready' && s.of" variant="outline" size="sm" class="bg-card shadow-none" @click="ask('revert', s)"><RotateCcw class="size-4" aria-hidden="true" />Revert</Button>
+            <Button v-if="kind === 'volume' && s.status === 'ready' && s.of" variant="outline" size="sm" class="bg-card shadow-none" @click="toVolume = s; toVolumeOpen = true"><HardDrive class="size-4" aria-hidden="true" />Create volume</Button>
             <Button variant="danger-outline" size="sm" @click="ask('delete', s)"><Trash2 class="size-4" aria-hidden="true" />Delete</Button>
           </div>
         </li>
@@ -175,6 +180,7 @@ async function confirmed(): Promise<void> {
       <ListPager v-model="page" :meta="data.meta" label="snapshots" class="border-t px-5 py-3" />
     </section>
 
+    <SnapshotToVolumeDialog v-model:open="toVolumeOpen" :org="org" :snapshot="toVolume" />
     <TakeSnapshotDialog v-model:open="taking" :org="org" :kind="kind" :subject="of" :project-id="projectId" @taken="taken" />
     <ConfirmDialog v-model:open="confirmOpen" :title="confirmText.title" :description="confirmText.description" :confirm="confirmText.label" @confirmed="confirmed" />
   </div>
