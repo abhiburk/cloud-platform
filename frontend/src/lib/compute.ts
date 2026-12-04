@@ -304,7 +304,7 @@ export interface Snapshot {
   /** A machine snapshot that kept its memory too: reverting resumes the machine running. */
   with_memory: boolean
   status: 'creating' | 'ready' | 'reverting' | 'deleting' | 'failed'
-  of: { id: string; name: string; status: string; region_id: string; storage_class_id: string | null } | null
+  of: { id: string; name: string; status: string; region_id: string; storage_class_id: string | null; disk: 'boot' | 'data' | null } | null
   busy: boolean
   failure_message: string | null
   ready_at: string | null
@@ -318,6 +318,7 @@ export const snapshotApi = {
   take: async (org: string, body: { name: string; volume_id?: string; virtual_machine_id?: string; snapshot_memory?: boolean }) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots`, body)).data.data,
   revert: async (org: string, id: string) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots/${id}/revert`)).data.data,
   /** A new volume from a volume snapshot. */
+  toTemplate: async (org: string, id: string, body: Record<string, unknown>) => (await api.post<{ data: { id: string; name: string } }>(`${base(org)}/snapshots/${id}/template`, body)).data.data,
   toVolume: async (org: string, id: string, body: { name: string }) => (await api.post<{ data: Volume }>(`${base(org)}/snapshots/${id}/volume`, body)).data.data,
   remove: async (org: string, id: string) => (await api.delete<{ data: Snapshot }>(`${base(org)}/snapshots/${id}`)).data.data,
 }
@@ -326,6 +327,8 @@ export const snapshotApi = {
 export interface SnapshotSchedule { id: string; volume_id: string; interval: 'hourly' | 'daily' | 'weekly' | 'monthly'; minute: number; hour: number | null; day: number | null; timezone: string; keep: number; snapshots: number; created_at: string }
 
 export const storageApi = {
+  /** A template of the organization's own from a stopped machine's boot disk. */
+  toTemplate: async (org: string, id: string, body: Record<string, unknown>) => (await api.post<{ data: { id: string; name: string } }>(`${base(org)}/volumes/${id}/template`, body)).data.data,
   snapshotSchedules: async (org: string, volumeId: string) => (await api.get<{ data: SnapshotSchedule[] }>(`${base(org)}/volumes/${volumeId}/snapshot-schedules`)).data.data,
   addSnapshotSchedule: async (org: string, volumeId: string, body: { interval: string; minute: number; hour: number | null; day: number | null; timezone: string; keep: number }) =>
     (await api.post<{ data: SnapshotSchedule }>(`${base(org)}/volumes/${volumeId}/snapshot-schedules`, body)).data.data,

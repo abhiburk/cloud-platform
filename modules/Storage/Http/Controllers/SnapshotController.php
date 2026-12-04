@@ -17,6 +17,7 @@ use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
 use Modules\Organizations\Http\ProjectScope;
+use Modules\Storage\Application\DiskTemplates;
 use Modules\Storage\Application\Snapshots;
 use Modules\Storage\Application\Volumes;
 use Modules\Storage\Domain\Snapshot;
@@ -88,6 +89,19 @@ final readonly class SnapshotController
         return new JsonResponse(['data' => self::json($this->snapshots->revert($this->find($organization, $snapshot))->load(['volume', 'machine']))]);
     }
 
+    /** A template of the organization's own from a boot disk's snapshot (docs/IMAGES.md). */
+    public function toTemplate(Request $request, Organization $organization, string $snapshot): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $data = $request->validate(DiskTemplates::rules());
+        $found = Snapshot::query()->where('organization_id', $organization->id)->find($snapshot) ?? throw new NotFoundHttpException;
+        ProjectScope::check($request, $organization, $found->project_id);
+        $user = $request->user() instanceof User ? $request->user() : throw new \LogicException;
+        $image = app(DiskTemplates::class)->fromSnapshot($organization, $found, $user, DiskTemplates::input($data));
+
+        return new JsonResponse(['data' => ['object' => 'private_image', 'id' => $image->id, 'name' => $image->name, 'status' => $image->status]], 201);
+    }
+
     /** A new volume from a volume snapshot: its size, storage class, region and project; billed as a new volume. */
     public function toVolume(Request $request, Organization $organization, string $snapshot): JsonResponse
     {
@@ -121,7 +135,9 @@ final readonly class SnapshotController
         return ['object' => 'snapshot', 'id' => $s->id, 'kind' => $s->kind, 'name' => $s->name, 'size_gb' => $s->size_gb, 'with_memory' => $s->with_memory, 'status' => $s->status,
             'of' => $subject === null ? null : ['id' => $subject->id, 'name' => $subject->name, 'status' => $subject->status->value, 'region_id' => $subject->region_id,
                 /** A volume's storage class (a new volume from the snapshot takes it). */
-                'storage_class_id' => $subject instanceof Volume ? $subject->storage_class_id : null],
+                'storage_class_id' => $subject instanceof Volume ? $subject->storage_class_id : null,
+                /** A volume's kind: a boot disk's snapshot can become a template. */
+                'disk' => $subject instanceof Volume ? $subject->kind : null],
             'busy' => $s->pending_operation !== null, 'failure_message' => $s->failure_message, 'ready_at' => $s->ready_at?->toIso8601ZuluString(),
             'created_at' => $s->created_at->toIso8601ZuluString()];
     }

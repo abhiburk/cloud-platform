@@ -590,6 +590,52 @@ it('registers an organization\'s own templates and ISOs, from a URL or by upload
         ->and(Image::query()->public()->where('name', 'golden-v2')->exists())->toBeFalse();
 });
 
+it('makes templates of a boot disk, from its snapshot or the stopped machine\'s disk, and machines from them', function (): void {
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true]);
+    $this->rates['compute.std.basic|'] = '2.56';
+    $basic = Size::query()->where('code', 'c2-4')->value('id');
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['size_id' => $basic, 'boot_disk_gb' => 30, 'volumes' => [20]]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes?virtual_machine_id={$machine}");
+    $boot = Volume::query()->where('machine_id', $machine)->where('kind', 'boot')->sole();
+    $this->travel(9)->seconds();   // its data disk is made, then attached
+    $data = Volume::query()->where('kind', 'data')->where('name', 'web-prod-01-data-1')->sole();
+    $this->getJson("{$this->base}/volumes/{$data->id}");
+    $form = ['name' => 'web-golden', 'os_type_id' => 'os-ubuntu', 'ssh_key_enabled' => true];
+
+    // From a snapshot of the boot disk (a data disk's doesn't boot).
+    $bootSnap = $this->postJson("{$this->base}/snapshots", ['volume_id' => $boot->id, 'name' => 'boot-1'])->assertCreated()->json('data.id');
+    $dataSnap = $this->postJson("{$this->base}/snapshots", ['volume_id' => $data->id, 'name' => 'data-1'])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/snapshots?kind=volume");
+    $this->postJson("{$this->base}/snapshots/{$dataSnap}/template", $form)->assertConflict();
+    // The cloud's storage failing: it shows as failed, with why, not "registering" for ever.
+    app(SimulatedCloudStack::class)->failNext('create_template', 'No remote endpoint to send command, check if host or ssvm is down?');
+    $broken = $this->postJson("{$this->base}/snapshots/{$bootSnap}/template", [...$form, 'name' => 'broken'])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/images?kind=template")->assertJsonPath('data.0.status', 'failed')->assertJsonPath('data.0.failure_message', fn (string $m) => str_contains($m, 'could not make it'));
+    $this->deleteJson("{$this->base}/images/{$broken}")->assertNoContent();
+    $fromSnap = $this->postJson("{$this->base}/snapshots/{$bootSnap}/template", $form)->assertCreated()->assertJsonPath('data.status', 'registering')->json('data.id');
+
+    // From the boot disk itself, once the machine is stopped.
+    $this->postJson("{$this->base}/volumes/{$boot->id}/template", [...$form, 'name' => 'web-golden-2'])->assertConflict();
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    $this->postJson("{$this->base}/volumes/{$boot->id}/template", [...$form, 'name' => 'web-golden'])->assertUnprocessable()->assertJsonValidationErrors('name');   // taken
+    $this->postJson("{$this->base}/volumes/{$boot->id}/template", [...$form, 'name' => 'web-golden-2'])->assertCreated();
+
+    // Ready like any template of theirs, then a machine from it.
+    $this->travel(SimulatedCloudStack::IMAGE_READY_SECONDS + 1)->seconds();
+    $mine = $this->getJson("{$this->base}/images?kind=template")->assertJsonCount(2, 'data')->json('data');
+    expect(collect($mine)->pluck('status')->unique()->all())->toBe(['ready'])->and(collect($mine)->pluck('source')->sort()->values()->all())->toBe(['snapshot', 'volume']);
+    $made = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'from-golden', 'image_id' => $fromSnap, 'size_id' => $basic, 'boot_disk_gb' => 30]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$made}")->assertJsonPath('data.status', 'running');
+});
+
 it('keeps to the volume storage limit and refuses a machine in another region', function (): void {
     limits(['storage.disk_gb' => 150]);
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');

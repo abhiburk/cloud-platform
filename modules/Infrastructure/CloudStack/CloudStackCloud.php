@@ -483,8 +483,16 @@ final readonly class CloudStackCloud implements CloudProvider
 
     public function imageStatus(string $kind, string $imageId): ?ImageStatus
     {
-        $found = $kind === 'iso' ? $this->api->list('listIsos', 'iso', ['id' => $imageId, 'isofilter' => 'self', 'listall' => true])
-            : $this->api->list('listTemplates', 'template', ['id' => $imageId, 'templatefilter' => 'self', 'listall' => true]);
+        try {
+            $found = $kind === 'iso' ? $this->api->list('listIsos', 'iso', ['id' => $imageId, 'isofilter' => 'self', 'listall' => true])
+                : $this->api->list('listTemplates', 'template', ['id' => $imageId, 'templatefilter' => 'self', 'listall' => true]);
+        } catch (ProviderError $error) {
+            // CloudStack refuses an id it has no template for (one whose create job failed): gone.
+            if (str_contains($error->getMessage(), 'entity does not exist') || str_contains($error->getMessage(), 'invalid value')) {
+                return null;
+            }
+            throw $error;
+        }
         $i = $found[0] ?? null;
         if ($i === null) {
             return null;
@@ -498,6 +506,14 @@ final readonly class CloudStackCloud implements CloudProvider
     public function updateImage(string $kind, string $imageId, string $name, ?string $description, string $osTypeId): void
     {
         $this->api->call($kind === 'iso' ? 'updateIso' : 'updateTemplate', ['id' => $imageId, 'name' => $name, 'displaytext' => $description ?? $name, 'ostypeid' => $osTypeId]);
+    }
+
+    public function createTemplateFrom(string $from, string $sourceId, string $name, ?string $description, string $osTypeId, bool $passwordEnabled, bool $sshKeyEnabled): AsyncJob
+    {
+        $r = $this->api->call('createTemplate', [$from === 'snapshot' ? 'snapshotid' : 'volumeid' => $sourceId, 'name' => $name, 'displaytext' => $description ?? $name,
+            'ostypeid' => $osTypeId, 'passwordenabled' => $passwordEnabled, 'sshkeyenabled' => $sshKeyEnabled, 'ispublic' => false, 'isextractable' => false]);
+
+        return new AsyncJob((string) ($r['jobid'] ?? throw new ProviderError('CloudStack gave no job for the template.')), 'create_template', 'pending', null, null, (string) ($r['id'] ?? ''));
     }
 
     public function deleteImage(string $kind, string $imageId): AsyncJob

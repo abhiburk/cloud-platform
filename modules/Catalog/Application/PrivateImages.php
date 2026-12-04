@@ -105,6 +105,45 @@ final readonly class PrivateImages
         });
     }
 
+    /**
+     * A template made in the cloud from one of the organization's disks (a volume snapshot, or a stopped machine's boot
+     * disk: CloudStack createTemplate), in the cloud account or project that owns the disk, and its region. Then like
+     * any of its templates: ready once the cloud has made it, billed for its storage, used to make machines.
+     *
+     * @param  'snapshot'|'volume'  $from
+     * @param  array{name: string, description: ?string, os_type_id: string, password_enabled: bool, ssh_key_enabled: bool, default_username: ?string, operating_system_id?: ?string}  $input
+     */
+    public function fromDisk(Organization $organization, User $user, string $projectId, Region $region, ?string $account, ?string $project, string $from, string $sourceId, array $input): Image
+    {
+        $osName = collect($this->osTypes($region))->firstWhere('id', $input['os_type_id'])['name'] ?? throw ValidationException::withMessages(['os_type_id' => 'Choose one of the OS types.']);
+        $cloud = $this->connections->forOwner($region->id, 'virtual_machines', $organization->id, $account, $project);
+
+        return DB::transaction(function () use ($organization, $user, $projectId, $region, $account, $project, $from, $sourceId, $input, $osName, $cloud): Image {
+            Organization::query()->whereKey($organization->id)->lockForUpdate()->first();
+            $live = Image::query()->where('organization_id', $organization->id)->whereIn('status', ['registering', 'ready', 'deleting'])->get(['name', 'kind', 'project_id']);
+            if ($live->count() >= self::MAX_PER_ORGANIZATION) {
+                throw ValidationException::withMessages(['name' => 'An organization keeps up to '.self::MAX_PER_ORGANIZATION.' templates and ISOs. Delete one first.']);
+            }
+            if ($live->contains(fn (Image $i): bool => $i->name === $input['name'] && $i->kind === 'template' && $i->project_id === $projectId)) {
+                throw ValidationException::withMessages(['name' => 'This project already has a template with this name.']);
+            }
+            try {
+                $job = $cloud->createTemplateFrom($from, $sourceId, $input['name'], $input['description'], $input['os_type_id'], $input['password_enabled'], $input['ssh_key_enabled']);
+            } catch (ProviderError $error) {
+                throw ValidationException::withMessages(['name' => $error->getMessage()]);
+            }
+            $os = self::operatingSystemFor($osName, $input['operating_system_id'] ?? null);
+            $image = Image::query()->create(['organization_id' => $organization->id, 'project_id' => $projectId, 'kind' => 'template', 'status' => 'registering', 'name' => $input['name'],
+                'description' => $input['description'], 'os_family' => ($os->family ?? (str_contains(strtolower($osName), 'windows') ? 'windows' : 'linux')) === 'windows' ? 'windows' : 'linux',
+                'os_name' => $osName, 'operating_system_id' => $os?->id, 'min_disk_gb' => 1, 'is_enabled' => true, 'sort' => 0, 'source' => $from, 'provider_os_type_id' => $input['os_type_id'],
+                'password_enabled' => $input['password_enabled'], 'password_reset' => $input['password_enabled'], 'ssh_key_method' => $input['ssh_key_enabled'] ? 'provider' : 'none',
+                'default_username' => $input['default_username'], 'provider_account' => $account, 'provider_project' => $project, 'created_by' => $user->id]);
+            ProductOffering::query()->create(['product_type' => ProductOffering::IMAGE, 'product_id' => $image->id, 'region_id' => $region->id, 'offering_id' => $job->resourceId, 'details' => ['name' => $image->name]]);
+
+            return $image;
+        });
+    }
+
     /** Renames it, sets its description and OS type, here and in the cloud. */
     public function update(Image $image, string $name, ?string $description, string $osTypeId, ?string $operatingSystemId = null): Image
     {
@@ -169,7 +208,7 @@ final readonly class PrivateImages
                 $now = $cloud->imageStatus($image->kind, $id);
                 if ($now === null) {
                     $image->forceFill($image->status === 'ready' ? ['status' => 'deleted', 'is_enabled' => false, 'removed_at' => now()]
-                        : ['status' => 'failed', 'failure_message' => 'The cloud no longer has it.'])->save();
+                        : ['status' => 'failed', 'failure_message' => 'The cloud could not make it (its storage may be busy or down). Delete it and try again, or ask us.'])->save();
                 } elseif ($image->status === 'registering' && $now->ready) {
                     $profile = BillingProfile::query()->where('organization_id', (string) $image->organization_id)->firstOrFail();
                     $image->forceFill(['status' => 'ready', 'size_gb' => max(1, $now->sizeGb), 'ready_at' => now(), 'failure_message' => null,

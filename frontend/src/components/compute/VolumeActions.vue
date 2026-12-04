@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { CalendarClock, Camera, Expand, Link2, MoreHorizontal, Receipt, Trash2, Undo2, Unlink } from 'lucide-vue-next'
+import { CalendarClock, Camera, Disc3, Expand, Link2, MoreHorizontal, Receipt, Trash2, Undo2, Unlink } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -8,6 +8,7 @@ import { toast } from 'vue-sonner'
 import ChangeBillingDialog from '@/components/billing/ChangeBillingDialog.vue'
 import ChooseMachineDialog from '@/components/compute/ChooseMachineDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
+import CreateTemplateDialog from '@/components/images/CreateTemplateDialog.vue'
 import SnapshotSchedulesDialog from '@/components/storage/SnapshotSchedulesDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -30,6 +31,7 @@ const can = computed(() => ({ grow: ['available', 'attached'].includes(props.vol
   detach: !boot.value && props.volume.status === 'attached', delete: !boot.value && props.volume.status === 'available',
   billing: !boot.value && ['available', 'attached'].includes(props.volume.status) }))
 const schedulesOpen = ref(false)
+const templateOpen = ref(false)   // a boot disk: a template of it (its machine stopped)
 const refresh = () => queries.invalidateQueries({ queryKey: ['volumes', props.org] })
 
 // Change billing (a boot disk follows its machine): the disk's prices, CloudBill's rules for paying monthly, and its year if it is paid monthly.
@@ -149,6 +151,7 @@ async function confirmed(): Promise<void> {
         <DropdownMenuItem v-if="can.grow" @select="openGrow"><Expand class="size-4" aria-hidden="true" />Resize…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.attach" @select="attachError = ''; attachOpen = true"><Link2 class="size-4" aria-hidden="true" />Attach…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.detach" @select="ask('detach')"><Unlink class="size-4" aria-hidden="true" />Detach…</DropdownMenuItem>
+        <DropdownMenuItem v-if="boot && volume.status === 'attached'" @select="templateOpen = true"><Disc3 class="size-4" aria-hidden="true" />Create template…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.grow && !boot" @select="schedulesOpen = true"><CalendarClock class="size-4" aria-hidden="true" />Recurring snapshots…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.billing" @select="billingError = ''; billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.grow" as-child><RouterLink :to="{ name: 'snapshots.index', params: { tab: 'volumes' }, query: { of: volume.id, name: volume.name } }"><Camera class="size-4" aria-hidden="true" />Snapshots</RouterLink></DropdownMenuItem>
@@ -210,6 +213,7 @@ async function confirmed(): Promise<void> {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <CreateTemplateDialog v-model:open="templateOpen" :org="org" from="volume" :source="{ id: volume.id, name: volume.virtual_machine?.name ?? volume.name, region_id: volume.region.id }" />
     <SnapshotSchedulesDialog v-model:open="schedulesOpen" :org="org" :volume="volume" :can-manage="auth.can('resources.manage')" />
     <ChangeBillingDialog
       v-model:open="billingOpen"

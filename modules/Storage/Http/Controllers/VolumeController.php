@@ -23,6 +23,7 @@ use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
 use Modules\Organizations\Http\ProjectScope;
 use Modules\Quotas\Application\Quotas;
+use Modules\Storage\Application\DiskTemplates;
 use Modules\Storage\Application\Volumes;
 use Modules\Storage\Domain\Volume;
 use Modules\Storage\Http\Requests\VolumeRequest;
@@ -134,6 +135,16 @@ final readonly class VolumeController
 
         return new JsonResponse(['data' => self::json($this->volumes->grow($this->find($organization, $volume), $request->filled('size_gb') ? $request->integer('size_gb') : null,
             $request->filled('volume_plan_id') ? $request->string('volume_plan_id')->toString() : null)->load(['region', 'machine', 'storageClass']))]);
+    }
+
+    /** A template of the organization's own from a stopped machine's boot disk (docs/IMAGES.md). */
+    public function toTemplate(Request $request, Organization $organization, string $volume): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $data = $request->validate(DiskTemplates::rules());
+        $image = app(DiskTemplates::class)->fromBootDisk($organization, $this->find($organization, $volume), $this->user($request), DiskTemplates::input($data));
+
+        return new JsonResponse(['data' => ['object' => 'private_image', 'id' => $image->id, 'name' => $image->name, 'status' => $image->status]], 201);
     }
 
     /** CloudBill's total for one period of a volume size (hourly: about a month) and, for a prepaid fixed term, whether the wallet covers it. */

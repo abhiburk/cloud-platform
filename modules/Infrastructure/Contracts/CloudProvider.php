@@ -392,6 +392,12 @@ interface CloudProvider
     public function deleteImage(string $kind, string $imageId): AsyncJob;
 
     /**
+     * CloudStack createTemplate: a template from a volume snapshot ($from snapshot) or a stopped machine's boot disk
+     * ($from volume), in the account or project that owns it. The job's resource is the template.
+     */
+    public function createTemplateFrom(string $from, string $sourceId, string $name, ?string $description, string $osTypeId, bool $passwordEnabled, bool $sshKeyEnabled): AsyncJob;
+
+    /**
      * The cloud's OS types (listOsTypes), for registering templates and ISOs.
      *
      * @return list<array{id: string, name: string}>

@@ -53,4 +53,14 @@ Limit: 20 per organization.
 | `PATCH /organizations/{org}/images/{id}` | `{name, description?, os_type_id}` |
 | `DELETE /organizations/{org}/images/{id}` | |
 
-*Not built:* a machine from a backup (later, as a Create machine source); templates from a volume or snapshot (next).
+## Templates from a boot disk
+
+**Create template** (CloudStack `createTemplate`) on a snapshot of a boot disk (Snapshots → Volumes) or on a stopped
+machine's boot disk (its disk menu): `POST /snapshots/{id}/template` or `POST /volumes/{id}/template` with `{name,
+description?, os_type_id, ssh_key_enabled?, password_enabled?, default_username?, operating_system_id?}`. The template
+is made in the cloud account or project owning the disk, in its region, and is one of the organization's own templates
+(source `snapshot` / `volume`): ready once the cloud has made it, billed for its storage, used to make or reinstall
+machines. A data disk doesn't boot, so it can't become a template; the machine must be stopped for its disk. If the
+cloud fails to make it (e.g. its secondary storage VM is down: "No remote endpoint…"), it shows as failed with why.
+
+*Not built:* a machine from a backup (later, as a Create machine source).

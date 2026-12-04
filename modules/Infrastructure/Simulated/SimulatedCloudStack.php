@@ -587,8 +587,29 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $id;
     }
 
+    public function createTemplateFrom(string $from, string $sourceId, string $name, ?string $description, string $osTypeId, bool $passwordEnabled, bool $sshKeyEnabled): AsyncJob
+    {
+        if ($from === 'snapshot') {
+            $s = $this->db->table('sim_snapshots')->where('id', $sourceId)->where('state', 'BackedUp')->first() ?? throw new ProviderError('Unknown or unfinished snapshot.');
+            $volume = $this->db->table('sim_volumes')->where('id', $s->volume_id)->first();
+        } else {
+            $volume = $this->db->table('sim_volumes')->where('id', $sourceId)->first() ?? throw new ProviderError('Unknown volume.');
+            if ($volume->virtual_machine_id !== null && $this->db->table('sim_virtual_machines')->where('id', $volume->virtual_machine_id)->value('state') !== 'Stopped') {
+                throw new ProviderError('Stop the machine first: a template is made from a stopped machine\'s disk.');
+            }
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_images')->insert(['id' => $id, 'kind' => 'template', 'zone_id' => $volume?->zone_id, 'name' => $name, 'display_text' => $description, 'os_type_id' => $osTypeId,
+            'format' => 'QCOW2', 'account' => $this->account, 'project_id' => $this->project, 'uploaded' => false, 'state' => 'Downloading', 'size_gb' => 0,
+            'ready_at' => $this->now()->addSeconds(self::IMAGE_READY_SECONDS), 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+        $job = $this->startJob('create_template', null, $id);
+
+        return new AsyncJob($job->id, $job->operation, $job->status, null, null, $id);
+    }
+
     public function imageStatus(string $kind, string $imageId): ?ImageStatus
     {
+        $this->settle($this->pendingJobIds($imageId, 'resource_id'));   // a template's create job decides first
         $i = $this->db->table('sim_images')->where('id', $imageId)->where('kind', $kind)->where('state', '!=', 'Removed')->first();
         if ($i === null) {
             return null;
@@ -1876,6 +1897,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if ($job->operation === 'create_template') {
+            $failed && $this->db->table('sim_images')->where('id', $job->resource_id)->update(['state' => 'Removed', 'updated_at' => $this->now()]);   // never made
+
+            return;
+        }
         if ($job->operation === 'restore_bk_vol') {
             if (! $failed) {   // the disk comes back as a new volume, attached to the machine
                 $p = (array) json_decode((string) $job->payload, true);

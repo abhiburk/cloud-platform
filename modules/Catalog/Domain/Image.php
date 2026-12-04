@@ -41,7 +41,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property 'template'|'iso' $kind
  * @property 'registering'|'ready'|'failed'|'deleting'|'deleted'|null $status a private image's
  * @property string|null $description
- * @property 'url'|'upload'|null $source
+ * @property 'url'|'upload'|'snapshot'|'volume'|null $source
  * @property string|null $format
  * @property string|null $hypervisor
  * @property string|null $provider_os_type_id
