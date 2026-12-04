@@ -19,6 +19,11 @@ export const buttonVariants = cva(
         ghost:
           "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
         link: "text-primary underline-offset-4 hover:underline",
+        // Deleting, removing, releasing: red text, and a red tint on hover. Icon-only in rows; with words for a whole resource.
+        "danger-ghost":
+          "text-destructive hover:bg-destructive/10 hover:text-destructive",
+        "danger-outline":
+          "border border-destructive/40 bg-card text-destructive shadow-none hover:bg-destructive/10 hover:text-destructive",
       },
       size: {
         "default": "h-9 px-4 py-2 has-[>svg]:px-3",

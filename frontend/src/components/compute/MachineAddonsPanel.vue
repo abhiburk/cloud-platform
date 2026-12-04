@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { X } from 'lucide-vue-next'
+import { Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -121,7 +121,7 @@ async function remove(): Promise<void> {
             {{ a.status === 'pending' ? 'Being set up by our team · not billed yet' : `Active · ${priceText(a.code)}` }}</p>
           <p v-if="a.note" class="mt-1 text-[13px] break-words whitespace-pre-line text-foreground/80">{{ a.note }}</p>
         </div>
-        <Button v-if="canManage" variant="ghost" size="sm" class="shrink-0 text-muted-foreground" :aria-label="`Remove ${a.name}`" @click="removing = a; confirmOpen = true"><X class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Remove</span></Button>
+        <Button variant="danger-outline" v-if="canManage" size="sm" class="shrink-0 text-muted-foreground" :aria-label="`Remove ${a.name}`" @click="removing = a; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Remove</span></Button>
       </li>
     </ul>
     <p v-else class="text-sm text-muted-foreground">No add-ons on this machine yet.</p>

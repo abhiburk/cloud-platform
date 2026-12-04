@@ -248,7 +248,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                 {{ i.status === 'expired' ? 'Expired' : `Expires ${date(i.expires_at)}` }}
               </span>
               <Button variant="ghost" size="sm" @click="resend(i)"><RotateCw />Resend</Button>
-              <Button variant="ghost" size="sm" class="text-destructive" @click="revoke(i)"><X />Withdraw</Button>
+              <Button variant="danger-outline" size="sm" @click="revoke(i)"><X />Withdraw</Button>
             </li>
           </ul>
         </section>

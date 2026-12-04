@@ -41,6 +41,13 @@ export function useCloudTasks(org: Ref<string | undefined>) {
   })
   watch(() => query.data.value, (data) => {
     if (!data) return
+    // A finished task's result replaces the "Starting…/Turning on…" toasts still counting down: no toast should look
+    // like work in progress once the work is done. Errors and warnings stay.
+    if (data.finished.some((d) => seen.value.has(d.key))) {
+      for (const t of toast.getToasts()) {
+        if ('type' in t && (t.type === 'success' || t.type === 'info' || t.type === 'default')) toast.dismiss(t.id)
+      }
+    }
     for (const done of data.finished) {
       const task = seen.value.get(done.key)
       if (!task) continue

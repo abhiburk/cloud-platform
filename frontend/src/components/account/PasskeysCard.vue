@@ -78,7 +78,7 @@ const remove = () => guarded(async () => {
         <Fingerprint class="size-5 text-primary" aria-hidden="true" />
         <span class="min-w-40 flex-1"><span class="block font-medium">{{ p.name }}</span>
           <span class="block text-[13px] text-muted-foreground">Added {{ dateText(p.created_at) }} · {{ p.last_used_at ? `last used ${dateTimeText(p.last_used_at)}` : 'not used yet' }}</span></span>
-        <Button variant="ghost" size="sm" class="text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Remove ${p.name}`" :disabled="busy" @click="removing = p; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" />Remove</Button>
+        <Button variant="danger-outline" size="sm" :aria-label="`Remove ${p.name}`" :disabled="busy" @click="removing = p; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" />Remove</Button>
       </li>
     </ul>
     <form v-if="needsPassword" class="flex flex-col gap-3" @submit.prevent="confirmPassword">

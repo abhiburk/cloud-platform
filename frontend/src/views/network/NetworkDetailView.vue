@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DetailHeader from '@/components/layout/DetailHeader.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -107,17 +108,15 @@ async function copy(text: string): Promise<void> {
     <Skeleton v-else-if="!network" class="h-64 rounded-[22px]" />
 
     <template v-else>
-      <section class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-6">
-        <span class="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-secondary text-primary"><NetworkIcon class="size-7" aria-hidden="true" /></span>
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-3"><h1 class="truncate font-mono text-2xl font-bold">{{ network.name }}</h1><StatusBadge :status="network.status" :busy="network.busy" /></div>
-          <p class="mt-1 text-sm text-muted-foreground">{{ network.offering.name }} · <CountryFlag :code="network.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ network.region.name }} · {{ network.cidr }}{{ network.status === 'implemented' ? ' · router running' : '' }}</p>
-        </div>
-        <div v-if="auth.can('resources.manage')" class="flex flex-wrap gap-2">
+      <DetailHeader :title="network.name" mono>
+        <template #icon><NetworkIcon aria-hidden="true" /></template>
+        <template #badges><StatusBadge :status="network.status" :busy="network.busy" /></template>
+        {{ network.offering.name }} · <CountryFlag :code="network.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ network.region.name }} · {{ network.cidr }}{{ network.status === 'implemented' ? ' · router running' : '' }}
+        <template v-if="auth.can('resources.manage')" #actions>
           <Button v-if="canChangeBilling" variant="outline" class="bg-card shadow-none" @click="moveError = ''; moveOpen = true"><FolderInput class="size-4" aria-hidden="true" />Move to project</Button>
           <NetworkActions :org="org" :network="network" variant="button" />
-        </div>
-      </section>
+        </template>
+      </DetailHeader>
 
       <SectionTabs v-model="tab" :options="tabs.map((t) => ({ value: t[0], label: t[1], count: t[2] }))" label="Network sections" />
 

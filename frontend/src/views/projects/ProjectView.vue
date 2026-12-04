@@ -110,11 +110,13 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!project" class="h-64 rounded-[22px]" />
     <template v-else>
-      <section class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-6">
-        <ProjectIcon :icon="project.icon" :color="project.color" :image="project.icon_url" size="lg" />
+      <!-- Same layout as DetailHeader: on phones the name keeps the width and "Created" moves below. -->
+      <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-5 sm:flex-row sm:items-center sm:p-6">
+        <div class="flex min-w-0 flex-1 items-start gap-3 sm:items-center sm:gap-4">
+        <ProjectIcon :icon="project.icon" :color="project.color" :image="project.icon_url" size="lg" class="shrink-0" />
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <h1 class="truncate text-2xl font-bold">{{ project.name }}</h1>
+            <h1 class="min-w-0 text-xl font-bold [overflow-wrap:anywhere] sm:text-2xl">{{ project.name }}</h1>
             <span v-if="project.purpose" class="rounded-full bg-secondary px-2.5 py-0.5 text-[12px] font-semibold text-secondary-foreground">{{ PROJECT_PURPOSES[project.purpose]?.label }}</span>
             <span v-if="project.is_default" class="rounded-full bg-muted px-2.5 py-0.5 text-[12px] font-semibold text-muted-foreground">Default</span>
             <span v-if="currentId === project.id" class="rounded-full bg-success px-2.5 py-0.5 text-[12px] font-semibold text-success-foreground" title="The project you work in: lists and new resources follow it">✓ Current</span>
@@ -122,7 +124,8 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
           <p class="mt-1 text-sm break-words text-muted-foreground" :class="moreOpen ? '' : 'line-clamp-2'">{{ project.description ?? 'No description.' }}</p>
           <button v-if="(project.description?.length ?? 0) > 160" type="button" class="mt-0.5 text-[13px] font-semibold text-primary hover:underline" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">{{ moreOpen ? 'Show less' : 'Show more' }}</button>
         </div>
-        <div class="text-right text-sm sm:border-l sm:pl-5">
+        </div>
+        <div class="text-sm sm:border-l sm:pl-5 sm:text-right">
           <p class="text-[12px] text-muted-foreground uppercase">Created</p>
           <p class="font-medium">{{ dateTimeText(project.created_at) }}</p>
         </div>

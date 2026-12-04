@@ -102,7 +102,7 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
       <!-- VPN gateway -->
       <section class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-6">
         <span class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-secondary text-primary"><Router class="size-5" aria-hidden="true" /></span>
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
           <p class="font-semibold">VPN gateway</p>
           <p class="text-sm text-muted-foreground">
             <template v-if="!vpn.gateway">Off. Turn it on to connect this VPC to your office or another cloud over IPsec.</template>
@@ -114,7 +114,7 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
         <StatusBadge v-if="vpn.gateway" :status="vpn.gateway.status" :busy="vpn.gateway.busy" />
         <template v-if="canManage && vpc.status === 'ready'">
           <Button v-if="!vpn.gateway" variant="outline" class="bg-card shadow-none" @click="act(() => vpnApi.enableGateway(org, vpc.id), 'Turning on the VPN gateway.')">Turn on</Button>
-          <Button v-else-if="['ready', 'failed'].includes(vpn.gateway.status)" variant="outline" class="bg-card text-destructive shadow-none hover:text-destructive" :disabled="vpn.connections.length > 0"
+          <Button variant="danger-outline" v-else-if="['ready', 'failed'].includes(vpn.gateway.status)" :disabled="vpn.connections.length > 0"
             :title="vpn.connections.length ? 'Delete its connections first' : undefined"
             @click="confirming = { title: 'Turn off the VPN gateway?', description: 'The VPC can no longer reach your networks over VPN.', confirm: 'Turn off', go: () => vpnApi.deleteGateway(org, vpn!.gateway!.id), done: 'Turning off the VPN gateway.' }">Turn off</Button>
         </template>
@@ -140,7 +140,7 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
                   <template v-if="canManage && ['pending', 'connected', 'disconnected', 'error'].includes(c.status)">
                     <Button variant="ghost" size="icon" class="size-8" :aria-label="`Reset the connection to ${c.customer_gateway.name}`"
                       @click="confirming = { title: `Reset the connection to ${c.customer_gateway.name}?`, description: 'The tunnel drops and is set up again.', confirm: 'Reset', go: () => vpnApi.reset(org, c.id), done: 'Resetting the connection.' }"><RotateCw class="size-4" aria-hidden="true" /></Button>
-                    <Button variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete the connection to ${c.customer_gateway.name}`" @click="askDelete(c)"><Trash2 class="size-4" aria-hidden="true" /></Button>
+                    <Button variant="danger-ghost" size="icon-sm" :aria-label="`Delete the connection to ${c.customer_gateway.name}`" @click="askDelete(c)"><Trash2 class="size-4" aria-hidden="true" /></Button>
                   </template>
                 </td>
               </tr>
@@ -163,7 +163,7 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
             <span class="flex-1 text-[12px] text-muted-foreground">{{ g.ike_version.toUpperCase() }} · IKE {{ g.ike_policy }} · ESP {{ g.esp_policy }}{{ g.dead_peer_detection ? ' · DPD' : '' }}</span>
             <StatusBadge :status="g.status" :busy="g.busy" :title="g.failure_message ?? undefined" />
             <Button v-if="canManage && g.status === 'ready'" variant="ghost" size="icon" class="size-8" :aria-label="`Edit customer gateway ${g.name}`" @click="editing = g; customerOpen = true"><Pencil class="size-4" aria-hidden="true" /></Button>
-            <Button v-if="canManage && ['ready', 'failed'].includes(g.status)" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete customer gateway ${g.name}`"
+            <Button variant="danger-ghost" size="icon-sm" v-if="canManage && ['ready', 'failed'].includes(g.status)" :aria-label="`Delete customer gateway ${g.name}`"
               @click="confirming = { title: `Delete customer gateway ${g.name}?`, description: 'Only if no connection uses it.', confirm: 'Delete', go: () => vpnApi.deleteCustomerGateway(org, g.id), done: 'Deleting the customer gateway.' }"><Trash2 class="size-4" aria-hidden="true" /></Button>
           </li>
         </ul>

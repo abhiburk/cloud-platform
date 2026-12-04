@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DetailHeader from '@/components/layout/DetailHeader.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Boxes, Plus, Trash2 } from 'lucide-vue-next'
@@ -125,18 +126,18 @@ async function deleteVpc(): Promise<void> {
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!vpc" class="h-64 rounded-[22px]" />
     <template v-else>
-      <div class="flex flex-wrap items-start gap-4">
-        <span class="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-secondary text-primary"><Boxes class="size-6" aria-hidden="true" /></span>
-        <div class="min-w-0 flex-1">
-          <h1 class="flex items-center gap-3 font-mono text-[24px] font-bold tracking-tight">{{ vpc.name }}<StatusBadge :status="vpc.status" :busy="vpc.busy" /></h1>
-          <p class="mt-1 flex flex-wrap items-center gap-1.5 text-muted-foreground">{{ vpc.type.name }} · <CountryFlag :code="vpc.region.country_code" size="sm" />{{ vpc.region.name }} · {{ vpc.project.name }}</p>
-        </div>
-        <Button v-if="canManage && vpc.status === 'ready'" variant="outline" class="border-destructive/40 text-destructive hover:bg-destructive/5" @click="deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete VPC</Button>
-      </div>
+      <DetailHeader :title="vpc.name" mono>
+        <template #icon><Boxes aria-hidden="true" /></template>
+        <template #badges><StatusBadge :status="vpc.status" :busy="vpc.busy" /></template>
+        <span class="inline-flex flex-wrap items-center gap-1.5">{{ vpc.type.name }} · <CountryFlag :code="vpc.region.country_code" size="sm" />{{ vpc.region.name }} · {{ vpc.project.name }}</span>
+        <template v-if="canManage && vpc.status === 'ready'" #actions>
+          <Button variant="danger-outline" @click="deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete VPC</Button>
+        </template>
+      </DetailHeader>
       <Alert v-if="vpc.status === 'failed'" variant="destructive"><AlertDescription>The VPC could not be created: {{ vpc.failure_message ?? 'the cloud reported an error.' }}</AlertDescription></Alert>
       <Alert v-else-if="vpc.status === 'creating'"><AlertDescription>The VPC and its router are being created. Add tiers once it is ready.</AlertDescription></Alert>
 
-      <section class="grid gap-4 rounded-[22px] border bg-card p-6 sm:grid-cols-2 lg:grid-cols-4">
+      <section class="grid grid-cols-2 gap-4 rounded-[22px] border bg-card p-5 sm:p-6 lg:grid-cols-4">
         <div><p class="text-[13px] text-muted-foreground">Range</p><p class="font-mono text-lg font-semibold">{{ vpc.cidr }}</p></div>
         <div><p class="text-[13px] text-muted-foreground">Outbound address</p><p class="font-mono text-lg font-semibold">{{ vpc.source_nat_ip ?? '—' }}</p></div>
         <div><p class="text-[13px] text-muted-foreground">Billing</p><p class="text-lg font-semibold">{{ vpc.paid_monthly ? paidMonthlyLabel(vpc.billing_cycle) : cycleLabel(vpc.billing_cycle) }}</p></div>
@@ -167,7 +168,7 @@ async function deleteVpc(): Promise<void> {
                 <td class="font-mono">{{ t.gateway }}</td>
                 <td class="font-mono">{{ t.machine_count }}</td>
                 <td><StatusBadge :status="t.status" :busy="t.status === 'deleting'" /></td>
-                <td class="w-12 text-right"><Button v-if="canManage && t.status !== 'deleting'" variant="ghost" size="icon" :aria-label="`Delete tier ${t.name}`" @click="removing = t"><Trash2 class="size-4" aria-hidden="true" /></Button></td>
+                <td class="w-12 text-right"><Button variant="danger-ghost" size="icon-sm" v-if="canManage && t.status !== 'deleting'" :aria-label="`Delete tier ${t.name}`" @click="removing = t"><Trash2 class="size-4" aria-hidden="true" /></Button></td>
               </tr>
             </tbody>
           </table>

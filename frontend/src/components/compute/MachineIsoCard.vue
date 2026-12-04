@@ -48,7 +48,7 @@ const statusText: Record<string, string> = { attaching: 'Attaching…', attached
       <span class="flex size-11 shrink-0 items-center justify-center rounded-xl" :class="data.attached ? 'bg-secondary text-primary' : 'bg-muted text-muted-foreground'">
         <Disc3 class="size-5" :class="data.attached?.status === 'attaching' || data.attached?.status === 'detaching' ? 'animate-spin motion-reduce:animate-none' : ''" aria-hidden="true" />
       </span>
-      <div class="min-w-0 flex-1">
+      <div class="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
         <p class="truncate font-semibold">{{ data.attached ? data.attached.name ?? 'ISO' : 'Empty drive' }}</p>
         <p class="text-[13px]" :class="data.attached?.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'">
           {{ data.attached ? (data.attached.status === 'failed' ? `Couldn't attach: ${data.attached.failure_message ?? 'the cloud reported an error'}` : statusText[data.attached.status]) : `${data.offered.length} ${data.offered.length === 1 ? 'ISO' : 'ISOs'} in the library` }}

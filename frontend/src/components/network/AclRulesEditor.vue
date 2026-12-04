@@ -76,7 +76,7 @@ const where = (r: NetworkAclRule) => (r.cidrs.length === 1 && r.cidrs[0] === '0.
             <td class="font-mono">{{ where(r) }}</td>
             <td :title="r.failure_message ?? undefined"><StatusBadge :status="r.status === 'waiting' ? 'pending' : r.status" :busy="['waiting', 'adding', 'deleting'].includes(r.status)" /></td>
             <td class="w-10 text-right">
-              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Remove rule ${r.number}`" @click="removing = r"><Trash2 class="size-4" aria-hidden="true" /></Button>
+              <Button variant="danger-ghost" size="icon-sm" v-if="canManage && r.status === 'active'" :aria-label="`Remove rule ${r.number}`" @click="removing = r"><Trash2 class="size-4" aria-hidden="true" /></Button>
             </td>
           </tr>
         </tbody>

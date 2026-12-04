@@ -59,7 +59,7 @@ async function run(c: Confirm) {
     <section v-for="row in data?.data ?? []" v-else :key="row.vpc.id" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
       <div class="flex flex-wrap items-center gap-3">
         <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><Router class="size-5" aria-hidden="true" /></span>
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
           <RouterLink :to="{ name: 'vpcs.show', params: { vpc: row.vpc.id }, query: { tab: 'vpn' } }" class="font-mono text-base font-semibold hover:underline">{{ row.vpc.name }}</RouterLink>
           <p class="flex items-center gap-1.5 text-[13px] text-muted-foreground"><CountryFlag :code="row.vpc.region.country_code" size="sm" />{{ row.vpc.region.name }}
             <template v-if="row.gateway?.public_ip"> · gateway <span class="font-mono text-foreground">{{ row.gateway.public_ip }}</span></template></p>
@@ -81,7 +81,7 @@ async function run(c: Confirm) {
                 <template v-if="canManage && ['pending', 'connected', 'disconnected', 'error'].includes(c.status)">
                   <Button variant="ghost" size="icon" class="size-8" :aria-label="`Reset the connection to ${c.customer_gateway.name}`"
                     @click="confirming = { title: `Reset the connection to ${c.customer_gateway.name}?`, description: 'The tunnel drops and is set up again.', confirm: 'Reset', go: () => vpnApi.reset(org, c.id), done: 'Resetting the connection.' }"><RotateCw class="size-4" aria-hidden="true" /></Button>
-                  <Button variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete the connection to ${c.customer_gateway.name}`"
+                  <Button variant="danger-ghost" size="icon-sm" :aria-label="`Delete the connection to ${c.customer_gateway.name}`"
                     @click="confirming = { title: `Delete the connection to ${c.customer_gateway.name}?`, description: 'The tunnel goes down and its charges stop.', confirm: 'Delete connection', go: () => vpnApi.disconnect(org, c.id), done: 'Deleting the connection.' }"><Trash2 class="size-4" aria-hidden="true" /></Button>
                 </template>
               </td>

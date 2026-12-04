@@ -95,12 +95,12 @@ async function run(c: Confirm) {
     <article v-for="g in gateways ?? []" :key="g.id" class="overflow-hidden rounded-2xl border">
       <header class="flex flex-wrap items-center gap-3 bg-muted/50 px-4 py-3">
         <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><Route class="size-4" aria-hidden="true" /></span>
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
           <p class="font-mono font-semibold">{{ g.ip_address }} <span class="font-sans font-normal text-muted-foreground">on</span> {{ g.network.name }}</p>
           <p class="text-[12.5px] text-muted-foreground">Gateway {{ g.gateway }} · netmask {{ g.netmask }}{{ g.source_nat ? ' · source NAT' : '' }} · ACL {{ g.acl_list?.name ?? 'default_allow' }}</p>
         </div>
         <StatusBadge :status="g.status" :busy="g.busy" :title="g.failure_message ?? undefined" />
-        <Button v-if="canManage && ['ready', 'failed'].includes(g.status)" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :disabled="g.routes.length > 0"
+        <Button variant="danger-ghost" size="icon-sm" v-if="canManage && ['ready', 'failed'].includes(g.status)" :disabled="g.routes.length > 0"
           :title="g.routes.length ? 'Delete its static routes first' : undefined" :aria-label="`Delete the private gateway on ${g.network.name}`"
           @click="confirming = { title: `Delete the private gateway on ${g.network.name}?`, description: 'The VPC can no longer reach that network.', confirm: 'Delete gateway', go: () => privateGatewayApi.remove(org, g.id), done: 'Deleting the private gateway.' }">
           <Trash2 class="size-4" aria-hidden="true" /></Button>

@@ -358,7 +358,7 @@ const appNotice = computed(() => {
               <span class="w-28 font-mono text-[13px] text-muted-foreground">/dev/vd{{ 'bcdefg'[i] }}</span>
               <Input :id="`volume-${i}`" v-model.number="volumes[i]" type="number" :min="disk.min_gb" :max="disk.max_gb" step="10" class="h-10 w-28 font-mono" :aria-label="`Volume ${i + 1} size in GB`" />
               <span class="text-sm text-muted-foreground">GB</span>
-              <Button type="button" variant="ghost" size="sm" class="ml-auto text-destructive hover:bg-destructive/10 hover:text-destructive" @click="volumes.splice(i, 1)">Remove</Button>
+              <Button variant="danger-outline" type="button" size="sm" class="ml-auto" @click="volumes.splice(i, 1)">Remove</Button>
             </div>
             <p v-if="errors.volumes" class="text-sm text-destructive">{{ errors.volumes }}</p>
             <Button v-if="volumes.length < disk.max_volumes_with_machine" type="button" variant="outline" size="sm" class="self-start" @click="volumes.push(50)"><Plus class="size-4" aria-hidden="true" />Add a volume</Button>

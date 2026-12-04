@@ -71,7 +71,7 @@ async function remove() {
             <td :title="g.failure_message ?? undefined"><StatusBadge :status="g.status" :busy="g.busy" /></td>
             <td class="w-24 text-right whitespace-nowrap">
               <Button v-if="canManage && g.status === 'ready'" variant="ghost" size="icon" class="size-8" :aria-label="`Edit ${g.name}`" @click="editing = g; dialogOpen = true"><Pencil class="size-4" aria-hidden="true" /></Button>
-              <Button v-if="canManage && ['ready', 'failed'].includes(g.status)" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete ${g.name}`" @click="removing = g"><Trash2 class="size-4" aria-hidden="true" /></Button>
+              <Button variant="danger-ghost" size="icon-sm" v-if="canManage && ['ready', 'failed'].includes(g.status)" :aria-label="`Delete ${g.name}`" @click="removing = g"><Trash2 class="size-4" aria-hidden="true" /></Button>
             </td>
           </tr>
         </tbody>

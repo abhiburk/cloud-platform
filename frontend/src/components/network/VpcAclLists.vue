@@ -70,7 +70,7 @@ async function removeList() {
     <article v-for="l in lists ?? []" :key="l.id" class="overflow-hidden rounded-2xl border">
       <header class="flex flex-wrap items-center gap-3 px-4 py-3" :class="l.built_in ? 'bg-muted/30' : 'bg-muted/50'">
         <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><ShieldCheck class="size-4" aria-hidden="true" /></span>
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
           <p class="flex flex-wrap items-center gap-2 font-mono font-semibold">{{ l.name }}<span v-if="l.built_in" class="rounded-full bg-muted px-2 py-0.5 font-sans text-[11px] font-semibold text-muted-foreground">Built in</span></p>
           <p class="text-[12.5px] text-muted-foreground">{{ l.description ?? `${l.rules.length} ${l.rules.length === 1 ? 'rule' : 'rules'}` }}
             · <template v-if="l.tiers.length">used by <template v-for="(t, i) in l.tiers" :key="t.id"><RouterLink :to="{ name: 'networks.show', params: { network: t.id } }" class="font-mono text-primary hover:underline">{{ t.name }}</RouterLink><template v-if="i < l.tiers.length - 1">, </template></template></template>
@@ -78,7 +78,7 @@ async function removeList() {
         </div>
         <StatusBadge v-if="!l.built_in" :status="l.status === 'creating' ? 'creating' : l.status" :busy="l.busy" :title="l.failure_message ?? undefined" />
         <Button v-if="!l.built_in" size="sm" variant="ghost" :aria-expanded="!!open[l.id]" @click="open[l.id] = !open[l.id]">Rules<ChevronDown class="size-4 transition-transform" :class="open[l.id] ? 'rotate-180' : ''" aria-hidden="true" /></Button>
-        <Button v-if="canManage && !l.built_in && l.status === 'ready'" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :disabled="l.tiers.length > 0"
+        <Button variant="danger-ghost" size="icon-sm" v-if="canManage && !l.built_in && l.status === 'ready'" :disabled="l.tiers.length > 0"
           :title="l.tiers.length ? 'Switch its tiers to another list first' : undefined" :aria-label="`Delete ACL list ${l.name}`" @click="removing = l"><Trash2 class="size-4" aria-hidden="true" /></Button>
       </header>
       <div v-if="open[l.id] && !l.built_in" class="border-t p-4 [--card-pad:1rem]">

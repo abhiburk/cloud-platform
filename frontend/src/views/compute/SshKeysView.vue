@@ -84,7 +84,7 @@ async function remove(): Promise<void> {
             <p class="truncate font-mono text-xs text-muted-foreground">{{ key.fingerprint }}</p>
           </div>
           <span class="text-[13px] text-muted-foreground">Added {{ dateTimeText(key.created_at) }}</span>
-          <Button v-if="canManage" variant="ghost" size="icon" :aria-label="`Remove ${key.name}`" @click="removing = key; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" /></Button>
+          <Button variant="danger-ghost" size="icon-sm" v-if="canManage" :aria-label="`Remove ${key.name}`" @click="removing = key; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" /></Button>
         </li>
       </ul>
     </section>

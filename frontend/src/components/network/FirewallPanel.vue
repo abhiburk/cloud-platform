@@ -95,7 +95,7 @@ const statusText: Record<FirewallRule['status'], string> = { adding: 'Adding…'
             <td class="font-mono">{{ from(r) }}</td>
             <td :class="r.status === 'failed' ? 'text-destructive' : r.busy ? 'text-muted-foreground' : ''" :title="r.failure_message ?? undefined">{{ statusText[r.status] }}</td>
             <td class="text-right">
-              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Remove rule ${r.protocol} ${ports(r)}`" @click="removing = r">
+              <Button variant="danger-ghost" size="icon-sm" v-if="canManage && r.status === 'active'" :aria-label="`Remove rule ${r.protocol} ${ports(r)}`" @click="removing = r">
                 <Trash2 class="size-4" aria-hidden="true" />
               </Button>
             </td>

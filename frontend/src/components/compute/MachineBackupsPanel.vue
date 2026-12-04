@@ -107,7 +107,7 @@ const statusText: Record<MachineBackups['status'], string> = { off: 'Off', enabl
       <span class="flex-1 text-muted-foreground">{{ statusText[data.status] }}</span>
       <template v-if="canManage && data.status === 'on'">
         <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="busy || !usable" @click="buyError = ''; buying = plan ? { plan, now: true } : null">Back up now</Button>
-        <Button size="sm" variant="ghost" class="text-destructive hover:bg-destructive/10 hover:text-destructive" :disabled="busy || !usable"
+        <Button variant="danger-outline" size="sm" :disabled="busy || !usable"
           @click="confirming = { title: 'Turn backups off?', description: `Its ${data.backups.length} ${data.backups.length === 1 ? 'backup is' : 'backups are'} deleted and their charges stop. This can't be undone.`, confirm: 'Turn off and delete backups', destructive: true, go: () => backupApi.disable(org, machine.id), done: 'Turning backups off.' }">Turn off</Button>
       </template>
     </div>
@@ -125,7 +125,7 @@ const statusText: Record<MachineBackups['status'], string> = { off: 'Off', enabl
                 <Button variant="ghost" size="sm" :disabled="busy" :title="machine.status === 'stopped' ? undefined : 'Stop the machine to restore'"
                   @click="confirming = { title: 'Restore this backup?', description: `The machine's disks go back to how they were on ${dateTimeText(b.taken_at)}. Changes since then are lost. The machine must be stopped.`, confirm: 'Restore', go: () => backupApi.restore(org, b.id), done: 'Restoring the backup.' }">
                   <ArchiveRestore class="size-4" aria-hidden="true" />Restore</Button>
-                <Button variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete backup of ${dateTimeText(b.taken_at)}`" :disabled="busy"
+                <Button variant="danger-ghost" size="icon-sm" :aria-label="`Delete backup of ${dateTimeText(b.taken_at)}`" :disabled="busy"
                   @click="confirming = { title: 'Delete this backup?', description: 'It is gone for good and its charges stop.', confirm: 'Delete backup', destructive: true, go: () => backupApi.remove(org, b.id), done: 'Deleting the backup.' }">
                   <Trash2 class="size-4" aria-hidden="true" /></Button>
               </template>

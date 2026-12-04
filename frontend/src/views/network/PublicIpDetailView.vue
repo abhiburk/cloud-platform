@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import DetailHeader from '@/components/layout/DetailHeader.vue'
+import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Copy, Globe } from 'lucide-vue-next'
+import { Copy, Globe, Trash2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -19,7 +21,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { computeApi, ipKind, monthlyEstimate, networkApi, publicIpApi, rateText, type PublicIp } from '@/lib/compute'
+import { computeApi, ipKind, monthlyEstimate, networkApi, publicIpApi, rateText } from '@/lib/compute'
 import { dateTimeText } from '@/lib/dates'
 import { useAuth } from '@/stores/auth'
 
@@ -55,7 +57,6 @@ const forRules = computed(() => !!ip.value?.extra && ip.value.nat === null)
 // A VPC's IP has no firewall: its tier's network ACL decides what gets in.
 const tabs = computed(() => [['overview', 'Overview', ''], ...(ip.value?.vpc ? [] : [['firewall', 'Firewall', String(ip.value?.firewall_rules.length ?? 0)]]),
   ...(forRules.value && ip.value ? [['forwarding', 'Port forwarding', String(ip.value.port_forwarding_rules.length)], ['balancing', 'Load balancing', String(ip.value.load_balancers.length)]] : [])] as [Tab, string, string][])
-const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiring…', ready: 'Ready', releasing: 'Releasing…', released: 'Released', failed: 'Failed' }
 
 const releasing = ref(false)
 watch(forRules, (yes) => { if (!yes && (tab.value === 'forwarding' || tab.value === 'balancing')) tab.value = 'overview' })
@@ -108,22 +109,19 @@ async function copy(text: string) {
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
     <Skeleton v-else-if="!ip" class="h-40 rounded-[22px]" />
     <template v-else>
-      <section class="flex flex-wrap items-center gap-4 rounded-[22px] border bg-card p-6">
-        <span class="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-secondary text-primary"><Globe class="size-7" aria-hidden="true" /></span>
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-3">
-            <h1 class="font-mono text-2xl font-bold">{{ ip.address ?? 'Acquiring…' }}</h1>
-            <button v-if="ip.address" type="button" class="rounded-md p-1 text-muted-foreground hover:text-foreground" aria-label="Copy the address" @click="copy(ip.address)"><Copy class="size-4" aria-hidden="true" /></button>
-            <span class="text-sm" :class="ip.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'" :title="ip.failure_message ?? undefined">{{ statusText[ip.status] }}</span>
-          </div>
-          <p class="mt-1 text-sm text-muted-foreground">
-            {{ ipKind(ip).label }} on <template v-if="ip.vpc">tier </template><RouterLink :to="{ name: 'networks.show', params: { network: ip.network.id } }" class="font-mono text-primary hover:underline">{{ ip.network.name }}</RouterLink>
-            <template v-if="ip.vpc"> of <RouterLink :to="{ name: 'vpcs.show', params: { vpc: ip.vpc.id } }" class="font-mono text-primary hover:underline">{{ ip.vpc.name }}</RouterLink></template> ·
-            <CountryFlag :code="ip.network.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ ip.network.region.name }}
-          </p>
-        </div>
-        <Button v-if="canManage && ip.extra && ip.status === 'ready'" variant="outline" class="bg-card text-destructive shadow-none hover:text-destructive" @click="releasing = true">Release IP</Button>
-      </section>
+      <DetailHeader :title="ip.address ?? 'Acquiring…'" mono>
+        <template #icon><Globe aria-hidden="true" /></template>
+        <template #badges>
+          <button v-if="ip.address" type="button" class="rounded-md p-1 text-muted-foreground hover:text-foreground" aria-label="Copy the address" @click="copy(ip.address)"><Copy class="size-4" aria-hidden="true" /></button>
+          <StatusBadge :status="ip.status === 'acquiring' ? 'creating' : ip.status === 'releasing' ? 'deleting' : ip.status" :busy="ip.busy" :title="ip.failure_message ?? undefined" />
+        </template>
+        {{ ipKind(ip).label }} on <template v-if="ip.vpc">tier </template><RouterLink :to="{ name: 'networks.show', params: { network: ip.network.id } }" class="font-mono text-primary hover:underline">{{ ip.network.name }}</RouterLink>
+        <template v-if="ip.vpc"> of <RouterLink :to="{ name: 'vpcs.show', params: { vpc: ip.vpc.id } }" class="font-mono text-primary hover:underline">{{ ip.vpc.name }}</RouterLink></template> ·
+        <CountryFlag :code="ip.network.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ ip.network.region.name }}
+        <template v-if="canManage && ip.extra && ip.status === 'ready'" #actions>
+          <Button variant="danger-outline" @click="releasing = true"><Trash2 class="size-4" aria-hidden="true" />Release IP</Button>
+        </template>
+      </DetailHeader>
 
       <SectionTabs v-model="tab" :options="tabs.map((t) => ({ value: t[0], label: t[1], count: t[2] }))" label="Public IP sections" />
 

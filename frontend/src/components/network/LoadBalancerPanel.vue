@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
-import { ArrowRight, Magnet, Plus, Scale, Trash2, X } from 'lucide-vue-next'
+import { ArrowRight, Magnet, Plus, Scale, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -110,14 +110,14 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
     <article v-for="lb in ip.load_balancers" :key="lb.id" class="flex flex-col overflow-hidden rounded-2xl border">
       <header class="flex flex-wrap items-center gap-3 border-b bg-muted/40 px-4 py-3">
         <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><Scale class="size-4" aria-hidden="true" /></span>
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
           <p class="truncate font-mono text-base font-semibold">{{ lb.name }}</p>
           <p class="text-[12.5px] text-muted-foreground">{{ inRotation(lb) }} of {{ lb.machines.length }} {{ lb.machines.length === 1 ? 'machine' : 'machines' }} in rotation</p>
         </div>
         <StatusBadge :status="lb.status" :busy="lb.busy" :title="lb.failure_message ?? undefined" />
         <template v-if="canManage && lb.status === 'active'">
           <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="lb.busy" @click="sticky = lb"><Magnet class="size-4" aria-hidden="true" />Stickiness</Button>
-          <Button variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :disabled="lb.busy" :aria-label="`Delete load balancer ${lb.name}`" @click="removing = lb">
+          <Button variant="danger-ghost" size="icon-sm" :disabled="lb.busy" :aria-label="`Delete load balancer ${lb.name}`" @click="removing = lb">
             <Trash2 class="size-4" aria-hidden="true" />
           </Button>
         </template>
@@ -147,8 +147,8 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
                 <td class="font-mono text-muted-foreground">{{ m.private_ip ?? '—' }}</td>
                 <td :title="m.failure_message ?? undefined"><StatusBadge :status="m.status" :busy="['waiting', 'adding', 'removing'].includes(m.status)" /></td>
                 <td class="w-10 text-right">
-                  <Button v-if="canManage && m.status === 'active' && inRotation(lb) > 1" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Take ${m.name} out of ${lb.name}`"
-                    @click="leaving = { lb, machine: m }"><X class="size-4" aria-hidden="true" /></Button>
+                  <Button variant="danger-ghost" size="icon-sm" v-if="canManage && m.status === 'active' && inRotation(lb) > 1" :aria-label="`Take ${m.name} out of ${lb.name}`"
+                    @click="leaving = { lb, machine: m }"><Trash2 class="size-4" aria-hidden="true" /></Button>
                 </td>
               </tr>
             </tbody>

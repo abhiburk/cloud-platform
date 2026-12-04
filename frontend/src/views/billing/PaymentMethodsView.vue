@@ -118,7 +118,7 @@ const postpaid = computed(() => balance.value?.payment_model === 'postpaid')
           </div>
           <div v-if="auth.can('billing.manage')" class="mt-auto flex gap-2">
             <Button v-if="!m.is_default" variant="outline" size="sm" :disabled="busy === m.id" @click="makeDefault(m)">Make default</Button>
-            <Button variant="ghost" size="sm" class="text-destructive hover:bg-destructive/10 hover:text-destructive" :disabled="busy === m.id" @click="removing = m; confirmOpen = true">Remove</Button>
+            <Button variant="danger-outline" size="sm" :disabled="busy === m.id" @click="removing = m; confirmOpen = true">Remove</Button>
           </div>
         </article>
       </div>

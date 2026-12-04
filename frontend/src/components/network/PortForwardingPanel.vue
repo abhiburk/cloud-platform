@@ -79,7 +79,7 @@ const statusText: Record<PortForwardingRule['status'], string> = { adding: 'Addi
             <td class="font-mono">{{ r.virtual_machine.name }}<span class="block text-[12px] text-muted-foreground">{{ r.virtual_machine.private_ip }}</span></td>
             <td :class="r.status === 'failed' ? 'text-destructive' : r.busy ? 'text-muted-foreground' : ''" :title="r.failure_message ?? undefined">{{ statusText[r.status] }}</td>
             <td class="w-12 text-right">
-              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Remove forwarding of port ${r.public_start}`" @click="removing = r">
+              <Button variant="danger-ghost" size="icon-sm" v-if="canManage && r.status === 'active'" :aria-label="`Remove forwarding of port ${r.public_start}`" @click="removing = r">
                 <Trash2 class="size-4" aria-hidden="true" />
               </Button>
             </td>
@@ -98,9 +98,8 @@ const statusText: Record<PortForwardingRule['status'], string> = { adding: 'Addi
             <FormField id="pf-private" label="Private port" :error="errors.private_start ?? errors.private_end">
               <PortRangeInput id="pf-private" v-model:start="form.privateStart" v-model:end="form.privateEnd" label="Private port" :invalid="!!(errors.private_start ?? errors.private_end)" />
             </FormField>
-            <FormField id="pf-public" label="Public port" :error="errors.public_start ?? errors.public_end">
-              <PortRangeInput id="pf-public" v-model:start="form.publicStart" v-model:end="form.publicEnd" label="Public port" :invalid="!!(errors.public_start ?? errors.public_end)"
-                :start-placeholder="form.privateStart || 'Start'" :end-placeholder="form.publicStart ? 'End' : form.privateEnd || 'End'" />
+            <FormField id="pf-public" label="Public port" :error="errors.public_start ?? errors.public_end" optional hint="Empty: the same as the private port.">
+              <PortRangeInput id="pf-public" v-model:start="form.publicStart" v-model:end="form.publicEnd" label="Public port" :invalid="!!(errors.public_start ?? errors.public_end)" />
             </FormField>
           </div>
           <div class="grid gap-4 sm:grid-cols-[120px_minmax(0,1fr)]">
@@ -119,7 +118,7 @@ const statusText: Record<PortForwardingRule['status'], string> = { adding: 'Addi
               </Select>
             </FormField>
           </div>
-          <p class="text-[12.5px] text-muted-foreground">One port, or a range: both ranges have as many ports. The public port is the private one when left empty.</p>
+          <p class="text-[12.5px] text-muted-foreground">One port, or a range (start – end): both ranges have as many ports.</p>
           <DialogFooter>
             <Button type="button" variant="outline" @click="adding = false">Cancel</Button>
             <Button type="submit" :disabled="saving || !form.machine || !form.privateStart">{{ saving ? 'Adding…' : 'Add forwarding' }}</Button>
