@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import FormField from '@/components/forms/FormField.vue'
 import { Skeleton } from '@/components/ui/skeleton'
+import RefreshButton from '@/components/layout/RefreshButton.vue'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { useSpend } from '@/lib/billing'
 import { dateTimeText } from '@/lib/dates'
@@ -125,9 +126,12 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
           <button v-if="(project.description?.length ?? 0) > 160" type="button" class="mt-0.5 text-[13px] font-semibold text-primary hover:underline" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">{{ moreOpen ? 'Show less' : 'Show more' }}</button>
         </div>
         </div>
-        <div class="text-sm sm:border-l sm:pl-5 sm:text-right">
-          <p class="text-[12px] text-muted-foreground uppercase">Created</p>
-          <p class="font-medium">{{ dateTimeText(project.created_at) }}</p>
+        <div class="flex items-center gap-4 text-sm sm:border-l sm:pl-5">
+          <div class="mr-auto sm:text-right">
+            <p class="text-[12px] text-muted-foreground uppercase">Created</p>
+            <p class="font-medium">{{ dateTimeText(project.created_at) }}</p>
+          </div>
+          <RefreshButton />
         </div>
       </section>
 

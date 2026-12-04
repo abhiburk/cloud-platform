@@ -2,7 +2,7 @@
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Camera, Copy, HardDrive, KeyRound, Maximize2, PenLine, Receipt, RefreshCw, RotateCcw, Waypoints, ShieldCheck } from 'lucide-vue-next'
+import { Camera, Copy, HardDrive, KeyRound, Maximize2, PenLine, Receipt, RotateCcw, Waypoints, ShieldCheck } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -35,6 +35,7 @@ import MachineAddonsPanel from '@/components/compute/MachineAddonsPanel.vue'
 import FirewallPanel from '@/components/network/FirewallPanel.vue'
 import MachineIsoCard from '@/components/compute/MachineIsoCard.vue'
 import MachineBackupsPanel from '@/components/compute/MachineBackupsPanel.vue'
+import RefreshButton from '@/components/layout/RefreshButton.vue'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, cycleLabel, cycleUnit, earlyTerminationText, paidMonthlyLabel, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine, type MachineApp } from '@/lib/compute'
 import { formatMoney, type Money } from '@/lib/onboarding'
@@ -126,19 +127,11 @@ async function cancelResize(): Promise<void> {
   }
 }
 // Refresh: the machine (its status from the provider), its disks and its metrics.
-const refreshing = ref(false)
-async function refresh(): Promise<void> {
-  refreshing.value = true
-  try {
-    await Promise.all([
-      queries.invalidateQueries({ queryKey: ['machine', org.value, id.value] }),
-      queries.invalidateQueries({ queryKey: ['volumes', org.value, id.value] }),
-      queries.invalidateQueries({ queryKey: ['machine-metrics', org.value, id.value] }),
-    ])
-  } finally {
-    refreshing.value = false
-  }
-}
+const refresh = () => Promise.all([
+  queries.invalidateQueries({ queryKey: ['machine', org.value, id.value] }),
+  queries.invalidateQueries({ queryKey: ['volumes', org.value, id.value] }),
+  queries.invalidateQueries({ queryKey: ['machine-metrics', org.value, id.value] }),
+])
 const resizable = computed(() => canManage.value && !!machine.value?.boot_disk_separate && ['running', 'stopped'].includes(machine.value.status))
 const canChangeBilling = computed(() => canManage.value && ['running', 'stopped'].includes(machine.value?.status ?? '') && (sizePrices.value ? Object.values(sizePrices.value).filter(Boolean).length > 1 : false))
 
@@ -301,7 +294,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
       <!-- One toolbar above the tabs: Refresh, then power buttons, Resize and "More" (billing, volumes, Destroy). One line,
            scrolled sideways on phones; always a button high, so nothing below moves while actions come and go. -->
       <div class="-mx-1 flex min-h-10 items-center gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <Button variant="outline" class="mr-auto shrink-0 bg-card shadow-none" :disabled="refreshing" @click="refresh"><RefreshCw class="size-4" :class="refreshing ? 'animate-spin' : ''" aria-hidden="true" />Refresh</Button>
+        <RefreshButton class="mr-auto" :refresh="refresh" />
         <MachineActions v-if="canManage" :org="org" :machine="machine" variant="buttons" :attachments="volumes?.data.filter((v) => v.status === 'attached' && v.kind !== 'boot').length" @updated="updated">
           <template #buttons>
             <Button v-if="resizable" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="blocked" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>

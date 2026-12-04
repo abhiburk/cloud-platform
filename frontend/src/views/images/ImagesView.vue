@@ -78,8 +78,9 @@ async function remove(): Promise<void> {
     <PageHeader :title="kind === 'iso' ? 'My ISOs' : 'My templates'"
       :description="kind === 'iso' ? 'Your own installer ISOs: make a machine that boots from one, or attach one to a machine.' : 'Your own machine images: make machines from them on Create machine → My images.'">
       <template v-if="canManage" #actions>
-        <Button variant="outline" class="bg-card shadow-none" @click="start('upload')"><Upload class="size-4" aria-hidden="true" />Upload from computer</Button>
-        <Button @click="start('url')"><Link2 class="size-4" aria-hidden="true" />Register from URL</Button>
+        <!-- Phones: icons only (the title keeps its room); their names are their labels. -->
+        <Button variant="outline" class="bg-card shadow-none max-sm:size-9 max-sm:px-0" aria-label="Upload from computer" @click="start('upload')"><Upload class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Upload from computer</span></Button>
+        <Button class="max-sm:size-9 max-sm:px-0" aria-label="Register from URL" @click="start('url')"><Link2 class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Register from URL</span></Button>
       </template>
     </PageHeader>
     <Alert v-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>

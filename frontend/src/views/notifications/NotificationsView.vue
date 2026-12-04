@@ -45,7 +45,7 @@ async function readAll(): Promise<void> {
   <div class="flex flex-col gap-5">
     <PageHeader title="Notifications" description="Alerts about your machines, billing, support tickets, team and account. Choose what reaches you by email in Settings.">
       <template #actions>
-        <Button v-if="data?.meta.counts.unread" variant="outline" @click="readAll">Mark all as read</Button>
+        <Button v-if="data?.meta.counts.unread" variant="outline" @click="readAll"><span class="hidden sm:inline">Mark all as read</span><span class="sm:hidden">Read all</span></Button>
         <Button as-child variant="outline" ><RouterLink :to="{ name: 'account', params: { tab: 'notifications' } }"><Settings2 class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Settings</span></RouterLink></Button>
       </template>
     </PageHeader>

@@ -4,6 +4,8 @@
  * actions. On phones the name keeps the full width (it wraps, never squeezed by buttons) and the actions get a row of
  * their own; from sm up they sit on the right.
  */
+import RefreshButton from '@/components/layout/RefreshButton.vue'
+
 defineProps<{ title: string; mono?: boolean }>()
 </script>
 
@@ -19,6 +21,7 @@ defineProps<{ title: string; mono?: boolean }>()
         <div v-if="$slots.default" class="mt-1 text-sm text-muted-foreground"><slot /></div>
       </div>
     </div>
-    <div v-if="$slots.actions" class="flex flex-wrap gap-2 sm:shrink-0 [&>*]:flex-1 sm:[&>*]:flex-none"><slot name="actions" /></div>
+    <!-- Refresh keeps its icon size; on phones the other actions share the rest of the row. -->
+    <div class="flex flex-wrap gap-2 sm:shrink-0 [&>*]:flex-1 sm:[&>*]:flex-none"><RefreshButton class="!flex-none" /><slot name="actions" /></div>
   </section>
 </template>
