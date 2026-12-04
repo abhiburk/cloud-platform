@@ -309,6 +309,28 @@ it('deploys with the SSH key as a key pair of the account, reusing one CloudStac
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=resetSSHKeyForVirtualMachine') && str_contains($r->url(), 'keypairs=laptop-old') && str_contains($r->url(), 'account=org-abc'));
 });
 
+it('reads a machine\'s NICs and adds, removes and switches the default one', function (): void {
+    Http::fake(function (Request $r) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
+
+        return Http::response(answer($q['command'] ?? '', match ($q['command'] ?? '') {
+            'listVirtualMachines' => ['count' => 1, 'virtualmachine' => [['id' => 'vm-1', 'nic' => [
+                ['id' => 'nic-2', 'networkid' => 'net-2', 'ipaddress' => '10.2.0.9', 'macaddress' => '02:00:00:00:00:02', 'isdefault' => false],
+                ['id' => 'nic-1', 'networkid' => 'net-1', 'ipaddress' => '10.1.0.5', 'macaddress' => '02:00:00:00:00:01', 'isdefault' => true]]]]],
+            default => ['jobid' => 'job-1'],
+        }));
+    });
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    $nics = $cloud->nics('vm-1');
+    expect($nics[0]->id)->toBe('nic-1')->and($nics[0]->isDefault)->toBeTrue()->and($nics[1]->ipAddress)->toBe('10.2.0.9');
+    $cloud->addNic('vm-1', 'net-3', '10.3.0.7');
+    $cloud->removeNic('vm-1', 'nic-2');
+    $cloud->setDefaultNic('vm-1', 'nic-2');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=addNicToVirtualMachine') && str_contains($r->url(), 'networkid=net-3') && str_contains($r->url(), 'ipaddress=10.3.0.7'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=removeNicFromVirtualMachine') && str_contains($r->url(), 'nicid=nic-2'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=updateDefaultNicForVirtualMachine') && str_contains($r->url(), 'nicid=nic-2'));
+});
+
 it('asks CloudStack for a console endpoint and returns its URL, or why not', function (): void {
     Http::fake(function (Request $r) {
         parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);

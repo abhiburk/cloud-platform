@@ -11,6 +11,7 @@ import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import ImageIcon from '@/components/catalog/ImageIcon.vue'
 import CopyButton from '@/components/compute/CopyButton.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
+import MachineNicsPanel from '@/components/compute/MachineNicsPanel.vue'
 import MachineReinstallDialog from '@/components/compute/MachineReinstallDialog.vue'
 import MachineRenameDialog from '@/components/compute/MachineRenameDialog.vue'
 import MachineSshKeyDialog from '@/components/compute/MachineSshKeyDialog.vue'
@@ -413,21 +414,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
           </div>
 
           <div v-else-if="tab === 'networking'" class="flex flex-col gap-4">
-          <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-            <SectionHeader title="Networking" hint="The machine's interface on its network, and its public address." />
-            <p v-if="['destroyed', 'failed'].includes(machine.status)" class="text-sm text-muted-foreground">{{ machine.status === 'failed' ? 'No addresses: the machine was never created.' : 'Released when the machine was destroyed.' }}</p>
-            <div v-else class="table-bleed">
-              <table class="list-table min-w-[480px]">
-                <thead><tr><th>Network</th><th>Range</th><th>Private IP</th><th>Public IPv4</th></tr></thead>
-                <tbody><tr class="border-t">
-                  <td><RouterLink v-if="machine.network" :to="{ name: 'networks.show', params: { network: machine.network.id } }" class="font-mono text-primary hover:underline">{{ machine.network.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
-                  <td class="font-mono">{{ machine.network?.cidr ?? '—' }}</td>
-                  <td class="font-mono">{{ machine.private_ip ?? '—' }}</td>
-                  <td class="font-mono" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</td>
-                </tr></tbody>
-              </table>
-            </div>
-          </section>
+          <MachineNicsPanel :org="org" :machine="machine" :can-manage="canManage" @updated="updated" />
           <section v-if="machine.traffic && !['failed'].includes(machine.status)" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Traffic this month" :hint="machine.traffic.included_out_gb ? `Its plan includes ${machine.traffic.included_out_gb} GB outbound a month. Counted hourly (UTC).` : 'Counted hourly (UTC).'" />
             <dl class="grid gap-4 text-sm sm:grid-cols-3">

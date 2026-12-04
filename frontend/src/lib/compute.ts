@@ -221,6 +221,10 @@ export const computeApi = {
   /** A short-lived URL of the running machine's console. */
   console: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${base(org)}/virtual-machines/${id}/console`)).data.data.url,
   resetPassword: async (org: string, id: string) => (await api.post<{ data: { password: string } }>(`${base(org)}/virtual-machines/${id}/reset-password`)).data.data.password,
+  nics: async (org: string, id: string) => (await api.get<{ data: MachineNic[] }>(`${base(org)}/virtual-machines/${id}/nics`)).data.data,
+  addNic: async (org: string, id: string, networkId: string, ip: string | null) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/nics`, { network_id: networkId, ip_address: ip })).data.data,
+  removeNic: async (org: string, id: string, nicId: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/nics/${nicId}`)).data.data,
+  defaultNic: async (org: string, id: string, nicId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/nics/${nicId}/default`)).data.data,
   reinstall: async (org: string, id: string, imageId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/reinstall`, { image_id: imageId })).data.data,
   resetSshKey: async (org: string, id: string, sshKeyId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/ssh-key`, { ssh_key_id: sshKeyId })).data.data,
   rename: async (org: string, id: string, body: { name?: string; display_name: string | null }) => (await api.patch<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, body)).data.data,
@@ -322,6 +326,9 @@ export const storageApi = {
 }
 
 /** An isolated guest network (Network). */
+/** One of a machine's network interfaces (NICs). */
+export interface MachineNic { id: string; ip_address: string | null; mac_address: string | null; is_default: boolean; network: { id: string; name: string; kind: string; cidr: string | null } | null }
+
 export interface Network {
   /** isolated, l2 (no range), vpc_tier or shared (the provider's). */
   kind: 'isolated' | 'l2' | 'vpc_tier' | 'shared'

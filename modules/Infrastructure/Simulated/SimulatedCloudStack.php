@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Cidr;
@@ -27,6 +28,7 @@ use Modules\Infrastructure\Contracts\Snapshot;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
 use Modules\Infrastructure\Contracts\VirtualMachineMetrics;
+use Modules\Infrastructure\Contracts\VmNic;
 use Modules\Infrastructure\Contracts\Volume;
 use Modules\Infrastructure\Contracts\Vpc;
 use Modules\Infrastructure\Contracts\VpnCustomerGateway;
@@ -1272,6 +1274,63 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
     }
 
+    public function nics(string $virtualMachineId): array
+    {
+        $this->settle(array_values(array_map(strval(...), $this->db->table('sim_async_jobs')->where('status', 'pending')
+            ->whereIn('resource_id', $this->db->table('sim_vm_nics')->where('virtual_machine_id', $virtualMachineId)->select('id'))->pluck('id')->all())));
+
+        return array_values(array_map(static fn (stdClass $n): VmNic => new VmNic($n->id, $n->network_id, $n->ip_address, $n->mac_address, (bool) $n->is_default),
+            $this->primaryNic($virtualMachineId)->orderByDesc('is_default')->orderBy('created_at')->get()->all()));
+    }
+
+    public function addNic(string $virtualMachineId, string $networkId, ?string $ipAddress = null): AsyncJob
+    {
+        return $this->db->transaction(function () use ($virtualMachineId, $networkId, $ipAddress): AsyncJob {
+            $network = $this->db->table('sim_networks')->where('id', $networkId)->first() ?? throw new ProviderError('Unknown network.');
+            if ($this->primaryNic($virtualMachineId)->where('network_id', $networkId)->exists()) {
+                throw new ProviderError('The machine already has a NIC on this network.');
+            }
+            $id = (string) Str::uuid7();
+            $base = $network->cidr ? ip2long(explode('/', (string) $network->cidr)[0]) : false;
+            $this->db->table('sim_vm_nics')->insert(['id' => $id, 'virtual_machine_id' => $virtualMachineId, 'network_id' => $networkId,
+                'ip_address' => $ipAddress ?? ($base === false ? null : long2ip($base + random_int(20, 200))), 'mac_address' => implode(':', str_split(substr(md5($id), 0, 12), 2)),
+                'is_default' => false, 'state' => 'Adding', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('add_nic', null, $id);
+        });
+    }
+
+    public function removeNic(string $virtualMachineId, string $nicId): AsyncJob
+    {
+        $nic = $this->primaryNic($virtualMachineId)->where('id', $nicId)->first() ?? throw new ProviderError('Unknown NIC.');
+        if ($nic->is_default) {
+            throw new ProviderError('The default NIC can\'t be removed: make another one the default first.');
+        }
+        $this->db->table('sim_vm_nics')->where('id', $nicId)->update(['state' => 'Removing', 'updated_at' => $this->now()]);
+
+        return $this->startJob('remove_nic', null, $nicId);
+    }
+
+    public function setDefaultNic(string $virtualMachineId, string $nicId): AsyncJob
+    {
+        $this->primaryNic($virtualMachineId)->where('id', $nicId)->firstOrFail();
+
+        return $this->startJob('default_nic', null, $nicId);
+    }
+
+    /** The machine's NICs, its first one (its own network) made on first look. */
+    private function primaryNic(string $virtualMachineId): Builder
+    {
+        if (! $this->db->table('sim_vm_nics')->where('virtual_machine_id', $virtualMachineId)->exists()
+            && ($vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first()) !== null && $vm->network_id !== null) {
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_vm_nics')->insert(['id' => $id, 'virtual_machine_id' => $virtualMachineId, 'network_id' => $vm->network_id, 'ip_address' => $vm->private_ip,
+                'mac_address' => implode(':', str_split(substr(md5($id), 0, 12), 2)), 'is_default' => true, 'state' => 'Active', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+        }
+
+        return $this->db->table('sim_vm_nics')->where('virtual_machine_id', $virtualMachineId);
+    }
+
     public function reinstallVirtualMachine(string $virtualMachineId, string $templateId): AsyncJob
     {
         return $this->db->transaction(function () use ($virtualMachineId, $templateId): AsyncJob {
@@ -1428,6 +1487,17 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if (str_ends_with($job->operation, '_nic')) {
+            $nic = $this->db->table('sim_vm_nics')->where('id', $job->resource_id);
+            match ($job->operation) {
+                'add_nic' => $failed ? $nic->delete() : $nic->update(['state' => 'Active', 'updated_at' => $now]),
+                'remove_nic' => $failed ? $nic->update(['state' => 'Active', 'updated_at' => $now]) : $nic->delete(),
+                default => $failed ? null : $this->db->table('sim_vm_nics')->where('virtual_machine_id', $nic->value('virtual_machine_id'))->update(['is_default' => false, 'updated_at' => $now])
+                    + $this->db->table('sim_vm_nics')->where('id', $job->resource_id)->update(['is_default' => true]),
+            };
+
+            return;
+        }
         if (str_ends_with($job->operation, '_backup')) {
             match ($job->operation) {
                 'assign_backup' => $failed ? null : $this->db->table('sim_virtual_machines')->where('id', $job->resource_id)

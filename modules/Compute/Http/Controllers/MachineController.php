@@ -21,6 +21,7 @@ use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\MachineConsole;
 use Modules\Compute\Application\MachineIsos;
 use Modules\Compute\Application\MachineMetrics;
+use Modules\Compute\Application\MachineNics;
 use Modules\Compute\Application\MachineReinstall;
 use Modules\Compute\Application\MachineRename;
 use Modules\Compute\Application\Machines;
@@ -132,6 +133,43 @@ final readonly class MachineController
         $password = $this->machines->resetPassword($this->find($organization, $virtualMachine), $this->user($request));
 
         return new JsonResponse(['data' => ['password' => $password]]);
+    }
+
+    /** The machine's network interfaces, with the portal's network of each. */
+    public function nics(Request $request, Organization $organization, string $virtualMachine, MachineNics $nics): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+
+        return new JsonResponse(['data' => array_map(static fn (array $n): array => ['object' => 'machine_nic', 'id' => $n['nic']->id, 'ip_address' => $n['nic']->ipAddress,
+            'mac_address' => $n['nic']->macAddress, 'is_default' => $n['nic']->isDefault,
+            'network' => $n['network'] === null ? null : ['id' => $n['network']->id, 'name' => $n['network']->name, 'kind' => $n['network']->kind, 'cidr' => $n['network']->cidr]],
+            $nics->of($this->find($organization, $virtualMachine)))]);
+    }
+
+    /** Adds one of the organization's networks to the machine (an address in it, or the one given). */
+    public function addNic(Request $request, Organization $organization, string $virtualMachine, MachineNics $nics): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['network_id' => ['required', 'uuid'], /** A free address of the network; one is picked when left out. */ 'ip_address' => ['nullable', 'ipv4']]);
+        $nics->add($this->find($organization, $virtualMachine), $request->string('network_id')->toString(), $request->filled('ip_address') ? $request->string('ip_address')->toString() : null, $this->user($request));
+
+        return $this->show($request, $organization, $virtualMachine);
+    }
+
+    public function removeNic(Request $request, Organization $organization, string $virtualMachine, string $nic, MachineNics $nics): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $nics->remove($this->find($organization, $virtualMachine), $nic, $this->user($request));
+
+        return $this->show($request, $organization, $virtualMachine);
+    }
+
+    public function defaultNic(Request $request, Organization $organization, string $virtualMachine, string $nic, MachineNics $nics): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $nics->makeDefault($this->find($organization, $virtualMachine), $nic, $this->user($request));
+
+        return $this->show($request, $organization, $virtualMachine);
     }
 
     /** Reinstalls the machine from another image: its boot disk starts over; a licence change is billed from then. */

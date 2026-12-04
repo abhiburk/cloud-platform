@@ -87,11 +87,13 @@ final readonly class TasksController
             $tasks[] = ['key' => "{$kind}:{$id}", 'kind' => $kind, 'id' => $id, 'label' => $label, 'href' => $href, 'since' => CarbonImmutable::parse((string) $since)->toIso8601ZuluString()];
         };
         foreach ($this->machines($org, $allowed)->where(fn ($q) => $q->whereIn('status', ['provisioning', 'starting', 'stopping', 'rebooting', 'destroying', 'resizing'])
-            ->orWhereIn('pending_operation', ['reset_password', 'reset_ssh_key', 'reinstall'])
+            ->orWhereIn('pending_operation', ['reset_password', 'reset_ssh_key', 'reinstall', 'add_nic', 'remove_nic', 'default_nic'])
             ->orWhereIn('iso_status', ['attaching', 'detaching'])->orWhereNotNull('backup_job_id'))->get() as $m) {
             $href = "/virtual-machines/{$m->id}";
             $label = match (true) {
-                $m->pending_operation === 'reset_ssh_key' => 'Resetting the SSH key of', $m->pending_operation === 'reinstall' => 'Reinstalling', $m->pending_operation === 'reset_password' => 'Resetting the password of',
+                $m->pending_operation === 'reset_ssh_key' => 'Resetting the SSH key of', $m->pending_operation === 'reinstall' => 'Reinstalling',
+                $m->pending_operation === 'add_nic' => 'Adding a network to', $m->pending_operation === 'remove_nic' => 'Removing a network from',
+                $m->pending_operation === 'default_nic' => 'Changing the default network of', $m->pending_operation === 'reset_password' => 'Resetting the password of',
                 default => match ($m->status) {
                     'provisioning' => 'Creating', 'starting' => 'Starting', 'stopping' => 'Stopping', 'rebooting' => 'Rebooting', 'destroying' => 'Destroying', 'resizing' => 'Resizing', default => null,
                 },

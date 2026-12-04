@@ -20,6 +20,10 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/start', [MachineController::class, 'act'])->defaults('action', 'start')->middleware(['billing.ready', 'throttle:30,1'])->name('start');
         Route::post('/stop', [MachineController::class, 'act'])->defaults('action', 'stop')->middleware('throttle:30,1')->name('stop');
         Route::post('/reboot', [MachineController::class, 'act'])->defaults('action', 'reboot')->middleware('throttle:30,1')->name('reboot');
+        Route::get('/nics', [MachineController::class, 'nics'])->name('nics.index');
+        Route::post('/nics', [MachineController::class, 'addNic'])->middleware('throttle:20,1')->name('nics.store');
+        Route::delete('/nics/{nic}', [MachineController::class, 'removeNic'])->middleware('throttle:20,1')->name('nics.destroy');
+        Route::post('/nics/{nic}/default', [MachineController::class, 'defaultNic'])->middleware('throttle:20,1')->name('nics.default');
         Route::post('/reinstall', [MachineController::class, 'reinstall'])->middleware(['billing.ready', 'throttle:10,1'])->name('reinstall');
         Route::post('/ssh-key', [MachineController::class, 'resetSshKey'])->middleware('throttle:20,1')->name('ssh-key');
         Route::post('/console', [MachineController::class, 'console'])->middleware('throttle:30,1')->name('console');

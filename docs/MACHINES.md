@@ -143,3 +143,12 @@ follows from then: a licence starts (registered), ends (terminated) or changes (
 monthly or yearly term (or paid monthly) whose licence would change must move to hourly first. Images signing in by
 password get one with Reset password afterwards. shortcut: a failed CloudBill call here is reported and in the activity,
 not retried; move to the billing-change retry when reinstalls become common.
+
+## Networks (NICs)
+
+`GET /virtual-machines/{id}/nics` reads the machine's interfaces from the cloud (network, IP, MAC, default), with the
+portal's network of each. `POST …/nics` `{network_id, ip_address?}` adds one of the organization's networks of its
+region and its cloud account or project (shared networks: any) — addNicToVirtualMachine; `DELETE …/nics/{nic}` removes
+one (not the default) — removeNicFromVirtualMachine; `POST …/nics/{nic}/default` makes one the default —
+updateDefaultNicForVirtualMachine, and that network becomes the machine's network here. One at a time, each a job and a
+task; a network's first machine implements it (its billing starts).

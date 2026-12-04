@@ -88,6 +88,18 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** @return list<VmNic> a machine's network interfaces, the default one first */
+    public function nics(string $virtualMachineId): array;
+
+    /** Adds a network interface on another network (an address in it, or the one given). */
+    public function addNic(string $virtualMachineId, string $networkId, ?string $ipAddress = null): AsyncJob;
+
+    /** Removes a network interface (not the default one). */
+    public function removeNic(string $virtualMachineId, string $nicId): AsyncJob;
+
+    /** Makes a network interface the default one (its network is where the machine's default route goes). */
+    public function setDefaultNic(string $virtualMachineId, string $nicId): AsyncJob;
+
     /** Reinstalls a machine from another template (CloudStack's restoreVirtualMachine): its root disk starts over; it keeps its state. */
     public function reinstallVirtualMachine(string $virtualMachineId, string $templateId): AsyncJob;
 

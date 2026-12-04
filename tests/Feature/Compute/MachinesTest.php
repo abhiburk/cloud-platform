@@ -518,6 +518,32 @@ it('renames a machine: its display name any time, its hostname only while stoppe
     $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['display_name' => null])->assertOk()->assertJsonPath('data.display_name', null);
 });
 
+it('adds a network to a machine, makes it the default, and removes the old one (not while it is the default)', function (): void {
+    $machine = runningMachine();
+    $first = Machine::query()->findOrFail($machine)->network_id;
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $second = $this->postJson("{$this->base}/networks", ['name' => 'backend', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.50.0.0/24'])->assertCreated()->json('data.id');
+    $this->getJson("{$this->base}/virtual-machines/{$machine}/nics")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.is_default', true)->assertJsonPath('data.0.network.id', $first);
+
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/nics", ['network_id' => $second])->assertOk()->assertJsonPath('data.busy', true);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.busy', false)->assertJsonPath('data.status', 'running');
+    $nics = $this->getJson("{$this->base}/virtual-machines/{$machine}/nics")->assertJsonCount(2, 'data')->json('data');
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/nics", ['network_id' => $second])->assertUnprocessable()->assertJsonValidationErrors(['network_id' => 'already on']);
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine}/nics/{$nics[0]['id']}")->assertConflict();   // the default
+
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/nics/{$nics[1]['id']}/default")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.busy', false);
+    expect(Machine::query()->findOrFail($machine)->network_id)->toBe($second);
+    $this->getJson("{$this->base}/virtual-machines/{$machine}/nics")->assertJsonPath('data.0.network.id', $second)->assertJsonPath('data.0.is_default', true);
+
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine}/nics/{$nics[0]['id']}")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.busy', false);
+    $this->getJson("{$this->base}/virtual-machines/{$machine}/nics")->assertJsonCount(1, 'data');
+});
+
 it('reinstalls a machine from another image, and its licence billing follows: Linux to Windows and back', function (): void {
     $machine = runningMachine();
     $region = Machine::query()->findOrFail($machine)->region_id;

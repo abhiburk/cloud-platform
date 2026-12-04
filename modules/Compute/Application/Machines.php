@@ -567,7 +567,7 @@ final readonly class Machines
             $operation === 'stop' => $ok ? MachineStatus::Stopped : MachineStatus::Running,
             $operation === 'start' => $ok ? MachineStatus::Running : MachineStatus::Stopped,
             $operation === 'resize', $operation === 'reset_password', $operation === 'reset_ssh_key' => MachineStatus::Stopped,
-            $operation === 'reinstall' => $vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running,
+            $operation === 'reinstall', in_array($operation, ['add_nic', 'remove_nic', 'default_nic'], true) => $vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running,
             default => MachineStatus::Running,
         };
         if ($operation === 'deploy' && $ok) {
@@ -593,6 +593,16 @@ final readonly class Machines
         }
         if ($operation === 'reinstall') {
             $this->finishReinstall($machine, $ok);
+        }
+        if (in_array($operation, ['add_nic', 'remove_nic', 'default_nic'], true)) {
+            $pending = $machine->pending_nic;
+            $machine->forceFill(['pending_nic' => null, ...($ok && $operation === 'default_nic' && ($pending['network_id'] ?? null) !== null ? ['network_id' => $pending['network_id']] : [])])->save();
+            $this->log($machine, $operation, $ok ? 'succeeded' : 'failed', $ok ? null : $job->error);
+            // A network's first machine implements it (its router and billing start).
+            $joined = $ok && $operation === 'add_nic' && ($pending['network_id'] ?? null) !== null ? Network::query()->find($pending['network_id']) : null;
+            if ($joined !== null) {
+                $this->networks->refresh($joined);
+            }
         }
         // The first machine implements its network (router, outbound address): bill the network from now.
         $network = $operation === 'deploy' && $ok && $machine->network_id !== null ? Network::query()->whereKey($machine->network_id)->first() : null;

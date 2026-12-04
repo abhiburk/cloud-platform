@@ -22,6 +22,7 @@ use Modules\Infrastructure\Contracts\Snapshot;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
 use Modules\Infrastructure\Contracts\VirtualMachineMetrics;
+use Modules\Infrastructure\Contracts\VmNic;
 use Modules\Infrastructure\Contracts\Volume;
 use Modules\Infrastructure\Contracts\Vpc;
 use Modules\Infrastructure\Contracts\VpnCustomerGateway;
@@ -802,6 +803,31 @@ final readonly class CloudStackCloud implements CloudProvider
     public function renameVirtualMachine(string $virtualMachineId, ?string $hostname, ?string $displayName): void
     {
         $this->api->call('updateVirtualMachine', array_filter(['id' => $virtualMachineId, 'name' => $hostname, 'displayname' => $displayName], static fn ($v): bool => $v !== null));
+    }
+
+    public function nics(string $virtualMachineId): array
+    {
+        $vm = $this->api->list('listVirtualMachines', 'virtualmachine', ['id' => $virtualMachineId, 'listall' => true])[0] ?? [];
+        $nics = array_map(static fn (array $n): VmNic => new VmNic((string) $n['id'], (string) ($n['networkid'] ?? ''), isset($n['ipaddress']) ? (string) $n['ipaddress'] : null,
+            isset($n['macaddress']) ? (string) $n['macaddress'] : null, (bool) ($n['isdefault'] ?? false)), array_values(array_filter((array) ($vm['nic'] ?? []), 'is_array')));
+        usort($nics, static fn (VmNic $a, VmNic $b): int => (int) $b->isDefault <=> (int) $a->isDefault);
+
+        return $nics;
+    }
+
+    public function addNic(string $virtualMachineId, string $networkId, ?string $ipAddress = null): AsyncJob
+    {
+        return $this->startJob('addNicToVirtualMachine', 'add_nic', ['virtualmachineid' => $virtualMachineId, 'networkid' => $networkId, 'ipaddress' => $ipAddress], $virtualMachineId);
+    }
+
+    public function removeNic(string $virtualMachineId, string $nicId): AsyncJob
+    {
+        return $this->startJob('removeNicFromVirtualMachine', 'remove_nic', ['virtualmachineid' => $virtualMachineId, 'nicid' => $nicId], $virtualMachineId);
+    }
+
+    public function setDefaultNic(string $virtualMachineId, string $nicId): AsyncJob
+    {
+        return $this->startJob('updateDefaultNicForVirtualMachine', 'default_nic', ['virtualmachineid' => $virtualMachineId, 'nicid' => $nicId], $virtualMachineId);
     }
 
     public function reinstallVirtualMachine(string $virtualMachineId, string $templateId): AsyncJob
