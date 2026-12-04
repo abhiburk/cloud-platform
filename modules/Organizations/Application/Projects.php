@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Project;
+use Modules\Organizations\Events\ProjectRenamed;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
@@ -74,7 +75,11 @@ final class Projects
         if (isset($input['name']) && mb_strtolower($input['name']) !== mb_strtolower($project->name)) {
             $this->assertFreeName($project->organization, $input['name'], $project->id);
         }
+        $renamed = isset($input['name']) && $input['name'] !== $project->name;
         $project->fill($input)->save();
+        if ($renamed) {
+            ProjectRenamed::dispatch($project->id);
+        }
 
         return $project;
     }

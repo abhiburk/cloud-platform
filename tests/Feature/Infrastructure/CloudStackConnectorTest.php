@@ -327,6 +327,8 @@ it('makes a project for the account, creates in it with projectid, and finds pro
     Http::assertSent(fn (Request $r): bool => ($r['command'] ?? null) === 'deployVirtualMachine' || str_contains($r->url(), 'command=deployVirtualMachine')
         ? str_contains($r->url().json_encode($r->data()), 'proj-1') && ! str_contains($r->url().json_encode($r->data()), 'org-abc') : false);
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listVirtualMachines') && str_contains($r->url(), 'projectid=-1'));
+    $cloud->renameProject('proj-1', 'staging-eu-abc', 'Staging EU');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=updateProject') && str_contains($r->url(), 'name=staging-eu-abc') && str_contains($r->url(), 'id=proj-1'));
 });
 
 it('turns on remote access VPN on the source NAT address and adds VPN users for the account, password in the body', function (): void {

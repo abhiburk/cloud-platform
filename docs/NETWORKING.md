@@ -295,7 +295,8 @@ connection's **Projects** setting (admin → Connections) decides where new reso
   client then looks up the parent's project and asks again (verified on QA CloudStack 4.21, 2026-12-04: project made in
   ~2 s and owned by the organization's account; network, volume, machine and IP created in it).
 
-Providers without projects never map them. Resources record `provider_project` (null: the account itself); children
+Renaming a portal project renames its cloud projects too (after the response; the id part stays). Providers without
+projects never map them. Resources record `provider_project` (null: the account itself); children
 follow their parent's project (machines their network's, volumes for a machine the machine's, IPs and tiers their
 network's or VPC's). The setting applies to new resources only. **Resources in a cloud project never move to another
 portal project**, a volume and a machine in different cloud projects can't be attached, and remote access VPN and

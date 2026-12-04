@@ -32,6 +32,9 @@ interface CloudProvider
      */
     public function ensureProject(string $name, string $displayText): string;
 
+    /** Renames a project (its portal project was renamed). */
+    public function renameProject(string $projectId, string $name, string $displayText): void;
+
     /** The same cloud creating in that project: what it creates belongs to the project, not the account itself. */
     public function forProject(string $projectId): CloudProvider;
 

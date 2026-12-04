@@ -145,6 +145,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $id;
     }
 
+    public function renameProject(string $projectId, string $name, string $displayText): void
+    {
+        $this->db->table('sim_projects')->where('id', $projectId)->update(['name' => $name, 'updated_at' => $this->now()]);
+    }
+
     public function forProject(string $projectId): CloudProvider
     {
         if (! $this->db->table('sim_projects')->where('id', $projectId)->exists()) {

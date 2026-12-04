@@ -1723,6 +1723,10 @@ it('makes resources in each portal project\'s own CloudStack project when the co
         ->and(DB::table('volumes')->where('id', $data)->value('provider_project'))->toBe($cloudProject)
         ->and(DB::table('sim_projects')->count())->toBe(2);
 
+    // Renaming the portal project renames its cloud project.
+    $this->patchJson("{$this->base}/projects/{$staging}", ['name' => 'Staging EU'])->assertOk();
+    expect(DB::table('sim_projects')->where('id', $stagingProject)->value('name'))->toBe('staging-eu-'.substr($staging, -12));
+
     // Nothing moves between cloud projects; account-level VPN can't reach them.
     $this->postJson("{$this->base}/networks/{$network->id}/move", ['project_id' => $staging])->assertStatus(409);
     $this->postJson("{$this->base}/volumes/{$spare}/move", ['project_id' => $row->project_id])->assertStatus(409);
