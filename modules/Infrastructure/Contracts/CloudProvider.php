@@ -84,6 +84,17 @@ interface CloudProvider
 
     public function deletePortForwardingRule(string $ruleId): AsyncJob;
 
+    /** A load balancer on an IP: public port → the same private port on its machines; algorithm roundrobin, leastconn or source. */
+    public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort): AsyncJob;
+
+    public function deleteLoadBalancer(string $loadBalancerId): AsyncJob;
+
+    /** @param  list<string>  $virtualMachineIds  machines of the IP's network */
+    public function assignToLoadBalancer(string $loadBalancerId, array $virtualMachineIds): AsyncJob;
+
+    /** @param  list<string>  $virtualMachineIds */
+    public function removeFromLoadBalancer(string $loadBalancerId, array $virtualMachineIds): AsyncJob;
+
     /** A VPC (docs/NETWORKING.md, VPCs): created by a job (resourceId: the VPC), Enabled once its router runs. */
     public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob;
 

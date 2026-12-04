@@ -28,6 +28,10 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/public-ips/{public_ip}', [PublicIpController::class, 'show'])->whereUuid('public_ip')->name('api.v1.public-ips.show');
     Route::delete('/public-ips/{public_ip}', [PublicIpController::class, 'destroy'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.destroy');
     Route::post('/public-ips/{public_ip}/port-forwarding-rules', [PublicIpController::class, 'storeForward'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.port-forwarding-rules.store');
+    Route::post('/public-ips/{public_ip}/load-balancers', [PublicIpController::class, 'storeBalancer'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.load-balancers.store');
+    Route::delete('/load-balancers/{load_balancer}', [PublicIpController::class, 'destroyBalancer'])->whereUuid('load_balancer')->middleware('throttle:30,1')->name('api.v1.load-balancers.destroy');
+    Route::post('/load-balancers/{load_balancer}/machines', [PublicIpController::class, 'addBalancedMachine'])->whereUuid('load_balancer')->middleware('throttle:30,1')->name('api.v1.load-balancers.machines.store');
+    Route::delete('/load-balancers/{load_balancer}/machines/{virtual_machine}', [PublicIpController::class, 'removeBalancedMachine'])->whereUuid(['load_balancer', 'virtual_machine'])->middleware('throttle:30,1')->name('api.v1.load-balancers.machines.destroy');
     Route::delete('/port-forwarding-rules/{port_forwarding_rule}', [PublicIpController::class, 'destroyForward'])->whereUuid('port_forwarding_rule')->middleware('throttle:30,1')->name('api.v1.port-forwarding-rules.destroy');
     Route::post('/public-ips/{public_ip}/firewall-rules', [PublicIpController::class, 'storeRule'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.firewall-rules.store');
     Route::delete('/firewall-rules/{firewall_rule}', [PublicIpController::class, 'destroyRule'])->whereUuid('firewall_rule')->middleware('throttle:30,1')->name('api.v1.firewall-rules.destroy');

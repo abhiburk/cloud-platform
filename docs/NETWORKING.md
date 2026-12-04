@@ -161,6 +161,12 @@ Create machine sends `network_id` (or `new_network`) and `public_ip: {enabled, a
   (`createPortForwardingRule`, `openfirewall=false`: the IP's firewall rules decide). A machine's own IP takes no
   forwarding (static NAT sends all ports). API: `GET|POST /networks/{id}/public-ips`, `DELETE /public-ips/{id}`,
   `POST /public-ips/{id}/port-forwarding-rules`, `DELETE /port-forwarding-rules/{id}`.
+- **Load balancers (N3, 2026-12-04):** on an extra IP: a name, TCP/UDP, a public port → a port on the machines,
+  round robin / least connections / same client same machine, machines of the IP's network (at most 10 per IP; a
+  public port is used by one balancer or one forwarding). Created by a job, then its machines assigned by another;
+  machines join and leave later; destroyed machines drop out. Free (the IP is billed). API:
+  `POST /public-ips/{id}/load-balancers`, `DELETE /load-balancers/{id}`, `POST /load-balancers/{id}/machines`,
+  `DELETE /load-balancers/{id}/machines/{machine}`. Portal: Network → Public IPs → the IP's card.
 - QA CloudStack (2026-12-04): acquire, firewall rules (TCP and ICMP), delete and release verified; static NAT not yet
   (zone CS-SIM1 had no capacity for a machine), its parameters are pinned by a connector test.
 

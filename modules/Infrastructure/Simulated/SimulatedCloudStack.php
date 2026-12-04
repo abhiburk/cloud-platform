@@ -367,7 +367,8 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 throw new ProviderError('Public and private port ranges must be the same size.');
             }
             $overlap = $this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $publicIpId)->where('protocol', $protocol)->whereIn('state', ['Add', 'Active'])
-                ->where('public_start', '<=', $publicEnd)->where('public_end', '>=', $publicStart)->exists();
+                ->where('public_start', '<=', $publicEnd)->where('public_end', '>=', $publicStart)->exists()
+                || $this->db->table('sim_load_balancers')->where('public_ip_id', $publicIpId)->whereIn('state', ['Add', 'Active'])->whereBetween('public_port', [$publicStart, $publicEnd])->exists();
             if ($overlap) {
                 throw new ProviderError('The public ports conflict with another rule on this IP.');
             }
@@ -378,6 +379,58 @@ final readonly class SimulatedCloudStack implements CloudProvider
 
             return $this->startJob('add_forward', null, $id);
         });
+    }
+
+    public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort): AsyncJob
+    {
+        return $this->db->transaction(function () use ($publicIpId, $name, $algorithm, $protocol, $publicPort, $privatePort): AsyncJob {
+            $this->settle($this->pendingJobIds($publicIpId, 'resource_id'));
+            $ip = $this->db->table('sim_public_ips')->where('id', $publicIpId)->lockForUpdate()->first();
+            if ($ip === null || $ip->state !== 'Allocated' || $ip->virtual_machine_id !== null) {
+                throw new ProviderError('Load balancers go on an allocated IP without static NAT.');
+            }
+            $taken = $this->db->table('sim_load_balancers')->where('public_ip_id', $publicIpId)->whereIn('state', ['Add', 'Active'])->where('public_port', $publicPort)->exists()
+                || $this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $publicIpId)->whereIn('state', ['Add', 'Active'])
+                    ->where('public_start', '<=', $publicPort)->where('public_end', '>=', $publicPort)->exists();
+            if ($taken) {
+                throw new ProviderError('The public port conflicts with another rule on this IP.');
+            }
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_load_balancers')->insert(['id' => $id, 'public_ip_id' => $publicIpId, 'name' => $name, 'algorithm' => $algorithm, 'protocol' => $protocol,
+                'public_port' => $publicPort, 'private_port' => $privatePort, 'state' => 'Add', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('add_lb', null, $id);
+        });
+    }
+
+    public function deleteLoadBalancer(string $loadBalancerId): AsyncJob
+    {
+        if (! in_array($this->db->table('sim_load_balancers')->where('id', $loadBalancerId)->value('state'), ['Add', 'Active'], true)) {
+            throw new ProviderError('Unknown load balancer.');
+        }
+
+        return $this->startJob('delete_lb', null, $loadBalancerId);
+    }
+
+    public function assignToLoadBalancer(string $loadBalancerId, array $virtualMachineIds): AsyncJob
+    {
+        $this->settle($this->pendingJobIds($loadBalancerId, 'resource_id'));
+        $lb = $this->db->table('sim_load_balancers')->where('id', $loadBalancerId)->first();
+        if ($lb === null || $lb->state !== 'Active') {
+            throw new ProviderError('The load balancer is not active.');
+        }
+        $network = $this->db->table('sim_public_ips')->where('id', $lb->public_ip_id)->value('network_id');
+        $onNetwork = $this->db->table('sim_virtual_machines')->whereIn('id', $virtualMachineIds)->where('network_id', $network)->where('state', '!=', 'Destroyed')->count();
+        if ($onNetwork !== count($virtualMachineIds)) {
+            throw new ProviderError('The machines must be on the IP\'s network.');
+        }
+
+        return $this->startJob('assign_lb', null, $loadBalancerId, ['vms' => $virtualMachineIds]);
+    }
+
+    public function removeFromLoadBalancer(string $loadBalancerId, array $virtualMachineIds): AsyncJob
+    {
+        return $this->startJob('remove_lb', null, $loadBalancerId, ['vms' => $virtualMachineIds]);
     }
 
     public function deletePortForwardingRule(string $ruleId): AsyncJob
@@ -756,6 +809,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 if ($state === 'Destroyed') {
                     // Its port forwarding rules go (CloudStack).
                     $this->db->table('sim_port_forwarding_rules')->where('virtual_machine_id', $job->virtual_machine_id)->update(['state' => 'Revoked', 'updated_at' => $this->now()]);
+                    $this->db->table('sim_load_balancer_members')->where('virtual_machine_id', $job->virtual_machine_id)->delete();
                     // Its static NAT ends; the IP stays on the network until released (CloudStack).
                     $this->db->table('sim_public_ips')->where('virtual_machine_id', $job->virtual_machine_id)->update(['virtual_machine_id' => null, 'updated_at' => $this->now()]);
                     // A destroyed machine's VM snapshots go with it (CloudStack).
@@ -784,7 +838,20 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 $this->db->table('sim_virtual_machines')->where('public_ip', $ip->address)->update(['public_ip' => null, 'updated_at' => $now]);
                 $this->db->table('sim_firewall_rules')->where('public_ip_id', $ip->id)->update(['state' => 'Revoked', 'updated_at' => $now]);
                 $this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $ip->id)->update(['state' => 'Revoked', 'updated_at' => $now]);
+                $this->db->table('sim_load_balancers')->where('public_ip_id', $ip->id)->update(['state' => 'Revoked', 'updated_at' => $now]);
             }
+
+            return;
+        }
+        if (str_ends_with($job->operation, '_lb')) {
+            $lbs = $this->db->table('sim_load_balancers')->where('id', $job->resource_id);
+            $vms = json_decode((string) $job->payload, true)['vms'] ?? [];
+            match ($job->operation) {
+                'add_lb' => $lbs->update(['state' => $failed ? 'Revoked' : 'Active', 'updated_at' => $now]),
+                'delete_lb' => $failed ? null : $lbs->update(['state' => 'Revoked', 'updated_at' => $now]),
+                'assign_lb' => $failed ? null : $this->db->table('sim_load_balancer_members')->insertOrIgnore(array_map(fn (string $vm): array => ['load_balancer_id' => $job->resource_id, 'virtual_machine_id' => $vm], $vms)),
+                default => $failed ? null : $this->db->table('sim_load_balancer_members')->where('load_balancer_id', $job->resource_id)->whereIn('virtual_machine_id', $vms)->delete(),
+            };
 
             return;
         }

@@ -7,6 +7,7 @@ import { toast } from 'vue-sonner'
 
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import FirewallPanel from '@/components/network/FirewallPanel.vue'
+import LoadBalancerPanel from '@/components/network/LoadBalancerPanel.vue'
 import PortForwardingPanel from '@/components/network/PortForwardingPanel.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
@@ -20,7 +21,7 @@ const queryClient = useQueryClient()
 const key = computed(() => ['network-public-ips', props.org, props.network.id])
 const { data: ips } = useQuery({
   queryKey: key, queryFn: () => publicIpApi.ofNetwork(props.org, props.network.id),
-  refetchInterval: (q) => (q.state.data?.some((ip) => ip.busy || ip.port_forwarding_rules.some((r) => r.busy)) ? 4000 : false),
+  refetchInterval: (q) => (q.state.data?.some((ip) => ip.busy || ip.port_forwarding_rules.some((r) => r.busy) || ip.load_balancers.some((l) => l.busy)) ? 4000 : false),
 })
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org) })
 const hourly = computed(() => catalog.value?.extras.find((e) => e.code === 'public_ipv4')?.prices.hourly ?? null)
@@ -79,8 +80,9 @@ const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiringâ€
 
     <template v-for="ip in (ips ?? []).filter((x) => x.extra && x.status === 'ready')" :key="ip.id">
       <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-        <SectionHeader :title="ip.address ?? 'Extra IP'" hint="Forwarded ports reach the machine only when the firewall allows them." />
+        <SectionHeader :title="ip.address ?? 'Extra IP'" hint="Forwarded and balanced ports reach machines only when the firewall allows them." />
         <PortForwardingPanel :org="org" :ip="ip" :machines="network.machines ?? []" :can-manage="canManage" :query-key="key" />
+        <LoadBalancerPanel :org="org" :ip="ip" :machines="network.machines ?? []" :can-manage="canManage" :query-key="key" />
       </section>
       <FirewallPanel :org="org" :public-ip-id="ip.id" :can-manage="canManage" />
     </template>

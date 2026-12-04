@@ -359,6 +359,19 @@ export interface PortForwardingRule {
   failure_message: string | null
 }
 
+export interface LoadBalancer {
+  id: string
+  name: string
+  algorithm: 'roundrobin' | 'leastconn' | 'source'
+  protocol: 'tcp' | 'udp'
+  public_port: number
+  private_port: number
+  status: FirewallRule['status']
+  busy: boolean
+  failure_message: string | null
+  machines: { id: string; name: string; private_ip: string | null; status: 'waiting' | 'adding' | 'active' | 'removing' | 'removed' | 'failed'; failure_message: string | null }[]
+}
+
 export interface PublicIp {
   id: string
   address: string | null
@@ -371,6 +384,7 @@ export interface PublicIp {
   extra: boolean
   firewall_rules: FirewallRule[]
   port_forwarding_rules: PortForwardingRule[]
+  load_balancers: LoadBalancer[]
 }
 
 export const publicIpApi = {
@@ -383,6 +397,11 @@ export const publicIpApi = {
   release: async (org: string, id: string) => (await api.delete<{ data: PublicIp }>(`${base(org)}/public-ips/${id}`)).data.data,
   addForward: async (org: string, id: string, body: { protocol: string; public_start: number; public_end?: number | null; private_start: number; virtual_machine_id: string }) =>
     (await api.post<{ data: PortForwardingRule }>(`${base(org)}/public-ips/${id}/port-forwarding-rules`, body)).data.data,
+  addBalancer: async (org: string, id: string, body: { name: string; algorithm: string; protocol: string; public_port: number; private_port?: number | null; virtual_machine_ids: string[] }) =>
+    (await api.post<{ data: LoadBalancer }>(`${base(org)}/public-ips/${id}/load-balancers`, body)).data.data,
+  deleteBalancer: async (org: string, id: string) => (await api.delete<{ data: LoadBalancer }>(`${base(org)}/load-balancers/${id}`)).data.data,
+  addBalanced: async (org: string, id: string, machine: string) => (await api.post<{ data: LoadBalancer }>(`${base(org)}/load-balancers/${id}/machines`, { virtual_machine_id: machine })).data.data,
+  removeBalanced: async (org: string, id: string, machine: string) => (await api.delete<{ data: LoadBalancer }>(`${base(org)}/load-balancers/${id}/machines/${machine}`)).data.data,
   deleteForward: async (org: string, id: string) => (await api.delete<{ data: PortForwardingRule }>(`${base(org)}/port-forwarding-rules/${id}`)).data.data,
 }
 

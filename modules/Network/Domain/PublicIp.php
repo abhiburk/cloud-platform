@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $open_port the sign-in port still to open once it points at the machine
  * @property-read Collection<int, FirewallRule> $firewallRules
  * @property-read Collection<int, PortForwardingRule> $portForwardingRules
+ * @property-read Collection<int, LoadBalancer> $loadBalancers
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $price_reference null: a machine's own IP, billed with it
  * @property string|null $created_by
  * @property CarbonImmutable|null $billed_at
@@ -59,6 +60,12 @@ final class PublicIp extends Model
     public function isExtra(): bool
     {
         return $this->price_reference !== null;
+    }
+
+    /** @return HasMany<LoadBalancer, $this> */
+    public function loadBalancers(): HasMany
+    {
+        return $this->hasMany(LoadBalancer::class);
     }
 
     /** @return HasMany<PortForwardingRule, $this> */

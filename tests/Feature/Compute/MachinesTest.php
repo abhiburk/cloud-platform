@@ -562,6 +562,42 @@ it('acquires extra public IPs on a network, billed per IP, forwards their ports 
         ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_id'] === $ip))->toHaveCount(1);
 });
 
+it('load balances a public port of an extra IP between machines of the network, which join and leave by jobs', function (): void {
+    $a = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$a['id']}")->assertJsonPath('data.status', 'running');
+    $b = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-prod-02', 'public_ipv4' => false, 'network_id' => $a['network']['id']]))->assertCreated()->json('data');
+    $c = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-prod-03', 'public_ipv4' => false, 'network_id' => $a['network']['id']]))->assertCreated()->json('data');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$b['id']}")->assertJsonPath('data.status', 'running');
+    $this->getJson("{$this->base}/virtual-machines/{$c['id']}")->assertJsonPath('data.status', 'running');
+    $ip = $this->postJson("{$this->base}/networks/{$a['network']['id']}/public-ips")->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.status', 'ready');
+
+    $lb = $this->postJson("{$this->base}/public-ips/{$ip}/load-balancers", ['name' => 'web', 'public_port' => 80, 'virtual_machine_ids' => [$a['id'], $b['id']]])
+        ->assertCreated()->assertJsonPath('data.algorithm', 'roundrobin')->assertJsonPath('data.private_port', 80)->assertJsonPath('data.machines.0.status', 'waiting')->json('data.id');
+    $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 80, 'private_start' => 80, 'virtual_machine_id' => $c['id']])
+        ->assertUnprocessable()->assertJsonValidationErrors(['public_start' => 'load balanced']);
+    $this->postJson("{$this->base}/public-ips/{$ip}/load-balancers", ['name' => 'web2', 'public_port' => 80, 'virtual_machine_ids' => [$c['id']]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['public_port' => 'already in use']);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers.0.status', 'active');   // active; its machines are being assigned
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers.0.machines.0.status', 'active')->assertJsonPath('data.load_balancers.0.machines.1.status', 'active');
+    expect(DB::table('sim_load_balancer_members')->count())->toBe(2);
+
+    $this->postJson("{$this->base}/load-balancers/{$lb}/machines", ['virtual_machine_id' => $c['id']])->assertCreated();
+    $this->deleteJson("{$this->base}/load-balancers/{$lb}/machines/{$a['id']}")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonCount(2, 'data.load_balancers.0.machines');
+    expect(DB::table('sim_load_balancer_members')->pluck('virtual_machine_id')->sort()->values()->all())
+        ->toBe(Machine::query()->whereIn('id', [$b['id'], $c['id']])->pluck('provider_vm_id')->sort()->values()->all());
+    $this->deleteJson("{$this->base}/load-balancers/{$lb}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonCount(0, 'data.load_balancers');
+});
+
 it('creates L2 networks without a range, joins shared networks for free, and gives neither a public IPv4', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
     $l2Offering = DB::table('sim_network_offerings')->where('code', 'l2-standard')->value('id');

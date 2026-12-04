@@ -8,12 +8,15 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Modules\Network\Application\LoadBalancers;
 use Modules\Network\Application\PublicIps;
 use Modules\Network\Domain\FirewallRule;
+use Modules\Network\Domain\LoadBalancer;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\PortForwardingRule;
 use Modules\Network\Domain\PublicIp;
 use Modules\Network\Http\Requests\FirewallRuleRequest;
+use Modules\Network\Http\Requests\LoadBalancerRequest;
 use Modules\Network\Http\Requests\PortForwardingRuleRequest;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -24,7 +27,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 /** A machine's public IP and the firewall rules letting traffic in (docs/NETWORKING.md, N2). */
 final class PublicIpController
 {
-    public function __construct(private PublicIps $ips) {}
+    public function __construct(private PublicIps $ips, private LoadBalancers $balancers) {}
 
     /** A network's public IPs: its machines' own and the extra ones acquired on it. */
     public function index(Request $request, Organization $organization, string $network): JsonResponse
@@ -73,12 +76,54 @@ final class PublicIpController
         return new JsonResponse(['data' => self::forward($this->ips->deleteForward($rule))]);
     }
 
+    /** Share a public port of an extra IP between machines of its network. */
+    public function storeBalancer(LoadBalancerRequest $request, Organization $organization, string $publicIp): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $user = $request->user();
+        $lb = $this->balancers->create($this->find($request, $organization, $publicIp), $request->balancer(), $user instanceof User ? $user->id : null);
+
+        return new JsonResponse(['data' => self::balancer($lb)], 201);
+    }
+
+    public function destroyBalancer(Request $request, Organization $organization, string $loadBalancer): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+
+        return new JsonResponse(['data' => self::balancer($this->balancers->delete($this->findBalancer($request, $organization, $loadBalancer)))]);
+    }
+
+    /** Put a machine of the IP's network behind the load balancer. */
+    public function addBalancedMachine(Request $request, Organization $organization, string $loadBalancer): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['virtual_machine_id' => ['required', 'uuid']]);
+        $lb = $this->findBalancer($request, $organization, $loadBalancer);
+        $this->balancers->addMachine($lb, $request->string('virtual_machine_id')->toString());
+
+        return new JsonResponse(['data' => self::balancer($lb->refresh())], 201);
+    }
+
+    public function removeBalancedMachine(Request $request, Organization $organization, string $loadBalancer, string $virtualMachine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $lb = $this->findBalancer($request, $organization, $loadBalancer);
+        $this->balancers->removeMachine($lb, $virtualMachine);
+
+        return new JsonResponse(['data' => self::balancer($lb->refresh())]);
+    }
+
     /** The public IP: its address, the machine it points at, and its firewall rules. */
     public function show(Request $request, Organization $organization, string $publicIp): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
 
-        return new JsonResponse(['data' => self::json($this->ips->settle($this->find($request, $organization, $publicIp)))]);
+        $ip = $this->ips->settle($this->find($request, $organization, $publicIp));
+        foreach ($ip->loadBalancers()->with('publicIp.network')->whereNotIn('status', ['deleted', 'failed'])->get() as $lb) {
+            $this->balancers->settle($lb);
+        }
+
+        return new JsonResponse(['data' => self::json($ip)]);
     }
 
     /** Let inbound traffic through: TCP/UDP ports or ICMP, from some ranges (anywhere when left out). */
@@ -108,7 +153,21 @@ final class PublicIpController
             /** extra: acquired by hand, billed per IP; otherwise a machine's own (static NAT), billed with it */
             'extra' => $ip->isExtra(), 'price' => $ip->price_reference === null ? null : ['offering' => $ip->price_reference['offering'], 'billing_cycle' => $ip->price_reference['billing_cycle']],
             'firewall_rules' => array_values($ip->firewallRules()->where('status', '!=', 'deleted')->orderBy('created_at')->get()->map(self::rule(...))->all()),
-            'port_forwarding_rules' => array_values($ip->portForwardingRules()->where('status', '!=', 'deleted')->orderBy('public_start')->get()->map(self::forward(...))->all())];
+            'port_forwarding_rules' => array_values($ip->portForwardingRules()->where('status', '!=', 'deleted')->orderBy('public_start')->get()->map(self::forward(...))->all()),
+            'load_balancers' => array_values($ip->loadBalancers()->where('status', '!=', 'deleted')->orderBy('public_port')->get()->map(self::balancer(...))->all())];
+    }
+
+    /** @return array<string, mixed> */
+    private static function balancer(LoadBalancer $lb): array
+    {
+        $members = $lb->members()->whereNotIn('load_balancer_members.status', ['removed'])->join('machines', 'machines.id', '=', 'load_balancer_members.machine_id')
+            ->get(['load_balancer_members.*', 'machines.name as machine_name', 'machines.private_ip as machine_private_ip']);
+
+        return ['object' => 'load_balancer', 'id' => $lb->id, 'name' => $lb->name, 'algorithm' => $lb->algorithm, 'protocol' => $lb->protocol, 'public_port' => $lb->public_port,
+            'private_port' => $lb->private_port, 'status' => $lb->status, 'busy' => $lb->provider_job_id !== null || $members->contains(fn ($m) => in_array($m->status, ['waiting', 'adding', 'removing'], true)),
+            'failure_message' => $lb->failure_message,
+            'machines' => array_values($members->map(fn ($m): array => ['id' => $m->machine_id, 'name' => $m->getAttribute('machine_name'), 'private_ip' => $m->getAttribute('machine_private_ip'),
+                'status' => $m->status, 'failure_message' => $m->failure_message])->all())];
     }
 
     /** @return array<string, mixed> */
@@ -137,6 +196,14 @@ final class PublicIpController
         }
 
         return $ip;
+    }
+
+    private function findBalancer(Request $request, Organization $organization, string $id): LoadBalancer
+    {
+        $lb = LoadBalancer::query()->with('publicIp.network')->where('organization_id', $organization->id)->find($id) ?? throw new NotFoundHttpException;
+        $this->find($request, $organization, $lb->public_ip_id);
+
+        return $lb;
     }
 
     private function network(Request $request, Organization $organization, string $id): Network

@@ -130,6 +130,24 @@ it('forwards public ports to a machine without opening the firewall itself', fun
     });
 });
 
+it('creates load balancers on an IP and assigns machines to them', function (): void {
+    Http::fake([
+        'cs.test/*command=createLoadBalancerRule*' => Http::response(answer('createLoadBalancerRule', ['id' => 'lb-1', 'jobid' => 'job-lb'])),
+        'cs.test/*command=assignToLoadBalancerRule*' => Http::response(answer('assignToLoadBalancerRule', ['jobid' => 'job-as'])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->createLoadBalancer('ip-1', 'web', 'leastconn', 'tcp', 80, 8080)->resourceId)->toBe('lb-1');
+    $cloud->assignToLoadBalancer('lb-1', ['vm-1', 'vm-2']);
+    $q = function (Request $r): array {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $out);
+
+        return $out;
+    };
+    Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'createLoadBalancerRule' && $q($r)['publicipid'] === 'ip-1' && $q($r)['algorithm'] === 'leastconn'
+        && $q($r)['publicport'] === '80' && $q($r)['privateport'] === '8080' && $q($r)['openfirewall'] === 'false');
+    Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'assignToLoadBalancerRule' && $q($r)['id'] === 'lb-1' && $q($r)['virtualmachineids'] === 'vm-1,vm-2');
+});
+
 it('needs the region\'s disk offering for volumes before creating a volume', function (): void {
     Http::fake();
     expect(fn () => app(Connections::class)->for($this->connection)->createVolume('data', 'z1', 10))

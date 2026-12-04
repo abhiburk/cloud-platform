@@ -17,6 +17,7 @@ use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Network\Domain\FirewallRule;
+use Modules\Network\Domain\LoadBalancer;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
 use Modules\Network\Domain\PortForwardingRule;
@@ -130,6 +131,10 @@ final class PublicIps
             if ($live->count() >= self::MAX_RULES) {
                 throw ValidationException::withMessages(['public_start' => 'A public IP has at most '.self::MAX_RULES.' port forwarding rules.']);
             }
+            $balanced = LoadBalancer::query()->where('public_ip_id', $ip->id)->whereIn('status', ['adding', 'active'])->whereBetween('public_port', [$input['public_start'], $publicEnd])->value('public_port');
+            if ($balanced !== null) {
+                throw ValidationException::withMessages(['public_start' => "Public port {$balanced} is load balanced."]);
+            }
             if (($clash = $live->first(fn (PortForwardingRule $r): bool => $r->public_start <= $publicEnd && $r->public_end >= $input['public_start'])) !== null) {
                 throw ValidationException::withMessages(['public_start' => "Public port {$clash->public_start}".($clash->public_end !== $clash->public_start ? "–{$clash->public_end}" : '').' is already forwarded.']);
             }
@@ -201,6 +206,7 @@ final class PublicIps
                         $locked->forceFill(['released_at' => now()])->save();
                         FirewallRule::query()->where('public_ip_id', $locked->id)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);
                         PortForwardingRule::query()->where('public_ip_id', $locked->id)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);
+                        LoadBalancer::query()->where('public_ip_id', $locked->id)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);
                     }
 
                     return $locked;

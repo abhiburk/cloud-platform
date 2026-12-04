@@ -1,0 +1,200 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Network\Application;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Modules\Compute\Domain\Machine;
+use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\Contracts\CloudProvider;
+use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Network\Domain\LoadBalancer;
+use Modules\Network\Domain\LoadBalancerMember;
+use Modules\Network\Domain\PortForwardingRule;
+use Modules\Network\Domain\PublicIp;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Throwable;
+
+/**
+ * Load balancers on extra public IPs (docs/NETWORKING.md, N3): a public port shared by machines of the IP's network.
+ * The balancer is a job; once active its machines are assigned (another job); machines join and leave later by jobs.
+ * Settled when read and by platform:networks:sync. Free: the IP is billed.
+ */
+final class LoadBalancers
+{
+    public const int MAX_PER_IP = 10;
+
+    public function __construct(private Connections $connections, private PublicIps $ips) {}
+
+    /**
+     * @param  array{name: string, algorithm: 'roundrobin'|'leastconn'|'source', protocol: 'tcp'|'udp', public_port: int, private_port: int, virtual_machine_ids: list<string>}  $input
+     */
+    public function create(PublicIp $ip, array $input, ?string $userId): LoadBalancer
+    {
+        $ip = $this->ips->settle($ip);
+        if (! $ip->isExtra()) {
+            throw ValidationException::withMessages(['public_port' => 'Load balancers go on an extra IP: a machine\'s own IP sends it all ports.']);
+        }
+        if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
+            throw new ConflictHttpException('The public IP is not ready for rules yet. Try again in a moment.');
+        }
+        $machines = $this->machines($ip, $input['virtual_machine_ids']);
+
+        return DB::transaction(function () use ($ip, $input, $userId, $machines): LoadBalancer {
+            PublicIp::query()->whereKey($ip->id)->lockForUpdate()->first();
+            $live = LoadBalancer::query()->where('public_ip_id', $ip->id)->whereIn('status', ['adding', 'active'])->get();
+            if ($live->count() >= self::MAX_PER_IP) {
+                throw ValidationException::withMessages(['public_port' => 'A public IP has at most '.self::MAX_PER_IP.' load balancers.']);
+            }
+            if ($live->contains(fn (LoadBalancer $l): bool => $l->name === $input['name'])) {
+                throw ValidationException::withMessages(['name' => 'This IP already has a load balancer with this name.']);
+            }
+            $forwarded = PortForwardingRule::query()->where('public_ip_id', $ip->id)->whereIn('status', ['adding', 'active'])->where('public_start', '<=', $input['public_port'])->where('public_end', '>=', $input['public_port'])->exists();
+            if ($forwarded || $live->contains(fn (LoadBalancer $l): bool => $l->public_port === $input['public_port'])) {
+                throw ValidationException::withMessages(['public_port' => "Public port {$input['public_port']} is already in use on this IP."]);
+            }
+            try {
+                $job = $this->cloud($ip)->createLoadBalancer((string) $ip->provider_ip_id, $input['name'], $input['algorithm'], $input['protocol'], $input['public_port'], $input['private_port']);
+            } catch (ProviderError $error) {
+                throw ValidationException::withMessages(['public_port' => $error->getMessage()]);
+            }
+            $lb = LoadBalancer::query()->create(['organization_id' => $ip->organization_id, 'public_ip_id' => $ip->id, 'name' => $input['name'], 'algorithm' => $input['algorithm'],
+                'protocol' => $input['protocol'], 'public_port' => $input['public_port'], 'private_port' => $input['private_port'], 'status' => 'adding',
+                'provider_lb_id' => $job->resourceId, 'provider_job_id' => $job->id, 'created_by' => $userId]);
+            foreach ($machines as $machine) {
+                LoadBalancerMember::query()->create(['load_balancer_id' => $lb->id, 'machine_id' => $machine->id, 'status' => 'waiting']);
+            }
+
+            return $lb;
+        });
+    }
+
+    public function delete(LoadBalancer $lb): LoadBalancer
+    {
+        $lb = $this->settle($lb);
+        if ($lb->status !== 'active' || $lb->provider_job_id !== null) {
+            throw new ConflictHttpException("This load balancer is {$lb->status}; it can't be deleted now.");
+        }
+        try {
+            $job = $this->cloud($lb->publicIp)->deleteLoadBalancer((string) $lb->provider_lb_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $lb->forceFill(['status' => 'deleting', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+
+        return $lb;
+    }
+
+    public function addMachine(LoadBalancer $lb, string $machineId): LoadBalancerMember
+    {
+        $lb = $this->settle($lb);
+        $this->ready($lb);
+        $machine = $this->machines($lb->publicIp, [$machineId])[0];
+        if ($lb->members()->where('machine_id', $machine->id)->whereNotIn('status', ['removed', 'failed'])->exists()) {
+            throw ValidationException::withMessages(['virtual_machine_id' => "{$machine->name} is already behind this load balancer."]);
+        }
+        try {
+            $job = $this->cloud($lb->publicIp)->assignToLoadBalancer((string) $lb->provider_lb_id, [(string) $machine->provider_vm_id]);
+        } catch (ProviderError $error) {
+            throw ValidationException::withMessages(['virtual_machine_id' => $error->getMessage()]);
+        }
+
+        return LoadBalancerMember::query()->create(['load_balancer_id' => $lb->id, 'machine_id' => $machine->id, 'status' => 'adding', 'provider_job_id' => $job->id]);
+    }
+
+    public function removeMachine(LoadBalancer $lb, string $machineId): LoadBalancerMember
+    {
+        $lb = $this->settle($lb);
+        $this->ready($lb);
+        $member = $lb->members()->where('machine_id', $machineId)->where('status', 'active')->first() ?? throw new ConflictHttpException('That machine is not active behind this load balancer.');
+        $vm = (string) Machine::query()->whereKey($machineId)->value('provider_vm_id');
+        try {
+            $job = $this->cloud($lb->publicIp)->removeFromLoadBalancer((string) $lb->provider_lb_id, [$vm]);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $member->forceFill(['status' => 'removing', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+
+        return $member;
+    }
+
+    /** Moves the balancer and its machines along. */
+    public function settle(LoadBalancer $lb): LoadBalancer
+    {
+        $cloud = $this->cloud($lb->publicIp);
+        if ($lb->provider_job_id !== null && ($job = $cloud->job($lb->provider_job_id))->isFinished()) {
+            $ok = $job->status === 'succeeded';
+            $lb->forceFill(['provider_job_id' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
+                'status' => $lb->status === 'adding' ? ($ok ? 'active' : 'failed') : ($ok ? 'deleted' : 'active')])->save();
+            if (in_array($lb->status, ['deleted', 'failed'], true)) {
+                $lb->members()->whereNotIn('status', ['removed', 'failed'])->update(['status' => 'removed', 'provider_job_id' => null]);
+            }
+        }
+        // Machines destroyed meanwhile leave it (CloudStack drops them).
+        $lb->members()->whereNotIn('status', ['removed', 'failed'])->whereIn('machine_id', Machine::query()->select('id')->where('status', 'destroyed'))->update(['status' => 'removed', 'provider_job_id' => null]);
+        foreach ($lb->members()->whereIn('status', ['adding', 'removing'])->whereNotNull('provider_job_id')->get() as $member) {
+            $job = $cloud->job((string) $member->provider_job_id);
+            if ($job->isFinished()) {
+                $ok = $job->status === 'succeeded';
+                $member->forceFill(['provider_job_id' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
+                    'status' => $member->status === 'adding' ? ($ok ? 'active' : 'failed') : ($ok ? 'removed' : 'active')])->save();
+            }
+        }
+        // Active: assign the machines chosen with it, in one job.
+        $waiting = $lb->status === 'active' ? $lb->members()->where('status', 'waiting')->get() : collect();
+        if ($waiting->isNotEmpty()) {
+            $vms = array_values(array_map(strval(...), Machine::query()->whereIn('id', $waiting->pluck('machine_id'))->pluck('provider_vm_id')->all()));
+            try {
+                $job = $cloud->assignToLoadBalancer((string) $lb->provider_lb_id, $vms);
+                LoadBalancerMember::query()->whereIn('id', $waiting->pluck('id'))->update(['status' => 'adding', 'provider_job_id' => $job->id]);
+            } catch (ProviderError $error) {
+                LoadBalancerMember::query()->whereIn('id', $waiting->pluck('id'))->update(['status' => 'failed', 'failure_message' => mb_substr($error->getMessage(), 0, 500)]);
+            }
+        }
+
+        return $lb;
+    }
+
+    public function settleAll(): int
+    {
+        $open = LoadBalancer::query()->with('publicIp.network')->where(fn ($q) => $q->whereNotNull('provider_job_id')
+            ->orWhereHas('members', fn ($m) => $m->whereIn('status', ['waiting', 'adding', 'removing'])))->limit(500)->get();
+        foreach ($open as $lb) {
+            try {
+                $this->settle($lb);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return $open->count();
+    }
+
+    private function ready(LoadBalancer $lb): void
+    {
+        if ($lb->status !== 'active' || $lb->provider_job_id !== null) {
+            throw new ConflictHttpException('The load balancer is not ready yet. Try again in a moment.');
+        }
+    }
+
+    /**
+     * @param  list<string>  $ids
+     * @return list<Machine>
+     */
+    private function machines(PublicIp $ip, array $ids): array
+    {
+        $found = Machine::query()->where('organization_id', $ip->organization_id)->where('network_id', $ip->network_id)->whereIn('status', ['running', 'stopped'])->whereIn('id', $ids)->get();
+        if ($found->count() !== count(array_unique($ids))) {
+            throw ValidationException::withMessages(['virtual_machine_ids' => 'Choose machines on this IP\'s network.']);
+        }
+
+        return array_values($found->all());
+    }
+
+    private function cloud(PublicIp $ip): CloudProvider
+    {
+        return $this->connections->forRegion($ip->network->region_id, 'public_ips');
+    }
+}

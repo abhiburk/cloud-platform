@@ -257,6 +257,35 @@ final readonly class CloudStackCloud implements CloudProvider
         return new AsyncJob((string) $r['jobid'], 'add_forward', 'pending', null, null, (string) $r['id']);
     }
 
+    public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort): AsyncJob
+    {
+        $r = $this->api->call('createLoadBalancerRule', ['publicipid' => $publicIpId, 'name' => $name, 'algorithm' => $algorithm, 'protocol' => $protocol,
+            'publicport' => $publicPort, 'privateport' => $privatePort, 'openfirewall' => 'false']);
+
+        return new AsyncJob((string) $r['jobid'], 'add_lb', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function deleteLoadBalancer(string $loadBalancerId): AsyncJob
+    {
+        $r = $this->api->call('deleteLoadBalancerRule', ['id' => $loadBalancerId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_lb', 'pending', null, null, $loadBalancerId);
+    }
+
+    public function assignToLoadBalancer(string $loadBalancerId, array $virtualMachineIds): AsyncJob
+    {
+        $r = $this->api->call('assignToLoadBalancerRule', ['id' => $loadBalancerId, 'virtualmachineids' => implode(',', $virtualMachineIds)]);
+
+        return new AsyncJob((string) $r['jobid'], 'assign_lb', 'pending', null, null, $loadBalancerId);
+    }
+
+    public function removeFromLoadBalancer(string $loadBalancerId, array $virtualMachineIds): AsyncJob
+    {
+        $r = $this->api->call('removeFromLoadBalancerRule', ['id' => $loadBalancerId, 'virtualmachineids' => implode(',', $virtualMachineIds)]);
+
+        return new AsyncJob((string) $r['jobid'], 'remove_lb', 'pending', null, null, $loadBalancerId);
+    }
+
     public function deletePortForwardingRule(string $ruleId): AsyncJob
     {
         $r = $this->api->call('deletePortForwardingRule', ['id' => $ruleId]);
