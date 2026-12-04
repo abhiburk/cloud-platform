@@ -12,6 +12,7 @@ import ImageIcon from '@/components/catalog/ImageIcon.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import { Button } from '@/components/ui/button'
+import RefreshButton from '@/components/layout/RefreshButton.vue'
 import { api, errorMessage } from '@/lib/api'
 import { notificationsApi } from '@/lib/notifications'
 import { onboardingApi } from '@/lib/onboarding'
@@ -91,7 +92,10 @@ async function hideGettingStarted(): Promise<void> {
         <p class="text-[13px] text-muted-foreground">{{ todayText() }} · {{ timeText(now) }}</p>
         <h1 class="mt-1 text-[26px] font-bold tracking-tight">{{ greeting }}, {{ firstName }}</h1>
       </div>
-      <Button v-if="auth.can('resources.manage') && ready" as-child><RouterLink to="/virtual-machines/create"><Plus class="size-4" aria-hidden="true" />New machine</RouterLink></Button>
+      <div class="flex items-center gap-2">
+        <RefreshButton />
+        <Button v-if="auth.can('resources.manage') && ready" as-child><RouterLink to="/virtual-machines/create"><Plus class="size-4" aria-hidden="true" />New machine</RouterLink></Button>
+      </div>
     </div>
 
     <section v-if="showGettingStarted" class="relative rounded-[22px] border bg-card p-6">
