@@ -210,9 +210,9 @@ async function create(): Promise<void> {
     queries.invalidateQueries({ queryKey: ['machines', org.value] })
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
     queries.invalidateQueries({ queryKey: ['billing-balance', org.value] })
-    toast.success(`Creating ${machine.name}`, { description: 'It will be ready in about a minute.' })
     // A Windows password is in this answer only: hand it to the next page in memory, never in the URL or storage.
-    await router.push({ name: 'virtual-machines.show', params: { virtualMachine: machine.id }, state: machine.initial_password ? { initialPassword: machine.initial_password } : undefined })
+    // Deployed in the background (its task shows progress): to the list, or to the machine when its one-time password must be shown.
+    await router.push(machine.initial_password ? { name: 'virtual-machines.show', params: { virtualMachine: machine.id }, state: { initialPassword: machine.initial_password } } : { name: 'virtual-machines.index' })
   } catch (error) {
     errors.value = fieldErrors(error) ?? {}
     if (errors.value.coupon) { couponError.value = errors.value.coupon; coupon.value = '' }

@@ -37,6 +37,7 @@ use Modules\Marketplace\Application\OneTimeServices;
 use Modules\Marketplace\Domain\App;
 use Modules\Marketplace\Domain\ServiceOrder;
 use Modules\Marketplace\Domain\ServiceSubscription;
+use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
 use Modules\Organizations\Domain\Member;
 use Modules\Quotas\Application\Quotas;
@@ -1165,7 +1166,8 @@ it('creates networks with a private range of their own, and bills one only once 
         ->assertJsonPath('data.total.amount', '584.00')->assertJsonPath('data.suggested_cidr', '10.1.1.0/24');
 
     $network = $this->postJson("{$this->base}/networks", ['name' => 'backend-prod', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.20.0.0/22'])
-        ->assertCreated()->assertJsonPath('data.status', 'allocated')->assertJsonPath('data.gateway', '10.20.0.1')->assertJsonPath('data.source_nat_ip', null)->json('data');
+        ->assertCreated()->assertJsonPath('data.status', 'creating')->assertJsonPath('data.gateway', '10.20.0.1')->assertJsonPath('data.source_nat_ip', null)->json('data');
+    $this->getJson("{$this->base}/networks/{$network['id']}")->assertJsonPath('data.status', 'allocated');   // made in the cloud right after the response
     // A network type without a network offering in the region (docs/ADMIN_PLAN.md S3e) is refused there.
     $pune = Region::query()->where('code', 'in-pnq-1')->value('id');
     ProductOffering::query()->where('product_type', ProductOffering::NETWORK_TYPE)->where('product_id', standardOffering())->where('region_id', $pune)->delete();
@@ -1647,6 +1649,22 @@ it('keeps SSH keys to a project or the whole organization', function (): void {
     $this->postJson("{$this->base}/ssh-keys", ['name' => 'x', 'project_id' => (string) Str::uuid(), 'public_key' => ED25519])->assertUnprocessable()->assertJsonValidationErrors('project_id');
 });
 
+it('makes new resources in the cloud after the order\'s response, once, and fails those never made', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $network = $this->postJson("{$this->base}/networks", ['name' => 'later', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.30.0.0/24'])->assertCreated()->json('data.id');
+    $made = Network::query()->findOrFail($network);
+    expect($made->provider_network_id)->not->toStartWith(Networks::PENDING)->and($made->pending_operation)->toBeNull()
+        ->and(app(Networks::class)->provision($network)->provider_network_id)->toBe($made->provider_network_id)   // claimed once: no second network
+        ->and(DB::table('sim_networks')->where('name', 'later')->count())->toBe(1);
+
+    // A machine whose deploy never started (its process stopped) fails after a while instead of waiting for ever.
+    $machine = runningMachine();
+    Machine::query()->whereKey($machine)->update(['status' => 'provisioning', 'pending_operation' => 'deploy', 'provider_job_id' => null, 'provider_vm_id' => null, 'created_at' => now()->subMinutes(11)]);
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'failed');
+    Network::query()->whereKey($network)->update(['pending_operation' => 'create', 'provider_network_id' => Networks::PENDING.Str::uuid7(), 'created_at' => now()->subMinutes(11)]);
+    $this->getJson("{$this->base}/networks/{$network}")->assertJsonPath('data.status', 'deleted')->assertJsonPath('data.failure_message', 'It could not be made in the cloud. Try again.');
+});
+
 it('makes resources in each portal project\'s own CloudStack project when the connection maps projects', function (): void {
     DB::table('connections')->update(['settings' => json_encode(['project_mapping' => 'per_project'])]);
     $staging = $this->postJson("{$this->base}/projects", ['name' => 'Staging'])->assertCreated()->json('data.id');
@@ -1667,7 +1685,8 @@ it('makes resources in each portal project\'s own CloudStack project when the co
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/volumes/{$spare}")->assertJsonPath('data.status', 'available');
     $stagingProject = DB::table('cloud_projects')->where('project_id', $staging)->value('provider_project_id');
-    expect($stagingProject)->not->toBeNull()->not->toBe($cloudProject)
+    expect(DB::table('sim_projects')->where('id', $stagingProject)->value('name'))->toBe('staging-'.substr($staging, -12))   // findable by the portal project's name
+        ->and($stagingProject)->not->toBeNull()->not->toBe($cloudProject)
         ->and(DB::table('volumes')->where('id', $spare)->value('provider_project'))->toBe($stagingProject)
         ->and(DB::table('volumes')->where('id', $data)->value('provider_project'))->toBe($cloudProject)
         ->and(DB::table('sim_projects')->count())->toBe(2);

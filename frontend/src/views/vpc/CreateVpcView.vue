@@ -4,7 +4,6 @@ import NotOffered from '@/components/layout/NotOffered.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { toast } from 'vue-sonner'
 
 import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
@@ -55,11 +54,10 @@ async function create(): Promise<void> {
   errors.value = {}
   failure.value = ''
   try {
-    const v = await vpcApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, type_id: form.value.type, cidr: form.value.cidr.trim() || null,
+    await vpcApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, type_id: form.value.type, cidr: form.value.cidr.trim() || null,
       billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, project_id: target.value?.id ?? null })
     queries.invalidateQueries({ queryKey: ['vpcs', org.value] })
-    toast.success(`Creating ${v.name}`, { description: 'It is ready in a minute; then add its tiers.' })
-    await router.push({ name: 'vpcs.show', params: { vpc: v.id } })
+    await router.push({ name: 'vpcs.index' })   // made in the cloud in the background: its task shows when it is ready
   } catch (e) {
     errors.value = fieldErrors(e) ?? {}
     failure.value = Object.keys(errors.value).length ? '' : errorMessage(e)

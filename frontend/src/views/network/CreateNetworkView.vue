@@ -84,8 +84,7 @@ async function create(): Promise<void> {
     const n = await networkApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, offering_id: form.value.offering, cidr: l2.value ? null : form.value.cidr.trim() || null, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, project_id: projectId.value || null, coupon: coupon.value || undefined })
     if (n.coupon && !n.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: n.coupon.message })
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
-    toast.success(`Created ${n.name}`, { description: 'Billing starts with its first machine.' })
-    await router.push({ name: 'networks.show', params: { network: n.id } })
+    await router.push({ name: 'networks.index' })   // it is made in the cloud in the background: its task shows when it is ready
   } catch (e) {
     errors.value = fieldErrors(e) ?? {}
     if (errors.value.coupon) { couponError.value = errors.value.coupon; coupon.value = '' }

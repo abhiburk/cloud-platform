@@ -49,6 +49,8 @@ use Modules\Storage\Domain\Volume;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
+use function Illuminate\Support\defer;
+
 /**
  * Machines from order to destruction. The provider does the work as asynchronous jobs; refresh() settles a finished
  * job (called when a machine is read, and every minute by platform:machines:sync, so no worker is required).
@@ -162,21 +164,36 @@ final readonly class Machines
         $userData = UserData::combine([$byScript ? UserData::sshKey($image->defaultUsername(), $key->public_key) : null,
             $appVersion === null ? null : Apps::fill($appVersion->script, ['machine_name' => $machine->name, 'hostname' => $machine->name,
                 'username' => $image->defaultUsername(), 'organization' => $organization->name])]);
-        try {
-            // The machine goes in its network's account (CloudStack keeps them together); shared networks take any account.
-            $cloud = $network->kind === 'shared' ? $this->connections->forOrganization($region->id, 'virtual_machines', $machine->organization_id, $machine->project_id)
-                : $this->connections->forOwner($region->id, 'virtual_machines', $machine->organization_id, $network->provider_account, $network->provider_project);
-            $job = $cloud->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $template->offering_id,
-                $offering->offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData,
-                $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null));
-            $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id,
-                'provider_account' => $network->kind === 'shared' ? $this->connections->accountOf($region->id, 'virtual_machines', $machine->organization_id) : $network->provider_account,
-                'provider_project' => $network->kind === 'shared' ? $this->connections->projectOf($region->id, 'virtual_machines', $machine->project_id) : $network->provider_project])->save();
-        } catch (ProviderError $error) {
-            $machine->forceFill(['status' => MachineStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
-            $this->log($machine, 'create', 'failed', $error->getMessage());
-            $password = null;
-        }
+        // Deployed after the response: a new network (and the organization's cloud account or project) may be made first,
+        // which can take a while. The order shows as a task until then.
+        $networkId = $network->id;
+        defer(function () use ($machine, $networkId, $region, $template, $offering, $size, $key, $byScript, $password, $bootGb, $userData): void {
+            try {
+                $network = $this->networks->provision($networkId);
+                for ($wait = 0; $network->isProvisioning() && $wait < 30; $wait++) {   // another order is making it
+                    sleep(2);
+                    $network->refresh();
+                }
+                if ($network->isProvisioning() || $network->status === NetworkStatus::Deleted) {
+                    throw new ProviderError("Its network {$network->name} could not be made".($network->failure_message ? ": {$network->failure_message}" : '.'));
+                }
+                // The machine goes in its network's account (CloudStack keeps them together); shared networks take any account.
+                $cloud = $network->kind === 'shared' ? $this->connections->forOrganization($region->id, 'virtual_machines', $machine->organization_id, $machine->project_id)
+                    : $this->connections->forOwner($region->id, 'virtual_machines', $machine->organization_id, $network->provider_account, $network->provider_project);
+                $job = $cloud->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $template->offering_id,
+                    $offering->offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData,
+                    $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null));
+                $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id,
+                    'provider_account' => $network->kind === 'shared' ? $this->connections->accountOf($region->id, 'virtual_machines', $machine->organization_id) : $network->provider_account,
+                    'provider_project' => $network->kind === 'shared' ? $this->connections->projectOf($region->id, 'virtual_machines', $machine->project_id) : $network->provider_project])->save();
+            } catch (Throwable $error) {
+                if (! $error instanceof ProviderError) {
+                    report($error);
+                }
+                $machine->forceFill(['status' => MachineStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
+                $this->log($machine, 'create', 'failed', $error->getMessage());
+            }
+        });
 
         return [$machine, $password];
     }
@@ -435,6 +452,11 @@ final readonly class Machines
     /** Settles a finished provider job, then finishes any CloudBill call still open. Safe to call at any time. */
     public function refresh(Machine $machine): Machine
     {
+        // Never deployed (its process stopped first): it fails rather than wait for ever.
+        if ($machine->pending_operation === 'deploy' && $machine->provider_job_id === null && $machine->provider_vm_id === null
+            && $machine->created_at->lt(now()->subMinutes(Networks::PROVISION_MINUTES))) {
+            $machine->forceFill(['status' => MachineStatus::Failed, 'pending_operation' => null, 'failure_message' => 'It could not be made in the cloud. Try again.'])->save();
+        }
         if ($machine->provider_job_id !== null && $machine->pending_operation !== null) {
             $job = $this->connections->forRegion($machine->region_id)->job($machine->provider_job_id);
             if ($job->isFinished()) {

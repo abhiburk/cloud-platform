@@ -35,6 +35,8 @@ use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
+use function Illuminate\Support\defer;
+
 /**
  * VPCs and their tiers (docs/NETWORKING.md, VPCs). A VPC is of a VPC type (its VPC offering in the region, its price);
  * it is billed from when the cloud has its router running, until deleted. Tiers are networks in it, with the region's
@@ -74,13 +76,16 @@ final readonly class Vpcs
                 'cidr' => long2ip($range[0]).'/'.$range[1], 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(),
                 'status' => VpcStatus::Creating, 'pending_operation' => 'create', 'provider_vpc_id' => 'pending:'.$user->id.':'.microtime(true), 'created_by' => $user->id]);
         });
-        try {
-            $job = $this->connections->forOrganization($region->id, 'vpc', $vpc->organization_id, $vpc->project_id)->createVpc($vpc->name, $region->provider_zone_id, $mapped->offering_id, $vpc->cidr);
-            $vpc->forceFill(['provider_vpc_id' => (string) $job->resourceId, 'provider_job_id' => $job->id, 'provider_account' => $this->connections->accountOf($region->id, 'vpc', $vpc->organization_id),
-                'provider_project' => $this->connections->projectOf($region->id, 'vpc', $vpc->project_id)])->save();
-        } catch (ProviderError $error) {
-            $vpc->forceFill(['status' => VpcStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
-        }
+        // Made in the cloud after the response: the organization's first one there also makes its cloud account or project.
+        defer(function () use ($vpc, $region, $mapped): void {
+            try {
+                $job = $this->connections->forOrganization($region->id, 'vpc', $vpc->organization_id, $vpc->project_id)->createVpc($vpc->name, $region->provider_zone_id, $mapped->offering_id, $vpc->cidr);
+                $vpc->forceFill(['provider_vpc_id' => (string) $job->resourceId, 'provider_job_id' => $job->id, 'provider_account' => $this->connections->accountOf($region->id, 'vpc', $vpc->organization_id),
+                    'provider_project' => $this->connections->projectOf($region->id, 'vpc', $vpc->project_id)])->save();
+            } catch (Throwable $error) {
+                $vpc->forceFill(['status' => VpcStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
+            }
+        });
 
         return $vpc;
     }
@@ -190,6 +195,10 @@ final readonly class Vpcs
     /** Reads the provider's job (created, deleted), then finishes any CloudBill call still open. */
     public function refresh(Vpc $vpc): Vpc
     {
+        // Never made in the cloud (its process stopped first): it fails rather than wait for ever.
+        if ($vpc->status === VpcStatus::Creating && $vpc->provider_job_id === null && $vpc->created_at->lt(now()->subMinutes(Networks::PROVISION_MINUTES))) {
+            $vpc->forceFill(['status' => VpcStatus::Failed, 'pending_operation' => null, 'failure_message' => 'It could not be made in the cloud. Try again.'])->save();
+        }
         if ($vpc->status->isBusy() && $vpc->provider_job_id !== null) {
             $connector = $this->connections->forRegion($vpc->region_id, 'vpc');
             $job = $connector->job($vpc->provider_job_id);

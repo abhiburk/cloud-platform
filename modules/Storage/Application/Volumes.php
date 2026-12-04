@@ -21,6 +21,7 @@ use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Network\Application\Networks;
 use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
 use Modules\Notifications\Messages\PortalMessage;
@@ -30,6 +31,8 @@ use Modules\Storage\Domain\Volume;
 use Modules\Storage\Domain\VolumeStatus;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
+
+use function Illuminate\Support\defer;
 
 /**
  * Data volumes from order to deletion (docs/VOLUMES_AND_IPS.md). Provider jobs settle when a volume is read and every
@@ -89,17 +92,20 @@ final readonly class Volumes
             ]);
         });
 
-        try {
-            // Made for a machine: in the machine's account (CloudStack attaches only within one account); otherwise the organization's.
-            $cloud = $machine !== null ? $this->connections->forOwner($region->id, 'volumes', $volume->organization_id, $machine->provider_account, $machine->provider_project)
-                : $this->connections->forOrganization($region->id, 'volumes', $volume->organization_id, $volume->project_id);
-            $job = $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $class->offeringIn($region->id)?->offering_id);
-            $volume->forceFill(['provider_volume_id' => $job->resourceId, 'provider_job_id' => $job->id,
-                'provider_account' => $machine !== null ? $machine->provider_account : $this->connections->accountOf($region->id, 'volumes', $volume->organization_id),
-                'provider_project' => $machine !== null ? $machine->provider_project : $this->connections->projectOf($region->id, 'volumes', $volume->project_id)])->save();
-        } catch (ProviderError $error) {
-            $volume->forceFill(['status' => VolumeStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
-        }
+        // Made in the cloud after the response: the organization's first one there also makes its cloud account or project.
+        defer(function () use ($volume, $machine, $region, $class): void {
+            try {
+                // Made for a machine: in the machine's account (CloudStack attaches only within one account); otherwise the organization's.
+                $cloud = $machine !== null ? $this->connections->forOwner($region->id, 'volumes', $volume->organization_id, $machine->fresh()?->provider_account, $machine->fresh()?->provider_project)
+                    : $this->connections->forOrganization($region->id, 'volumes', $volume->organization_id, $volume->project_id);
+                $job = $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $class->offeringIn($region->id)?->offering_id);
+                $volume->forceFill(['provider_volume_id' => $job->resourceId, 'provider_job_id' => $job->id,
+                    'provider_account' => $machine !== null ? $machine->fresh()?->provider_account : $this->connections->accountOf($region->id, 'volumes', $volume->organization_id),
+                    'provider_project' => $machine !== null ? $machine->fresh()?->provider_project : $this->connections->projectOf($region->id, 'volumes', $volume->project_id)])->save();
+            } catch (Throwable $error) {
+                $volume->forceFill(['status' => VolumeStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
+            }
+        });
 
         return $volume;
     }
@@ -244,6 +250,11 @@ final readonly class Volumes
     /** Settles a finished provider job, then finishes any CloudBill call still open. Safe to call at any time. */
     public function refresh(Volume $volume): Volume
     {
+        // Never made in the cloud (its process stopped first): it fails rather than wait for ever.
+        if ($volume->pending_operation === 'create' && $volume->provider_job_id === null && $volume->provider_volume_id === null
+            && $volume->created_at->lt(now()->subMinutes(Networks::PROVISION_MINUTES))) {
+            $volume->forceFill(['status' => VolumeStatus::Failed, 'pending_operation' => null, 'failure_message' => 'It could not be made in the cloud. Try again.'])->save();
+        }
         if ($volume->provider_job_id !== null && $volume->pending_operation !== null) {
             $job = $this->connections->forRegion($volume->region_id, 'volumes')->job($volume->provider_job_id);
             if ($job->isFinished()) {

@@ -288,7 +288,7 @@ Portal projects are the source of truth: every cloud portal has them, not every 
 connection's **Projects** setting (admin → Connections) decides where new resources go:
 
 - **No projects** (default): under the organization's account (CloudStack's "Default view").
-- **One CloudStack project per portal project**: the account's project `p-<12 hex of the portal project id>` (its
+- **One CloudStack project per portal project**: the account's project `<portal project name slug>-<12 hex of its id>`, e.g. `my-project-0f3a9c21b7e4` (its
   display text is the portal project's name), created on first use and recorded in `cloud_projects`. Creates send
   `projectid` instead of `account` + `domainid`. Lists by a resource id that find nothing retry with
   `projectid=-1`; addresses filtered by a project's network or VPC are only listed with that very project id, so the

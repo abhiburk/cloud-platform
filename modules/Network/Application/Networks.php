@@ -32,6 +32,8 @@ use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
+use function Illuminate\Support\defer;
+
 /**
  * Isolated guest networks (docs/NETWORKING.md). Created Allocated; the first machine deployed into one implements it
  * (virtual router, outbound address) and from then it is billed (network.network, at its offering's price for the
@@ -40,6 +42,12 @@ use Throwable;
  */
 final readonly class Networks
 {
+    /** A network's cloud id until it is made there (provision). */
+    public const string PENDING = 'pending:';
+
+    /** How long a new resource may wait to be made in the cloud before it counts as failed. */
+    public const int PROVISION_MINUTES = 10;
+
     public function __construct(private Connections $connections, private BillableResources $billing, private Ordering $ordering, private Commitments $commitments, private Quotas $quotas) {}
 
     /** @param  array{name: string, region_id: string, offering_id: string, cidr: string|null, billing_cycle: string, paid_monthly?: bool, project_id: string}  $input */
@@ -55,7 +63,7 @@ final readonly class Networks
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle->isHourly() ? null : $cycle->unit());
 
-        return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $mapped, $price, $cycle, $paidMonthly, $l2): Network {
+        return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $price, $cycle, $paidMonthly, $l2): Network {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $live = Network::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')->get();
             $this->quotas->check($organization->id, $input['project_id'], $region->id, ['network.networks' => 1], 'name');
@@ -64,43 +72,58 @@ final readonly class Networks
             if ($mine->contains(fn (Network $n): bool => $n->name === $input['name'])) {
                 throw ValidationException::withMessages(['name' => 'This project already has a network with this name.']);
             }
-            if ($l2) {
-                // An L2 network has no range or router: the customer addresses its machines (docs/NETWORKING.md).
-                try {
-                    $created = $this->connections->forOrganization($region->id, 'l2_networks', $organization->id, $input['project_id'])->createL2Network($input['name'], $region->provider_zone_id, $mapped->offering_id);
-                } catch (ProviderError $error) {
-                    throw ValidationException::withMessages(['offering_id' => $error->getMessage()]);
-                }
-
-                return Network::query()->create([
-                    'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'offering_id' => $offering->id, 'kind' => NetworkOffering::L2,
-                    'cidr' => null, 'gateway' => null, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(),
-                    'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
-                    'provider_account' => $this->connections->accountOf($region->id, 'l2_networks', $organization->id),
-                    'provider_project' => $this->connections->projectOf($region->id, 'l2_networks', $input['project_id']),
-                ]);
-            }
-            $cidr = $input['cidr'] ?? self::suggestCidr(array_values(array_map(strval(...), $mine->where('region_id', $region->id)->pluck('cidr')->all())));
-            $range = Cidr::parse($cidr) ?? throw ValidationException::withMessages(['cidr' => 'Use a private range (10.x, 172.16–31.x or 192.168.x) from /16 to /28, like 10.1.2.0/24.']);
-            foreach ($mine->where('region_id', $region->id)->whereNotNull('cidr') as $other) {
-                if (Cidr::overlaps($range, Cidr::parse((string) $other->cidr))) {
-                    throw ValidationException::withMessages(['cidr' => "It overlaps {$other->name} ({$other->cidr}). Choose another range."]);
+            $range = null;
+            if (! $l2) {
+                $cidr = $input['cidr'] ?? self::suggestCidr(array_values(array_map(strval(...), $mine->where('region_id', $region->id)->pluck('cidr')->all())));
+                $range = Cidr::parse($cidr) ?? throw ValidationException::withMessages(['cidr' => 'Use a private range (10.x, 172.16–31.x or 192.168.x) from /16 to /28, like 10.1.2.0/24.']);
+                foreach ($mine->where('region_id', $region->id)->whereNotNull('cidr') as $other) {
+                    if (Cidr::overlaps($range, Cidr::parse((string) $other->cidr))) {
+                        throw ValidationException::withMessages(['cidr' => "It overlaps {$other->name} ({$other->cidr}). Choose another range."]);
+                    }
                 }
             }
-            try {
-                $created = $this->connections->forOrganization($region->id, 'isolated_networks', $organization->id, $input['project_id'])->createNetwork($input['name'], $region->provider_zone_id, $mapped->offering_id, long2ip($range[0]).'/'.$range[1]);
-            } catch (ProviderError $error) {
-                throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
-            }
-
-            return Network::query()->create([
+            // Made in the cloud after the response (provision): the first one of an organization or project also makes its
+            // cloud account or project, which can take a while. Until then its cloud id is a placeholder.
+            $network = Network::query()->create([
                 'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'offering_id' => $offering->id,
-                'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(),
-                'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
-                'provider_account' => $this->connections->accountOf($region->id, 'isolated_networks', $organization->id),
-                'provider_project' => $this->connections->projectOf($region->id, 'isolated_networks', $input['project_id']),
+                'kind' => $l2 ? NetworkOffering::L2 : NetworkOffering::ISOLATED, 'cidr' => $range === null ? null : long2ip($range[0]).'/'.$range[1], 'gateway' => $range === null ? null : long2ip($range[0] + 1),   // the cloud's: the range's first address
+                'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(), 'status' => NetworkStatus::Allocated,
+                'pending_operation' => 'create', 'provider_network_id' => self::PENDING.Str::uuid7(), 'created_by' => $user->id,
             ]);
+            $id = $network->id;
+            DB::afterCommit(fn () => defer(fn () => $this->provision($id)));
+
+            return $network;
         });
+    }
+
+    /**
+     * Makes a new network in the cloud (after its order's response): once, by whoever claims it. A failure deletes the
+     * record, with the reason (its task says so).
+     */
+    public function provision(string $networkId): Network
+    {
+        $network = Network::query()->findOrFail($networkId);
+        if (Network::query()->whereKey($networkId)->where('pending_operation', 'create')->update(['pending_operation' => 'creating']) !== 1) {
+            return $network;   // made, failed, or someone else is making it
+        }
+        $l2 = $network->kind === NetworkOffering::L2;
+        $service = $l2 ? 'l2_networks' : 'isolated_networks';
+        $region = Region::query()->findOrFail($network->region_id);
+        try {
+            $mapped = NetworkOffering::query()->findOrFail($network->offering_id)->offeringIn($region->id) ?? throw new ProviderError('This network type is no longer offered here.');
+            $cloud = $this->connections->forOrganization($region->id, $service, $network->organization_id, $network->project_id);
+            $created = $l2 ? $cloud->createL2Network($network->name, $region->provider_zone_id, $mapped->offering_id)
+                : $cloud->createNetwork($network->name, $region->provider_zone_id, $mapped->offering_id, (string) $network->cidr);
+            $network->forceFill(['provider_network_id' => $created->id, 'cidr' => $l2 ? null : ($created->cidr ?: $network->cidr), 'gateway' => $created->gateway ?: $network->gateway, 'pending_operation' => null,
+                'provider_account' => $this->connections->accountOf($region->id, $service, $network->organization_id),
+                'provider_project' => $this->connections->projectOf($region->id, $service, $network->project_id)])->save();
+        } catch (Throwable $error) {
+            report($error);
+            $network->forceFill(['status' => NetworkStatus::Deleted, 'pending_operation' => null, 'removed_at' => now(), 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
+        }
+
+        return $network;
     }
 
     /**
@@ -285,6 +308,9 @@ final readonly class Networks
             throw new ConflictHttpException('A shared network belongs to the provider: it can\'t be deleted. Machines can leave it by being destroyed.');
         }
         $network = $this->refresh($network);
+        if ($network->isProvisioning()) {
+            throw new ConflictHttpException('This network is still being made in the cloud. Delete it once it is ready.');
+        }
         if ($network->status->isBusy() || $network->status === NetworkStatus::Deleted) {
             throw new ConflictHttpException('This network is already being deleted.');
         }
@@ -318,6 +344,14 @@ final readonly class Networks
                         "/networks/{$network->id}", 'danger', $network->organization_id, template: 'network.delete_failed'));
                 }
             }
+        }
+        if ($network->isProvisioning()) {
+            // Never made in the cloud (its process stopped first): it fails rather than wait for ever.
+            if ($network->created_at->lt(now()->subMinutes(self::PROVISION_MINUTES))) {
+                $network->forceFill(['status' => NetworkStatus::Deleted, 'pending_operation' => null, 'removed_at' => now(), 'failure_message' => 'It could not be made in the cloud. Try again.'])->save();
+            }
+
+            return $network;
         }
         if ($network->status === NetworkStatus::Allocated) {
             $remote = $this->connections->forRegion($network->region_id, 'isolated_networks')->network($network->provider_network_id);

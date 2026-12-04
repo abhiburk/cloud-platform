@@ -157,7 +157,7 @@ final readonly class NetworkController
     public static function json(Network $n, ?array $price = null, ?int $machines = null): array
     {
         return [
-            'object' => 'network', 'id' => $n->id, 'name' => $n->name, 'kind' => $n->kind, 'project' => ['id' => $n->project_id, 'name' => $n->project->name], 'status' => $n->status->value, 'busy' => $n->status->isBusy(), 'failure_message' => $n->failure_message,
+            'object' => 'network', 'id' => $n->id, 'name' => $n->name, 'kind' => $n->kind, 'project' => ['id' => $n->project_id, 'name' => $n->project->name], 'status' => $n->isProvisioning() ? 'creating' : $n->status->value, 'busy' => $n->status->isBusy() || $n->isProvisioning(), 'failure_message' => $n->failure_message,
             'region' => ['id' => $n->region->id, 'code' => $n->region->code, 'name' => $n->region->name, 'country_code' => $n->region->country_code],
             'offering' => ['id' => $n->offering->id, 'name' => $n->offering->name, 'services' => $n->offering->services, 'egress_default_allow' => $n->offering->egress_default_allow],
             'cidr' => $n->cidr, 'gateway' => $n->gateway, 'dns' => $n->gateway, 'source_nat_ip' => $n->source_nat_ip,

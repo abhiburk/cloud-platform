@@ -93,4 +93,10 @@ class Network extends Model
     {
         return $this->belongsTo(Vpc::class);
     }
+
+    /** Ordered, and not made in the cloud yet (Networks::provision). */
+    public function isProvisioning(): bool
+    {
+        return in_array($this->pending_operation, ['create', 'creating'], true);
+    }
 }

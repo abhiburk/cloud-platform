@@ -117,7 +117,9 @@ final readonly class TasksController
             }." snapshot {$s->name}", '/snapshots', $s->updated_at);
         }
         foreach ($this->scoped('networks', $org, $allowed)->whereNotNull('pending_operation')->get() as $n) {
-            $add('network', $n->id, ($n->pending_operation === 'delete' ? 'Deleting' : 'Updating')." network {$n->name}", "/networks/{$n->id}", $n->updated_at);
+            $add('network', $n->id, match ($n->pending_operation) {
+                'delete' => 'Deleting', 'create', 'creating' => 'Creating', default => 'Updating'
+            }." network {$n->name}", "/networks/{$n->id}", $n->updated_at);
         }
         foreach ($this->scoped('vpcs', $org, $allowed)->whereIn('status', ['creating', 'deleting'])->get() as $v) {
             $add('vpc', $v->id, ($v->status === 'creating' ? 'Creating' : 'Deleting')." VPC {$v->name}", "/vpcs/{$v->id}", $v->updated_at);

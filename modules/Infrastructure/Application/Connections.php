@@ -79,8 +79,8 @@ final class Connections
         }
         $mapped = DB::table('cloud_projects')->where('project_id', $projectId)->where('connection_id', $connectionId)->value('provider_project_id');
         if (! is_string($mapped)) {
-            // Named after the portal project's id (names change); its name is only the display text.
-            $mapped = $cloud->ensureProject('p-'.str_replace('-', '', substr($projectId, -12)), (string) DB::table('projects')->where('id', $projectId)->value('name'));
+            $mapped = $cloud->ensureProject(self::projectName((string) DB::table('projects')->where('id', $projectId)->value('name'), $projectId),
+                (string) DB::table('projects')->where('id', $projectId)->value('name'));
             DB::table('cloud_projects')->insertOrIgnore(['id' => (string) Str::uuid7(), 'project_id' => $projectId, 'connection_id' => $connectionId,
                 'provider_project_id' => $mapped, 'created_at' => now(), 'updated_at' => now()]);
         }
@@ -116,6 +116,17 @@ final class Connections
         $mapped = $this->mapsProjects($connectionId) ? DB::table('cloud_projects')->where('project_id', $projectId)->where('connection_id', $connectionId)->value('provider_project_id') : null;
 
         return is_string($mapped) ? $mapped : null;
+    }
+
+    /**
+     * A cloud project's name: the portal project's, then its id's last 12 hex digits, e.g. "my-project-0f3a9c21b7e4" (easy
+     * to find in the cloud, and unique even when names repeat or change).
+     */
+    public static function projectName(string $name, string $projectId): string
+    {
+        $slug = Str::limit(Str::slug($name), 40, '');
+
+        return ($slug === '' ? 'project' : rtrim($slug, '-')).'-'.str_replace('-', '', substr($projectId, -12));
     }
 
     private function connectionId(string $regionId, string $service): string

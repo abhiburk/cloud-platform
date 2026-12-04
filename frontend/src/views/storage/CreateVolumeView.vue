@@ -83,7 +83,6 @@ async function create(): Promise<void> {
     const volume = await storageApi.create(org.value, { name: form.value.name.trim(), region_id: form.value.region, storage_class_id: form.value.storageClass || null, size_gb: size.value, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly, virtual_machine_id: form.value.machine || null, project_id: projectId.value || null, coupon: coupon.value || undefined })
     if (volume.coupon && !volume.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: volume.coupon.message })
     queries.invalidateQueries({ queryKey: ['volumes', org.value] })
-    toast.success(`Creating ${volume.name}`, { description: form.value.machine ? 'It is attached as soon as it exists.' : 'Ready in a few seconds.' })
     await router.push(preselected ? { name: 'virtual-machines.show', params: { virtualMachine: preselected } } : { name: 'volumes.index' })
   } catch (e) {
     errors.value = fieldErrors(e) ?? {}
