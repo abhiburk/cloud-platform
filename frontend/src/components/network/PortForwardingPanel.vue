@@ -32,7 +32,7 @@ async function add() {
   try {
     await publicIpApi.addForward(props.org, props.ip.id, { protocol: f.protocol, public_start: Number(publicStart), public_end: publicEnd ? Number(publicEnd) : null,
       private_start: Number(f.privateStart), private_end: f.privateEnd ? Number(f.privateEnd) : null, virtual_machine_id: f.machine })
-    toast.success('Forwarding added. Allow the public ports in the Firewall tab for traffic to get through.')
+    toast.success(`Forwarding added. Allow the public ports in ${props.ip.vpc ? 'the tier\'s network ACL' : 'the Firewall tab'} for traffic to get through.`)
     form.value = blank()
     adding.value = false
     await queryClient.invalidateQueries({ queryKey: props.queryKey })

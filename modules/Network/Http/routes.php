@@ -31,6 +31,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/networks/{network}/public-ips', [PublicIpController::class, 'index'])->whereUuid('network')->name('api.v1.networks.public-ips.index');
     Route::post('/networks/{network}/public-ips', [PublicIpController::class, 'store'])->whereUuid('network')->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.networks.public-ips.store');
     Route::get('/public-ips', [PublicIpController::class, 'all'])->name('api.v1.public-ips.index');
+    Route::get('/vpcs/{vpc}/public-ips', [PublicIpController::class, 'ofVpc'])->whereUuid('vpc')->name('api.v1.vpcs.public-ips.index');
     Route::post('/public-ips/{public_ip}/static-nat', [PublicIpController::class, 'enableStaticNat'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.static-nat.store');
     Route::delete('/public-ips/{public_ip}/static-nat', [PublicIpController::class, 'disableStaticNat'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.static-nat.destroy');
     Route::get('/public-ips/{public_ip}', [PublicIpController::class, 'show'])->whereUuid('public_ip')->name('api.v1.public-ips.show');

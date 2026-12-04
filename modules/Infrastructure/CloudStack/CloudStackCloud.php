@@ -297,6 +297,13 @@ final readonly class CloudStackCloud implements CloudProvider
         $this->api->call('enableStaticNat', ['ipaddressid' => $publicIpId, 'virtualmachineid' => $virtualMachineId, 'networkid' => $networkId]);
     }
 
+    public function acquireVpcPublicIp(string $vpcId): AsyncJob
+    {
+        $r = $this->api->call('associateIpAddress', ['vpcid' => $vpcId]);
+
+        return new AsyncJob((string) $r['jobid'], 'acquire_ip', 'pending', null, null, (string) $r['id']);
+    }
+
     public function disableStaticNat(string $publicIpId): AsyncJob
     {
         $r = $this->api->call('disableStaticNat', ['ipaddressid' => $publicIpId]);
@@ -326,19 +333,19 @@ final readonly class CloudStackCloud implements CloudProvider
         return new AsyncJob((string) $r['jobid'], 'delete_firewall', 'pending', null, null, $ruleId);
     }
 
-    public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd): AsyncJob
+    public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd, ?string $networkId = null): AsyncJob
     {
         // openfirewall=false: the customer's firewall rules decide what gets through (docs/NETWORKING.md).
         $r = $this->api->call('createPortForwardingRule', ['ipaddressid' => $publicIpId, 'protocol' => $protocol, 'publicport' => $publicStart, 'publicendport' => $publicEnd,
-            'virtualmachineid' => $virtualMachineId, 'privateport' => $privateStart, 'privateendport' => $privateEnd, 'openfirewall' => 'false']);
+            'virtualmachineid' => $virtualMachineId, 'privateport' => $privateStart, 'privateendport' => $privateEnd, 'openfirewall' => 'false', 'networkid' => $networkId]);
 
         return new AsyncJob((string) $r['jobid'], 'add_forward', 'pending', null, null, (string) $r['id']);
     }
 
-    public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort): AsyncJob
+    public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort, ?string $networkId = null): AsyncJob
     {
         $r = $this->api->call('createLoadBalancerRule', ['publicipid' => $publicIpId, 'name' => $name, 'algorithm' => $algorithm, 'protocol' => $protocol,
-            'publicport' => $publicPort, 'privateport' => $privatePort, 'openfirewall' => 'false']);
+            'publicport' => $publicPort, 'privateport' => $privatePort, 'openfirewall' => 'false', 'networkid' => $networkId]);
 
         return new AsyncJob((string) $r['jobid'], 'add_lb', 'pending', null, null, (string) $r['id']);
     }

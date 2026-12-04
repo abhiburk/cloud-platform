@@ -51,7 +51,9 @@ const use = (ip: PublicIp) => (ip.nat === 'source' ? 'Outbound traffic of the ne
   : ip.nat === 'static' ? `${ip.firewall_rules.length} firewall ${ip.firewall_rules.length === 1 ? 'rule' : 'rules'}`
   : `${ip.port_forwarding_rules.length} forwarded ${ip.port_forwarding_rules.length === 1 ? 'port' : 'ports'} · ${ip.load_balancers.length} load ${ip.load_balancers.length === 1 ? 'balancer' : 'balancers'}`)
 // A source NAT address is managed with its network; the others have their own page.
-const linkOf = (ip: PublicIp) => (ip.source_nat ? { name: 'networks.show', params: { network: ip.network.id } } : { name: 'public-ips.show', params: { publicIp: ip.id } })
+const linkOf = (ip: PublicIp) => (ip.source_nat
+  ? (ip.vpc ? { name: 'vpcs.show', params: { vpc: ip.vpc.id } } : { name: 'networks.show', params: { network: ip.network.id } })
+  : { name: 'public-ips.show', params: { publicIp: ip.id } })
 </script>
 
 <template>
@@ -80,7 +82,7 @@ const linkOf = (ip: PublicIp) => (ip.source_nat ? { name: 'networks.show', param
               <td><RouterLink :to="linkOf(ip)" class="font-mono font-semibold hover:underline">{{ ip.address ?? '—' }}</RouterLink></td>
               <td><span class="rounded-full px-2 py-0.5 text-[12px] font-semibold" :class="ip.nat === 'source' ? 'bg-muted text-muted-foreground' : ip.nat === 'static' ? 'bg-secondary text-secondary-foreground' : 'bg-primary/10 text-primary'">{{ ipKind(ip).label }}</span>
                 <span class="sub">{{ ipKind(ip).hint }}</span></td>
-              <td><RouterLink :to="{ name: 'networks.show', params: { network: ip.network.id } }" class="font-mono hover:underline">{{ ip.network.name }}</RouterLink>
+              <td><RouterLink :to="ip.vpc && ip.source_nat ? { name: 'vpcs.show', params: { vpc: ip.vpc.id } } : { name: 'networks.show', params: { network: ip.network.id } }" class="font-mono hover:underline">{{ ip.vpc && !ip.source_nat ? `${ip.vpc.name} / ${ip.network.name}` : ip.network.name }}</RouterLink>
                 <span class="sub flex items-center gap-1"><CountryFlag :code="ip.network.region.country_code" size="sm" />{{ ip.network.region.name }}</span></td>
               <td class="text-muted-foreground">{{ use(ip) }}</td>
               <td :class="ip.status === 'failed' ? 'text-destructive' : ip.busy ? 'text-muted-foreground' : ''" :title="ip.failure_message ?? undefined">{{ statusText[ip.status] }}</td>

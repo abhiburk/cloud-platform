@@ -61,19 +61,25 @@ final class PublicIps
      */
     public function acquire(Organization $organization, User $user, Network $network): PublicIp
     {
-        if ($network->kind !== 'isolated' || ! in_array($network->status, [NetworkStatus::Allocated, NetworkStatus::Implemented], true)) {
-            throw ValidationException::withMessages(['network' => 'Public IPs are acquired on an isolated network that is in use or ready.']);
+        $tier = $network->kind === 'vpc_tier';
+        if (! in_array($network->kind, ['isolated', 'vpc_tier'], true) || ! in_array($network->status, [NetworkStatus::Allocated, NetworkStatus::Implemented], true)) {
+            throw ValidationException::withMessages(['network' => 'Public IPs are acquired on an isolated network or a VPC tier that is in use or ready.']);
+        }
+        $vpc = $tier ? $network->vpc()->first() : null;
+        if ($tier && ($vpc === null || $vpc->status->value !== 'ready')) {
+            throw ValidationException::withMessages(['network' => 'The tier\'s VPC is not ready.']);
         }
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $price = $this->ordering->first($profile, Extra::offered(Extra::PUBLIC_IPV4)?->candidates(BillingCycle::hourly(), 1) ?? [])
             ?? throw ValidationException::withMessages(['network' => 'Public IPv4 addresses are not offered right now.']);
         $this->ordering->check($profile, [$price], null);
 
-        return DB::transaction(function () use ($organization, $user, $network, $price): PublicIp {
+        return DB::transaction(function () use ($organization, $user, $network, $price, $vpc): PublicIp {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $this->quotas->check($organization->id, $network->project_id, $network->region_id, ['network.public_ipv4' => 1], 'network');
             try {
-                $job = $this->cloud($network)->acquirePublicIp((string) $network->provider_network_id);
+                // A VPC's IP is acquired on the VPC and serves this tier (its rules name the tier).
+                $job = $vpc !== null ? $this->cloud($network)->acquireVpcPublicIp($vpc->provider_vpc_id) : $this->cloud($network)->acquirePublicIp((string) $network->provider_network_id);
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['network' => $error->getMessage()]);
             }
@@ -162,6 +168,12 @@ final class PublicIps
         return $ip;
     }
 
+    /** A VPC IP's tier, named in its rules' calls (CloudStack binds the IP to it); null for an isolated network's IP. */
+    public function tierOf(PublicIp $ip): ?string
+    {
+        return $ip->network->kind === 'vpc_tier' ? (string) $ip->network->provider_network_id : null;
+    }
+
     /** The machine shows no public IP once its static NAT IP is gone. */
     private function forgetMachineAddress(PublicIp $ip): void
     {
@@ -210,7 +222,7 @@ final class PublicIps
             }
             try {
                 $job = $this->cloud($ip->network)->createPortForwardingRule((string) $ip->provider_ip_id, $input['protocol'], $input['public_start'], $publicEnd,
-                    (string) $machine->provider_vm_id, $input['private_start'], $privateEnd);
+                    (string) $machine->provider_vm_id, $input['private_start'], $privateEnd, $this->tierOf($ip));
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['public_start' => $error->getMessage()]);
             }
@@ -339,6 +351,9 @@ final class PublicIps
     public function addRule(PublicIp $ip, array $input, ?string $userId): FirewallRule
     {
         $ip = $this->settle($ip);
+        if ($ip->network->kind === 'vpc_tier') {
+            throw ValidationException::withMessages(['protocol' => 'In a VPC, the tier\'s network ACL decides what gets in: add the rule there.']);
+        }
         if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
             throw new ConflictHttpException('The public IP is not ready for rules yet. Try again in a moment.');
         }

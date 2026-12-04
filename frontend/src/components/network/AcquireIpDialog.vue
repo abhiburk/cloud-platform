@@ -14,7 +14,7 @@ import { computeApi, monthlyEstimate, publicIpApi, rateText, usageChargedText, t
  * `network` fixes the network (from its page); otherwise the person picks one of `networks` (the Public IPs page).
  */
 const open = defineModel<boolean>('open', { required: true })
-const props = defineProps<{ org: string; network?: { id: string; name: string } | null; networks?: { id: string; name: string; region: string }[] }>()
+const props = defineProps<{ org: string; network?: { id: string; name: string } | null; networks?: { id: string; name: string; region: string }[]; networkLabel?: string }>()
 const emit = defineEmits<{ acquired: [PublicIp] }>()
 
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org), enabled: open })
@@ -28,7 +28,7 @@ const networkName = computed(() => props.network?.name ?? props.networks?.find((
 
 const rows = computed((): ChargeRow[] => [
   { label: 'Item', value: 'Extra public IPv4 address' },
-  ...(networkName.value ? [{ label: 'Network', value: networkName.value }] : []),
+  ...(networkName.value ? [{ label: props.networkLabel ?? 'Network', value: networkName.value }] : []),
   { label: 'Price', value: price.value ? rateText(price.value) : 'Not priced yet', strong: true },
   ...(price.value?.monthly ? [{ label: 'About a month', value: monthlyEstimate(price.value) ?? '', strong: true }] : []),
   { label: 'Billed', value: 'Hourly, from acquire until you release it' },
@@ -55,10 +55,10 @@ async function acquire() {
 <template>
   <PurchaseDialog v-model:open="open" title="Acquire a public IP" description="An extra IPv4 address on one of your isolated networks." :rows="rows" :notes="notes" :due="null"
     confirm="Acquire IP" :busy="busy || !chosen" :error="error" @confirm="acquire">
-    <FormField v-if="!network" id="acquire-network" label="Network">
+    <FormField v-if="!network" id="acquire-network" :label="networkLabel ?? 'Network'">
       <Select v-model="chosen">
         <SelectTrigger id="acquire-network" class="data-[size=default]:h-10 w-full"><SelectValue placeholder="Choose a network" /></SelectTrigger>
-        <SelectContent empty="No isolated networks in use yet.">
+        <SelectContent :empty="networkLabel ? 'No tiers yet.' : 'No isolated networks in use yet.'">
           <SelectItem v-for="n in networks ?? []" :key="n.id" :value="n.id"><span class="font-mono">{{ n.name }}</span> <span class="text-muted-foreground">· {{ n.region }}</span></SelectItem>
         </SelectContent>
       </Select>

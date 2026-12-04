@@ -840,6 +840,36 @@ it('gives a VPC tier its own network ACL on its first rule, keeping outbound ope
     $this->getJson("{$this->base}/networks/{$web}/acl")->assertJsonCount(2, 'data.rules');
 });
 
+it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, forwards ports to the tier\'s machines and leaves inbound rules to the ACL', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
+    $this->rates['network.vpc.hourly|'] = '1.20';
+    DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'vpc',
+        'settings' => json_encode(['tier_network_offering' => DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id')]), 'created_at' => now(), 'updated_at' => now()]);
+    $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'ready');
+    $web = $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'web'])->assertCreated()->json('data.id');
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false, 'network_id' => $web]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running');
+
+    $ip = $this->postJson("{$this->base}/networks/{$web}/public-ips")->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/public-ips")->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.0.nat', 'source')
+        ->assertJsonPath('data.1.id', $ip)->assertJsonPath('data.1.status', 'ready')->assertJsonPath('data.1.vpc.name', 'prod');
+    $provider = DB::table('public_ips')->where('id', $ip)->value('provider_ip_id');
+    expect(DB::table('sim_public_ips')->where('id', $provider)->value('network_id'))->toBeNull();   // acquired on the VPC
+
+    $this->postJson("{$this->base}/public-ips/{$ip}/firewall-rules", ['protocol' => 'tcp', 'start_port' => 22])->assertUnprocessable()->assertJsonValidationErrors(['protocol' => 'network ACL']);
+    $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 2222, 'private_start' => 22, 'virtual_machine_id' => $machine])->assertCreated();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.port_forwarding_rules.0.status', 'active');
+    expect(DB::table('sim_public_ips')->where('id', $provider)->value('network_id'))->toBe(DB::table('networks')->where('id', $web)->value('provider_network_id'));   // now the tier's
+});
+
 it('creates a VPC billed once ready, adds tiers inside it, runs machines in a tier, and deletes it only without tiers', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,

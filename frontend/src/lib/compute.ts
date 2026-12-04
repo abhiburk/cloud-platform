@@ -394,8 +394,11 @@ export interface PublicIp {
   /** source: a network's outbound address (read-only, id "source-nat:{network}"); static: all ports to virtual_machine (firewall only); null: port forwarding and load balancing */
   nat: 'source' | 'static' | null
   source_nat: boolean
-  network_id: string
+  network_id: string | null
+  /** Its network (for a VPC's source NAT address: the VPC). */
   network: { id: string; name: string; region: { name: string; country_code: string | null } }
+  /** The VPC whose tier it serves: inbound traffic is the tier's network ACL's, no firewall. */
+  vpc: { id: string; name: string } | null
   virtual_machine: { id: string; name: string | null } | null
   created_at: string
   firewall_rules: FirewallRule[]

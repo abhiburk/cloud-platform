@@ -51,7 +51,8 @@ const tab = ref<Tab>((route.query.tab as Tab) ?? 'overview')
 watch(tab, (t) => router.replace({ query: { ...route.query, tab: t === 'overview' ? undefined : t } }))
 // Static NAT sends every port to one machine: firewall only. An extra IP without NAT takes forwarding and balancing.
 const forRules = computed(() => !!ip.value?.extra && ip.value.nat === null)
-const tabs = computed(() => [['overview', 'Overview', ''], ['firewall', 'Firewall', String(ip.value?.firewall_rules.length ?? 0)],
+// A VPC's IP has no firewall: its tier's network ACL decides what gets in.
+const tabs = computed(() => [['overview', 'Overview', ''], ...(ip.value?.vpc ? [] : [['firewall', 'Firewall', String(ip.value?.firewall_rules.length ?? 0)]]),
   ...(forRules.value && ip.value ? [['forwarding', 'Port forwarding', String(ip.value.port_forwarding_rules.length)], ['balancing', 'Load balancing', String(ip.value.load_balancers.length)]] : [])] as [Tab, string, string][])
 const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiring…', ready: 'Ready', releasing: 'Releasing…', released: 'Released', failed: 'Failed' }
 
@@ -115,7 +116,8 @@ async function copy(text: string) {
             <span class="text-sm" :class="ip.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'" :title="ip.failure_message ?? undefined">{{ statusText[ip.status] }}</span>
           </div>
           <p class="mt-1 text-sm text-muted-foreground">
-            {{ ipKind(ip).label }} on <RouterLink :to="{ name: 'networks.show', params: { network: ip.network.id } }" class="font-mono text-primary hover:underline">{{ ip.network.name }}</RouterLink> ·
+            {{ ipKind(ip).label }} on <template v-if="ip.vpc">tier </template><RouterLink :to="{ name: 'networks.show', params: { network: ip.network.id } }" class="font-mono text-primary hover:underline">{{ ip.network.name }}</RouterLink>
+            <template v-if="ip.vpc"> of <RouterLink :to="{ name: 'vpcs.show', params: { vpc: ip.vpc.id } }" class="font-mono text-primary hover:underline">{{ ip.vpc.name }}</RouterLink></template> ·
             <CountryFlag :code="ip.network.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ ip.network.region.name }}
           </p>
         </div>
@@ -141,7 +143,8 @@ async function copy(text: string) {
             <dd v-else-if="hourly"><span class="font-mono font-semibold">{{ rateText(hourly) }}</span><span class="text-muted-foreground"> · about {{ monthlyEstimate(hourly) }} a month, until released</span></dd>
             <dd v-else>Hourly, until released</dd></div>
           <div><dt class="text-muted-foreground">Acquired</dt><dd>{{ dateTimeText(ip.created_at) }}</dd></div>
-          <div><dt class="text-muted-foreground">Inbound rules</dt><dd>{{ ip.firewall_rules.length }} firewall {{ ip.firewall_rules.length === 1 ? 'rule' : 'rules' }}</dd></div>
+          <div v-if="ip.vpc"><dt class="text-muted-foreground">Inbound rules</dt><dd>The <RouterLink :to="{ name: 'networks.show', params: { network: ip.network.id } }" class="text-primary hover:underline">tier's network ACL</RouterLink></dd></div>
+          <div v-else><dt class="text-muted-foreground">Inbound rules</dt><dd>{{ ip.firewall_rules.length }} firewall {{ ip.firewall_rules.length === 1 ? 'rule' : 'rules' }}</dd></div>
         </dl>
         <div v-if="ip.extra && canManage && ip.status === 'ready'" class="mt-2 flex flex-wrap items-center gap-3 rounded-2xl border p-4 text-sm">
           <div class="min-w-0 flex-1">

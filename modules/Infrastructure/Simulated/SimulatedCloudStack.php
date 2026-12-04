@@ -390,6 +390,37 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
+    public function acquireVpcPublicIp(string $vpcId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($vpcId): AsyncJob {
+            $vpc = $this->db->table('sim_vpcs')->where('id', $vpcId)->lockForUpdate()->first();
+            if ($vpc === null || $vpc->state !== 'Enabled') {
+                throw new ProviderError('Public IPs are acquired on a VPC that is enabled.');
+            }
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_public_ips')->insert(['id' => $id, 'network_id' => null, 'vpc_id' => $vpcId, 'address' => $this->freePublicIp($vpc->zone_id), 'state' => 'Allocating',
+                'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('acquire_ip', null, $id);
+        });
+    }
+
+    /** A VPC IP joins the tier its first rule names (CloudStack: one tier per IP); other IPs keep their network. */
+    private function bindToTier(stdClass $ip, ?string $networkId): stdClass
+    {
+        if ($ip->network_id !== null || ($ip->vpc_id ?? null) === null) {
+            return $ip;
+        }
+        $tier = $networkId === null ? null : $this->db->table('sim_networks')->where('id', $networkId)->where('vpc_id', $ip->vpc_id)->first();
+        if ($tier === null) {
+            throw new ProviderError('Name the VPC tier (networkid) for a VPC IP\'s first rule.');
+        }
+        $this->db->table('sim_public_ips')->where('id', $ip->id)->update(['network_id' => $networkId, 'updated_at' => $this->now()]);
+        $ip->network_id = $networkId;
+
+        return $ip;
+    }
+
     public function publicIp(string $publicIpId): ?PublicIp
     {
         $this->settle($this->pendingJobIds($publicIpId, 'resource_id'));
@@ -407,6 +438,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
             if ($ip === null || $ip->state !== 'Allocated') {
                 throw new ProviderError('The IP is not allocated.');
             }
+            $ip = $this->bindToTier($ip, $networkId);
             if ($vm === null || $vm->state === 'Destroyed' || $vm->network_id !== $ip->network_id || $networkId !== $ip->network_id) {
                 throw new ProviderError('The machine must be on the IP\'s network.');
             }
@@ -454,9 +486,9 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('add_firewall', null, $id);
     }
 
-    public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd): AsyncJob
+    public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd, ?string $networkId = null): AsyncJob
     {
-        return $this->db->transaction(function () use ($publicIpId, $protocol, $publicStart, $publicEnd, $virtualMachineId, $privateStart, $privateEnd): AsyncJob {
+        return $this->db->transaction(function () use ($publicIpId, $protocol, $publicStart, $publicEnd, $virtualMachineId, $privateStart, $privateEnd, $networkId): AsyncJob {
             $this->settle($this->pendingJobIds($publicIpId, 'resource_id'));
             $ip = $this->db->table('sim_public_ips')->where('id', $publicIpId)->lockForUpdate()->first();
             if ($ip === null || $ip->state !== 'Allocated') {
@@ -465,6 +497,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
             if ($ip->virtual_machine_id !== null) {
                 throw new ProviderError('Static NAT is enabled on this IP: no port forwarding.');
             }
+            $ip = $this->bindToTier($ip, $networkId);
             $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first();
             if ($vm === null || $vm->state === 'Destroyed' || $vm->network_id !== $ip->network_id) {
                 throw new ProviderError('The machine must be on the IP\'s network.');
@@ -487,14 +520,15 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
-    public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort): AsyncJob
+    public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort, ?string $networkId = null): AsyncJob
     {
-        return $this->db->transaction(function () use ($publicIpId, $name, $algorithm, $protocol, $publicPort, $privatePort): AsyncJob {
+        return $this->db->transaction(function () use ($publicIpId, $name, $algorithm, $protocol, $publicPort, $privatePort, $networkId): AsyncJob {
             $this->settle($this->pendingJobIds($publicIpId, 'resource_id'));
             $ip = $this->db->table('sim_public_ips')->where('id', $publicIpId)->lockForUpdate()->first();
             if ($ip === null || $ip->state !== 'Allocated' || $ip->virtual_machine_id !== null) {
                 throw new ProviderError('Load balancers go on an allocated IP without static NAT.');
             }
+            $ip = $this->bindToTier($ip, $networkId);
             $taken = $this->db->table('sim_load_balancers')->where('public_ip_id', $publicIpId)->whereIn('state', ['Add', 'Active'])->where('public_port', $publicPort)->exists()
                 || $this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $publicIpId)->whereIn('state', ['Add', 'Active'])
                     ->where('public_start', '<=', $publicPort)->where('public_end', '>=', $publicPort)->exists();

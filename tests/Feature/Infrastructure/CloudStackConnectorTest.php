@@ -205,6 +205,18 @@ it('turns off an IP\'s static NAT by a job', function (): void {
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=disableStaticNat') && str_contains($r->url(), 'ipaddressid=ip-1'));
 });
 
+it('acquires a VPC\'s public IP on the VPC and names the tier in its rules', function (): void {
+    Http::fake([
+        'cs.test/*command=associateIpAddress*' => Http::response(answer('associateIpAddress', ['jobid' => 'job-a', 'id' => 'ip-9'])),
+        'cs.test/*command=createPortForwardingRule*' => Http::response(answer('createPortForwardingRule', ['jobid' => 'job-p', 'id' => 'pf-1'])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->acquireVpcPublicIp('vpc-1')->resourceId)->toBe('ip-9');
+    $cloud->createPortForwardingRule('ip-9', 'tcp', 2222, 2222, 'vm-1', 22, 22, 'tier-1');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=associateIpAddress') && str_contains($r->url(), 'vpcid=vpc-1') && ! str_contains($r->url(), 'networkid'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createPortForwardingRule') && str_contains($r->url(), 'networkid=tier-1'));
+});
+
 it('creates a VPC without starting its router', function (): void {
     Http::fake(['cs.test/*command=createVPC*' => Http::response(answer('createVPC', ['jobid' => 'job-v', 'id' => 'vpc-1']))]);
     expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->createVpc('web', 'zone-1', 'vo-1', '10.10.0.0/16')->resourceId)->toBe('vpc-1');

@@ -83,7 +83,7 @@ interface CloudProvider
     public function deleteFirewallRule(string $ruleId): AsyncJob;
 
     /** Public ports of the IP → the same number of private ports on a machine of the IP's network (TCP or UDP). */
-    public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd): AsyncJob;
+    public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd, ?string $networkId = null): AsyncJob;
 
     public function deletePortForwardingRule(string $ruleId): AsyncJob;
 
@@ -103,7 +103,13 @@ interface CloudProvider
     public function replaceNetworkAcl(string $networkId, string $listId): AsyncJob;
 
     /** A load balancer on an IP: public port → the same private port on its machines; algorithm roundrobin, leastconn or source. */
-    public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort): AsyncJob;
+    public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort, ?string $networkId = null): AsyncJob;
+
+    /**
+     * A public IP of a VPC (associateIpAddress with vpcid): it joins one tier with its first rule or static NAT, whose
+     * calls then name the tier ($networkId). The job's resourceId is the IP.
+     */
+    public function acquireVpcPublicIp(string $vpcId): AsyncJob;
 
     public function deleteLoadBalancer(string $loadBalancerId): AsyncJob;
 

@@ -43,7 +43,7 @@ async function create() {
   try {
     await publicIpApi.addBalancer(props.org, props.ip.id, { name: form.value.name, algorithm: form.value.algorithm, protocol: form.value.protocol, public_port: Number(form.value.publicPort),
       private_port: form.value.privatePort ? Number(form.value.privatePort) : null, virtual_machine_ids: form.value.machines })
-    toast.success('Load balancer added. Allow its public port in the Firewall tab for traffic to get through.')
+    toast.success(`Load balancer added. Allow its public port in ${props.ip.vpc ? 'the tier\'s network ACL' : 'the Firewall tab'} for traffic to get through.`)
     creating.value = false
     await refresh()
   } catch (e) {
@@ -84,7 +84,7 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
 
 <template>
   <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-    <SectionHeader title="Load balancers" :hint="`Share a public port of ${ip.address} between machines of ${ip.network.name}. Allow the port in the Firewall tab.`">
+    <SectionHeader title="Load balancers" :hint="`Share a public port of ${ip.address} between machines of ${ip.network.name}. ${ip.vpc ? 'Allow the port in the tier\'s network ACL.' : 'Allow the port in the Firewall tab.'}`">
       <Button v-if="canManage && ip.status === 'ready'" size="sm" @click="openNew"><Plus class="size-4" aria-hidden="true" />New load balancer</Button>
     </SectionHeader>
 

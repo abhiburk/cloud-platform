@@ -56,7 +56,7 @@ final class LoadBalancers
                 throw ValidationException::withMessages(['public_port' => "Public port {$input['public_port']} is already in use on this IP."]);
             }
             try {
-                $job = $this->cloud($ip)->createLoadBalancer((string) $ip->provider_ip_id, $input['name'], $input['algorithm'], $input['protocol'], $input['public_port'], $input['private_port']);
+                $job = $this->cloud($ip)->createLoadBalancer((string) $ip->provider_ip_id, $input['name'], $input['algorithm'], $input['protocol'], $input['public_port'], $input['private_port'], $this->ips->tierOf($ip));
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['public_port' => $error->getMessage()]);
             }

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Boxes, Plus, Trash2 } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import ChargeRows from '@/components/billing/ChargeRows.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
+import VpcPublicIps from '@/components/network/VpcPublicIps.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
@@ -41,6 +42,11 @@ const tier = ref({ name: '', cidr: '' })
 const tierErrors = ref<FieldErrors>({})
 const tierFailure = ref('')
 const tierBusy = ref(false)
+type Tab = 'tiers' | 'public-ips'
+const tab = ref<Tab>((route.query.tab as Tab) ?? 'tiers')
+watch(tab, (t) => router.replace({ query: { ...route.query, tab: t === 'tiers' ? undefined : t } }))
+const tabs = computed(() => [['tiers', 'Tiers', String(vpc.value?.tiers.length ?? 0)], ['public-ips', 'Public IP addresses', '']] as [Tab, string, string][])
+
 // A tier's cost before it is added: free, or its hourly rate while it is in use.
 const model = usePaymentModel()
 const tierRows = computed((): ChargeRow[] => {
@@ -123,7 +129,17 @@ async function deleteVpc(): Promise<void> {
         <div><p class="text-[13px] text-muted-foreground">Created</p><p class="text-lg font-semibold" :title="dateTimeText(vpc.created_at)">{{ dateText(vpc.created_at) }}</p></div>
       </section>
 
-      <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+      <!-- Sections as CloudStack's VPC page: tiers, public IPs, and the VPC's network features. -->
+      <div role="tablist" aria-label="VPC sections" class="flex flex-wrap gap-1 border-b">
+        <button v-for="t in tabs" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]"
+          class="border-b-2 px-3.5 py-3 text-sm font-semibold" :class="tab === t[0] ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'" @click="tab = t[0]">
+          {{ t[1] }} <span v-if="t[2]" class="font-mono text-[12px] text-muted-foreground">{{ t[2] }}</span>
+        </button>
+      </div>
+
+      <VpcPublicIps v-if="tab === 'public-ips'" :org="org" :vpc="vpc" :can-manage="canManage" />
+
+      <section v-if="tab === 'tiers'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
         <div class="flex flex-wrap items-center gap-3">
           <div class="min-w-0 flex-1"><h2 class="text-[17px] font-bold">Tiers</h2><p class="text-[13px] text-muted-foreground">Networks inside the VPC. Choose a tier as the network when you create a machine.</p></div>
           <Button v-if="canManage" :disabled="vpc.status !== 'ready'" @click="tierOpen = true"><Plus class="size-4" aria-hidden="true" />Add tier</Button>
