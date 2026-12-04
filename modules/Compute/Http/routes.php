@@ -28,6 +28,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/schedules', [MachineScheduleController::class, 'store'])->middleware('throttle:30,1')->name('schedules.store');
         Route::put('/schedules/{schedule}', [MachineScheduleController::class, 'update'])->whereUuid('schedule')->middleware('throttle:30,1')->name('schedules.update');
         Route::delete('/schedules/{schedule}', [MachineScheduleController::class, 'destroy'])->whereUuid('schedule')->middleware('throttle:30,1')->name('schedules.destroy');
+        Route::put('/security-groups', [MachineController::class, 'setSecurityGroups'])->middleware('throttle:20,1')->name('security-groups.update');
         Route::put('/affinity-groups', [MachineController::class, 'setAffinityGroups'])->middleware('throttle:20,1')->name('affinity-groups.update');
         Route::get('/nics', [MachineController::class, 'nics'])->name('nics.index');
         Route::post('/nics', [MachineController::class, 'addNic'])->middleware('throttle:20,1')->name('nics.store');

@@ -8,6 +8,7 @@ use Modules\Network\Http\Controllers\NetworkController;
 use Modules\Network\Http\Controllers\PrivateGatewayController;
 use Modules\Network\Http\Controllers\PublicIpController;
 use Modules\Network\Http\Controllers\RemoteAccessVpnController;
+use Modules\Network\Http\Controllers\SecurityGroupController;
 use Modules\Network\Http\Controllers\VpcController;
 use Modules\Network\Http\Controllers\VpnController;
 
@@ -24,6 +25,12 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::get('/egress-rules', [NetworkController::class, 'egressRules'])->name('egress-rules.index');
         Route::post('/egress-rules', [NetworkController::class, 'addEgressRule'])->name('egress-rules.store');
     });
+    Route::get('/security-groups', [SecurityGroupController::class, 'index'])->name('api.v1.security-groups.index');
+    Route::post('/security-groups', [SecurityGroupController::class, 'store'])->middleware('throttle:20,1')->name('api.v1.security-groups.store');
+    Route::get('/security-groups/{security_group}', [SecurityGroupController::class, 'show'])->whereUuid('security_group')->name('api.v1.security-groups.show');
+    Route::delete('/security-groups/{security_group}', [SecurityGroupController::class, 'destroy'])->whereUuid('security_group')->middleware('throttle:20,1')->name('api.v1.security-groups.destroy');
+    Route::post('/security-groups/{security_group}/rules', [SecurityGroupController::class, 'addRule'])->whereUuid('security_group')->middleware('throttle:30,1')->name('api.v1.security-groups.rules.store');
+    Route::delete('/security-group-rules/{security_group_rule}', [SecurityGroupController::class, 'removeRule'])->whereUuid('security_group_rule')->middleware('throttle:30,1')->name('api.v1.security-group-rules.destroy');
     Route::delete('/egress-rules/{egress_rule}', [NetworkController::class, 'deleteEgressRule'])->whereUuid('egress_rule')->middleware('throttle:30,1')->name('api.v1.egress-rules.destroy');
     // VPCs and their tiers (docs/NETWORKING.md, VPCs); a tier is deleted as a network.
     Route::apiResource('vpcs', VpcController::class)->only(['index', 'store', 'show', 'update', 'destroy'])

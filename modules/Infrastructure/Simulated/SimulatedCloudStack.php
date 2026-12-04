@@ -313,6 +313,10 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     'size_gb' => $rootGb, 'virtual_machine_id' => $id, 'device_id' => 0, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
             }
 
+            foreach ($request->securityGroupIds as $groupId) {
+                $this->db->table('sim_vm_security_groups')->insert(['virtual_machine_id' => $id, 'security_group_id' => $groupId]);
+            }
+
             return $this->startJob('deploy', $id);
         });
     }
@@ -1295,6 +1299,60 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
     }
 
+    public function createSecurityGroup(string $name, ?string $description): string
+    {
+        if ($this->db->table('sim_security_groups')->where('name', $name)->where('account', $this->account)->where('project_id', $this->project)->exists()) {
+            throw new ProviderError("A security group named {$name} already exists.");
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_security_groups')->insert(['id' => $id, 'name' => $name, 'account' => $this->account, 'project_id' => $this->project, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $id;
+    }
+
+    public function deleteSecurityGroup(string $groupId): void
+    {
+        if ($this->db->table('sim_vm_security_groups')->where('security_group_id', $groupId)->exists()) {
+            throw new ProviderError('The security group is in use by machines.');
+        }
+        $this->db->table('sim_security_group_rules')->where('security_group_id', $groupId)->delete();
+        $this->db->table('sim_security_groups')->where('id', $groupId)->delete();
+    }
+
+    public function addSecurityGroupRule(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): AsyncJob
+    {
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_security_group_rules')->insert(['id' => $id, 'security_group_id' => $groupId, 'direction' => $direction, 'protocol' => $protocol, 'start_port' => $startPort,
+            'end_port' => $endPort ?? $startPort, 'cidr' => $cidr, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+        $job = $this->startJob('add_sg_rule', null, $id);
+
+        return new AsyncJob($job->id, $job->operation, $job->status, null, null, null);   // as CloudStack: the job doesn't name the rule
+    }
+
+    public function removeSecurityGroupRule(string $direction, string $ruleId): AsyncJob
+    {
+        return $this->startJob('remove_sg_rule', null, $ruleId);
+    }
+
+    public function securityGroupRuleId(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): ?string
+    {
+        $id = $this->db->table('sim_security_group_rules')->where('security_group_id', $groupId)->where('direction', $direction)->where('protocol', $protocol)->where('cidr', $cidr)
+            ->when(! in_array($protocol, ['icmp', 'all'], true), fn ($q) => $q->where('start_port', $startPort)->where('end_port', $endPort ?? $startPort))->value('id');
+
+        return is_string($id) ? $id : null;
+    }
+
+    public function setVmSecurityGroups(string $virtualMachineId, array $groupIds): void
+    {
+        if ($this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('state') !== 'Stopped') {
+            throw new ProviderError('Stop the machine to change its security groups.');
+        }
+        $this->db->table('sim_vm_security_groups')->where('virtual_machine_id', $virtualMachineId)->delete();
+        foreach ($groupIds as $groupId) {
+            $this->db->table('sim_vm_security_groups')->insert(['virtual_machine_id' => $virtualMachineId, 'security_group_id' => $groupId]);
+        }
+    }
+
     public function createEgressRule(string $networkId, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, array $destCidrs): AsyncJob
     {
         if (! $this->db->table('sim_networks')->where('id', $networkId)->exists()) {
@@ -1622,6 +1680,16 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if ($job->operation === 'remove_sg_rule') {
+            $failed || $this->db->table('sim_security_group_rules')->where('id', $job->resource_id)->delete();
+
+            return;
+        }
+        if ($job->operation === 'add_sg_rule') {
+            $failed && $this->db->table('sim_security_group_rules')->where('id', $job->resource_id)->delete();
+
+            return;
+        }
         if (in_array($job->operation, ['add_egress', 'del_egress'], true)) {
             return;
         }
@@ -1853,7 +1921,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
     /** The next free host address in a network's range (the gateway, network and broadcast addresses excluded). */
     private function freeAddressIn(string $networkId, string $cidr, string $gateway): string
     {
-        [$base, $bits] = Cidr::parse($cidr) ?? throw new ProviderError('The network has an invalid range.');
+        // Any range (a shared network's may be public or carrier-grade), not only the private ones customers choose.
+        if (preg_match('#^(\d{1,3}(?:\.\d{1,3}){3})/(\d{1,2})$#', $cidr, $m) !== 1 || ($start = ip2long($m[1])) === false) {
+            throw new ProviderError('The network has an invalid range.');
+        }
+        [$base, $bits] = [$start, (int) $m[2]];
         $used = $this->db->table('sim_virtual_machines')->where('network_id', $networkId)->where('state', '!=', 'Destroyed')->pluck('private_ip')->all();
         $used[] = $gateway;
         for ($host = $base + 2, $last = $base + (1 << (32 - $bits)) - 2; $host <= $last; $host++) {

@@ -33,6 +33,7 @@ use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Http\MachineJson;
 use Modules\Compute\Http\Requests\MachineMetricsRequest;
 use Modules\Compute\Http\Requests\MachineRequest;
+use Modules\Network\Application\SecurityGroups;
 use Modules\Network\Domain\Network;
 use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
@@ -156,6 +157,16 @@ final readonly class MachineController
         $settings->update($machine, $changes, $this->user($request));
 
         return new JsonResponse(['data' => $settings->of($machine)]);
+    }
+
+    /** Sets the stopped machine's security groups, on a network with them (all at once; none: the cloud's default group). */
+    public function setSecurityGroups(Request $request, Organization $organization, string $virtualMachine, SecurityGroups $groups): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['security_group_ids' => ['present', 'array', 'max:10'], 'security_group_ids.*' => ['uuid']]);
+        $groups->setForMachine($this->find($organization, $virtualMachine), array_values(array_map('strval', (array) $request->input('security_group_ids', []))), $this->user($request));
+
+        return $this->show($request, $organization, $virtualMachine);
     }
 
     /** Sets the stopped machine's affinity groups (all of them; an empty list takes it out of every group). */

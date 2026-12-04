@@ -38,6 +38,7 @@ use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Marketplace\Application\Apps;
 use Modules\Network\Application\Networks;
 use Modules\Network\Application\PublicIps;
+use Modules\Network\Application\SecurityGroups;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
 use Modules\Notifications\Application\Notifier;
@@ -68,7 +69,7 @@ final readonly class Machines
     public function __construct(private Connections $connections, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps, private MachineAddons $addons, private PublicIps $publicIps) {}
 
     /**
-     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, shared_network_type_id?: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null, addons?: list<string>}  $input
+     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, shared_network_type_id?: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null, addons?: list<string>, security_group_ids?: list<string>}  $input
      * @return array{0: Machine, 1: string|null} the machine, and the Windows Administrator password (shown once, never stored)
      */
     public function create(Organization $organization, User $user, array $input): array
@@ -128,8 +129,18 @@ final readonly class Machines
         $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices, ...array_column($addons, 1)]));
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle->isHourly() ? null : $cycle->unit());
         $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle, $input['project_id'], $paidMonthly);
+        // Security groups, on a network with them: the project's, in the cloud account or project the machine goes in.
+        $groups = null;
+        if (($input['security_group_ids'] ?? []) !== []) {
+            if (! SecurityGroups::on($network)) {
+                throw ValidationException::withMessages(['security_group_ids' => 'This network has no security groups: use its firewall or network ACL.']);
+            }
+            $groups = app(SecurityGroups::class)->choose($organization->id, $input['project_id'], $region->id, $input['security_group_ids'],
+                $network->kind === 'shared' ? $this->connections->accountOf($region->id, 'virtual_machines', $organization->id) : $network->provider_account,
+                $network->kind === 'shared' ? $this->connections->projectOf($region->id, 'virtual_machines', $input['project_id']) : $network->provider_project);
+        }
 
-        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes, $app, $appVersion, $addons): Machine {
+        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes, $app, $appVersion, $addons, $groups): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();
             // Limits (docs/QUOTAS.md): the project's, the organization's in total and in the region.
@@ -153,6 +164,9 @@ final readonly class Machines
             ]);
             $this->log($machine, 'create', 'requested', null, $user);
             $this->addons->attach($machine, $addons, $user);
+            if ($groups !== null) {
+                $machine->securityGroups()->sync($groups->pluck('id')->all());
+            }
 
             return $machine;
         });
@@ -166,7 +180,8 @@ final readonly class Machines
         // Deployed after the response: a new network (and the organization's cloud account or project) may be made first,
         // which can take a while. The order shows as a task until then.
         $networkId = $network->id;
-        Background::run(function () use ($machine, $networkId, $region, $template, $offering, $size, $key, $byScript, $password, $bootGb, $userData): void {
+        $groupIds = $groups === null ? [] : array_values(array_map('strval', $groups->pluck('provider_group_id')->all()));
+        Background::run(function () use ($machine, $networkId, $region, $template, $offering, $size, $key, $byScript, $password, $bootGb, $userData, $groupIds): void {
             try {
                 $network = $this->networks->provision($networkId);
                 for ($wait = 0; $network->isProvisioning() && $wait < 30; $wait++) {   // another order is making it
@@ -181,7 +196,7 @@ final readonly class Machines
                     : $this->connections->forOwner($region->id, 'virtual_machines', $machine->organization_id, $network->provider_account, $network->provider_project);
                 $job = $cloud->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $template->offering_id,
                     $offering->offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData,
-                    $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null));
+                    $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null, $groupIds));
                 $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id,
                     'provider_account' => $network->kind === 'shared' ? $this->connections->accountOf($region->id, 'virtual_machines', $machine->organization_id) : $network->provider_account,
                     'provider_project' => $network->kind === 'shared' ? $this->connections->projectOf($region->id, 'virtual_machines', $machine->project_id) : $network->provider_project])->save();

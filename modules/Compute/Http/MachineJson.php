@@ -14,8 +14,10 @@ use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineEvent;
 use Modules\Marketplace\Application\Apps;
 use Modules\Marketplace\Domain\App;
+use Modules\Network\Application\SecurityGroups;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\PublicIp;
+use Modules\Network\Domain\SecurityGroup;
 
 /** The machine as the API shows it. Prices are added by the caller from CloudBill quotes. */
 final class MachineJson
@@ -45,6 +47,9 @@ final class MachineJson
     {
         return [
             'object' => 'machine', 'id' => $m->id, 'name' => $m->name, 'display_name' => $m->display_name,
+            /** Its security groups, and whether its network takes them (none: the cloud's default group). */
+            'security_groups' => ($m->relationLoaded('securityGroups') ? $m->securityGroups : $m->securityGroups()->get())->map(static fn (SecurityGroup $g): array => ['id' => $g->id, 'name' => $g->name])->values()->all(),
+            'security_groups_enabled' => $m->network_id !== null && ($network = Network::query()->find($m->network_id)) !== null && SecurityGroups::on($network),
             'affinity_groups' => ($m->relationLoaded('affinityGroups') ? $m->affinityGroups : $m->affinityGroups()->get())->map(static fn (AffinityGroup $g): array => ['id' => $g->id, 'name' => $g->name, 'type_label' => AffinityGroup::TYPES[$g->type] ?? $g->type])->values()->all(), 'status' => $m->status->value, 'busy' => $m->status->isBusy() || $m->pending_operation !== null,
             'pending_operation' => $m->pending_operation, 'failure_message' => $m->failure_message,
             'region' => ['id' => $m->region->id, 'code' => $m->region->code, 'name' => $m->region->name, 'location' => $m->region->location, 'country_code' => $m->region->country_code],

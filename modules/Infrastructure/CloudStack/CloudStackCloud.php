@@ -284,6 +284,7 @@ final readonly class CloudStackCloud implements CloudProvider
             'name' => Str::slug($request->name), 'displayname' => $request->name, 'networkids' => $request->networkId,
             'rootdisksize' => $request->rootDiskGb, 'password' => $request->password,
             'keypairs' => $request->sshPublicKey === null ? null : $this->keyPair($request->sshPublicKey),
+            'securitygroupids' => $request->securityGroupIds === [] ? null : implode(',', $request->securityGroupIds),
             'userdata' => $request->userData === null ? null : base64_encode($request->userData),
             ...$this->customSize($request->computeOfferingId, $request->cpu, $request->memoryMb),
         ], post: true);   // POST: user data can be larger than a URL allows
@@ -826,6 +827,52 @@ final readonly class CloudStackCloud implements CloudProvider
     public function renameVirtualMachine(string $virtualMachineId, ?string $hostname, ?string $displayName): void
     {
         $this->api->call('updateVirtualMachine', array_filter(['id' => $virtualMachineId, 'name' => $hostname, 'displayname' => $displayName], static fn ($v): bool => $v !== null));
+    }
+
+    public function createSecurityGroup(string $name, ?string $description): string
+    {
+        $r = $this->api->call('createSecurityGroup', ['name' => $name, 'description' => $description]);
+
+        return (string) ($r['securitygroup']['id'] ?? throw new ProviderError('CloudStack did not return the security group.'));
+    }
+
+    public function deleteSecurityGroup(string $groupId): void
+    {
+        $this->api->call('deleteSecurityGroup', ['id' => $groupId]);
+    }
+
+    public function addSecurityGroupRule(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): AsyncJob
+    {
+        $r = $this->api->call($direction === 'egress' ? 'authorizeSecurityGroupEgress' : 'authorizeSecurityGroupIngress', ['securitygroupid' => $groupId, 'protocol' => $protocol, 'cidrlist' => $cidr,
+            ...match ($protocol) {
+                'icmp' => ['icmptype' => -1, 'icmpcode' => -1], 'all' => [], default => ['startport' => $startPort, 'endport' => $endPort ?? $startPort]
+            }]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_sg_rule', 'pending', null, null, null);
+    }
+
+    public function removeSecurityGroupRule(string $direction, string $ruleId): AsyncJob
+    {
+        return $this->startJob($direction === 'egress' ? 'revokeSecurityGroupEgress' : 'revokeSecurityGroupIngress', 'remove_sg_rule', ['id' => $ruleId], null, $ruleId);
+    }
+
+    /** The cloud's id of a security group rule just added (its job doesn't give it): the one matching it. */
+    public function securityGroupRuleId(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): ?string
+    {
+        $group = $this->api->list('listSecurityGroups', 'securitygroup', ['id' => $groupId, 'listall' => true])[0] ?? [];
+        foreach ((array) ($group[$direction.'rule'] ?? []) as $rule) {
+            if (is_array($rule) && strtolower((string) ($rule['protocol'] ?? '')) === $protocol && ($rule['cidr'] ?? null) === $cidr
+                && ($protocol === 'icmp' || $protocol === 'all' || ((int) ($rule['startport'] ?? 0) === $startPort && (int) ($rule['endport'] ?? 0) === ($endPort ?? $startPort)))) {
+                return (string) $rule['ruleid'];
+            }
+        }
+
+        return null;
+    }
+
+    public function setVmSecurityGroups(string $virtualMachineId, array $groupIds): void
+    {
+        $this->api->call('updateVirtualMachine', ['id' => $virtualMachineId, 'securitygroupids' => implode(',', $groupIds)]);
     }
 
     public function createEgressRule(string $networkId, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, array $destCidrs): AsyncJob

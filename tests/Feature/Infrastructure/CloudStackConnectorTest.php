@@ -342,6 +342,29 @@ it('makes the keys\' own account an admin of a project, and takes "already a mem
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=addAccountToProject') && str_contains($r->url(), 'account=example') && str_contains($r->url(), 'roletype=Admin'));
 });
 
+it('creates security groups, adds and finds their rules, and sets a machine\'s groups', function (): void {
+    Http::fake(function (Request $r) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
+
+        return Http::response(answer($q['command'] ?? '', match ($q['command'] ?? '') {
+            'createSecurityGroup' => ['securitygroup' => ['id' => 'sg-1']],
+            'listSecurityGroups' => ['count' => 1, 'securitygroup' => [['id' => 'sg-1', 'ingressrule' => [['ruleid' => 'r-1', 'protocol' => 'tcp', 'startport' => 80, 'endport' => 443, 'cidr' => '0.0.0.0/0']]]]],
+            default => ['jobid' => 'job-1'],
+        }));
+    });
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'))->forAccount('org-abc');
+    expect($cloud->createSecurityGroup('web', 'HTTP in'))->toBe('sg-1');
+    $cloud->addSecurityGroupRule('sg-1', 'ingress', 'tcp', 80, 443, '0.0.0.0/0');
+    expect($cloud->securityGroupRuleId('sg-1', 'ingress', 'tcp', 80, 443, '0.0.0.0/0'))->toBe('r-1')
+        ->and($cloud->securityGroupRuleId('sg-1', 'ingress', 'tcp', 22, null, '0.0.0.0/0'))->toBeNull();
+    $cloud->removeSecurityGroupRule('egress', 'r-2');
+    $cloud->setVmSecurityGroups('vm-1', ['sg-1', 'sg-2']);
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createSecurityGroup') && str_contains($r->url(), 'account=org-abc'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=authorizeSecurityGroupIngress') && str_contains($r->url(), 'startport=80') && str_contains($r->url(), 'endport=443'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=revokeSecurityGroupEgress') && str_contains($r->url(), 'id=r-2'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=updateVirtualMachine') && str_contains($r->url(), 'securitygroupids=sg-1%2Csg-2'));
+});
+
 it('adds an egress rule from the network to destinations, and deletes it', function (): void {
     Http::fake(fn (Request $r) => Http::response(answer('createEgressFirewallRule', ['jobid' => 'job-1', 'id' => 'eg-1'])));
     $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));

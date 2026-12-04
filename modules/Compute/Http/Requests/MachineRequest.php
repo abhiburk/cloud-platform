@@ -31,6 +31,9 @@ final class MachineRequest extends FormRequest
             /** Add-on codes (docs/ADDONS.md), billed with the machine. */
             'addons' => ['sometimes', 'array', 'max:10'],
             'addons.*' => ['string', 'max:60'],
+            /** Security groups, on a network with them (none: the cloud's default group). */
+            'security_group_ids' => ['sometimes', 'array', 'max:10'],
+            'security_group_ids.*' => ['uuid'],
             'project_id' => ['nullable', 'uuid'],
             'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
             'volumes' => ['sometimes', 'array', 'max:'.config()->integer('platform.compute.max_volumes_with_machine')],
@@ -55,6 +58,7 @@ final class MachineRequest extends FormRequest
             'boot_disk_gb' => $this->filled('boot_disk_gb') ? $this->integer('boot_disk_gb') : null,
             'volumes' => array_values(array_map('intval', (array) $this->input('volumes', []))),
             'app_id' => $this->filled('app_id') ? $this->string('app_id')->toString() : null,
-            'addons' => array_values(array_map('strval', (array) $this->input('addons', [])))];
+            'addons' => array_values(array_map('strval', (array) $this->input('addons', []))),
+            'security_group_ids' => array_values(array_map('strval', (array) $this->input('security_group_ids', [])))];
     }
 }

@@ -27,7 +27,7 @@ import { Switch } from '@/components/ui/switch'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { ALL_LIVE, computeApi, networkApi, cycleLabel, cycleUnit, memory, unitShort, type BillingCycle, type CyclePrices, type CatalogAddon, type Price, type SshKey } from '@/lib/compute'
+import { ALL_LIVE, computeApi, networkApi, securityGroupApi, cycleLabel, cycleUnit, memory, unitShort, type BillingCycle, type CyclePrices, type CatalogAddon, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAccountStatus } from '@/lib/billing'
 import { quotaAmount, useQuotas } from '@/lib/quotas'
@@ -68,7 +68,17 @@ const network = computed(() => networksHere.value.find((n) => n.id === form.valu
 const sharedHere = computed(() => (catalog.value?.network_offerings ?? []).filter((t) => t.kind === 'shared' && t.region_ids.includes(form.value.region)
   && !networksHere.value.some((n) => n.kind === 'shared' && n.offering.id === t.id)))
 const sharedChoice = computed(() => (form.value.network.startsWith('shared:') ? form.value.network.slice(7) : null))
-const networkFields = computed(() => ({ network_id: sharedChoice.value ? null : form.value.network || null, shared_network_type_id: sharedChoice.value ?? undefined }))
+// Security groups, when the chosen network's type has them: the project's groups in the region.
+const sgNetwork = computed(() => {
+  const typeId = sharedChoice.value ?? network.value?.offering.id
+  return !!(catalog.value?.network_offerings ?? []).find((t) => t.id === typeId)?.services.includes('SecurityGroup')
+})
+const { data: securityGroups } = useQuery({ queryKey: computed(() => ['security-groups', org.value, form.value.region, projectId.value]),
+  queryFn: () => securityGroupApi.list(org.value, { region_id: form.value.region, project_id: projectId.value }), enabled: sgNetwork })
+const chosenGroups = ref<string[]>([])
+watch([() => form.value.region, projectId], () => { chosenGroups.value = [] })
+const networkFields = computed(() => ({ network_id: sharedChoice.value ? null : form.value.network || null, shared_network_type_id: sharedChoice.value ?? undefined,
+  security_group_ids: sgNetwork.value ? chosenGroups.value : undefined }))
 // L2 and shared networks give no public IPv4 from us.
 const noPublicIp = computed(() => !!sharedChoice.value || (network.value !== undefined && ['l2', 'shared'].includes(network.value.kind)))
 watch(noPublicIp, (off) => { if (off) form.value.ipv4 = false })
@@ -389,6 +399,17 @@ const appNotice = computed(() => {
             </button>
           </div>
           <p v-if="errors.network_id" class="text-sm text-destructive">{{ errors.network_id }}</p>
+          <div v-if="sgNetwork" class="flex flex-col gap-2">
+            <p class="text-sm font-semibold">Security groups <span class="font-normal text-muted-foreground">· none chosen: the cloud's default group</span></p>
+            <p v-if="securityGroups && !securityGroups.length" class="text-sm text-muted-foreground">No security groups in this project and region. <RouterLink :to="{ name: 'security-groups.index' }" class="font-semibold text-primary hover:underline">Make one</RouterLink>.</p>
+            <div class="grid gap-2 sm:grid-cols-2">
+              <label v-for="g in securityGroups ?? []" :key="g.id" class="flex items-start gap-3 rounded-xl border p-3">
+                <Checkbox :model-value="chosenGroups.includes(g.id)" class="mt-0.5" @update:model-value="(v) => { chosenGroups = v === true ? [...chosenGroups, g.id] : chosenGroups.filter((x) => x !== g.id) }" />
+                <span class="text-sm"><span class="block font-mono font-semibold">{{ g.name }}</span><span class="block text-[13px] text-muted-foreground">{{ g.description ?? `${g.rules.length} rules` }}</span></span>
+              </label>
+            </div>
+            <p v-if="errors.security_group_ids" class="text-sm text-destructive">{{ errors.security_group_ids }}</p>
+          </div>
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">

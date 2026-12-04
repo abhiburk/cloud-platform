@@ -23,5 +23,7 @@ final readonly class DeployVirtualMachine
         /** For a custom compute offering: the plan's CPU and memory, sent with the machine. */
         public ?int $cpu = null,
         public ?int $memoryMb = null,
+        /** @var list<string> security groups, on a network with them (none: the account's default group) */
+        public array $securityGroupIds = [],
     ) {}
 }

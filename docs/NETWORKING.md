@@ -339,3 +339,16 @@ listing from CloudStack's address id; free, `price_reference` null): its page ha
 balancing (CloudStack allows all three on it) and VPN (the network's remote access VPN). It is never released (it goes,
 with its rules, when the network is deleted) nor pointed at one machine (static NAT). A VPC's source NAT address stays
 shown with its VPC.
+
+## Security groups
+
+In zones with security groups (a network type whose services include `SecurityGroup`, such as a shared security-group
+network), a machine's firewall is its security groups, not a router's. A project makes groups per region (Network →
+Security groups; free; at most 50), in its CloudStack account or project, each with ingress rules (traffic that may reach
+its machines, from a CIDR) and egress rules (traffic they may send, to a CIDR; none means anything): protocol TCP, UDP,
+ICMP or all, a start–end port range for TCP/UDP. Rules are cloud jobs (CloudStack's job doesn't name the rule, so its id
+is found by matching it afterwards), settled when read and by `platform:networks:sync`.
+
+A machine on such a network picks groups when ordered, or changes them while stopped (all at once); in none, it is in the
+cloud's own `default` group (a name customers can't use). A group with machines in it can't be deleted. On other
+networks the choice isn't shown: their firewall, port forwarding or network ACL does this job.

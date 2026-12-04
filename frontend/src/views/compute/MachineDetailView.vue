@@ -2,7 +2,7 @@
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Camera, Copy, HardDrive, KeyRound, Maximize2, PenLine, Receipt, RefreshCw, RotateCcw, Waypoints } from 'lucide-vue-next'
+import { Camera, Copy, HardDrive, KeyRound, Maximize2, PenLine, Receipt, RefreshCw, RotateCcw, Waypoints, ShieldCheck } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -12,6 +12,7 @@ import ImageIcon from '@/components/catalog/ImageIcon.vue'
 import CopyButton from '@/components/compute/CopyButton.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
 import MachineAffinityDialog from '@/components/compute/MachineAffinityDialog.vue'
+import MachineSecurityGroupsDialog from '@/components/compute/MachineSecurityGroupsDialog.vue'
 import MachineNicsPanel from '@/components/compute/MachineNicsPanel.vue'
 import MachineSchedulesPanel from '@/components/compute/MachineSchedulesPanel.vue'
 import MachineSettingsPanel from '@/components/compute/MachineSettingsPanel.vue'
@@ -203,6 +204,7 @@ const renameOpen = ref(false)
 const keyOpen = ref(false)
 const reinstallOpen = ref(false)
 const affinityOpen = ref(false)
+const securityGroupsOpen = ref(false)
 const snapshotting = ref<'machine' | 'volume' | null>(null)
 // The billing choices: each cycle the size is priced for, and "<cycle>+monthly" for a long term paid monthly (where offered).
 type Choice = string
@@ -274,7 +276,7 @@ async function copy(text: string): Promise<void> {
 }
 const when = dateTimeShort
 const actionLabel: Record<string, string> = { create: 'Create', start: 'Start', stop: 'Stop', reboot: 'Reboot', destroy: 'Destroy', billing: 'Billing change', resize: 'Resize', reset_password: 'Password reset',
-  reset_ssh_key: 'SSH key reset', reinstall: 'Reinstall', rename: 'Rename', console: 'Console opened', settings: 'Settings', set_affinity: 'Affinity groups', schedule: 'Scheduled action',
+  reset_ssh_key: 'SSH key reset', reinstall: 'Reinstall', rename: 'Rename', console: 'Console opened', settings: 'Settings', set_affinity: 'Affinity groups', security_groups: 'Security groups', schedule: 'Scheduled action',
   schedule_add: 'Schedule added', schedule_remove: 'Schedule deleted', add_nic: 'Network added', remove_nic: 'Network removed', default_nic: 'Default network',
   iso_attach: 'ISO attached', iso_detach: 'ISO detached', backups_on: 'Backups on', backups_off: 'Backups off', backup: 'Backup', backup_restore: 'Backup restore', backup_delete: 'Backup deleted',
   snapshot: 'Snapshot', snapshot_revert: 'Snapshot revert', snapshot_delete: 'Snapshot deleted', addon_add: 'Add-on added', addon_remove: 'Add-on removed',
@@ -307,6 +309,9 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
           <template #more>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" @select="renameOpen = true"><PenLine class="size-4" aria-hidden="true" />Edit name…</DropdownMenuItem>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" @select="reinstallOpen = true"><RotateCcw class="size-4" aria-hidden="true" />Reinstall…</DropdownMenuItem>
+            <DropdownMenuItem v-if="machine.security_groups_enabled && ['running', 'stopped'].includes(machine.status)" :disabled="machine.status !== 'stopped'" @select="securityGroupsOpen = true">
+              <ShieldCheck class="size-4" aria-hidden="true" /><span>Change security groups…<span v-if="machine.status !== 'stopped'" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
+            </DropdownMenuItem>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" :disabled="machine.status !== 'stopped'" @select="affinityOpen = true">
               <Waypoints class="size-4" aria-hidden="true" /><span>Change affinity…<span v-if="machine.status !== 'stopped'" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
             </DropdownMenuItem>
@@ -392,6 +397,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
                 <div v-if="machine.network"><dt class="text-[12px] text-muted-foreground">Network</dt><dd><RouterLink :to="{ name: 'networks.show', params: { network: machine.network.id } }" class="font-mono font-medium text-primary hover:underline">{{ machine.network.name }}</RouterLink></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Project</dt><dd><RouterLink :to="{ name: 'projects.show', params: { project: machine.project.id } }" class="font-medium text-primary hover:underline">{{ machine.project.name }}</RouterLink></dd></div>
                 <div v-if="machine.ssh_key_name"><dt class="text-[12px] text-muted-foreground">SSH key</dt><dd><RouterLink :to="{ name: 'ssh-keys.index' }" class="font-medium text-primary hover:underline">{{ machine.ssh_key_name }}</RouterLink></dd></div>
+                <div v-if="machine.security_groups_enabled"><dt class="text-[12px] text-muted-foreground">Security groups</dt><dd class="flex flex-wrap gap-x-2"><RouterLink v-for="g in machine.security_groups" :key="g.id" :to="{ name: 'security-groups.show', params: { securityGroup: g.id } }" class="font-medium text-primary hover:underline">{{ g.name }}</RouterLink><span v-if="!machine.security_groups.length">The default group</span></dd></div>
                 <div v-if="machine.affinity_groups.length"><dt class="text-[12px] text-muted-foreground">Affinity groups</dt><dd class="flex flex-wrap gap-x-2"><RouterLink v-for="g in machine.affinity_groups" :key="g.id" :to="{ name: 'affinity-groups.index' }" class="font-medium text-primary hover:underline" :title="g.type_label">{{ g.name }}</RouterLink></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">ID</dt><dd class="flex items-center gap-2"><code class="min-w-0 truncate font-mono text-[13px] font-medium">{{ machine.id }}</code><CopyButton :text="machine.id" label="Copy ID" @copy="copy" /></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Created</dt><dd class="font-medium">{{ dateTimeText(machine.created_at) }}</dd></div>
@@ -618,6 +624,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
     <MachineRenameDialog v-if="machine" v-model:open="renameOpen" :org="org" :machine="machine" @updated="updated" />
     <MachineSshKeyDialog v-if="machine" v-model:open="keyOpen" :org="org" :machine="machine" @updated="updated" />
     <MachineReinstallDialog v-if="machine" v-model:open="reinstallOpen" :org="org" :machine="machine" @updated="updated" />
+    <MachineSecurityGroupsDialog v-if="machine" v-model:open="securityGroupsOpen" :org="org" :machine="machine" @updated="updated" />
     <MachineAffinityDialog v-if="machine" v-model:open="affinityOpen" :org="org" :machine="machine" @updated="updated" />
     <TakeSnapshotDialog v-if="machine" :open="snapshotting !== null" :org="org" :kind="snapshotting ?? 'machine'" :subject="snapshotting === 'machine' ? machine.id : null" :machine-id="machine.id"
       :project-id="machine.project.id" @update:open="(o: boolean) => { if (!o) snapshotting = null }" @taken="startTask('Taking the snapshot')" />

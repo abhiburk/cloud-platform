@@ -39,6 +39,7 @@ use Modules\Marketplace\Domain\ServiceOrder;
 use Modules\Marketplace\Domain\ServiceSubscription;
 use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
+use Modules\Network\Domain\SecurityGroup;
 use Modules\Network\Domain\Vpc;
 use Modules\Organizations\Domain\Member;
 use Modules\Quotas\Application\Quotas;
@@ -1304,6 +1305,41 @@ it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, fo
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.port_forwarding_rules.0.status', 'active');
     expect(DB::table('sim_public_ips')->where('id', $provider)->value('network_id'))->toBe(DB::table('networks')->where('id', $web)->value('provider_network_id'));   // now the tier's
+});
+
+it('runs security groups: rules in and out, chosen for a machine on a security-group network, changed while stopped', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
+    $sharedNetwork = DB::table('sim_networks')->where('guest_type', 'Shared')->where('zone_id', $mumbai->provider_zone_id)->value('id');
+    $sg = NetworkOffering::query()->create(['kind' => NetworkOffering::SHARED, 'code' => 'shared-sg', 'name' => 'Shared with security groups', 'services' => ['SecurityGroup', 'Dhcp'], 'egress_default_allow' => true, 'is_enabled' => true]);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $sg->id, 'region_id' => $mumbai->id, 'offering_id' => $sharedNetwork, 'details' => ['name' => 'Shared SG']]);
+
+    $this->postJson("{$this->base}/security-groups", ['region_id' => $mumbai->id, 'name' => 'default'])->assertUnprocessable()->assertJsonValidationErrors('name');
+    $web = $this->postJson("{$this->base}/security-groups", ['region_id' => $mumbai->id, 'name' => 'web', 'description' => 'HTTP in'])->assertCreated()->json('data.id');
+    $this->postJson("{$this->base}/security-groups/{$web}/rules", ['direction' => 'ingress', 'protocol' => 'tcp', 'cidr' => '0.0.0.0/0'])->assertUnprocessable()->assertJsonValidationErrors('start_port');
+    $this->postJson("{$this->base}/security-groups/{$web}/rules", ['direction' => 'ingress', 'protocol' => 'tcp', 'start_port' => 80, 'end_port' => 443, 'cidr' => '0.0.0.0/0'])->assertCreated()->assertJsonPath('data.status', 'adding');
+    $out = $this->postJson("{$this->base}/security-groups/{$web}/rules", ['direction' => 'egress', 'protocol' => 'all', 'cidr' => '10.0.0.0/8'])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $group = $this->getJson("{$this->base}/security-groups/{$web}")->assertJsonPath('data.rules.0.status', 'active')->json('data');
+    expect(DB::table('security_group_rules')->where('id', $group['rules'][0]['id'])->value('provider_rule_id'))->not->toBeNull();   // found after its job
+
+    // A machine on the security-group network joins it when made; an isolated network has none.
+    $this->postJson("{$this->base}/virtual-machines", order(['security_group_ids' => [$web]]))->assertUnprocessable()->assertJsonValidationErrors(['security_group_ids' => 'no security groups']);
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'sg-01', 'shared_network_type_id' => $sg->id, 'public_ipv4' => false, 'security_group_ids' => [$web]]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.security_groups.0.name', 'web')->assertJsonPath('data.security_groups_enabled', true);
+    expect(DB::table('sim_vm_security_groups')->where('virtual_machine_id', Machine::query()->findOrFail($machine)->provider_vm_id)->value('security_group_id'))->toBe(SecurityGroup::query()->findOrFail($web)->provider_group_id);
+    $this->deleteJson("{$this->base}/security-groups/{$web}")->assertConflict();   // in use
+
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/security-groups", ['security_group_ids' => []])->assertConflict();   // running
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/security-groups", ['security_group_ids' => []])->assertOk()->assertJsonPath('data.security_groups', []);
+    $this->deleteJson("{$this->base}/security-group-rules/{$out}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/security-groups/{$web}")->assertJsonCount(1, 'data.rules');
+    $this->deleteJson("{$this->base}/security-groups/{$web}")->assertNoContent();
+    $this->getJson("{$this->base}/security-groups")->assertJsonCount(0, 'data');
 });
 
 it('treats a network\'s source NAT address as a public IP of its own: rules yes, release and static NAT no', function (): void {

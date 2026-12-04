@@ -137,6 +137,9 @@ export interface Machine {
   /** Free text shown instead of the hostname. */
   display_name: string | null
   affinity_groups: { id: string; name: string; type_label: string }[]
+  /** Its security groups (none: the cloud's default group), and whether its network takes them. */
+  security_groups: { id: string; name: string }[]
+  security_groups_enabled: boolean
   /** The marketplace app it was made from: in full on its own page, only the id in lists. */
   app: MachineApp | { id: string } | null
   /** Its add-ons, on its own page only. */
@@ -224,6 +227,7 @@ export const computeApi = {
   resetPassword: async (org: string, id: string) => (await api.post<{ data: { password: string } }>(`${base(org)}/virtual-machines/${id}/reset-password`)).data.data.password,
   settings: async (org: string, id: string) => (await api.get<{ data: { key: string; value: string | null; options: string[] }[] }>(`${base(org)}/virtual-machines/${id}/settings`)).data.data,
   updateSettings: async (org: string, id: string, settings: Record<string, string | null>) => (await api.put(`${base(org)}/virtual-machines/${id}/settings`, { settings })).data,
+  setSecurityGroups: async (org: string, id: string, groupIds: string[]) => (await api.put<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/security-groups`, { security_group_ids: groupIds })).data.data,
   setAffinity: async (org: string, id: string, groupIds: string[]) => (await api.put<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/affinity-groups`, { affinity_group_ids: groupIds })).data.data,
   nics: async (org: string, id: string) => (await api.get<{ data: MachineNic[] }>(`${base(org)}/virtual-machines/${id}/nics`)).data.data,
   addNic: async (org: string, id: string, networkId: string, ip: string | null) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/nics`, { network_id: networkId, ip_address: ip })).data.data,
@@ -337,6 +341,19 @@ export const scheduleApi = {
   create: async (org: string, machine: string, body: ScheduleBody) => (await api.post<{ data: MachineSchedule }>(`${base(org)}/virtual-machines/${machine}/schedules`, body)).data.data,
   update: async (org: string, machine: string, id: string, body: ScheduleBody) => (await api.put<{ data: MachineSchedule }>(`${base(org)}/virtual-machines/${machine}/schedules/${id}`, body)).data.data,
   remove: async (org: string, machine: string, id: string) => { await api.delete(`${base(org)}/virtual-machines/${machine}/schedules/${id}`) },
+}
+
+/** A security group: a project's firewall in a region for machines on security-group networks. */
+export interface SecurityGroupRule { id: string; direction: 'ingress' | 'egress'; protocol: 'tcp' | 'udp' | 'icmp' | 'all'; start_port: number | null; end_port: number | null; cidr: string; status: 'adding' | 'active' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null }
+export interface SecurityGroup { id: string; name: string; description: string | null; region_id: string; project_id: string; machines: number; rules: SecurityGroupRule[]; created_at: string }
+export const securityGroupApi = {
+  list: async (org: string, query: { region_id?: string; project_id?: string } = {}) => (await api.get<{ data: SecurityGroup[] }>(`${base(org)}/security-groups`, { params: query })).data.data,
+  show: async (org: string, id: string) => (await api.get<{ data: SecurityGroup }>(`${base(org)}/security-groups/${id}`)).data.data,
+  create: async (org: string, body: { region_id: string; name: string; description: string | null }) => (await api.post<{ data: SecurityGroup }>(`${base(org)}/security-groups`, body)).data.data,
+  remove: async (org: string, id: string) => { await api.delete(`${base(org)}/security-groups/${id}`) },
+  addRule: async (org: string, id: string, body: { direction: string; protocol: string; start_port: number | null; end_port: number | null; cidr: string }) =>
+    (await api.post<{ data: SecurityGroupRule }>(`${base(org)}/security-groups/${id}/rules`, body)).data.data,
+  removeRule: async (org: string, id: string) => (await api.delete<{ data: SecurityGroupRule }>(`${base(org)}/security-group-rules/${id}`)).data.data,
 }
 
 /** An affinity group: a project's machines in a region kept apart, or together, on hosts. */

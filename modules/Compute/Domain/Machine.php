@@ -14,6 +14,7 @@ use Modules\Billing\Application\PriceReference;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Network\Domain\SecurityGroup;
 use Modules\Organizations\Domain\Project;
 
 /**
@@ -162,5 +163,11 @@ class Machine extends Model
     public function affinityGroups(): BelongsToMany
     {
         return $this->belongsToMany(AffinityGroup::class, 'machine_affinity_groups');
+    }
+
+    /** @return BelongsToMany<SecurityGroup, $this> */
+    public function securityGroups(): BelongsToMany
+    {
+        return $this->belongsToMany(SecurityGroup::class, 'machine_security_groups');
     }
 }

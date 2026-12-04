@@ -94,6 +94,26 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** Creates a security group in the account (or project) the cloud acts for; returns its id. */
+    public function createSecurityGroup(string $name, ?string $description): string;
+
+    public function deleteSecurityGroup(string $groupId): void;
+
+    /** Adds a rule (direction ingress or egress; protocol tcp, udp, icmp or all; ports for tcp/udp; one CIDR). The job's resource is the rule's id. */
+    public function addSecurityGroupRule(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): AsyncJob;
+
+    public function removeSecurityGroupRule(string $direction, string $ruleId): AsyncJob;
+
+    /** The cloud's id of a rule just added (its job doesn't name it), found by what it is; null when not there. */
+    public function securityGroupRuleId(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): ?string;
+
+    /**
+     * Sets a stopped machine's security groups (all of them).
+     *
+     * @param  list<string>  $groupIds
+     */
+    public function setVmSecurityGroups(string $virtualMachineId, array $groupIds): void;
+
     /**
      * An isolated network's egress rule (CloudStack's createEgressFirewallRule): protocol tcp, udp, icmp or all, ports
      * for tcp/udp, from the network's addresses (cidrs) to destinations (destCidrs).
