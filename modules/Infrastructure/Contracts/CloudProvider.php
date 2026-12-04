@@ -206,8 +206,12 @@ interface CloudProvider
     /** Refused while it still has tiers. */
     public function deleteVpc(string $vpcId): AsyncJob;
 
-    /** A tier: a network inside the VPC, with the region's tier network offering and a range inside the VPC's. */
-    public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr): Network;
+    /**
+     * A tier: a network inside the VPC, with the region's tier network offering and a range inside the VPC's (CloudStack
+     * takes it as gateway + netmask). $gateway: the tier's router address (the range's first when null); $aclListId: its
+     * ACL list (default_allow when null).
+     */
+    public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr, ?string $gateway = null, ?string $aclListId = null): Network;
 
     /** A new empty data disk in a zone; the job's resourceId is the volume. */
     public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null): AsyncJob;

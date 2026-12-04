@@ -554,14 +554,14 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->startJob('deleteVPC', 'delete_vpc', ['id' => $vpcId], resourceId: $vpcId);
     }
 
-    public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr): Network
+    public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr, ?string $gateway = null, ?string $aclListId = null): Network
     {
         [$address, $bits] = explode('/', $cidr);
         $base = ip2long($address) & (-1 << (32 - (int) $bits));
         // Tiers start with the VPC's "default_allow" ACL; customers narrow it with network ACLs later.
-        $acl = collect($this->api->list('listNetworkACLLists', 'networkacllist', ['name' => 'default_allow']))->first()['id'] ?? null;
+        $acl = $aclListId ?? collect($this->api->list('listNetworkACLLists', 'networkacllist', ['name' => 'default_allow']))->first()['id'] ?? null;
         $n = $this->api->call('createNetwork', array_filter(['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'networkofferingid' => $offeringId, 'vpcid' => $vpcId,
-            'gateway' => long2ip($base + 1), 'netmask' => long2ip(-1 << (32 - (int) $bits)), 'aclid' => $acl]))['network'] ?? throw new ProviderError('CloudStack did not return the tier.');
+            'gateway' => $gateway ?? long2ip($base + 1), 'netmask' => long2ip(-1 << (32 - (int) $bits)), 'aclid' => $acl]))['network'] ?? throw new ProviderError('CloudStack did not return the tier.');
 
         return self::toNetwork($n);
     }

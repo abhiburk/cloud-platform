@@ -536,7 +536,7 @@ export const vpcApi = {
   vpc: async (org: string, id: string) => (await api.get<{ data: Vpc }>(`${base(org)}/vpcs/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Vpc }>(`${base(org)}/vpcs`, body)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Vpc }>(`${base(org)}/vpcs/${id}`)).data.data,
-  addTier: async (org: string, id: string, body: { name: string; cidr: string | null }) => (await api.post<{ data: VpcTier }>(`${base(org)}/vpcs/${id}/tiers`, body)).data.data,
+  addTier: async (org: string, id: string, body: { name: string; cidr?: string | null; gateway?: string | null; netmask?: string | null; acl_list_id?: string | null }) => (await api.post<{ data: VpcTier }>(`${base(org)}/vpcs/${id}/tiers`, body)).data.data,
 }
 
 /** Friendly names for CloudStack's network services. */
@@ -606,4 +606,20 @@ export const privateGatewayApi = {
   remove: async (org: string, id: string) => (await api.delete<{ data: PrivateGateway }>(`${base(org)}/private-gateways/${id}`)).data.data,
   addRoute: async (org: string, id: string, cidr: string) => (await api.post<{ data: StaticRoute }>(`${base(org)}/private-gateways/${id}/static-routes`, { cidr })).data.data,
   removeRoute: async (org: string, id: string) => (await api.delete<{ data: StaticRoute }>(`${base(org)}/static-routes/${id}`)).data.data,
+}
+
+/** The first free /24 of a VPC (its tiers' ranges taken), as CloudStack asks for it: gateway (.1) and netmask. */
+export function nextTierAddress(vpcCidr: string, taken: string[]): { gateway: string; netmask: string } | null {
+  const toInt = (ip: string) => ip.split('.').reduce((n, o) => (n << 8) + Number(o), 0) >>> 0
+  const toIp = (n: number) => [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.')
+  const parse = (c: string) => { const [ip, bits] = c.split('/'); const b = Number(bits); const mask = b === 0 ? 0 : (~0 << (32 - b)) >>> 0; return { base: (toInt(ip ?? '0.0.0.0') & mask) >>> 0, bits: b } }
+  const outer = parse(vpcCidr)
+  if (outer.bits > 24) return null
+  const used = taken.filter(Boolean).map(parse)
+  for (let n = 0; n < 2 ** (24 - outer.bits); n++) {
+    const base = (outer.base + n * 256) >>> 0
+    const clash = used.some((u) => { const bits = Math.min(u.bits, 24); const mask = (~0 << (32 - bits)) >>> 0; return ((u.base & mask) >>> 0) === ((base & mask) >>> 0) })
+    if (!clash) return { gateway: toIp(base + 1), netmask: '255.255.255.0' }
+  }
+  return null
 }

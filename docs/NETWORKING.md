@@ -247,3 +247,7 @@ with a VPN gateway can't be deleted.
 address on one of the organization's L2 or isolated networks in its region (`POST /vpcs/{id}/private-gateways`: address,
 gateway, netmask, optional source NAT and ACL list), and static routes send ranges through it
 (`POST /private-gateways/{id}/static-routes`, not overlapping the VPC). Free. A VPC with private gateways can't be deleted.
+
+**Tiers CloudStack's way (2026-12-04).** `POST /vpcs/{id}/tiers` takes gateway + netmask (the range is worked out; the
+gateway must be a host address) and an ACL list (`acl_list_id`: a VPC list, default_allow when left out, or
+default_deny), or the older `cidr` alone. The dialog prefills the next free /24.

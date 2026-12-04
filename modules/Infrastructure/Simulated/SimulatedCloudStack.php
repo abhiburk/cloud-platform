@@ -873,7 +873,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('delete_vpc', null, $vpcId);
     }
 
-    public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr): Network
+    public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr, ?string $gateway = null, ?string $aclListId = null): Network
     {
         $vpc = $this->db->table('sim_vpcs')->where('id', $vpcId)->where('state', 'Enabled')->first() ?? throw new ProviderError('The VPC is not ready.');
         if (! $this->db->table('sim_network_offerings')->where('id', $offeringId)->exists()) {
@@ -886,7 +886,8 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
         $id = (string) Str::uuid7();
         $this->db->table('sim_networks')->insert(['id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'vpc_id' => $vpcId, 'name' => $name, 'cidr' => long2ip($range[0]).'/'.$range[1],
-            'gateway' => long2ip($range[0] + 1), 'state' => 'Implemented', 'source_nat_ip' => $vpc->source_nat_ip, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+            'gateway' => $gateway ?? long2ip($range[0] + 1), 'state' => 'Implemented', 'source_nat_ip' => $vpc->source_nat_ip,
+            'acl_list_id' => $aclListId === null || $aclListId === 'default_allow' ? null : $aclListId, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
         return $this->network($id) ?? throw new ProviderError('The tier could not be created.');
     }

@@ -21,6 +21,7 @@ use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Network\Domain\Network;
+use Modules\Network\Domain\NetworkAclList;
 use Modules\Network\Domain\NetworkStatus;
 use Modules\Network\Domain\PrivateGateway;
 use Modules\Network\Domain\Vpc;
@@ -87,7 +88,7 @@ final readonly class Vpcs
      * A tier in a ready VPC: a range inside the VPC's (the next free /24 when not given), with the region's tier
      * network offering. Billed per tier-hour only where the tenant priced VPC tiers.
      *
-     * @param  array{name: string, cidr: string|null}  $input
+     * @param  array{name: string, cidr: string|null, gateway?: string|null, netmask?: string|null, acl_list_id?: string|null}  $input
      */
     public function addTier(Vpc $vpc, User $user, array $input): Network
     {
@@ -108,6 +109,21 @@ final readonly class Vpcs
             if (Network::query()->where('project_id', $vpc->project_id)->where('name', $input['name'])->where('status', '!=', 'deleted')->exists()) {
                 throw ValidationException::withMessages(['name' => 'This project already has a network with this name.']);
             }
+            $gateway = $input['gateway'] ?? null;
+            if ($gateway !== null) {
+                // CloudStack's way: gateway + netmask make the range; the gateway is a host address of it.
+                $mask = ip2long((string) ($input['netmask'] ?? ''));
+                $hostBits = $mask === false ? 1 : ~$mask & 0xFFFFFFFF;
+                if ($mask === false || ($hostBits & ($hostBits + 1)) !== 0) {
+                    throw ValidationException::withMessages(['netmask' => 'Use a netmask like 255.255.255.0.']);
+                }
+                $bits = 32 - (int) log($hostBits + 1, 2);
+                $network = (int) ip2long($gateway) & $mask;
+                if ((int) ip2long($gateway) === $network || (int) ip2long($gateway) === ($network | $hostBits)) {
+                    throw ValidationException::withMessages(['gateway' => 'The gateway must be a host address, not the range\'s first or last.']);
+                }
+                $input['cidr'] = long2ip($network)."/{$bits}";
+            }
             $cidr = $input['cidr'] ?? self::nextTier($vpc->cidr, array_values(array_map(strval(...), $tiers->pluck('cidr')->all())));
             $range = Cidr::parse((string) $cidr) ?? throw ValidationException::withMessages(['cidr' => 'Use a range inside the VPC, like '.self::nextTier($vpc->cidr, []).'.']);
             $outer = Cidr::parse($vpc->cidr);
@@ -119,15 +135,21 @@ final readonly class Vpcs
                     throw ValidationException::withMessages(['cidr' => "It overlaps the tier {$other->name} ({$other->cidr})."]);
                 }
             }
+            $cloud = $this->connections->forRegion($vpc->region_id, 'vpc');
+            $aclChoice = $input['acl_list_id'] ?? 'default_allow';
+            $list = in_array($aclChoice, ['default_allow', 'default_deny'], true) ? null
+                : (NetworkAclList::query()->where('vpc_id', $vpc->id)->where('status', 'ready')->find($aclChoice) ?? throw ValidationException::withMessages(['acl_list_id' => 'Choose one of the VPC\'s ready ACL lists.']));
             try {
-                $created = $this->connections->forRegion($vpc->region_id, 'vpc')->createVpcTier($input['name'], (string) $vpc->region->provider_zone_id, $offering, $vpc->provider_vpc_id, long2ip($range[0]).'/'.$range[1]);
+                $providerAcl = $list !== null ? $list->provider_acl_list_id : ($aclChoice === 'default_deny' ? $cloud->defaultNetworkAclList('default_deny') : null);
+                $created = $cloud->createVpcTier($input['name'], (string) $vpc->region->provider_zone_id, $offering, $vpc->provider_vpc_id, long2ip($range[0]).'/'.$range[1], $gateway, $providerAcl);
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
             }
             $tier = Network::query()->create(['organization_id' => $vpc->organization_id, 'project_id' => $vpc->project_id, 'name' => $input['name'], 'region_id' => $vpc->region_id,
                 'offering_id' => $vpc->type_id, 'vpc_id' => $vpc->id, 'kind' => 'vpc_tier', 'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => BillingCycle::HOURLY,
                 'price_reference' => $price?->toArray(), 'status' => NetworkStatus::Implemented, 'implemented_at' => now(), 'source_nat_ip' => $vpc->source_nat_ip,
-                'provider_network_id' => $created->id, 'created_by' => $user->id]);
+                'provider_network_id' => $created->id, 'created_by' => $user->id, 'acl_list_id' => $list?->id, 'acl_default' => $aclChoice === 'default_deny' ? 'deny' : null,
+                'provider_acl_list_id' => $providerAcl]);
             app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, "Tier {$tier->name} is ready in {$vpc->name}", "{$tier->name} ({$tier->cidr}) is ready.",
                 "/vpcs/{$vpc->id}", 'success', $vpc->organization_id, template: 'vpc.tier_ready', vars: ['vpc' => $vpc->name, 'tier' => $tier->name, 'cidr' => $tier->cidr]));
 

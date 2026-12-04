@@ -972,6 +972,25 @@ it('gives a VPC a private gateway on an L2 network and routes ranges through it'
     $this->getJson("{$this->base}/vpcs/{$vpc}/private-gateways")->assertJsonCount(0, 'data');
 });
 
+it('adds a tier CloudStack\'s way: gateway, netmask and its ACL list', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
+    $this->rates['network.vpc.hourly|'] = '1.20';
+    DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'vpc',
+        'settings' => json_encode(['tier_network_offering' => DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id')]), 'created_at' => now(), 'updated_at' => now()]);
+    $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id, 'cidr' => '10.10.0.0/16'])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+
+    $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'db', 'gateway' => '10.10.4.0', 'netmask' => '255.255.255.0'])->assertUnprocessable()->assertJsonValidationErrors(['gateway' => 'host address']);
+    $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'db', 'gateway' => '10.10.4.1'])->assertUnprocessable()->assertJsonValidationErrors('netmask');
+    $db = $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'db', 'gateway' => '10.10.4.254', 'netmask' => '255.255.255.0', 'acl_list_id' => 'default_deny'])->assertCreated()
+        ->assertJsonPath('data.cidr', '10.10.4.0/24')->assertJsonPath('data.gateway', '10.10.4.254')->json('data.id');
+    $this->getJson("{$this->base}/networks/{$db}/acl")->assertJsonPath('data.mode', 'deny_all');
+    expect(DB::table('sim_networks')->where('id', Network::query()->findOrFail($db)->provider_network_id)->value('acl_list_id'))->toBe(SimulatedCloudStack::DEFAULT_DENY_ACL);
+});
+
 it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, forwards ports to the tier\'s machines and leaves inbound rules to the ACL', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,

@@ -19,10 +19,11 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { usePaymentModel } from '@/lib/billing'
-import { cycleLabel, monthlyEstimate, networkApi, paidMonthlyLabel, rateText, usageChargedText, vpcApi, type ChargeRow, type VpcTier } from '@/lib/compute'
+import { aclApi, cycleLabel, monthlyEstimate, nextTierAddress, networkApi, paidMonthlyLabel, rateText, usageChargedText, vpcApi, type ChargeRow, type VpcTier } from '@/lib/compute'
 import { dateText, dateTimeText } from '@/lib/dates'
 import { useAuth } from '@/stores/auth'
 
@@ -42,7 +43,7 @@ const canManage = computed(() => auth.can('resources.manage'))
 
 // Add a tier: a name and, optionally, its range inside the VPC.
 const tierOpen = ref(false)
-const tier = ref({ name: '', cidr: '' })
+const tier = ref({ name: '', gateway: '', netmask: '', acl: 'default_allow' })
 const tierErrors = ref<FieldErrors>({})
 const tierFailure = ref('')
 const tierBusy = ref(false)
@@ -64,15 +65,24 @@ const tierRows = computed((): ChargeRow[] => {
     { label: 'Charged', value: usageChargedText(model.value) },
   ]
 })
+// CloudStack's tier form: gateway, netmask and ACL list; prefilled with the next free /24 and default_allow.
+const { data: aclLists } = useQuery({ queryKey: computed(() => ['vpc-acl-lists', org.value, id.value]), queryFn: () => aclApi.lists(org.value, id.value), enabled: tierOpen })
+function openTier() {
+  const next = vpc.value ? nextTierAddress(vpc.value.cidr, vpc.value.tiers.map((t) => t.cidr)) : null
+  tier.value = { name: '', gateway: next?.gateway ?? '', netmask: next?.netmask ?? '255.255.255.0', acl: 'default_allow' }
+  tierErrors.value = {}
+  tierFailure.value = ''
+  tierOpen.value = true
+}
 async function addTier(): Promise<void> {
   tierBusy.value = true
   tierErrors.value = {}
   tierFailure.value = ''
   try {
-    const t = await vpcApi.addTier(org.value, id.value, { name: tier.value.name.trim(), cidr: tier.value.cidr.trim() || null })
+    const t = await vpcApi.addTier(org.value, id.value, { name: tier.value.name.trim(), gateway: tier.value.gateway.trim() || null, netmask: tier.value.netmask.trim() || null, acl_list_id: tier.value.acl })
     toast.success(`Tier ${t.name} is ready`, { description: `${t.cidr}: choose it as the network when you create a machine.` })
     tierOpen.value = false
-    tier.value = { name: '', cidr: '' }
+    tier.value = { name: '', gateway: '', netmask: '', acl: 'default_allow' }
     await refetch()
     queries.invalidateQueries({ queryKey: ['networks', org.value] })
   } catch (e) {
@@ -144,7 +154,7 @@ async function deleteVpc(): Promise<void> {
       <section v-if="tab === 'tiers'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
         <div class="flex flex-wrap items-center gap-3">
           <div class="min-w-0 flex-1"><h2 class="text-[17px] font-bold">Tiers</h2><p class="text-[13px] text-muted-foreground">Networks inside the VPC. Choose a tier as the network when you create a machine.</p></div>
-          <Button v-if="canManage" size="sm" variant="outline" class="bg-card shadow-none" :disabled="vpc.status !== 'ready'" @click="tierOpen = true"><Plus class="size-4" aria-hidden="true" />Add tier</Button>
+          <Button v-if="canManage" size="sm" variant="outline" class="bg-card shadow-none" :disabled="vpc.status !== 'ready'" @click="openTier"><Plus class="size-4" aria-hidden="true" />Add tier</Button>
         </div>
         <p v-if="!vpc.tiers.length" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">No tiers yet. Add one for each part of your application, like web, app and db.</p>
         <div v-else class="table-bleed">
@@ -171,8 +181,13 @@ async function deleteVpc(): Promise<void> {
           <FormField id="tier-name" label="Name" :error="tierErrors.name" hint="Lowercase letters, numbers and hyphens.">
             <Input id="tier-name" v-model="tier.name" class="h-10 font-mono" placeholder="web" autocomplete="off" spellcheck="false" />
           </FormField>
-          <FormField id="tier-cidr" label="Range (optional)" :error="tierErrors.cidr" hint="Inside the VPC's range; the next free /24 when empty.">
-            <Input id="tier-cidr" v-model="tier.cidr" class="h-10 font-mono" spellcheck="false" />
+          <div class="grid gap-4 sm:grid-cols-2">
+            <FormField id="tier-gateway" label="Gateway" :error="tierErrors.gateway ?? tierErrors.cidr"><Input id="tier-gateway" v-model="tier.gateway" class="h-10 font-mono" placeholder="10.10.1.1" spellcheck="false" /></FormField>
+            <FormField id="tier-netmask" label="Netmask" :error="tierErrors.netmask"><Input id="tier-netmask" v-model="tier.netmask" class="h-10 font-mono" placeholder="255.255.255.0" spellcheck="false" /></FormField>
+          </div>
+          <FormField id="tier-acl" label="ACL list" :error="tierErrors.acl_list_id">
+            <Select v-model="tier.acl"><SelectTrigger id="tier-acl" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem v-for="l in (aclLists ?? []).filter((x) => x.built_in || x.status === 'ready')" :key="l.id" :value="l.id"><span class="font-mono">{{ l.name }}</span><span v-if="l.description" class="text-muted-foreground"> · {{ l.description }}</span></SelectItem></SelectContent></Select>
           </FormField>
           <ChargeRows :rows="tierRows" />
           <DialogFooter>
