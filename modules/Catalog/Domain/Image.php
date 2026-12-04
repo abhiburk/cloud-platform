@@ -36,6 +36,26 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $ssh_key_method provider (the cloud's key pair) | user_data (the startup script) | none
  * @property bool|null $user_data_supported runs a startup script on first boot (cloud-init / cloudbase-init)
  * @property string|null $os_version
+ * @property string|null $organization_id an organization's own template or ISO (docs/IMAGES.md); null: the public catalog's
+ * @property string|null $project_id
+ * @property 'template'|'iso' $kind
+ * @property 'registering'|'ready'|'failed'|'deleting'|'deleted'|null $status a private image's
+ * @property string|null $description
+ * @property 'url'|'upload'|null $source
+ * @property string|null $format
+ * @property string|null $hypervisor
+ * @property string|null $provider_os_type_id
+ * @property int|null $size_gb
+ * @property string|null $provider_account
+ * @property string|null $provider_project
+ * @property string|null $failure_message
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $price_reference
+ * @property CarbonImmutable|null $ready_at
+ * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $removed_at
+ * @property CarbonImmutable|null $billing_ended_at
+ * @property string|null $created_by
+ * @property CarbonImmutable|null $created_at
  */
 class Image extends Model
 {
@@ -63,7 +83,8 @@ class Image extends Model
     protected function casts(): array
     {
         return ['is_enabled' => 'boolean', 'min_disk_gb' => 'integer', 'missing_at' => 'immutable_datetime', 'login_port' => 'integer', 'password_enabled' => 'boolean',
-            'password_reset' => 'boolean', 'user_data_supported' => 'boolean'];
+            'password_reset' => 'boolean', 'user_data_supported' => 'boolean', 'size_gb' => 'integer', 'price_reference' => 'array', 'ready_at' => 'immutable_datetime',
+            'billed_at' => 'immutable_datetime', 'removed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime'];
     }
 
     // What the template supports: staff's setting, else the default for its OS family (Windows: RDP and a password; others: SSH keys).
@@ -147,11 +168,38 @@ class Image extends Model
      */
     public function scopeOffered(Builder $query): void
     {
-        $query->where('is_enabled', true)->whereIn('id', ProductOffering::query()->where('product_type', ProductOffering::IMAGE)
+        $query->whereNull('organization_id')->where('is_enabled', true)->whereIn('id', ProductOffering::query()->where('product_type', ProductOffering::IMAGE)
             ->whereIn('region_id', Region::query()->offered()->select('id'))->select('product_id'));
     }
 
     /** The template this image uses in a region (null: not available there). */
+    /**
+     * The public catalog's images (not an organization's own templates and ISOs).
+     *
+     * @param  Builder<Image>  $query
+     */
+    public function scopePublic(Builder $query): void
+    {
+        $query->whereNull('organization_id');
+    }
+
+    /**
+     * Offered, or an organization's own ready template or ISO (it can make machines from it).
+     *
+     * @param  Builder<Image>  $query
+     */
+    public function scopeUsableBy(Builder $query, string $organizationId): void
+    {
+        $query->where(function (Builder $q) use ($organizationId): void {
+            $q->where(fn (Builder $public) => $this->scopeOffered($public))->orWhere(fn (Builder $own) => $own->where('organization_id', $organizationId)->where('status', 'ready'));
+        });
+    }
+
+    public function isPrivate(): bool
+    {
+        return $this->organization_id !== null;
+    }
+
     public function offeringIn(string $regionId): ?ProductOffering
     {
         return ProductOffering::for(ProductOffering::IMAGE, $this->id, $regionId);

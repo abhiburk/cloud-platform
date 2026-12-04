@@ -79,9 +79,14 @@ final readonly class CatalogSync
     {
         $connector = $this->connections->for($connection);
         $added = 0;
+        // Customers' own templates (docs/IMAGES.md) are the cloud's too: never imported into the public catalog.
+        $private = ProductOffering::query()->where('product_type', ProductOffering::IMAGE)->whereIn('product_id', Image::query()->whereNotNull('organization_id')->select('id'))->pluck('offering_id')->all();
         foreach (Region::query()->where('connection_id', $connection->id)->get() as $region) {
             foreach ($connector->templates($region->provider_zone_id) as $template) {
-                $image = Image::query()->firstOrNew(['name' => $template->name]);
+                if (in_array($template->id, $private, true)) {
+                    continue;
+                }
+                $image = Image::query()->public()->firstOrNew(['name' => $template->name]);
                 if (! $image->exists) {
                     preg_match('/^(.*?)\s+(\d.*)$/', $template->name, $m);
                     $os = OperatingSystem::query()->firstOrCreate(['name' => $m[1] ?? $template->name], ['family' => $template->osFamily, 'sort' => 100]);

@@ -69,6 +69,7 @@ const router = createRouter({
         { path: 'vpcs', name: 'vpcs.index', component: () => import('@/views/vpc/VpcsView.vue'), meta: { section: 'Network', title: 'VPCs' } },
         { path: 'vpcs/create', name: 'vpcs.create', component: () => import('@/views/vpc/CreateVpcView.vue'), meta: { section: 'Network', title: 'New VPC' } },
         { path: 'vpcs/:vpc', name: 'vpcs.show', component: () => import('@/views/vpc/VpcDetailView.vue'), meta: { section: 'Network', title: 'VPC' } },
+        { path: 'images/:kind(templates|isos)', name: 'images.index', component: () => import('@/views/images/ImagesView.vue'), meta: { section: 'Images', title: 'Images' } },
         { path: 'backups', name: 'backups.index', component: () => import('@/views/storage/BackupsView.vue'), meta: { section: 'Storage', title: 'Backups' } },
         { path: 'snapshots/:tab(machines|volumes)?', name: 'snapshots.index', component: () => import('@/views/storage/SnapshotsView.vue'), meta: { section: 'Compute', title: 'Snapshots' } },
         { path: 'affinity-groups', name: 'affinity-groups.index', component: () => import('@/views/compute/AffinityGroupsView.vue'), meta: { section: 'Compute', title: 'Affinity groups' } },

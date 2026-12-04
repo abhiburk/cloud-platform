@@ -38,7 +38,8 @@ final class RegionProducts
     public static function table(string $regionId): array
     {
         return [
-            'query' => fn (): Builder => ProductOffering::query()->where('region_id', $regionId)->whereIn('product_type', array_keys(self::KINDS)),
+            'query' => fn (): Builder => ProductOffering::query()->where('region_id', $regionId)->whereIn('product_type', array_keys(self::KINDS))
+                ->whereNotIn('product_id', Image::query()->whereNotNull('organization_id')->select('id')),   // customers' own templates aren't sold
             'sort' => 'product_type', 'empty' => 'Nothing is sold here yet: open a product and choose its offering in this region.',
             'group' => Group::make('product_type')->label('')->getTitleFromRecordUsing(fn (ProductOffering $p): string => self::KINDS[$p->product_type]),
             'url' => fn (ProductOffering $p): string => self::url($p),

@@ -80,7 +80,7 @@ final readonly class SalesReadiness
             ProductOffering::STORAGE_CLASS => Extra::query()->where('kind', Extra::VOLUME)->get(),
             ProductOffering::BACKUP_PLAN => Extra::query()->where('kind', Extra::BACKUP_PLAN)->get(),
             ProductOffering::NETWORK_TYPE => NetworkOffering::query()->get(),
-            default => Image::query()->get(),
+            default => Image::query()->public()->get(),
         };
     }
 
@@ -126,7 +126,7 @@ final readonly class SalesReadiness
     private function emptyRegions(array $mapped): int
     {
         $offeredPlans = Size::query()->where('is_enabled', true)->pluck('id');
-        $offeredImages = Image::query()->where('is_enabled', true)->pluck('id');
+        $offeredImages = Image::query()->public()->where('is_enabled', true)->pluck('id');
         $plans = ($mapped[ProductOffering::PLAN] ?? collect())->whereIn('product_id', $offeredPlans)->pluck('region_id')->unique();
         $images = ($mapped[ProductOffering::IMAGE] ?? collect())->whereIn('product_id', $offeredImages)->pluck('region_id')->unique();
 

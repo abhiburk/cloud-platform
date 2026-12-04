@@ -387,7 +387,7 @@ final readonly class MachineController
         $this->authorize($request, $organization, Permission::ViewResources);
         $machine = app(MachineIsos::class)->settle($this->find($organization, $virtualMachine));
 
-        return new JsonResponse(['data' => ['offered' => app(MachineIsos::class)->offered($machine->region_id), 'attached' => self::iso($machine)]]);
+        return new JsonResponse(['data' => ['offered' => app(MachineIsos::class)->offered($machine->region_id, $machine), 'attached' => self::iso($machine)]]);
     }
 
     /** Put one of the region's ISOs in the machine's CD drive (boot from it after a restart, or mount it). */

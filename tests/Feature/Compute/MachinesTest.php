@@ -212,7 +212,7 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
         ->assertJsonPath('data.image.icon_url', Storage::disk('public')->url('image-icons/ubuntu.png'));
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpn_connection', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.load_balancer', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.remote_access_vpn', 'POST /api/v1/catalog/mappings',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.image', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpn_connection', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.load_balancer', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.remote_access_vpn', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/service.account', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
@@ -232,13 +232,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(34);
+    expect(billingCalls())->toHaveCount(36);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 34))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 36))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -520,6 +520,53 @@ it('takes recurring snapshots on a schedule, billed like manual ones, keeping th
     $this->deleteJson("{$this->base}/snapshot-schedules/{$schedule}")->assertNoContent();
     $this->getJson("{$this->base}/volumes/{$volume}/snapshot-schedules")->assertJsonCount(0, 'data');
     expect(DB::table('sim_snapshot_policies')->count())->toBe(0);
+});
+
+it('registers an organization\'s own templates and ISOs, from a URL or by upload, bills their storage and makes machines from them', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    Extra::query()->where('code', 'image_storage')->update(['cloudbill_offering' => 'storage.image.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.image.hours',
+        'price_unit' => 'hour', 'is_enabled' => true]);
+    $this->rates['storage.image.hourly|'] = '0.003';
+    $this->getJson("{$this->base}/os-types?region_id={$mumbai}")->assertOk()->assertJsonPath('data.0.name', 'Ubuntu 24.04 LTS');
+
+    $this->postJson("{$this->base}/images", ['kind' => 'template', 'region_id' => $mumbai, 'name' => 'golden', 'os_type_id' => 'os-ubuntu', 'url' => 'https://images.example.com/g.qcow2'])
+        ->assertUnprocessable()->assertJsonValidationErrors('format');
+    $template = $this->postJson("{$this->base}/images", ['kind' => 'template', 'region_id' => $mumbai, 'name' => 'golden', 'description' => 'Our base', 'os_type_id' => 'os-ubuntu',
+        'format' => 'QCOW2', 'url' => 'https://images.example.com/g.qcow2', 'ssh_key_enabled' => true, 'default_username' => 'ubuntu'])
+        ->assertCreated()->assertJsonPath('data.status', 'registering')->assertJsonPath('data.upload', null)->json('data.id');
+    // Upload: the browser gets where to send the file; it waits for it.
+    $upload = $this->postJson("{$this->base}/images", ['kind' => 'iso', 'region_id' => $mumbai, 'name' => 'installer', 'os_type_id' => 'os-debian'])->assertCreated()->json('data');
+    expect($upload['upload']['url'])->toStartWith('https://')->and($upload['upload']['signature'])->not->toBeEmpty();
+
+    // Not in the public catalog; ready once the cloud has the file, then billed per GB.
+    expect(collect($this->getJson("{$this->base}/catalog")->json('data.images'))->pluck('name'))->not->toContain('golden');
+    $this->travel(SimulatedCloudStack::IMAGE_READY_SECONDS + 1)->seconds();
+    $this->getJson("{$this->base}/images?kind=iso")->assertJsonPath('data.0.status', 'ready');
+    $this->getJson("{$this->base}/images?kind=template")->assertJsonCount(1, 'data')->assertJsonPath('data.0.status', 'ready')->assertJsonPath('data.0.size_gb', 3)->assertJsonPath('data.0.billed', true);
+    Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.image' && $r['external_resource_id'] === $template && $r['quantity'] === '3');
+    $this->patchJson("{$this->base}/images/{$template}", ['name' => 'golden-v2', 'os_type_id' => 'os-debian'])->assertOk()->assertJsonPath('data.os_name', 'Debian GNU/Linux 12 (64-bit)');
+    expect(DB::table('sim_images')->where('id', DB::table('product_offerings')->where('product_id', $template)->value('offering_id'))->value('name'))->toBe('golden-v2');
+
+    // A machine from the template; another organization can't use it.
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'from-golden', 'image_id' => $template]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running');
+
+    // A machine from the ISO: onto an empty boot disk (a size without a disk of its own).
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true]);
+    $this->rates['compute.std.basic|'] = '2.56';
+    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'from-iso', 'image_id' => $upload['id']]))->assertUnprocessable()->assertJsonValidationErrors('size_id');
+    $fromIso = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'from-iso', 'image_id' => $upload['id'], 'size_id' => Size::query()->where('code', 'c2-4')->value('id'), 'boot_disk_gb' => 30, 'ssh_key_id' => null]))
+        ->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$fromIso}")->assertJsonPath('data.status', 'running');
+
+    // Deleted: its charges stop; machines made from it keep running.
+    $this->deleteJson("{$this->base}/images/{$template}")->assertNoContent();
+    $this->getJson("{$this->base}/images?kind=template")->assertJsonCount(0, 'data');
+    Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $template && $r['type'] === 'terminated');
+    expect(Machine::query()->findOrFail($machine)->status->value)->toBe('running')
+        ->and(Image::query()->public()->where('name', 'golden-v2')->exists())->toBeFalse();
 });
 
 it('keeps to the volume storage limit and refuses a machine in another region', function (): void {

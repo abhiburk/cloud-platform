@@ -12,12 +12,15 @@ use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
+use Modules\Infrastructure\Contracts\ImageStatus;
+use Modules\Infrastructure\Contracts\ImageUpload;
 use Modules\Infrastructure\Contracts\InventoryItem;
 use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Contracts\Network;
 use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Infrastructure\Contracts\PublicIp;
+use Modules\Infrastructure\Contracts\RegisterImage;
 use Modules\Infrastructure\Contracts\Snapshot;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
@@ -282,7 +285,8 @@ final readonly class CloudStackCloud implements CloudProvider
         $r = $this->api->call('deployVirtualMachine', [
             'zoneid' => $request->zoneId, 'templateid' => $request->templateId, 'serviceofferingid' => $request->computeOfferingId,
             'name' => Str::slug($request->name), 'displayname' => $request->name, 'networkids' => $request->networkId,
-            'rootdisksize' => $request->rootDiskGb, 'password' => $request->password,
+            'rootdisksize' => $request->isoDiskOfferingId === null ? $request->rootDiskGb : null, 'password' => $request->password,
+            'diskofferingid' => $request->isoDiskOfferingId, 'size' => $request->isoDiskOfferingId === null ? null : $request->rootDiskGb, 'hypervisor' => $request->hypervisor,
             'keypairs' => $request->sshPublicKey === null ? null : $this->keyPair($request->sshPublicKey),
             'securitygroupids' => $request->securityGroupIds === [] ? null : implode(',', $request->securityGroupIds),
             'userdata' => $request->userData === null ? null : base64_encode($request->userData),
@@ -447,6 +451,71 @@ final readonly class CloudStackCloud implements CloudProvider
         $r = $this->api->call('deleteBackup', ['id' => $backupId]);
 
         return new AsyncJob((string) $r['jobid'], 'delete_backup', 'pending', null, null, $backupId);
+    }
+
+    public function registerImage(RegisterImage $request): string
+    {
+        $iso = $request->kind === 'iso';
+        $r = $this->api->call($iso ? 'registerIso' : 'registerTemplate', [...self::imageParams($request), 'url' => $request->url, 'checksum' => $request->checksum]);
+        $made = $r[$iso ? 'iso' : 'template'] ?? [];
+        $made = isset($made[0]) ? $made[0] : $made;
+
+        return (string) ($made['id'] ?? throw new ProviderError('CloudStack did not return the '.($iso ? 'ISO' : 'template').'.'));
+    }
+
+    public function imageUpload(RegisterImage $request): ImageUpload
+    {
+        $iso = $request->kind === 'iso';
+        $r = $this->api->call($iso ? 'getUploadParamsForIso' : 'getUploadParamsForTemplate', [...self::imageParams($request), 'checksum' => $request->checksum]);
+        $p = $r['getuploadparams'] ?? throw new ProviderError('CloudStack did not give upload details.');
+
+        return new ImageUpload((string) $p['id'], (string) $p['postURL'], (string) $p['metadata'], (string) $p['signature'], (string) $p['expires']);
+    }
+
+    /** @return array<string, scalar|null> */
+    private static function imageParams(RegisterImage $r): array
+    {
+        $common = ['name' => $r->name, 'displaytext' => $r->description ?? $r->name, 'zoneid' => $r->zoneId, 'ostypeid' => $r->osTypeId, 'ispublic' => false, 'isextractable' => false];
+
+        return $r->kind === 'iso' ? [...$common, 'bootable' => $r->bootable, 'format' => 'ISO']
+            : [...$common, 'format' => $r->format, 'hypervisor' => $r->hypervisor, 'passwordenabled' => $r->passwordEnabled, 'sshkeyenabled' => $r->sshKeyEnabled];
+    }
+
+    public function imageStatus(string $kind, string $imageId): ?ImageStatus
+    {
+        $found = $kind === 'iso' ? $this->api->list('listIsos', 'iso', ['id' => $imageId, 'isofilter' => 'self', 'listall' => true])
+            : $this->api->list('listTemplates', 'template', ['id' => $imageId, 'templatefilter' => 'self', 'listall' => true]);
+        $i = $found[0] ?? null;
+        if ($i === null) {
+            return null;
+        }
+        $status = (string) ($i['status'] ?? '');
+
+        return new ImageStatus((string) $i['id'], (bool) ($i['isready'] ?? false), $status, self::gb($i['physicalsize'] ?? $i['size'] ?? 0),
+            (bool) preg_match('/error|fail|abandon|not found|invalid/i', $status));
+    }
+
+    public function updateImage(string $kind, string $imageId, string $name, ?string $description, string $osTypeId): void
+    {
+        $this->api->call($kind === 'iso' ? 'updateIso' : 'updateTemplate', ['id' => $imageId, 'name' => $name, 'displaytext' => $description ?? $name, 'ostypeid' => $osTypeId]);
+    }
+
+    public function deleteImage(string $kind, string $imageId): AsyncJob
+    {
+        return $this->startJob($kind === 'iso' ? 'deleteIso' : 'deleteTemplate', 'delete_image', ['id' => $imageId], resourceId: $imageId);
+    }
+
+    public function osTypes(): array
+    {
+        return array_map(static fn (array $t): array => ['id' => (string) $t['id'], 'name' => (string) ($t['description'] ?? $t['name'] ?? $t['id'])],
+            $this->api->list('listOsTypes', 'ostype', []));
+    }
+
+    public function zoneHypervisor(string $zoneId): ?string
+    {
+        $h = $this->api->list('listHypervisors', 'hypervisor', ['zoneid' => $zoneId])[0]['name'] ?? null;
+
+        return is_string($h) ? $h : null;
     }
 
     public function attachIso(string $isoId, string $virtualMachineId): AsyncJob

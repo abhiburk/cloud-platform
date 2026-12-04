@@ -554,6 +554,39 @@ export interface MachineBackups {
 export interface BackupRow { id: string; size_gb: number; status: 'ready' | 'restoring' | 'deleting' | 'deleted'; taken_at: string; failure_message: string | null
   machine: { id: string; name: string; status: string; region_id: string; project_id: string } }
 
+/** An organization's own template or ISO (docs/IMAGES.md). */
+export interface PrivateImage {
+  id: string; kind: 'template' | 'iso'; name: string; description: string | null; status: 'registering' | 'ready' | 'failed'; busy: boolean; failure_message: string | null
+  region_id: string; project_id: string; os_type_id: string | null; os_name: string | null; os_family: string; format: string | null; source: 'url' | 'upload' | null; size_gb: number | null
+  password_enabled: boolean; ssh_key_method: 'provider' | 'user_data' | 'none'; default_username: string; billed: boolean; created_at: string
+}
+export interface ImageUploadTarget { url: string; metadata: string; signature: string; expires: string }
+export const imagesApi = {
+  list: async (org: string, query: { kind?: 'template' | 'iso'; region_id?: string } = {}) =>
+    (await api.get<{ data: PrivateImage[]; meta: { formats: string[]; max: number } }>(`${base(org)}/images`, { params: query })).data,
+  osTypes: async (org: string, regionId: string) => (await api.get<{ data: { id: string; name: string }[] }>(`${base(org)}/os-types`, { params: { region_id: regionId } })).data.data,
+  register: async (org: string, body: Record<string, unknown>) => (await api.post<{ data: PrivateImage & { upload: ImageUploadTarget | null } }>(`${base(org)}/images`, body)).data.data,
+  update: async (org: string, id: string, body: { name: string; description: string | null; os_type_id: string }) => (await api.patch<{ data: PrivateImage }>(`${base(org)}/images/${id}`, body)).data.data,
+  remove: async (org: string, id: string) => { await api.delete(`${base(org)}/images/${id}`) },
+}
+
+/** Sends a file straight to the cloud's storage (CloudStack's upload: a POST with its signature headers), reporting progress. */
+export function uploadImageFile(target: ImageUploadTarget, file: File, onProgress: (percent: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', target.url)
+    xhr.setRequestHeader('X-signature', target.signature)
+    xhr.setRequestHeader('X-metadata', target.metadata)
+    xhr.setRequestHeader('X-expires', target.expires)
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)) }
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`The cloud refused the file (${xhr.status}).`)))
+    xhr.onerror = () => reject(new Error('The upload could not reach the cloud\'s storage. It may only be reachable from the provider\'s network.'))
+    const form = new FormData()
+    form.append('file', file)
+    xhr.send(form)
+  })
+}
+
 export const backupApi = {
   show: async (org: string, machine: string) => (await api.get<{ data: MachineBackups }>(`${base(org)}/virtual-machines/${machine}/backups`)).data.data,
   enable: async (org: string, machine: string, plan: string) => (await api.post(`${base(org)}/virtual-machines/${machine}/backup-plan`, { backup_plan_id: plan })).data,

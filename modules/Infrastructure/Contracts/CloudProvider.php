@@ -377,6 +377,30 @@ interface CloudProvider
     /** Puts an ISO in the machine's CD drive (running or stopped); one at a time. */
     public function attachIso(string $isoId, string $virtualMachineId): AsyncJob;
 
+    /** A customer's template or ISO from a URL (registerTemplate / registerIso, in the account or project the cloud acts for): its id. */
+    public function registerImage(RegisterImage $request): string;
+
+    /** Where the browser uploads a template or ISO file (getUploadParamsForTemplate / ForIso); the image exists from now, waiting for it. */
+    public function imageUpload(RegisterImage $request): ImageUpload;
+
+    /** A customer's template or ISO as it is now (null: gone). */
+    public function imageStatus(string $kind, string $imageId): ?ImageStatus;
+
+    /** Renames a customer's template or ISO, its description and OS type (updateTemplate / updateIso). */
+    public function updateImage(string $kind, string $imageId, string $name, ?string $description, string $osTypeId): void;
+
+    public function deleteImage(string $kind, string $imageId): AsyncJob;
+
+    /**
+     * The cloud's OS types (listOsTypes), for registering templates and ISOs.
+     *
+     * @return list<array{id: string, name: string}>
+     */
+    public function osTypes(): array;
+
+    /** The hypervisor a zone runs (listHypervisors): a template is registered for it. */
+    public function zoneHypervisor(string $zoneId): ?string;
+
     public function detachIso(string $virtualMachineId): AsyncJob;
 
     /** A VPC (docs/NETWORKING.md, VPCs): created by a job (resourceId: the VPC), Enabled once its router runs. */

@@ -67,7 +67,7 @@ class AppResource extends Resource
             ]),
             Section::make('Runs on')->columns(2)->columnSpanFull()->description('Templates it can be installed on, and the smallest machine it needs.')->schema([
                 CheckboxList::make('images')->label('Images')->columnSpanFull()->columns(2)->required()
-                    ->options(fn (): array => Image::query()->whereNull('missing_at')->orderBy('name')->pluck('name', 'name')->all())
+                    ->options(fn (): array => Image::query()->public()->whereNull('missing_at')->orderBy('name')->pluck('name', 'name')->all())
                     ->helperText('Images that run a startup script (cloud-init). The same name in several regions counts once.'),
                 TextInput::make('min_vcpus')->label('Minimum vCPUs')->integer()->minValue(1)->maxValue(512),
                 TextInput::make('min_memory_mb')->label('Minimum memory (MB)')->integer()->minValue(256)->maxValue(4194304),

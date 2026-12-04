@@ -27,13 +27,13 @@ final readonly class CloudStackClient
     ) {}
 
     /** Commands creating what a project can own: given the project instead of the account when the client acts in one. */
-    private const array PROJECT_OWNED = ['deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress', 'registerSSHKeyPair', 'listSSHKeyPairs', 'resetSSHKeyForVirtualMachine', 'createAffinityGroup', 'createSecurityGroup'];
+    private const array PROJECT_OWNED = ['registerTemplate', 'registerIso', 'getUploadParamsForTemplate', 'getUploadParamsForIso', 'deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress', 'registerSSHKeyPair', 'listSSHKeyPairs', 'resetSSHKeyForVirtualMachine', 'createAffinityGroup', 'createSecurityGroup'];
 
     /** Parameters naming one resource: a list by them that finds nothing looks in the domain's projects too. */
     private const array REFERENCES = ['id', 'virtualmachineid', 'networkid', 'associatednetworkid', 'vpcid', 'ipaddressid', 'publicipid', 'volumeid'];
 
     /** Commands that create something owned by an account: given the owner when the client acts for one. */
-    private const array OWNED = ['deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress', 'createVpnCustomerGateway',
+    private const array OWNED = ['registerTemplate', 'registerIso', 'getUploadParamsForTemplate', 'getUploadParamsForIso', 'deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress', 'createVpnCustomerGateway',
         'addVpnUser', 'removeVpnUser', 'listVpnUsers', 'registerSSHKeyPair', 'listSSHKeyPairs', 'resetSSHKeyForVirtualMachine', 'createProject', 'createAffinityGroup', 'createSecurityGroup'];
 
     /** The same client creating resources for an account of the domain (CloudStack's account + domainid). */

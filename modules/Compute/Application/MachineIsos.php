@@ -6,6 +6,8 @@ namespace Modules\Compute\Application;
 
 use Illuminate\Validation\ValidationException;
 use Modules\Catalog\Domain\CloudService;
+use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineEvent;
@@ -23,23 +25,39 @@ final class MachineIsos
 {
     public function __construct(private Connections $connections) {}
 
-    /** @return list<array{id: string, name: string}> the ISOs offered in the region */
-    public function offered(string $regionId): array
+    /**
+     * The ISOs offered in the region (staff's), and for a machine its organization's own ready ISOs of its project there
+     * (docs/IMAGES.md).
+     *
+     * @return list<array{id: string, name: string, os: string|null, bootable: bool, mine: bool}>
+     */
+    public function offered(string $regionId, ?Machine $for = null): array
     {
-        $ids = (array) ($this->connections->regionSetting($regionId, 'isos', 'offered_isos') ?? []);
-        $connection = Region::query()->with('connection.provider')->find($regionId)?->connection;
-        if ($ids === [] || $connection === null || ! CloudService::query()->where('key', 'isos')->where('is_enabled', true)->exists()) {
+        if (! CloudService::query()->where('key', 'isos')->where('is_enabled', true)->exists()) {
             return [];
         }
-        $items = array_filter($this->connections->inventory($connection, InventoryKind::Isos), static fn ($i): bool => in_array($i->id, $ids, true));
+        $ids = (array) ($this->connections->regionSetting($regionId, 'isos', 'offered_isos') ?? []);
+        $connection = Region::query()->with('connection.provider')->find($regionId)?->connection;
+        $items = $ids === [] || $connection === null ? [] : array_filter($this->connections->inventory($connection, InventoryKind::Isos), static fn ($i): bool => in_array($i->id, $ids, true));
+        $offered = array_values(array_map(static fn ($i): array => ['id' => $i->id, 'name' => $i->name, 'os' => $i->details['OS'] ?? null, 'bootable' => ($i->details['Bootable'] ?? 'yes') === 'yes', 'mine' => false], $items));
+        if ($for === null) {
+            return $offered;
+        }
+        $own = Image::query()->where('organization_id', $for->organization_id)->where('project_id', $for->project_id)->where('kind', 'iso')->where('status', 'ready')->get();
+        $mapped = ProductOffering::query()->where('product_type', ProductOffering::IMAGE)->where('region_id', $regionId)->whereIn('product_id', $own->modelKeys())->pluck('offering_id', 'product_id');
+        foreach ($own as $iso) {
+            if (isset($mapped[$iso->id])) {
+                $offered[] = ['id' => (string) $mapped[$iso->id], 'name' => $iso->name, 'os' => $iso->os_name, 'bootable' => true, 'mine' => true];
+            }
+        }
 
-        return array_values(array_map(static fn ($i): array => ['id' => $i->id, 'name' => $i->name, 'os' => $i->details['OS'] ?? null, 'bootable' => ($i->details['Bootable'] ?? 'yes') === 'yes'], $items));
+        return $offered;
     }
 
     public function attach(Machine $machine, string $isoId): Machine
     {
         $machine = $this->settle($machine);
-        $iso = collect($this->offered($machine->region_id))->firstWhere('id', $isoId) ?? throw ValidationException::withMessages(['iso_id' => 'Choose one of the ISOs offered in this region.']);
+        $iso = collect($this->offered($machine->region_id, $machine))->firstWhere('id', $isoId) ?? throw ValidationException::withMessages(['iso_id' => 'Choose one of the ISOs offered in this region.']);
         $this->ready($machine);
         if ($machine->iso_id !== null) {
             throw ValidationException::withMessages(['iso_id' => "{$machine->iso_name} is attached: detach it first."]);

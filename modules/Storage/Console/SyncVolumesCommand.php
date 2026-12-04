@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Storage\Console;
 
 use Illuminate\Console\Command;
+use Modules\Catalog\Application\PrivateImages;
 use Modules\Storage\Application\Snapshots;
 use Modules\Storage\Application\SnapshotSchedules;
 use Modules\Storage\Application\Volumes;
@@ -32,7 +33,8 @@ final class SyncVolumesCommand extends Command
                 report($exception);
             }
         }
-        app(SnapshotSchedules::class)->collectAll();   // recurring snapshots CloudStack took (or rotated out)
+        app(SnapshotSchedules::class)->collectAll();
+        app(PrivateImages::class)->settleAll();   // customers' templates and ISOs: ready, gone, billed   // recurring snapshots CloudStack took (or rotated out)
         $snapshots = Snapshot::query()->where(fn ($q) => $q->whereNotNull('pending_operation')
             ->orWhere(fn ($q) => $q->whereNotNull('ready_at')->whereNull('billed_at'))
             ->orWhere(fn ($q) => $q->where('status', 'deleted')->whereNotNull('billed_at')->whereNull('billing_ended_at')))->limit(500)->get();

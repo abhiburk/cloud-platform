@@ -77,12 +77,19 @@ final readonly class Machines
         $cycle = BillingCycle::tryFrom($input['billing_cycle']) ?? throw ValidationException::withMessages(['billing_cycle' => 'Choose one of the billing options on offer.']);
         $paidMonthly = Commitments::paidMonthly($cycle, $input['paid_monthly'] ?? false);
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
-        $image = Image::query()->offered()->with('licence')->find($input['image_id']);
+        // An offered image, or the organization's own template or ISO (docs/IMAGES.md), of the project the machine goes in.
+        $image = Image::query()->usableBy($organization->id)->with('licence')->find($input['image_id']);
+        if ($image !== null && $image->isPrivate() && $image->project_id !== $input['project_id']) {
+            throw ValidationException::withMessages(['image_id' => 'Your template or ISO belongs to another project: make the machine there.']);
+        }
         // The image's template in this region (docs/ADMIN_PLAN.md S3c).
         $template = $image?->offeringIn($region->id) ?? throw ValidationException::withMessages(['image_id' => 'This image is not offered in the chosen region.']);
         $size = Size::query()->offered()->find($input['size_id']) ?? throw ValidationException::withMessages(['size_id' => 'Choose one of the offered sizes.']);
         // The plan's compute offering in this region (docs/ADMIN_PLAN.md S3a): not mapped here, not offered here.
         $offering = $size->offeringIn($region->id) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not available in {$region->name}. Choose another size."]);
+        if ($image->kind === 'iso' && $size->disk_gb > 0) {
+            throw ValidationException::withMessages(['size_id' => 'A machine from an ISO installs onto an empty boot disk: choose a size without a disk of its own.']);
+        }
         if ($size->disk_gb > 0 && $image->min_disk_gb > $size->disk_gb) {
             throw ValidationException::withMessages(['size_id' => "{$image->name} needs at least {$image->min_disk_gb} GB of disk; choose a larger size."]);
         }
@@ -115,7 +122,10 @@ final readonly class Machines
             ->where(fn ($q) => $q->whereNull('project_id')->orWhere('project_id', $input['project_id']))->find($input['ssh_key_id'])
             ?? throw ValidationException::withMessages(['ssh_key_id' => 'Choose one of the SSH keys of this project or the whole organization.']));
         // How one signs in is the template's (staff's settings, else its OS family's): a password set now, or an SSH key.
-        if ($key === null && ! $image->passwordEnabled()) {
+        if ($key !== null && $image->kind === 'iso') {
+            throw ValidationException::withMessages(['ssh_key_id' => 'A machine from an ISO is installed from its console: no SSH key is set.']);
+        }
+        if ($key === null && ! $image->passwordEnabled() && $image->kind !== 'iso') {
             throw ValidationException::withMessages(['ssh_key_id' => "Choose an SSH key: it is how you sign in as {$image->defaultUsername()}."]);
         }
         if ($key !== null && $image->sshKeyMethod() === 'none') {
@@ -181,7 +191,7 @@ final readonly class Machines
         // which can take a while. The order shows as a task until then.
         $networkId = $network->id;
         $groupIds = $groups === null ? [] : array_values(array_map('strval', $groups->pluck('provider_group_id')->all()));
-        Background::run(function () use ($machine, $networkId, $region, $template, $offering, $size, $key, $byScript, $password, $bootGb, $userData, $groupIds): void {
+        Background::run(function () use ($machine, $networkId, $region, $template, $offering, $size, $key, $byScript, $password, $bootGb, $userData, $groupIds, $image): void {
             try {
                 $network = $this->networks->provision($networkId);
                 for ($wait = 0; $network->isProvisioning() && $wait < 30; $wait++) {   // another order is making it
@@ -196,7 +206,10 @@ final readonly class Machines
                     : $this->connections->forOwner($region->id, 'virtual_machines', $machine->organization_id, $network->provider_account, $network->provider_project);
                 $job = $cloud->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $template->offering_id,
                     $offering->offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData,
-                    $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null, $groupIds));
+                    $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null, $groupIds,
+                    // From an ISO: it boots from it onto an empty boot disk of the region's custom-size disk offering.
+                    $image->kind === 'iso' ? Extra::storageClass(null, $region->id)->offeringIn($region->id)?->offering_id : null,
+                    $image->kind === 'iso' ? ($image->hypervisor ?? $this->connections->forRegion($region->id)->zoneHypervisor($region->provider_zone_id)) : null));
                 $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id,
                     'provider_account' => $network->kind === 'shared' ? $this->connections->accountOf($region->id, 'virtual_machines', $machine->organization_id) : $network->provider_account,
                     'provider_project' => $network->kind === 'shared' ? $this->connections->projectOf($region->id, 'virtual_machines', $machine->project_id) : $network->provider_project])->save();

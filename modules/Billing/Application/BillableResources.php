@@ -29,6 +29,7 @@ final readonly class BillableResources
         'network.vpc_tier' => ['VPC tier', 'networking'],
         'storage.snapshot' => ['Volume snapshot', 'storage'],
         'storage.backup' => ['Machine backup', 'storage'],
+        'storage.image' => ['Template or ISO', 'storage'],
         'network.bandwidth' => ['Machine bandwidth', 'networking'],
         'network.vpn_connection' => ['Site-to-site VPN connection', 'networking'],
         'network.load_balancer' => ['Load balancer', 'networking'],

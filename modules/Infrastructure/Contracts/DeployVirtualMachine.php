@@ -25,5 +25,11 @@ final readonly class DeployVirtualMachine
         public ?int $memoryMb = null,
         /** @var list<string> security groups, on a network with them (none: the account's default group) */
         public array $securityGroupIds = [],
+        /**
+         * Deployed from an ISO ($templateId is the ISO): it boots from it onto an empty boot disk of this custom-size
+         * disk offering ($rootDiskGb), on the zone's hypervisor.
+         */
+        public ?string $isoDiskOfferingId = null,
+        public ?string $hypervisor = null,
     ) {}
 }

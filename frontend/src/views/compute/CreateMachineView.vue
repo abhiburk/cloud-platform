@@ -27,7 +27,7 @@ import { Switch } from '@/components/ui/switch'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { ALL_LIVE, computeApi, networkApi, securityGroupApi, cycleLabel, cycleUnit, memory, unitShort, type BillingCycle, type CyclePrices, type CatalogAddon, type Price, type SshKey } from '@/lib/compute'
+import { ALL_LIVE, computeApi, imagesApi, networkApi, securityGroupApi, cycleLabel, cycleUnit, memory, unitShort, type BillingCycle, type CyclePrices, type CatalogAddon, type Price, type SshKey } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAccountStatus } from '@/lib/billing'
 import { quotaAmount, useQuotas } from '@/lib/quotas'
@@ -93,7 +93,16 @@ watch(() => form.value.region, () => {
   if (!sizesHere.value.some((s) => s.id === form.value.size)) form.value.size = sizesHere.value[0]?.id ?? ''
 })
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
-const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image))
+// The organization's own ready templates and ISOs here, in the project (docs/IMAGES.md), shaped as catalog images ("mine:<id>").
+const { data: privateImages } = useQuery({ queryKey: computed(() => ['private-images', org.value, 'all']), queryFn: () => imagesApi.list(org.value) })
+const mineHere = computed(() => (privateImages.value?.data ?? []).filter((p) => p.status === 'ready' && p.region_id === form.value.region && (!projectId.value || p.project_id === projectId.value))
+  .map((p) => ({ name: `mine:${p.id}`, label: p.name, kind: p.kind, description: p.description, os_family: p.os_family, os_name: p.os_name ?? (p.kind === 'iso' ? 'ISO' : 'Template'), os_version: null,
+    icon_url: null, min_disk_gb: p.kind === 'iso' ? 10 : 1, licence: null, regions: [{ region_id: p.region_id, image_id: p.id }],
+    access: { protocol: (p.os_family === 'windows' ? 'rdp' : 'ssh') as 'ssh' | 'rdp', port: p.os_family === 'windows' ? 3389 : 22, username: p.default_username, password: p.password_enabled,
+      password_reset: p.password_enabled, ssh_key: p.ssh_key_method !== 'none', startup_script: p.ssh_key_method !== 'none', os_version: null } })))
+const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image) ?? mineHere.value.find((i) => i.name === form.value.image))
+// A machine from an ISO is installed from its console: no SSH key or password, an empty boot disk (sizes without a disk).
+const isIso = computed(() => mineHere.value.find((i) => i.name === form.value.image)?.kind === 'iso')
 // OS family › OS › version (docs/ADMIN_PLAN.md S3c): one card per OS; its versions in a dropdown on the card.
 const osGroups = computed(() => {
   const groups: { os: string; family: string; icon: string | null; versions: typeof imagesHere.value }[] = []
@@ -111,7 +120,7 @@ const pickVersion = (os: string, name: unknown) => { chosenVersion.value[os] = S
 const addons = ref<string[]>(route.query.addon ? [String(route.query.addon)] : [])
 // Marketplace apps (docs/MARKETPLACE.md): an app picks its image; sizes too small for it and "no public IP" are ruled out.
 const { data: apps } = useMarketplace(computed(() => auth.organization?.id))
-const imageTab = ref<'os' | 'apps'>(route.query.app ? 'apps' : 'os')
+const imageTab = ref<'os' | 'apps' | 'mine'>(route.query.app ? 'apps' : 'os')
 const appsHere = computed(() => (apps.value ?? []).filter((a) => a.images.some((n) => imagesHere.value.some((i) => i.name === n))))
 const app = computed(() => appsHere.value.find((a) => a.slug === form.value.app) ?? null)
 const fitsApp = (s: { cpu: number; memory_mb: number }) => !app.value || ((app.value.requirements.vcpus ?? 0) <= s.cpu && (app.value.requirements.memory_mb ?? 0) <= s.memory_mb)
@@ -133,7 +142,7 @@ watch(imageTab, (t) => { if (t === 'os') form.value.app = '' })
 const size = computed(() => catalog.value?.sizes.find((s) => s.id === form.value.size))
 const ipv4 = computed(() => catalog.value?.extras.find((e) => e.code === 'public_ipv4'))
 // How one signs in: a password set now and shown once, or an SSH key (the template's settings).
-const passwordLogin = computed(() => image.value?.access.password === true)
+const passwordLogin = computed(() => image.value?.access.password === true && !isIso.value)
 const loginUser = computed(() => image.value?.access.username ?? 'root')
 const regionImageId = computed(() => image.value?.regions.find((r) => r.region_id === form.value.region)?.image_id)
 /** The billing options of the chosen size (CloudBill has a price for each). */
@@ -149,8 +158,8 @@ watch(catalog, (c) => {
   form.value.size ||= c.sizes.find((s) => s.region_ids.includes(form.value.region))?.id ?? ''
   if (!ipv4.value) form.value.ipv4 = false
 }, { immediate: true })
-watch(imagesHere, (list) => {
-  if (!list.some((i) => i.name === form.value.image)) form.value.image = list[0]?.name ?? ''
+watch([imagesHere, mineHere], ([list, mine]) => {
+  if (!list.some((i) => i.name === form.value.image) && !mine.some((i) => i.name === form.value.image)) form.value.image = list[0]?.name ?? ''
 }, { immediate: true })
 watch(cycles, (list) => {
   if (list.length && !list.some((c) => c.code === form.value.cycle)) form.value.cycle = list[0]!.code
@@ -213,7 +222,7 @@ async function create(): Promise<void> {
   try {
     const machine = await computeApi.create(org.value, {
       name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
-      app_id: app.value?.id ?? null, ssh_key_id: passwordLogin.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
+      app_id: app.value?.id ?? null, ssh_key_id: passwordLogin.value || isIso.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
       ...networkFields.value, project_id: projectId.value || null, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code),
     })
     if (machine.coupon && !machine.coupon.applied) toast.warning('The coupon wasn\'t applied', { description: machine.coupon.message })
@@ -283,7 +292,7 @@ const appNotice = computed(() => {
             <span v-if="app || image" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ {{ app?.name ?? image?.name }}</span>
           </SectionHeader>
           <div v-if="appsHere.length" role="tablist" aria-label="Operating system or app" class="inline-flex self-start rounded-xl bg-muted p-1">
-            <button v-for="t in ([['os', 'Operating systems'], ['apps', 'Apps']] as const)" :key="t[0]" type="button" role="tab" :aria-selected="imageTab === t[0]"
+            <button v-for="t in ([['os', 'Operating systems'], ['apps', 'Apps'], ['mine', 'My images']] as const)" :key="t[0]" type="button" role="tab" :aria-selected="imageTab === t[0]"
               class="rounded-[9px] px-4 py-2 text-sm font-semibold" :class="imageTab === t[0] ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'" @click="imageTab = t[0]">{{ t[1] }}</button>
           </div>
           <template v-if="imageTab === 'apps' && appsHere.length">
@@ -295,6 +304,16 @@ const appNotice = computed(() => {
             </div>
             <p v-if="app" class="rounded-2xl bg-warning p-3.5 text-[13.5px] text-warning-foreground">{{ appNotice }}</p>
             <p v-else class="text-sm text-muted-foreground">Choose an app: it installs on the machine's first boot. Apps are free; you pay for the machine.</p>
+          </template>
+          <template v-if="imageTab === 'mine'">
+            <p v-if="!mineHere.length" class="text-sm text-muted-foreground">No templates or ISOs of yours in this region and project yet. <RouterLink :to="{ name: 'images.index', params: { kind: 'templates' } }" class="font-semibold text-primary hover:underline">Add one</RouterLink>.</p>
+            <div v-else role="radiogroup" aria-label="My images" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <button v-for="m in mineHere" :key="m.name" type="button" role="radio" :aria-checked="form.image === m.name" class="flex flex-col gap-1 rounded-2xl border p-4 text-left" :class="choice(form.image === m.name)" @click="form.image = m.name">
+                <span class="font-semibold">{{ m.label }}</span>
+                <span class="text-[13px] text-muted-foreground">{{ m.kind === 'iso' ? 'ISO · installed from the console' : 'Template' }} · {{ m.os_name }}</span>
+                <span v-if="m.description" class="text-[12px] text-muted-foreground">{{ m.description }}</span>
+              </button>
+            </div>
           </template>
           <p v-if="imageTab === 'os' && !imagesHere.length" class="text-sm text-muted-foreground">No images are offered in this region yet.</p>
           <div v-if="imageTab === 'os'" role="radiogroup" aria-label="Operating system" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -335,7 +354,7 @@ const appNotice = computed(() => {
               type="button"
               role="radio"
               :aria-checked="form.size === s.id"
-              :disabled="(!!image && s.disk_gb > 0 && image.min_disk_gb > s.disk_gb) || !s.prices[form.cycle] || !fitsApp(s)"
+              :disabled="(!!image && s.disk_gb > 0 && image.min_disk_gb > s.disk_gb) || (isIso && s.disk_gb > 0) || !s.prices[form.cycle] || !fitsApp(s)"
               class="flex flex-col gap-2 rounded-2xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50"
               :class="choice(form.size === s.id)"
               @click="form.size = s.id"
@@ -424,7 +443,8 @@ const appNotice = computed(() => {
             </span>
             <Switch v-model="form.ipv4" :disabled="noPublicIp" aria-label="Public IPv4 address" />
           </label>
-          <p v-if="passwordLogin" class="rounded-2xl bg-muted p-4 text-sm">You sign in as {{ loginUser }}<template v-if="image?.access.protocol === 'rdp'"> with Remote Desktop</template>. We show the password <strong>once</strong>, right after you create the machine, so keep it somewhere safe.</p>
+          <p v-if="isIso" class="rounded-2xl bg-muted p-4 text-sm">It boots from your ISO onto an empty boot disk: open its console to install the operating system and set how you sign in.</p>
+          <p v-else-if="passwordLogin" class="rounded-2xl bg-muted p-4 text-sm">You sign in as {{ loginUser }}<template v-if="image?.access.protocol === 'rdp'"> with Remote Desktop</template>. We show the password <strong>once</strong>, right after you create the machine, so keep it somewhere safe.</p>
           <FormField v-else id="ssh-key" label="SSH key" :error="errors.ssh_key_id" :hint="`You sign in as ${loginUser} with this key. No password is set.`">
             <div class="flex flex-wrap gap-2">
               <Select v-model="form.key">

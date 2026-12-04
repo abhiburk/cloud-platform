@@ -18,12 +18,15 @@ use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
+use Modules\Infrastructure\Contracts\ImageStatus;
+use Modules\Infrastructure\Contracts\ImageUpload;
 use Modules\Infrastructure\Contracts\InventoryItem;
 use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Contracts\Network;
 use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Infrastructure\Contracts\PublicIp;
+use Modules\Infrastructure\Contracts\RegisterImage;
 use Modules\Infrastructure\Contracts\Snapshot;
 use Modules\Infrastructure\Contracts\Template;
 use Modules\Infrastructure\Contracts\VirtualMachine;
@@ -277,6 +280,14 @@ final readonly class SimulatedCloudStack implements CloudProvider
     {
         return $this->db->transaction(function () use ($request): AsyncJob {
             $template = $this->db->table('sim_templates')->where('id', $request->templateId)->where('zone_id', $request->zoneId)->first();
+            // A customer's own template or ISO (ready); an ISO needs the empty boot disk's offering.
+            $own = $template === null ? $this->db->table('sim_images')->where('id', $request->templateId)->where('zone_id', $request->zoneId)->where('state', 'Ready')->first() : null;
+            if ($own !== null) {
+                if ($own->kind === 'iso' && $request->isoDiskOfferingId === null) {
+                    throw new ProviderError('A machine from an ISO needs a disk offering for its boot disk.');
+                }
+                $template = (object) ['id' => $own->id, 'name' => $own->name, 'os_family' => 'linux', 'min_disk_gb' => 1];
+            }
             $offering = $this->db->table('sim_compute_offerings')->where('id', $request->computeOfferingId)->first();
             if ($template === null || $offering === null) {
                 throw new ProviderError('Unknown zone, template or compute offering.');
@@ -542,6 +553,78 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
 
         return $this->startJob('delete_backup', null, $backupId);
+    }
+
+    /** Seconds a registered image takes to download (or an uploaded one to arrive). */
+    public const int IMAGE_READY_SECONDS = 8;
+
+    public function registerImage(RegisterImage $request): string
+    {
+        if ($request->url === null || ! str_starts_with($request->url, 'http')) {
+            throw new ProviderError('Give an http(s) URL to download from.');
+        }
+
+        return $this->insertImage($request, false);
+    }
+
+    public function imageUpload(RegisterImage $request): ImageUpload
+    {
+        $id = $this->insertImage($request, true);
+
+        return new ImageUpload($id, "https://ssvm.simulated.test/upload/{$id}", base64_encode($id), hash('sha1', $id), $this->now()->addHour()->toIso8601ZuluString());
+    }
+
+    private function insertImage(RegisterImage $r, bool $uploaded): string
+    {
+        if (! $this->db->table('sim_zones')->where('id', $r->zoneId)->exists()) {
+            throw new ProviderError('Unknown zone.');
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_images')->insert(['id' => $id, 'kind' => $r->kind, 'zone_id' => $r->zoneId, 'name' => $r->name, 'display_text' => $r->description, 'os_type_id' => $r->osTypeId,
+            'format' => $r->format, 'account' => $this->account, 'project_id' => $this->project, 'uploaded' => $uploaded, 'state' => 'Downloading', 'size_gb' => 0,
+            'ready_at' => $this->now()->addSeconds(self::IMAGE_READY_SECONDS), 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $id;
+    }
+
+    public function imageStatus(string $kind, string $imageId): ?ImageStatus
+    {
+        $i = $this->db->table('sim_images')->where('id', $imageId)->where('kind', $kind)->where('state', '!=', 'Removed')->first();
+        if ($i === null) {
+            return null;
+        }
+        if ($i->state === 'Downloading' && CarbonImmutable::parse($i->ready_at)->lte($this->now())) {
+            $this->db->table('sim_images')->where('id', $imageId)->update(['state' => 'Ready', 'size_gb' => $kind === 'iso' ? 2 : 3, 'updated_at' => $this->now()]);
+            $i = $this->db->table('sim_images')->where('id', $imageId)->first() ?? $i;
+        }
+        $ready = $i->state === 'Ready';
+
+        return new ImageStatus($i->id, $ready, $ready ? 'Download Complete' : ($i->uploaded ? 'Waiting for the upload' : '50% Downloaded'), (int) $i->size_gb);
+    }
+
+    public function updateImage(string $kind, string $imageId, string $name, ?string $description, string $osTypeId): void
+    {
+        $this->db->table('sim_images')->where('id', $imageId)->update(['name' => $name, 'display_text' => $description, 'os_type_id' => $osTypeId, 'updated_at' => $this->now()]);
+    }
+
+    public function deleteImage(string $kind, string $imageId): AsyncJob
+    {
+        $this->db->table('sim_images')->where('id', $imageId)->update(['state' => 'Removed', 'updated_at' => $this->now()]);
+        $job = $this->startJob('delete_image', null, $imageId);
+        $this->db->table('sim_async_jobs')->where('id', $job->id)->update(['completes_at' => $this->now()]);   // nothing to wait for
+
+        return $job;
+    }
+
+    public function osTypes(): array
+    {
+        return [['id' => 'os-ubuntu', 'name' => 'Ubuntu 24.04 LTS'], ['id' => 'os-debian', 'name' => 'Debian GNU/Linux 12 (64-bit)'], ['id' => 'os-windows', 'name' => 'Windows Server 2022 (64-bit)'],
+            ['id' => 'os-other', 'name' => 'Other Linux (64-bit)']];
+    }
+
+    public function zoneHypervisor(string $zoneId): string
+    {
+        return 'KVM';
     }
 
     public function attachIso(string $isoId, string $virtualMachineId): AsyncJob

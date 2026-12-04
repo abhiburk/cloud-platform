@@ -20,6 +20,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\OperatingSystem;
@@ -40,6 +41,12 @@ class ImageResource extends Resource
     public const string DESCRIPTION = 'Operating systems customers install, by OS family › OS › version, with sign-in details. Open an image to choose the template it uses in each region.';
 
     protected static ?int $navigationSort = 7;
+
+    /** The public catalog's images only: customers' own templates and ISOs are theirs (docs/IMAGES.md). */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->whereNull('organization_id');
+    }
 
     /** Shown under Operating systems in the menu. */
     protected static ?string $navigationParentItem = 'Operating systems';

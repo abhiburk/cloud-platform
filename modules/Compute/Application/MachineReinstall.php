@@ -33,7 +33,10 @@ final readonly class MachineReinstall
         if (! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true) || $machine->pending_operation !== null || $machine->provider_vm_id === null) {
             throw new ConflictHttpException('The machine is busy. Try again when it has finished.');
         }
-        $image = Image::query()->offered()->with('licence')->find($imageId) ?? throw ValidationException::withMessages(['image_id' => 'Choose one of the offered images.']);
+        $image = Image::query()->usableBy($machine->organization_id)->where('kind', 'template')->with('licence')->find($imageId) ?? throw ValidationException::withMessages(['image_id' => 'Choose one of the offered images.']);
+        if ($image->isPrivate() && $image->project_id !== $machine->project_id) {
+            throw ValidationException::withMessages(['image_id' => 'Your template belongs to another project than the machine.']);
+        }
         $template = $image->offeringIn($machine->region_id) ?? throw ValidationException::withMessages(['image_id' => "{$image->name} is not offered in this machine's region."]);
         $disk = (int) ($machine->boot_disk_gb ?? $machine->size->disk_gb);
         if ($image->min_disk_gb > $disk) {
