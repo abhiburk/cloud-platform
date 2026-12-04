@@ -29,6 +29,8 @@ final class Definitions
             new ServiceDefinition('virtual_machines', 'Virtual machines', 'compute', 'Machines from templates, sized by compute plans.', 'plans', providers: ['cloudstack', 'proxmox', 'openstack']),
             new ServiceDefinition('vm_snapshots', 'Machine snapshots', 'compute', 'Point-in-time copies of a machine\'s disks.', 'units', $gbMonth, true, ['virtual_machines'], providers: ['cloudstack', 'proxmox', 'openstack']),
             new ServiceDefinition('custom_templates', 'Custom templates', 'compute', 'Templates customers make from their machines or upload.', 'units', $gbMonth, true, ['virtual_machines'], providers: ['cloudstack', 'openstack']),
+            new ServiceDefinition('isos', 'ISO library', 'compute', 'Customers attach the ISOs chosen here (installers, rescue media) to their machines. Free.', 'free', [], false, ['virtual_machines'],
+                settings: [new Setting('offered_isos', 'ISOs offered', 'inventory_multi', [], 'The cloud\'s ISOs customers may attach to machines in this region.', inventory: InventoryKind::Isos)]),
             new ServiceDefinition('iso_uploads', 'ISO images', 'compute', 'Customers upload ISOs and boot machines from them.', 'units', $gbMonth, false, ['virtual_machines'], providers: ['cloudstack', 'openstack']),
             new ServiceDefinition('ssh_keys', 'SSH keys', 'compute', 'Keys placed on new machines.', 'free', [], false, ['virtual_machines'], providers: ['cloudstack', 'proxmox', 'openstack']),
             new ServiceDefinition('user_data', 'Start-up scripts (user data)', 'compute', 'cloud-init scripts run on first boot.', 'free', [], false, ['virtual_machines'], providers: ['cloudstack', 'proxmox', 'openstack']),

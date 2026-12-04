@@ -445,6 +445,9 @@ final readonly class Machines
             $this->publicIps->settle($ip);
             $machine->refresh();
         }
+        if ($machine->iso_job_id !== null) {
+            $machine = app(MachineIsos::class)->settle($machine);
+        }
         $this->syncBilling($machine);
         $this->addons->syncMachine($machine);
         if ($machine->pending_billing_change !== null && $machine->status !== MachineStatus::Destroyed) {

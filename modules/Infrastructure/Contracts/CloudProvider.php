@@ -110,6 +110,11 @@ interface CloudProvider
     /** @param  list<string>  $virtualMachineIds */
     public function removeFromLoadBalancer(string $loadBalancerId, array $virtualMachineIds): AsyncJob;
 
+    /** Puts an ISO in the machine's CD drive (running or stopped); one at a time. */
+    public function attachIso(string $isoId, string $virtualMachineId): AsyncJob;
+
+    public function detachIso(string $virtualMachineId): AsyncJob;
+
     /** A VPC (docs/NETWORKING.md, VPCs): created by a job (resourceId: the VPC), Enabled once its router runs. */
     public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob;
 

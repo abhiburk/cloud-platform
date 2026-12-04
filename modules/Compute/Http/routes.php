@@ -28,6 +28,9 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/addons', [MachineController::class, 'addAddon'])->middleware(['billing.ready', 'throttle:20,1'])->name('addons.store');
         Route::delete('/addons/{addon}', [MachineController::class, 'removeAddon'])->whereUuid('addon')->middleware('throttle:20,1')->name('addons.destroy');
         Route::get('/metrics', [MachineController::class, 'metrics'])->middleware('throttle:120,1')->name('metrics');
+        Route::get('/isos', [MachineController::class, 'isos'])->name('isos.index');
+        Route::post('/iso', [MachineController::class, 'attachIso'])->middleware('throttle:20,1')->name('iso.store');
+        Route::delete('/iso', [MachineController::class, 'detachIso'])->middleware('throttle:20,1')->name('iso.destroy');
     });
 
     Route::apiResource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy'])

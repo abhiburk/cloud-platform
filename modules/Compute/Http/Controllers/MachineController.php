@@ -18,6 +18,7 @@ use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Application\MachineAddons;
+use Modules\Compute\Application\MachineIsos;
 use Modules\Compute\Application\MachineMetrics;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\Machine;
@@ -247,6 +248,39 @@ final readonly class MachineController
 
             return [];
         }
+    }
+
+    /** The ISOs offered in the machine's region, and the one in its CD drive. */
+    public function isos(Request $request, Organization $organization, string $virtualMachine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $machine = app(MachineIsos::class)->settle($this->find($organization, $virtualMachine));
+
+        return new JsonResponse(['data' => ['offered' => app(MachineIsos::class)->offered($machine->region_id), 'attached' => self::iso($machine)]]);
+    }
+
+    /** Put one of the region's ISOs in the machine's CD drive (boot from it after a restart, or mount it). */
+    public function attachIso(Request $request, Organization $organization, string $virtualMachine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['iso_id' => ['required', 'string', 'max:100']]);
+        $machine = app(MachineIsos::class)->attach($this->find($organization, $virtualMachine), $request->string('iso_id')->toString());
+
+        return new JsonResponse(['data' => self::iso($machine)]);
+    }
+
+    public function detachIso(Request $request, Organization $organization, string $virtualMachine): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+
+        return new JsonResponse(['data' => self::iso(app(MachineIsos::class)->detach($this->find($organization, $virtualMachine)))]);
+    }
+
+    /** @return array{id: string, name: string|null, status: string, failure_message: string|null}|null */
+    private static function iso(Machine $m): ?array
+    {
+        return $m->iso_status === null ? ($m->iso_failure === null ? null : ['id' => '', 'name' => null, 'status' => 'failed', 'failure_message' => $m->iso_failure])
+            : ['id' => (string) $m->iso_id, 'name' => $m->iso_name, 'status' => $m->iso_status, 'failure_message' => $m->iso_failure];
     }
 
     private function find(Organization $organization, string $id): Machine

@@ -598,6 +598,28 @@ it('load balances a public port of an extra IP between machines of the network, 
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonCount(0, 'data.load_balancers');
 });
 
+it('attaches one of the region\'s offered ISOs to a machine and detaches it, by jobs', function (): void {
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.iso', null);
+    $this->getJson("{$this->base}/virtual-machines/{$id}/isos")->assertOk()->assertJsonCount(0, 'data.offered');   // the service is off
+
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    DB::table('cloud_services')->where('key', 'isos')->update(['is_enabled' => true]);
+    DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'isos', 'settings' => json_encode(['offered_isos' => ['iso-sysrescue']]),
+        'created_at' => now(), 'updated_at' => now()]);
+    $this->getJson("{$this->base}/virtual-machines/{$id}/isos")->assertJsonPath('data.offered.0.name', 'SystemRescue 11');
+    $this->postJson("{$this->base}/virtual-machines/{$id}/iso", ['iso_id' => 'something-else'])->assertUnprocessable()->assertJsonValidationErrors('iso_id');
+    $this->postJson("{$this->base}/virtual-machines/{$id}/iso", ['iso_id' => 'iso-sysrescue'])->assertOk()->assertJsonPath('data.status', 'attaching');
+    $this->postJson("{$this->base}/virtual-machines/{$id}/iso", ['iso_id' => 'iso-sysrescue'])->assertStatus(409);   // busy
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.iso.status', 'attached')->assertJsonPath('data.iso.name', 'SystemRescue 11');
+    expect(DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($id)->provider_vm_id)->value('iso_id'))->toBe('iso-sysrescue');
+    $this->deleteJson("{$this->base}/virtual-machines/{$id}/iso")->assertOk()->assertJsonPath('data.status', 'detaching');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.iso', null);
+});
+
 it('creates L2 networks without a range, joins shared networks for free, and gives neither a public IPv4', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
     $l2Offering = DB::table('sim_network_offerings')->where('code', 'l2-standard')->value('id');

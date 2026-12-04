@@ -23,6 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import MachineAddonsPanel from '@/components/compute/MachineAddonsPanel.vue'
 import FirewallPanel from '@/components/network/FirewallPanel.vue'
+import MachineIsoCard from '@/components/compute/MachineIsoCard.vue'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, cycleLabel, cycleUnit, earlyTerminationText, paidMonthlyLabel, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine, type MachineApp } from '@/lib/compute'
 import { formatMoney, type Money } from '@/lib/onboarding'
@@ -375,7 +376,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
 
           <MachineMetricsTab v-if="tab === 'metrics'" :org="org" :machine="machine" />
 
-          <section v-else-if="tab === 'disks'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+          <div v-else-if="tab === 'disks'" class="flex flex-col gap-4">
+          <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Disks" :hint="machine.boot_disk_separate ? 'The boot disk goes with the machine. Volumes outlive it: destroying the machine detaches them, and they stay billed until deleted.' : 'Volumes outlive the machine: destroying it detaches them, and they stay billed until deleted.'">
               <Button v-if="canManage && !['destroyed', 'failed'].includes(machine.status)" as-child variant="outline" size="sm"><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }">Add a volume</RouterLink></Button>
             </SectionHeader>
@@ -389,6 +391,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
               </li>
             </ul>
           </section>
+          <MachineIsoCard v-if="!['destroyed', 'failed'].includes(machine.status)" :org="org" :machine="machine" :can-manage="canManage" />
+          </div>
 
           <div v-else-if="tab === 'networking'" class="flex flex-col gap-4">
           <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">

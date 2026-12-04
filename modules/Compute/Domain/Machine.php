@@ -67,6 +67,11 @@ use Modules\Organizations\Domain\Project;
  * @property-read Size $size
  * @property string|null $marketplace_app_id the marketplace app it was made from (docs/MARKETPLACE.md)
  * @property int|null $marketplace_app_version the version of the app's script it got
+ * @property string|null $iso_id the ISO in its CD drive (the cloud's id)
+ * @property string|null $iso_name
+ * @property 'attaching'|'attached'|'detaching'|null $iso_status
+ * @property string|null $iso_job_id
+ * @property string|null $iso_failure
  * @property bool $stopped_for_enforcement stopped by a CloudBill suspension; a resume starts it again
  */
 class Machine extends Model

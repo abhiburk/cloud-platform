@@ -126,6 +126,11 @@ Found and fixed: CloudStack custom offerings without a fixed speed need `cpuSpee
 custom offerings", default 2000 MHz). QA notes: zone CS-SIM1 had no capacity left (even CloudStack's own offerings fail
 with "Unable to create a deployment"), so the run used region **QA GGN 1** (zone IN-GGN1, security groups), whose
 machines join the zone's shared network (network type kind Shared).
+S4.2 ✓ volumes (create attached, resize, detach, delete) and snapshots (volume and machine, revert) on QA; CloudBill
+saw every size change and end. S4.3 ✓ public IPs by static NAT + firewall (docs/NETWORKING.md, N2). S4.4 ✓ extra IPs
+with port forwarding and load balancers, network ACLs for VPC tiers, and the **ISO library** (Cloud services → ISO
+library: staff choose the region's ISOs in the region's service settings; customers attach one to a machine from its
+Disks tab, free).
 
 ### 3b. Cloud offerings: what the customer chooses vs. internal defaults (S3)
 

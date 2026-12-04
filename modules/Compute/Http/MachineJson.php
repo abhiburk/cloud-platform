@@ -54,6 +54,7 @@ final class MachineJson
             'billing_switch' => $m->billing_switch_to === null ? null : ['to' => $m->billing_switch_to, 'at' => $m->billing_switch_at?->toIso8601ZuluString()],
             'scheduled_resize' => $m->scheduled_size_id === null ? null : ['size' => ['id' => $m->scheduled_size_id, 'name' => $m->scheduledSize?->name], 'at' => $m->scheduled_resize_at?->toIso8601ZuluString()],
             'public_ipv4' => $m->public_ipv4, 'public_ip' => $m->public_ip,
+            'iso' => $m->iso_status === null ? null : ['id' => (string) $m->iso_id, 'name' => $m->iso_name, 'status' => $m->iso_status],
             'public_ip_id' => $m->public_ipv4 ? PublicIp::query()->where('machine_id', $m->id)->whereIn('status', ['acquiring', 'ready', 'failed'])->latest()->value('id') : null, 'private_ip' => $m->private_ip, 'ssh_key_name' => $m->ssh_key_name,
             'price' => $price,
             // The marketplace app it was made from: in full on its own page (notes filled in), just the id in lists.

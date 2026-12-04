@@ -279,6 +279,28 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('create_vpc', null, $id);
     }
 
+    public function attachIso(string $isoId, string $virtualMachineId): AsyncJob
+    {
+        $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first();
+        if ($vm === null || ! in_array($vm->state, ['Running', 'Stopped'], true)) {
+            throw new ProviderError('ISOs attach to a running or stopped machine.');
+        }
+        if ($vm->iso_id !== null) {
+            throw new ProviderError('The machine already has an ISO attached. Detach it first.');
+        }
+
+        return $this->startJob('attach_iso', null, $virtualMachineId, ['iso' => $isoId]);
+    }
+
+    public function detachIso(string $virtualMachineId): AsyncJob
+    {
+        if ($this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('iso_id') === null) {
+            throw new ProviderError('No ISO is attached.');
+        }
+
+        return $this->startJob('detach_iso', null, $virtualMachineId);
+    }
+
     public function acquirePublicIp(string $networkId): AsyncJob
     {
         return $this->db->transaction(function () use ($networkId): AsyncJob {
@@ -875,6 +897,14 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if (str_ends_with($job->operation, '_iso')) {
+            if (! $failed) {
+                $this->db->table('sim_virtual_machines')->where('id', $job->resource_id)
+                    ->update(['iso_id' => $job->operation === 'attach_iso' ? json_decode((string) $job->payload, true)['iso'] : null, 'updated_at' => $now]);
+            }
+
+            return;
+        }
         if (str_ends_with($job->operation, '_ip')) {
             $ip = $this->db->table('sim_public_ips')->where('id', $job->resource_id)->first();
             if ($job->operation === 'acquire_ip') {

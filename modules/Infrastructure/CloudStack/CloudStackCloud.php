@@ -206,6 +206,20 @@ final readonly class CloudStackCloud implements CloudProvider
         return new AsyncJob((string) $r['jobid'], 'create_vpc', 'pending', null, null, (string) $r['id']);
     }
 
+    public function attachIso(string $isoId, string $virtualMachineId): AsyncJob
+    {
+        $r = $this->api->call('attachIso', ['id' => $isoId, 'virtualmachineid' => $virtualMachineId]);
+
+        return new AsyncJob((string) $r['jobid'], 'attach_iso', 'pending', null, null, $virtualMachineId);
+    }
+
+    public function detachIso(string $virtualMachineId): AsyncJob
+    {
+        $r = $this->api->call('detachIso', ['virtualmachineid' => $virtualMachineId]);
+
+        return new AsyncJob((string) $r['jobid'], 'detach_iso', 'pending', null, null, $virtualMachineId);
+    }
+
     public function acquirePublicIp(string $networkId): AsyncJob
     {
         $r = $this->api->call('associateIpAddress', ['networkid' => $networkId]);

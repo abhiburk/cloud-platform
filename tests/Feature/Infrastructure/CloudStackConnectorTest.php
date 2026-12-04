@@ -167,6 +167,16 @@ it('writes network ACL rules as CloudStack expects and switches a tier to its li
     Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'replaceNetworkACLList' && $q($r)['networkid'] === 'tier-1' && $q($r)['aclid'] === 'list-1');
 });
 
+it('attaches and detaches ISOs', function (): void {
+    Http::fake([
+        'cs.test/*command=attachIso*' => Http::response(answer('attachIso', ['jobid' => 'job-a'])),
+        'cs.test/*command=detachIso*' => Http::response(answer('detachIso', ['jobid' => 'job-d'])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->attachIso('iso-1', 'vm-1')->id)->toBe('job-a')->and($cloud->detachIso('vm-1')->id)->toBe('job-d');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=attachIso') && str_contains($r->url(), 'id=iso-1') && str_contains($r->url(), 'virtualmachineid=vm-1'));
+});
+
 it('needs the region\'s disk offering for volumes before creating a volume', function (): void {
     Http::fake();
     expect(fn () => app(Connections::class)->for($this->connection)->createVolume('data', 'z1', 10))

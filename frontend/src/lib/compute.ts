@@ -160,6 +160,8 @@ export interface Machine {
   public_ip: string | null
   /** Its public IP record (firewall rules), once one is being acquired. */
   public_ip_id?: string | null
+  /** The ISO in its CD drive (ISO library). */
+  iso?: { id: string; name: string | null; status: 'attaching' | 'attached' | 'detaching' } | null
   private_ip: string | null
   ssh_key_name: string | null
   price: Price | null
@@ -411,6 +413,13 @@ export const aclApi = {
   show: async (org: string, network: string) => (await api.get<{ data: NetworkAcl }>(`${base(org)}/networks/${network}/acl`)).data.data,
   add: async (org: string, network: string, body: Record<string, unknown>) => (await api.post<{ data: NetworkAclRule }>(`${base(org)}/networks/${network}/acl/rules`, body)).data.data,
   remove: async (org: string, id: string) => (await api.delete<{ data: NetworkAclRule }>(`${base(org)}/network-acl-rules/${id}`)).data.data,
+}
+
+export const isoApi = {
+  list: async (org: string, machine: string) =>
+    (await api.get<{ data: { offered: { id: string; name: string }[]; attached: { id: string; name: string | null; status: string; failure_message: string | null } | null } }>(`${base(org)}/virtual-machines/${machine}/isos`)).data.data,
+  attach: async (org: string, machine: string, isoId: string) => (await api.post(`${base(org)}/virtual-machines/${machine}/iso`, { iso_id: isoId })).data,
+  detach: async (org: string, machine: string) => (await api.delete(`${base(org)}/virtual-machines/${machine}/iso`)).data,
 }
 
 export const publicIpApi = {
