@@ -1,0 +1,38 @@
+# Publishing the catalog to CloudBill (plan, awaiting approval)
+
+The Cloud Platform decides what is sold; CloudBill decides what it costs (CloudBill ADR-0064). Decided with the product
+owner on 2026-12-05: prices in **INR** for now; **start fresh** (development data: republish everything, price once,
+no migration).
+
+## Flow
+
+1. Staff create a product in CP (from a cloud offering, as today). Nothing about prices or billing cycles: those are
+   CloudBill's.
+2. CP publishes it to CloudBill: its service (once), its offering (one per product), and the unit CP measures it in
+   (machine-hours, GB-hours, GB of traffic).
+3. Its page in CP says **Not priced · Set prices in CloudBill ↗**; it can't be offered to customers yet.
+4. Staff open the link and add its prices in one form (INR): hourly, monthly, yearly, whichever they sell it on.
+5. CP sees the prices (quotes): the product can be offered once it has one, and customers choose among the billing
+   options it has a price for, at CloudBill's price for their account.
+
+## Steps (each tested and shipped on its own)
+
+| # | Where | What |
+|---|---|---|
+| 1 | CloudBill | Bind a resource to the prices of its offering **that match its billing option** (ADR-0064 §2), with tests for hourly / monthly / yearly, commitments and offering changes. Nothing else changes yet. |
+| 2 | CloudBill | Offerings managed by an integration (`managed_by`); a **one-form pricing page** per offering (a price per billing option, INR); a **Waiting for prices** list; deep links by offering code. |
+| 3 | CloudBill | Grant the CP integration `catalog:write`. |
+| 4 | CP | `CatalogPublisher`: ensure services and meters; upsert one offering per product on save (code, name, service, meter, unit), publish its version; archive on retire; "Sync all" in the admin; retried until it succeeds. |
+| 5 | CP | Products drop their price columns (no billing options either); the billing options shown come from CloudBill's prices; `PriceReference` is built from the product's code and the chosen option; quotes and registrations use the one offering; product pages show priced / not priced with the link; "Offered" needs a price. |
+| 6 | Both | Start fresh: archive the old offerings in CloudBill, republish from CP, price in CloudBill, check a machine, a volume, an IP and a licence end to end (hourly and monthly). |
+
+## Codes
+
+`compute.plan.<plan code>`, `storage.class.<code>`, `storage.snapshot`, `storage.backup.<code>`, `storage.image`,
+`network.ipv4`, `network.type.<code>`, `network.load_balancer`, `network.vpn`, `network.bandwidth`,
+`licence.<code>`, `addon.<code>`, `service.<code>`. Never reused for another product.
+
+## What staff stop doing
+
+Creating services and offerings in CloudBill before a product exists in CP; picking "Hourly price" and "Fixed term
+offering" codes, or any billing cycle, in CP's forms; keeping two offerings (hourly and term) per product.
