@@ -202,6 +202,9 @@ final class Vpns
     public function connect(Vpc $vpc, string $customerGatewayId, bool $passive, User $user): VpnConnection
     {
         $this->offeredOrRefuse();
+        if ($vpc->provider_account === null) {
+            throw ValidationException::withMessages(['customer_gateway_id' => 'This VPC was made before your organization had its own cloud account: CloudStack only connects a gateway to customer gateways of the same account. Use a VPC made since.']);
+        }
         $gateway = $this->gatewayOf($vpc);
         if ($gateway?->status !== 'ready') {
             throw ValidationException::withMessages(['customer_gateway_id' => 'Turn on the VPC\'s VPN gateway first.']);

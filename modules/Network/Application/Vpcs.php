@@ -135,7 +135,7 @@ final readonly class Vpcs
                     throw ValidationException::withMessages(['cidr' => "It overlaps the tier {$other->name} ({$other->cidr})."]);
                 }
             }
-            $cloud = $this->connections->forOrganization($vpc->region_id, 'vpc', $vpc->organization_id);
+            $cloud = $this->connections->forOwner($vpc->region_id, 'vpc', $vpc->organization_id, $vpc->provider_account);   // tiers stay in the VPC's account
             $aclChoice = $input['acl_list_id'] ?? 'default_allow';
             $list = in_array($aclChoice, ['default_allow', 'default_deny'], true) ? null
                 : (NetworkAclList::query()->where('vpc_id', $vpc->id)->where('status', 'ready')->find($aclChoice) ?? throw ValidationException::withMessages(['acl_list_id' => 'Choose one of the VPC\'s ready ACL lists.']));
@@ -146,7 +146,7 @@ final readonly class Vpcs
                 throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
             }
             $tier = Network::query()->create(['organization_id' => $vpc->organization_id, 'project_id' => $vpc->project_id, 'name' => $input['name'], 'region_id' => $vpc->region_id,
-                'offering_id' => $vpc->type_id, 'vpc_id' => $vpc->id, 'kind' => 'vpc_tier', 'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => BillingCycle::HOURLY,
+                'offering_id' => $vpc->type_id, 'vpc_id' => $vpc->id, 'provider_account' => $vpc->provider_account, 'kind' => 'vpc_tier', 'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => BillingCycle::HOURLY,
                 'price_reference' => $price?->toArray(), 'status' => NetworkStatus::Implemented, 'implemented_at' => now(), 'source_nat_ip' => $vpc->source_nat_ip,
                 'provider_network_id' => $created->id, 'created_by' => $user->id, 'acl_list_id' => $list?->id, 'acl_default' => $aclChoice === 'default_deny' ? 'deny' : null,
                 'provider_acl_list_id' => $providerAcl]);

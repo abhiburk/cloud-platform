@@ -275,3 +275,9 @@ personal details leave the portal). It is made on first use (`Connections::forOr
 The connection's keys must be a domain admin's: create calls (deploy, volumes, networks, VPCs, tiers, public IPs,
 customer gateways, VPN users, SSH keys) name the owner (`account` + `domainid`); operations on existing resources by id
 keep using the domain-admin keys. Resources made before stay in the connection's account.
+
+**Children follow their parent's account.** Networks, VPCs, machines and volumes record `provider_account` (null: the
+connection's own account, made before per-organization accounts). Machines go in their network's account (shared
+networks: the organization's), volumes ordered for a machine in the machine's, and IPs, tiers and private gateways in
+their network's or VPC's. CloudStack can't cross accounts, so the portal refuses attaching a volume to a machine of
+another account, and site-to-site VPN connections on older VPCs.

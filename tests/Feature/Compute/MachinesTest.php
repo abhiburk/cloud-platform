@@ -470,6 +470,19 @@ it('keeps to the volume storage limit and refuses a machine in another region', 
     $this->getJson("{$this->base}/volumes")->assertJsonPath('limits.volume_gb', 100)->assertJsonPath('limits.max_volume_gb', 150);
 });
 
+it('makes a machine\'s things in its account and won\'t attach across accounts', function (): void {
+    $machine = runningMachine();
+    $account = DB::table('cloud_accounts')->value('provider_account');
+    expect(DB::table('machines')->where('id', $machine)->value('provider_account'))->toBe($account);
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'old', 'region_id' => $mumbai, 'size_gb' => 20])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available');
+    expect(DB::table('volumes')->where('id', $volume)->value('provider_account'))->toBe($account);
+    DB::table('volumes')->where('id', $volume)->update(['provider_account' => null]);   // as if made in the connection's account
+    $this->postJson("{$this->base}/volumes/{$volume}/attach", ['virtual_machine_id' => $machine])->assertUnprocessable()->assertJsonValidationErrors(['virtual_machine_id' => 'different cloud accounts']);
+});
+
 it('keeps a destroyed machine\'s volumes, detached and still billed', function (): void {
     $machine = runningMachine();
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');

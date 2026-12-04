@@ -77,6 +77,15 @@ final class Connections
         return $cloud->forAccount($account);
     }
 
+    /**
+     * The cloud acting for the account that owns a parent resource: the organization's own, or (null: a parent made
+     * before per-organization accounts) the connection's, so the child lands where CloudStack allows it.
+     */
+    public function forOwner(string $regionId, string $service, string $organizationId, ?string $account): CloudProvider
+    {
+        return $account === null ? $this->forRegion($regionId, $service) : $this->forOrganization($regionId, $service, $organizationId);
+    }
+
     /** The organization's account name in the cloud serving a service in a region (null before its first resource there). */
     public function accountOf(string $regionId, string $service, string $organizationId): ?string
     {
