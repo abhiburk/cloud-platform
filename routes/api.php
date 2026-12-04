@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\MeController;
 use App\Http\Controllers\Api\ProfileController;
+use App\Http\Controllers\Api\TasksController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -20,6 +21,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
     // Ends a staff member's session as this customer (the banner's button); back to the admin.
     Route::post('/impersonation/end', [MeController::class, 'endImpersonation'])->name('api.v1.impersonation.end');
     Route::get('/organizations/{organization}/dashboard', DashboardController::class)->whereUuid('organization')->middleware('verified')->name('api.v1.dashboard');
+    // Work in progress for the header's task indicator (polled; moves busy resources along).
+    Route::get('/organizations/{organization}/tasks', TasksController::class)->whereUuid('organization')->middleware('verified')->name('api.v1.tasks');
     Route::patch('/me', [ProfileController::class, 'update'])->middleware('throttle:30,1')->name('api.v1.me.update');
     Route::post('/me/avatar', [ProfileController::class, 'storeAvatar'])->middleware('throttle:10,1')->name('api.v1.me.avatar.store');
     Route::delete('/me/avatar', [ProfileController::class, 'destroyAvatar'])->name('api.v1.me.avatar.destroy');

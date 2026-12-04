@@ -601,6 +601,17 @@ it('load balances a public port of an extra IP between machines of the network, 
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonCount(0, 'data.load_balancers');
 });
 
+it('lists work in progress as tasks and says how a watched one ended', function (): void {
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
+    $this->getJson("{$this->base}/tasks")->assertOk()->assertJsonPath('data.running.0.key', "machine:{$id}")
+        ->assertJsonPath('data.running.0.label', 'Creating web-prod-01')->assertJsonPath('data.running.0.href', "/virtual-machines/{$id}");
+    $this->travel(9)->seconds();
+    // The tasks call itself moves the machine along: no sync needed for it to finish.
+    $this->getJson("{$this->base}/tasks?watch[]=machine:{$id}&watch[]=machine:someone-elses")->assertOk()->assertJsonCount(0, 'data.running')
+        ->assertJsonPath('data.finished', [['key' => "machine:{$id}", 'ok' => true, 'message' => null]]);
+    expect(Machine::query()->findOrFail($id)->status->value)->toBe('running');
+});
+
 it('attaches one of the region\'s offered ISOs to a machine and detaches it, by jobs', function (): void {
     $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
     $this->travel(9)->seconds();

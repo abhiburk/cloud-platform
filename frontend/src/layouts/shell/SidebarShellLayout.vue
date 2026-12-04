@@ -6,6 +6,7 @@ import AccountStatusBanner from '@/components/billing/AccountStatusBanner.vue'
 import StaffSessionBanner from '@/components/shell/StaffSessionBanner.vue'
 import BalanceChip from '@/components/billing/BalanceChip.vue'
 import NotificationBell from '@/components/notifications/NotificationBell.vue'
+import TaskIndicator from '@/components/shell/TaskIndicator.vue'
 import QuickCreate from '@/components/shell/QuickCreate.vue'
 import CommandPalette from '@/components/layout/CommandPalette.vue'
 import AppSidebar from '@/components/shell/AppSidebar.vue'
@@ -51,7 +52,7 @@ const projectScoped = computed(() => !['Billing', 'Organization', 'Account'].inc
               <BreadcrumbItem class="hidden sm:inline-flex"><BreadcrumbPage>{{ title }}</BreadcrumbPage></BreadcrumbItem>
             </BreadcrumbList>
           </Breadcrumb>
-          <div class="ml-auto flex shrink-0 items-center gap-2"><span class="hidden md:inline-flex"><QuickCreate variant="bar" /></span><NotificationBell /><BalanceChip /></div>
+          <div class="ml-auto flex shrink-0 items-center gap-2"><span class="hidden md:inline-flex"><QuickCreate variant="bar" /></span><TaskIndicator /><NotificationBell /><BalanceChip /></div>
         </div>
       </header>
       <!-- Phones: no room in the top bar, so creating is a round button at the bottom right. -->
