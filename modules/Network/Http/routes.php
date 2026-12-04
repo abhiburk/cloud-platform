@@ -26,6 +26,11 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     // A VPC tier's network ACL (docs/NETWORKING.md, VPCs).
     Route::get('/networks/{network}/acl', [NetworkAclController::class, 'index'])->whereUuid('network')->name('api.v1.networks.acl.index');
     Route::post('/networks/{network}/acl/rules', [NetworkAclController::class, 'store'])->whereUuid('network')->middleware('throttle:30,1')->name('api.v1.networks.acl.rules.store');
+    Route::put('/networks/{network}/acl', [NetworkAclController::class, 'replace'])->whereUuid('network')->middleware('throttle:30,1')->name('api.v1.networks.acl.update');
+    Route::get('/vpcs/{vpc}/acl-lists', [NetworkAclController::class, 'lists'])->whereUuid('vpc')->name('api.v1.vpcs.acl-lists.index');
+    Route::post('/vpcs/{vpc}/acl-lists', [NetworkAclController::class, 'storeList'])->whereUuid('vpc')->middleware('throttle:30,1')->name('api.v1.vpcs.acl-lists.store');
+    Route::delete('/acl-lists/{acl_list}', [NetworkAclController::class, 'destroyList'])->whereUuid('acl_list')->middleware('throttle:30,1')->name('api.v1.acl-lists.destroy');
+    Route::post('/acl-lists/{acl_list}/rules', [NetworkAclController::class, 'storeListRule'])->whereUuid('acl_list')->middleware('throttle:30,1')->name('api.v1.acl-lists.rules.store');
     Route::delete('/network-acl-rules/{network_acl_rule}', [NetworkAclController::class, 'destroy'])->whereUuid('network_acl_rule')->middleware('throttle:30,1')->name('api.v1.network-acl-rules.destroy');
     // Public IPs and their firewall rules (docs/NETWORKING.md, N2).
     Route::get('/networks/{network}/public-ips', [PublicIpController::class, 'index'])->whereUuid('network')->name('api.v1.networks.public-ips.index');

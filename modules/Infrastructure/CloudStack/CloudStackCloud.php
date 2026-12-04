@@ -417,6 +417,18 @@ final readonly class CloudStackCloud implements CloudProvider
         return new AsyncJob((string) $r['jobid'], 'delete_acl', 'pending', null, null, $ruleId);
     }
 
+    public function deleteNetworkAclList(string $listId): AsyncJob
+    {
+        $r = $this->api->call('deleteNetworkACLList', ['id' => $listId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_acl_list', 'pending', null, null, $listId);
+    }
+
+    public function defaultNetworkAclList(string $name): string
+    {
+        return (string) (collect($this->api->list('listNetworkACLLists', 'networkacllist', ['name' => $name]))->first()['id'] ?? throw new ProviderError("CloudStack has no {$name} ACL list."));
+    }
+
     public function replaceNetworkAcl(string $networkId, string $listId): AsyncJob
     {
         $r = $this->api->call('replaceNetworkACLList', ['networkid' => $networkId, 'aclid' => $listId]);

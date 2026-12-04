@@ -421,15 +421,37 @@ export interface NetworkAclRule {
 
 /** A VPC tier's network ACL: allow_all (the VPC default) until its first rule. */
 export interface NetworkAcl {
-  mode: 'allow_all' | 'rules'
+  /** allow_all / deny_all: a built-in default; rules: the list's */
+  mode: 'allow_all' | 'deny_all' | 'rules'
+  vpc_id: string
+  list: { id: string; name: string; status: NetworkAclList['status'] } | null
   busy: boolean
   rules: NetworkAclRule[]
+}
+
+/** A VPC's ACL list; the built-in default_allow / default_deny have those ids and no rules. */
+export interface NetworkAclList {
+  id: string
+  name: string
+  description: string | null
+  built_in: boolean
+  status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'
+  busy: boolean
+  failure_message: string | null
+  rules: NetworkAclRule[]
+  tiers: { id: string; name: string }[]
 }
 
 export const aclApi = {
   show: async (org: string, network: string) => (await api.get<{ data: NetworkAcl }>(`${base(org)}/networks/${network}/acl`)).data.data,
   add: async (org: string, network: string, body: Record<string, unknown>) => (await api.post<{ data: NetworkAclRule }>(`${base(org)}/networks/${network}/acl/rules`, body)).data.data,
   remove: async (org: string, id: string) => (await api.delete<{ data: NetworkAclRule }>(`${base(org)}/network-acl-rules/${id}`)).data.data,
+  /** list: a list id, default_allow or default_deny */
+  replace: async (org: string, network: string, list: string) => (await api.put<{ data: NetworkAcl }>(`${base(org)}/networks/${network}/acl`, { acl_list_id: list })).data.data,
+  lists: async (org: string, vpc: string) => (await api.get<{ data: NetworkAclList[] }>(`${base(org)}/vpcs/${vpc}/acl-lists`)).data.data,
+  createList: async (org: string, vpc: string, body: { name: string; description?: string | null }) => (await api.post<{ data: NetworkAclList }>(`${base(org)}/vpcs/${vpc}/acl-lists`, body)).data.data,
+  deleteList: async (org: string, id: string) => (await api.delete<{ data: NetworkAclList }>(`${base(org)}/acl-lists/${id}`)).data.data,
+  addToList: async (org: string, id: string, body: Record<string, unknown>) => (await api.post<{ data: NetworkAclRule }>(`${base(org)}/acl-lists/${id}/rules`, body)).data.data,
 }
 
 export interface MachineBackups {

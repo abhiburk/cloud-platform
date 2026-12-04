@@ -840,6 +840,42 @@ it('gives a VPC tier its own network ACL on its first rule, keeping outbound ope
     $this->getJson("{$this->base}/networks/{$web}/acl")->assertJsonCount(2, 'data.rules');
 });
 
+it('keeps ACL lists on the VPC, switches tiers between them and the built-in defaults, and deletes a list no tier uses', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
+    $this->rates['network.vpc.hourly|'] = '1.20';
+    DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'vpc',
+        'settings' => json_encode(['tier_network_offering' => DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id')]), 'created_at' => now(), 'updated_at' => now()]);
+    $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $web = $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'web'])->assertCreated()->json('data.id');
+    $this->getJson("{$this->base}/vpcs/{$vpc}/acl-lists")->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.0.id', 'default_allow')->assertJsonPath('data.0.tiers.0.id', $web);
+
+    $list = $this->postJson("{$this->base}/vpcs/{$vpc}/acl-lists", ['name' => 'web-in', 'description' => 'HTTPS in'])->assertCreated()->assertJsonPath('data.status', 'creating')
+        ->assertJsonPath('data.rules.0.number', 1000)->json('data.id');
+    $this->postJson("{$this->base}/vpcs/{$vpc}/acl-lists", ['name' => 'web-in'])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already has']);
+    $this->postJson("{$this->base}/acl-lists/{$list}/rules", ['protocol' => 'tcp', 'start_port' => 443])->assertCreated()->assertJsonPath('data.status', 'waiting');
+    $this->putJson("{$this->base}/networks/{$web}/acl", ['acl_list_id' => $list])->assertOk()->assertJsonPath('data.list.name', 'web-in')->assertJsonPath('data.busy', true);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$web}/acl");   // ready: rules sent, tier switching
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$web}/acl")->assertJsonPath('data.mode', 'rules')->assertJsonPath('data.busy', false)->assertJsonPath('data.rules.0.status', 'active');
+    $simTier = fn () => DB::table('sim_networks')->where('id', Network::query()->findOrFail($web)->provider_network_id)->value('acl_list_id');
+    expect($simTier())->toBe(DB::table('network_acl_lists')->where('id', $list)->value('provider_acl_list_id'));
+    $this->getJson("{$this->base}/vpcs/{$vpc}/acl-lists")->assertJsonPath('data.2.tiers.0.name', 'web')->assertJsonCount(0, 'data.0.tiers');
+
+    $this->deleteJson("{$this->base}/acl-lists/{$list}")->assertConflict();   // web uses it
+    $this->putJson("{$this->base}/networks/{$web}/acl", ['acl_list_id' => 'default_deny'])->assertOk()->assertJsonPath('data.mode', 'deny_all');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$web}/acl")->assertJsonPath('data.busy', false);
+    expect($simTier())->toBe(SimulatedCloudStack::DEFAULT_DENY_ACL);
+    $this->deleteJson("{$this->base}/acl-lists/{$list}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/acl-lists")->assertJsonCount(2, 'data')->assertJsonPath('data.1.tiers.0.name', 'web');
+});
+
 it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, forwards ports to the tier\'s machines and leaves inbound rules to the ACL', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,

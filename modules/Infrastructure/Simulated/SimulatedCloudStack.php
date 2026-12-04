@@ -40,6 +40,9 @@ use stdClass;
  */
 final readonly class SimulatedCloudStack implements CloudProvider
 {
+    /** The built-in default_deny ACL list's id here (default_allow is a tier without a list). */
+    public const string DEFAULT_DENY_ACL = '00000000-0000-4000-8000-00000000dead';
+
     private const string FAIL_KEY = 'simulated-cloudstack.fail-next.';
 
     public function __construct(private ConnectionInterface $db, private Cache $cache, private int $jobSeconds) {}
@@ -639,9 +642,34 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('delete_acl', null, $ruleId);
     }
 
+    public function deleteNetworkAclList(string $listId): AsyncJob
+    {
+        if ($this->db->table('sim_network_acl_lists')->where('id', $listId)->value('state') !== 'Ready') {
+            throw new ProviderError('Unknown ACL list.');
+        }
+        if ($this->db->table('sim_networks')->where('acl_list_id', $listId)->where('state', '!=', 'Destroyed')->exists()) {
+            throw new ProviderError('A tier uses this ACL list.');
+        }
+
+        return $this->startJob('delete_acl_list', null, $listId);
+    }
+
+    /** The built-in lists have fixed ids here: default_allow (a tier's acl_list_id null) and default_deny. */
+    public function defaultNetworkAclList(string $name): string
+    {
+        return match ($name) {
+            'default_allow' => 'default_allow',
+            'default_deny' => self::DEFAULT_DENY_ACL,
+            default => throw new ProviderError("No {$name} ACL list."),
+        };
+    }
+
     public function replaceNetworkAcl(string $networkId, string $listId): AsyncJob
     {
         $network = $this->db->table('sim_networks')->where('id', $networkId)->first();
+        if ($network !== null && in_array($listId, ['default_allow', self::DEFAULT_DENY_ACL], true)) {
+            return $this->startJob('replace_acl', null, $networkId, ['list' => $listId === 'default_allow' ? null : $listId]);
+        }
         $list = $this->db->table('sim_network_acl_lists')->where('id', $listId)->first();
         if ($network === null || $list === null || $network->vpc_id !== $list->vpc_id) {
             throw new ProviderError('The ACL list must be in the tier\'s VPC.');
@@ -1086,9 +1114,10 @@ final readonly class SimulatedCloudStack implements CloudProvider
 
             return;
         }
-        if (in_array($job->operation, ['add_acl_list', 'add_acl', 'delete_acl', 'replace_acl'], true)) {
+        if (in_array($job->operation, ['add_acl_list', 'delete_acl_list', 'add_acl', 'delete_acl', 'replace_acl'], true)) {
             match ($job->operation) {
                 'add_acl_list' => $this->db->table('sim_network_acl_lists')->where('id', $job->resource_id)->update(['state' => $failed ? 'Error' : 'Ready', 'updated_at' => $now]),
+                'delete_acl_list' => $failed ? null : $this->db->table('sim_network_acl_lists')->where('id', $job->resource_id)->update(['state' => 'Revoked', 'updated_at' => $now]),
                 'add_acl' => $this->db->table('sim_network_acl_rules')->where('id', $job->resource_id)->update(['state' => $failed ? 'Revoked' : 'Active', 'updated_at' => $now]),
                 'delete_acl' => $failed ? null : $this->db->table('sim_network_acl_rules')->where('id', $job->resource_id)->update(['state' => 'Revoked', 'updated_at' => $now]),
                 default => $failed ? null : $this->db->table('sim_networks')->where('id', $job->resource_id)->update(['acl_list_id' => json_decode((string) $job->payload, true)['list'], 'updated_at' => $now]),

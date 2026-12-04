@@ -217,6 +217,16 @@ it('acquires a VPC\'s public IP on the VPC and names the tier in its rules', fun
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createPortForwardingRule') && str_contains($r->url(), 'networkid=tier-1'));
 });
 
+it('deletes a VPC\'s ACL list and finds the built-in lists by name', function (): void {
+    Http::fake([
+        'cs.test/*command=deleteNetworkACLList*' => Http::response(answer('deleteNetworkACLList', ['jobid' => 'job-l'])),
+        'cs.test/*command=listNetworkACLLists*' => Http::response(answer('listNetworkACLLists', ['count' => 1, 'networkacllist' => [['id' => 'acl-deny', 'name' => 'default_deny']]])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->deleteNetworkAclList('acl-1')->id)->toBe('job-l')->and($cloud->defaultNetworkAclList('default_deny'))->toBe('acl-deny');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listNetworkACLLists') && str_contains($r->url(), 'name=default_deny'));
+});
+
 it('creates a VPC without starting its router', function (): void {
     Http::fake(['cs.test/*command=createVPC*' => Http::response(answer('createVPC', ['jobid' => 'job-v', 'id' => 'vpc-1']))]);
     expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->createVpc('web', 'zone-1', 'vo-1', '10.10.0.0/16')->resourceId)->toBe('vpc-1');

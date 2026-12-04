@@ -15,11 +15,13 @@ use Modules\Compute\Application\MachineIsos;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\Machine;
 use Modules\Network\Application\LoadBalancers;
+use Modules\Network\Application\NetworkAcls;
 use Modules\Network\Application\Networks;
 use Modules\Network\Application\PublicIps;
 use Modules\Network\Application\Vpcs;
 use Modules\Network\Domain\LoadBalancer;
 use Modules\Network\Domain\Network;
+use Modules\Network\Domain\NetworkAclList;
 use Modules\Network\Domain\PublicIp;
 use Modules\Network\Domain\Vpc;
 use Modules\Organizations\Domain\Organization;
@@ -126,6 +128,9 @@ final readonly class TasksController
             ->get(['load_balancers.id', 'load_balancers.name', 'load_balancers.status', 'load_balancers.public_ip_id', 'load_balancers.updated_at']) as $lb) {
             $add('load_balancer', $lb->id, ($lb->status === 'deleting' ? 'Deleting' : ($lb->status === 'active' ? 'Updating' : 'Setting up'))." load balancer {$lb->name}", "/public-ips/{$lb->public_ip_id}", $lb->updated_at);
         }
+        foreach ($this->scoped('network_acl_lists', $org, $allowed, 'vpc')->whereNotNull('provider_job_id')->get(['network_acl_lists.id', 'network_acl_lists.name', 'network_acl_lists.status', 'network_acl_lists.vpc_id', 'network_acl_lists.updated_at']) as $l) {
+            $add('acl_list', $l->id, ($l->status === 'deleting' ? 'Deleting' : 'Creating')." ACL list {$l->name}", "/vpcs/{$l->vpc_id}?tab=acl-lists", $l->updated_at);
+        }
         usort($tasks, static fn (array $a, array $b): int => strcmp($b['since'], $a['since']));
 
         return $tasks;
@@ -153,6 +158,7 @@ final readonly class TasksController
             'network' => $this->scoped('networks', $org, $allowed)->where('id', $id)->first(['failure_message']),
             'vpc' => $this->scoped('vpcs', $org, $allowed)->where('id', $id)->first(['status', 'failure_message']),
             'public_ip' => $this->scoped('public_ips', $org, $allowed, 'network')->where('public_ips.id', $id)->first(['public_ips.status', 'public_ips.failure_message']),
+            'acl_list' => $this->scoped('network_acl_lists', $org, $allowed, 'vpc')->where('network_acl_lists.id', $id)->first(['network_acl_lists.status', 'network_acl_lists.failure_message']),
             'load_balancer' => $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where('load_balancers.id', $id)->first(['load_balancers.status', 'load_balancers.failure_message']),
             default => null,
         };
@@ -200,6 +206,8 @@ final readonly class TasksController
         $each(Vpc::query()->whereIn('id', $this->scoped('vpcs', $org, $allowed)->whereIn('status', ['creating', 'deleting'])->select('id'))->get(), fn (Vpc $v) => app(Vpcs::class)->refresh($v));
         $each(PublicIp::query()->whereIn('id', $this->scoped('public_ips', $org, $allowed, 'network')->where(fn ($q) => $q->whereNotNull('public_ips.pending_operation')->orWhere('public_ips.status', 'acquiring'))
             ->select('public_ips.id'))->get(), fn (PublicIp $ip) => app(PublicIps::class)->settle($ip));
+        $each(NetworkAclList::query()->whereIn('id', $this->scoped('network_acl_lists', $org, $allowed, 'vpc')->whereNotNull('network_acl_lists.provider_job_id')->select('network_acl_lists.id'))->get(),
+            fn (NetworkAclList $l) => app(NetworkAcls::class)->settleList($l));
         $each(LoadBalancer::query()->whereIn('id', $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where(fn ($q) => $q->whereNotNull('load_balancers.provider_job_id')->orWhereNotNull('load_balancers.stickiness_job_id'))->select('load_balancers.id'))->get(),
             fn (LoadBalancer $lb) => app(LoadBalancers::class)->settle($lb));
     }
@@ -228,6 +236,7 @@ final readonly class TasksController
         return match ($via) {
             'machine' => $query->whereIn("{$table}.machine_id", DB::table('machines')->whereIn('project_id', $allowed)->select('id')),
             'network' => $query->whereIn("{$table}.network_id", DB::table('networks')->whereIn('project_id', $allowed)->select('id')),
+            'vpc' => $query->whereIn("{$table}.vpc_id", DB::table('vpcs')->whereIn('project_id', $allowed)->select('id')),
             'public_ip' => $query->whereIn("{$table}.public_ip_id", DB::table('public_ips')->whereIn('network_id', DB::table('networks')->whereIn('project_id', $allowed)->select('id'))->select('id')),
             default => $query->whereIn("{$table}.project_id", $allowed),
         };

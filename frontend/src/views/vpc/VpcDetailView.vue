@@ -7,6 +7,7 @@ import { toast } from 'vue-sonner'
 
 import ChargeRows from '@/components/billing/ChargeRows.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
+import VpcAclLists from '@/components/network/VpcAclLists.vue'
 import VpcPublicIps from '@/components/network/VpcPublicIps.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
@@ -42,10 +43,10 @@ const tier = ref({ name: '', cidr: '' })
 const tierErrors = ref<FieldErrors>({})
 const tierFailure = ref('')
 const tierBusy = ref(false)
-type Tab = 'tiers' | 'public-ips'
+type Tab = 'tiers' | 'public-ips' | 'acl-lists'
 const tab = ref<Tab>((route.query.tab as Tab) ?? 'tiers')
 watch(tab, (t) => router.replace({ query: { ...route.query, tab: t === 'tiers' ? undefined : t } }))
-const tabs = computed(() => [['tiers', 'Tiers', String(vpc.value?.tiers.length ?? 0)], ['public-ips', 'Public IP addresses', '']] as [Tab, string, string][])
+const tabs = computed(() => [['tiers', 'Tiers', String(vpc.value?.tiers.length ?? 0)], ['public-ips', 'Public IP addresses', ''], ['acl-lists', 'Network ACL lists', '']] as [Tab, string, string][])
 
 // A tier's cost before it is added: free, or its hourly rate while it is in use.
 const model = usePaymentModel()
@@ -138,6 +139,7 @@ async function deleteVpc(): Promise<void> {
       </div>
 
       <VpcPublicIps v-if="tab === 'public-ips'" :org="org" :vpc="vpc" :can-manage="canManage" />
+      <VpcAclLists v-if="tab === 'acl-lists'" :org="org" :vpc="vpc" :can-manage="canManage" />
 
       <section v-if="tab === 'tiers'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
         <div class="flex flex-wrap items-center gap-3">

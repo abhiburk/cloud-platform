@@ -102,6 +102,12 @@ interface CloudProvider
     /** The tier uses this ACL list from now on. */
     public function replaceNetworkAcl(string $networkId, string $listId): AsyncJob;
 
+    /** Deletes a VPC's ACL list (no tier may use it) and its rules. */
+    public function deleteNetworkAclList(string $listId): AsyncJob;
+
+    /** The id of CloudStack's built-in list default_allow or default_deny, for replaceNetworkAcl. */
+    public function defaultNetworkAclList(string $name): string;
+
     /** A load balancer on an IP: public port → the same private port on its machines; algorithm roundrobin, leastconn or source. */
     public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort, ?string $networkId = null): AsyncJob;
 

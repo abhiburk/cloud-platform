@@ -10,12 +10,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A VPC tier's ACL rule (docs/NETWORKING.md, VPCs): applied in number order; what no rule allows is denied.
+ * A rule of a VPC's network ACL list (docs/NETWORKING.md, VPCs): applied in number order; what no rule allows is denied.
  *
  * @property string $id
  * @property string $organization_id
- * @property string $network_id
- * @property-read Network $network
+ * @property string|null $network_id the tier it was first written for (lists made before they were the VPC's)
+ * @property string $acl_list_id
+ * @property-read NetworkAclList $list
  * @property int $number
  * @property 'tcp'|'udp'|'icmp'|'all' $protocol
  * @property int|null $start_port
@@ -41,9 +42,9 @@ final class NetworkAclRule extends Model
         return ['cidrs' => 'array', 'number' => 'integer', 'start_port' => 'integer', 'end_port' => 'integer', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
-    /** @return BelongsTo<Network, $this> */
-    public function network(): BelongsTo
+    /** @return BelongsTo<NetworkAclList, $this> */
+    public function list(): BelongsTo
     {
-        return $this->belongsTo(Network::class);
+        return $this->belongsTo(NetworkAclList::class, 'acl_list_id');
     }
 }

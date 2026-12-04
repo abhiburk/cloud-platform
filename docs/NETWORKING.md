@@ -227,3 +227,11 @@ IP pointed at a machine with `POST|DELETE /public-ips/{id}/static-nat`; firewall
 NAT (firewall, port forwarding, load balancing). Static NAT needs the IP free of forwarding and balancers and a machine
 without a public IP; an extra IP outlives a destroyed machine's static NAT. Load balancers can be sticky
 (`PUT /load-balancers/{id}/stickiness`: balancer cookie, application cookie or client address).
+
+**ACL lists on the VPC (2026-12-04).** As CloudStack: a VPC has named network ACL lists (`GET|POST /vpcs/{id}/acl-lists`,
+`DELETE /acl-lists/{id}`, `POST /acl-lists/{id}/rules`); each tier uses one list or a built-in default_allow /
+default_deny (`PUT /networks/{tier}/acl` with `acl_list_id`). A new list starts with rule 1000 allowing all outbound.
+A list used by a tier can't be deleted. A tier's first rule from its own page still gives it a list of its own
+(`{tier}-acl`). Lists made per tier before became lists of their VPC (migration 2026_12_30_001800).
+**VPC public IPs.** Acquired on the VPC for a tier (`POST /networks/{tier}/public-ips`; `GET /vpcs/{id}/public-ips`
+lists them with the VPC's source NAT address); rules on them name the tier. No firewall: the tier's ACL decides.

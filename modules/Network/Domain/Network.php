@@ -31,8 +31,10 @@ use Modules\Organizations\Domain\Project;
  * @property bool $billing_switch_paid_monthly
  * @property CarbonImmutable|null $billing_switch_at
  * @property string|null $vpc_id the VPC it is a tier of
- * @property string|null $provider_acl_list_id a tier's own ACL list (null: the VPC's default_allow)
- * @property 'creating'|'replacing'|'custom'|null $acl_state
+ * @property string|null $provider_acl_list_id the ACL list the tier uses in the cloud (null: default_allow)
+ * @property string|null $acl_list_id the VPC's ACL list the tier uses (null: a built-in default)
+ * @property 'deny'|null $acl_default with no list: allow all (null) or deny all
+ * @property 'waiting'|'replacing'|null $acl_state waiting for its list to be ready; switching to it; null: in use
  * @property string|null $acl_job_id
  * @property 'isolated'|'l2'|'vpc_tier'|'shared' $kind
  * @property string|null $cidr null for an L2 network
