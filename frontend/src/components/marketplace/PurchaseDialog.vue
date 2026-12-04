@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import ChargeRows from '@/components/billing/ChargeRows.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useBalance } from '@/lib/billing'
@@ -42,16 +43,12 @@ const short = computed(() => !!props.due && !!available.value && Number(availabl
       </DialogHeader>
       <form class="flex min-w-0 flex-col gap-4" @submit.prevent="emit('confirm')">
         <slot />
-        <dl class="flex flex-col gap-2 rounded-2xl bg-muted/60 p-4 text-sm">
-          <div v-for="r in rows" :key="r.label" class="flex justify-between gap-4">
-            <dt class="text-muted-foreground">{{ r.label }}</dt>
-            <dd class="text-right" :class="r.strong ? 'font-mono font-semibold' : ''">{{ r.value }}</dd>
-          </div>
+        <ChargeRows :rows="rows">
           <div v-if="available" class="mt-1 flex justify-between gap-4 border-t pt-2">
             <dt class="text-muted-foreground">Your wallet</dt>
             <dd class="font-mono">{{ formatMoney(available.amount, available.currency) }}</dd>
           </div>
-        </dl>
+        </ChargeRows>
         <ul v-if="notes?.length" class="flex flex-col gap-1 text-[13px] text-muted-foreground">
           <li v-for="n in notes" :key="n">{{ n }}</li>
         </ul>

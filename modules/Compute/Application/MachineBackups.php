@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\BillableResources;
 use Modules\Billing\Application\Ordering;
+use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
@@ -32,16 +33,34 @@ final class MachineBackups
     /** Scheduled backups are looked for this often per machine (one cloud call each). */
     public const int SYNC_MINUTES = 10;
 
-    public function __construct(private Connections $connections, private Ordering $ordering, private BillableResources $billing) {}
+    public function __construct(private Connections $connections, private Ordering $ordering, private BillableResources $billing, private Prices $prices) {}
 
     /** @return list<array{id: string, name: string, description: string|null, price: array<string, string>|null}> the backup plans offered in the region */
-    public function plans(string $regionId): array
+    public function plans(string $regionId, ?BillingProfile $profile = null): array
     {
         $mapped = ProductOffering::query()->where('product_type', ProductOffering::BACKUP_PLAN)->where('region_id', $regionId)->pluck('product_id')->all();
 
         return array_values(Extra::query()->where('kind', Extra::BACKUP_PLAN)->where('is_enabled', true)->whereIn('id', $mapped)->orderBy('sort')->get()
             ->map(fn (Extra $e): array => ['id' => $e->id, 'name' => $e->name, 'description' => $e->description,
-                'price' => ($ref = $e->priceReference()) === null ? null : ['offering' => $ref->offering, 'unit' => (string) $ref->unit]])->all());
+                'price' => ($ref = $e->priceReference()) === null ? null : ['offering' => $ref->offering, 'unit' => (string) $ref->unit],
+                // What one GB of backup costs this customer (per hour, and about a month), for the turn-on summary.
+                'per_gb' => $this->perGb($e, $profile)])->all());
+    }
+
+    /** @return array{unit: string, amount: array{amount: string, currency: string}, monthly: array{amount: string, currency: string}|null}|null */
+    private function perGb(Extra $plan, ?BillingProfile $profile): ?array
+    {
+        $reference = $profile === null ? null : $this->ordering->first($profile, $plan->candidates(BillingCycle::hourly(), 1));
+        if ($reference === null) {
+            return null;
+        }
+        try {
+            return $this->prices->quote($profile, ['p' => $reference])['p'] ?? null;
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
     }
 
     public function enable(Machine $machine, string $planId): Machine

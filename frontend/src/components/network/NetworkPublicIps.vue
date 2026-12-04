@@ -6,6 +6,7 @@ import { RouterLink } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import SectionHeader from '@/components/layout/SectionHeader.vue'
+import AcquireIpDialog from '@/components/network/AcquireIpDialog.vue'
 import FirewallPanel from '@/components/network/FirewallPanel.vue'
 import LoadBalancerPanel from '@/components/network/LoadBalancerPanel.vue'
 import PortForwardingPanel from '@/components/network/PortForwardingPanel.vue'
@@ -31,17 +32,9 @@ const usable = computed(() => props.network.kind === 'isolated' && ['allocated',
 
 const acquireOpen = ref(false)
 const busy = ref(false)
-async function acquire() {
-  busy.value = true
-  try {
-    await publicIpApi.acquire(props.org, props.network.id)
-    toast.success('Acquiring a public IP. It is ready in a few seconds.')
-    await queryClient.invalidateQueries({ queryKey: key.value })
-  } catch (e) {
-    toast.error(errorMessage(e))
-  } finally {
-    busy.value = false
-  }
+async function acquired() {
+  toast.success('Acquiring a public IP. It is ready in a few seconds.')
+  await queryClient.invalidateQueries({ queryKey: key.value })
 }
 const releasing = ref<PublicIp | null>(null)
 async function release() {
@@ -87,8 +80,7 @@ const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiringâ€
       <FirewallPanel :org="org" :public-ip-id="ip.id" :can-manage="canManage" />
     </template>
 
-    <ConfirmDialog v-model:open="acquireOpen" title="Acquire a public IP?" :description="`An extra IPv4 address on ${network.name}${priceText ? `, billed ${priceText} until you release it` : ''}. Forward its ports to machines here, and allow them in its firewall.`"
-      confirm="Acquire IP" @confirmed="acquire" />
+    <AcquireIpDialog v-model:open="acquireOpen" :org="org" :network="network" @acquired="acquired" />
     <ConfirmDialog :open="releasing !== null" :title="releasing ? `Release ${releasing.address}?` : ''" description="Its forwarded ports and firewall rules go with it, and its charges stop. The address may go to someone else."
       confirm="Release IP" destructive @update:open="(o: boolean) => { if (!o) releasing = null }" @confirmed="release" />
   </div>

@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import ChargeRows from '@/components/billing/ChargeRows.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
@@ -15,7 +16,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { cycleLabel, networkApi, paidMonthlyLabel, vpcApi, type VpcTier } from '@/lib/compute'
+import { usePaymentModel } from '@/lib/billing'
+import { cycleLabel, monthlyEstimate, networkApi, paidMonthlyLabel, rateText, usageChargedText, vpcApi, type ChargeRow, type VpcTier } from '@/lib/compute'
 import { dateText, dateTimeText } from '@/lib/dates'
 import { useAuth } from '@/stores/auth'
 
@@ -39,6 +41,19 @@ const tier = ref({ name: '', cidr: '' })
 const tierErrors = ref<FieldErrors>({})
 const tierFailure = ref('')
 const tierBusy = ref(false)
+// A tier's cost before it is added: free, or its hourly rate while it is in use.
+const model = usePaymentModel()
+const tierRows = computed((): ChargeRow[] => {
+  const p = vpc.value?.tier_price
+  if (!vpc.value?.tiers_billed) return [{ label: 'Price', value: 'No charge: tiers come with the VPC', strong: true }]
+  return [
+    { label: 'Price', value: p ? rateText(p) : 'Not priced yet', strong: true },
+    ...(p?.monthly ? [{ label: 'About a month', value: monthlyEstimate(p) ?? '', strong: true }] : []),
+    { label: 'Billed', value: 'Hourly, from when it is added until you delete it' },
+    { label: 'Tax', value: 'Added on the invoice' },
+    { label: 'Charged', value: usageChargedText(model.value) },
+  ]
+})
 async function addTier(): Promise<void> {
   tierBusy.value = true
   tierErrors.value = {}
@@ -141,6 +156,7 @@ async function deleteVpc(): Promise<void> {
           <FormField id="tier-cidr" label="Range (optional)" :error="tierErrors.cidr" hint="Inside the VPC's range; the next free /24 when empty.">
             <Input id="tier-cidr" v-model="tier.cidr" class="h-10 font-mono" spellcheck="false" />
           </FormField>
+          <ChargeRows :rows="tierRows" />
           <DialogFooter>
             <Button variant="outline" @click="tierOpen = false">Cancel</Button>
             <Button :disabled="tierBusy || !tier.name.trim()" @click="addTier">{{ tierBusy ? 'Adding…' : 'Add tier' }}</Button>

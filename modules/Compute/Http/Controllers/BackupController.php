@@ -6,6 +6,8 @@ namespace Modules\Compute\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Modules\Billing\Domain\BillingProfile;
 use Modules\Compute\Application\MachineBackups;
 use Modules\Compute\Domain\Backup;
 use Modules\Compute\Domain\Machine;
@@ -73,10 +75,15 @@ final class BackupController
     /** @return array<string, mixed> */
     private function json(Machine $m): array
     {
+        $m->loadMissing('size');
         $list = Backup::query()->where('machine_id', $m->id)->where('status', '!=', 'deleted')->orderByDesc('taken_at')->get();
 
         return ['object' => 'machine_backups', 'status' => $m->backup_status ?? 'off', 'busy' => $m->backup_job_id !== null || $list->contains(fn (Backup $b): bool => $b->provider_job_id !== null),
-            'failure_message' => $m->backup_failure, 'plan_id' => $m->backup_plan_id, 'plans' => $this->backups->plans($m->region_id),
+            'failure_message' => $m->backup_failure, 'plan_id' => $m->backup_plan_id,
+            'plans' => $this->backups->plans($m->region_id, BillingProfile::query()->where('organization_id', $m->organization_id)->first()),
+            // A backup is about the size of the machine's disks: the summary's estimate per backup.
+            'disk_gb' => ($m->boot_disk_gb ?? (int) $m->size->disk_gb)
+                + (int) DB::table('volumes')->where('machine_id', $m->id)->where('kind', 'data')->whereNotIn('status', ['deleted', 'failed'])->sum('size_gb'),
             'backups' => array_values($list->map(self::backup(...))->all())];
     }
 

@@ -5,10 +5,12 @@ import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import SectionHeader from '@/components/layout/SectionHeader.vue'
+import PurchaseDialog from '@/components/marketplace/PurchaseDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/api'
-import { backupApi, type Machine, type MachineBackups } from '@/lib/compute'
+import { usePaymentModel } from '@/lib/billing'
+import { backupApi, monthlyEstimate, rateText, usageChargedText, type ChargeRow, type Machine, type MachineBackups } from '@/lib/compute'
 import { dateTimeText } from '@/lib/dates'
 
 /** A machine's backups (backup plans): on with a plan, taken on its schedule or now, billed per GB until deleted. */
@@ -32,6 +34,51 @@ async function run(fn: () => Promise<unknown>, done: string) {
     busy.value = false
   }
 }
+// Turning on, or backing up now, shows what it costs first: the per-GB rate, about one backup's size, and when it is charged.
+type Plan = MachineBackups['plans'][number]
+const model = usePaymentModel()
+const buying = ref<{ plan: Plan; now: boolean } | null>(null)
+const buyOpen = computed({ get: () => buying.value !== null, set: (v) => { if (!v) buying.value = null } })
+const buyError = ref('')
+/** The plan's schedule as the portal sets it (its name: hourly, weekly, monthly, otherwise daily at 02:00 UTC). */
+const scheduleOf = (p: Plan) => { const n = p.name.toLowerCase(); return n.includes('hour') ? 'Every hour' : n.includes('week') ? 'Weekly' : n.includes('month') ? 'Monthly' : 'Daily at 02:00 UTC' }
+const buyRows = computed((): ChargeRow[] => {
+  const b = buying.value
+  if (!b || !data.value) return []
+  const gb = data.value.disk_gb
+  const price = b.plan.per_gb
+  const each = price ? monthlyEstimate(price, gb) : null
+  return [
+    { label: 'Plan', value: b.plan.name },
+    ...(b.now ? [] : [{ label: 'Schedule', value: scheduleOf(b.plan) }]),
+    { label: 'Price', value: price ? rateText(price, 'GB') : 'Not priced yet', strong: true },
+    ...(price?.monthly ? [{ label: 'Per GB a month', value: `about ${monthlyEstimate(price)}` }] : []),
+    { label: b.now ? 'This backup' : 'Each backup', value: `about ${gb} GB (the machine's disks)` },
+    ...(each ? [{ label: b.now ? 'It costs' : 'Each backup costs', value: `about ${each} a month while kept`, strong: true }] : []),
+    { label: 'Billed', value: 'Per GB, hourly, from when a backup is taken until it is deleted' },
+    { label: 'Tax', value: 'Added on the invoice' },
+    { label: 'Charged', value: usageChargedText(model.value) },
+  ]
+})
+const buyNotes = computed(() => buying.value?.now
+  ? ['The charge follows the backup\'s real size. Delete it to stop paying for it.']
+  : ['A backup is taken on the schedule and kept until you delete it; you pay for every backup kept.', 'Turning backups off deletes all their backups and stops the charges.'])
+async function buy() {
+  const b = buying.value
+  if (!b) return
+  buyError.value = ''
+  busy.value = true
+  try {
+    await (b.now ? backupApi.now(props.org, props.machine.id) : backupApi.enable(props.org, props.machine.id, b.plan.id))
+    toast.success(b.now ? 'Backing up now.' : `Turning on ${b.plan.name}.`)
+    buying.value = null
+    await queryClient.invalidateQueries({ queryKey: key.value })
+  } catch (e) {
+    buyError.value = errorMessage(e)
+  } finally {
+    busy.value = false
+  }
+}
 type Confirm = { title: string; description: string; confirm: string; destructive?: boolean; go: () => Promise<unknown>; done: string }
 const confirming = ref<Confirm | null>(null)
 const statusText: Record<MachineBackups['status'], string> = { off: 'Off', enabling: 'Turning on…', on: 'On', backing_up: 'Backing up…', disabling: 'Turning off…' }
@@ -48,8 +95,9 @@ const statusText: Record<MachineBackups['status'], string> = { off: 'Off', enabl
         <li v-for="p in data.plans" :key="p.id" class="flex flex-col gap-2 rounded-2xl border p-4">
           <span class="font-semibold">{{ p.name }}</span>
           <span v-if="p.description" class="text-[13px] text-muted-foreground">{{ p.description }}</span>
-          <Button v-if="canManage" size="sm" class="mt-auto self-start" :disabled="busy || !usable"
-            @click="run(() => backupApi.enable(org, machine.id, p.id), `Turning on ${p.name}.`)">Turn on</Button>
+          <span v-if="p.per_gb" class="text-[13px]"><span class="font-mono font-semibold">{{ rateText(p.per_gb, 'GB') }}</span>
+            <span v-if="p.per_gb.monthly" class="text-muted-foreground"> · about {{ monthlyEstimate(p.per_gb, data.disk_gb) }}/month per backup</span></span>
+          <Button v-if="canManage" size="sm" class="mt-auto self-start" :disabled="busy || !usable" @click="buyError = ''; buying = { plan: p, now: false }">Turn on</Button>
         </li>
       </ul>
     </div>
@@ -58,7 +106,7 @@ const statusText: Record<MachineBackups['status'], string> = { off: 'Off', enabl
       <span class="font-semibold">{{ plan?.name ?? 'Backup plan' }}</span>
       <span class="flex-1 text-muted-foreground">{{ statusText[data.status] }}</span>
       <template v-if="canManage && data.status === 'on'">
-        <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="busy || !usable" @click="run(() => backupApi.now(org, machine.id), 'Backing up now.')">Back up now</Button>
+        <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="busy || !usable" @click="buyError = ''; buying = plan ? { plan, now: true } : null">Back up now</Button>
         <Button size="sm" variant="ghost" class="text-destructive hover:text-destructive" :disabled="busy || !usable"
           @click="confirming = { title: 'Turn backups off?', description: `Its ${data.backups.length} ${data.backups.length === 1 ? 'backup is' : 'backups are'} deleted and their charges stop. This can't be undone.`, confirm: 'Turn off and delete backups', destructive: true, go: () => backupApi.disable(org, machine.id), done: 'Turning backups off.' }">Turn off</Button>
       </template>
@@ -88,6 +136,9 @@ const statusText: Record<MachineBackups['status'], string> = { off: 'Off', enabl
     </div>
     <p v-else-if="data.status !== 'off'" class="text-sm text-muted-foreground">No backups yet: the first one is taken on the plan's schedule, or now.</p>
 
+    <PurchaseDialog v-model:open="buyOpen" :title="buying?.now ? 'Back up now?' : `Turn on ${buying?.plan.name ?? ''}?`"
+      :description="buying?.now ? `A backup of ${machine.name}'s disks, kept until you delete it.` : `Backups of ${machine.name} on the plan's schedule.`"
+      :rows="buyRows" :notes="buyNotes" :due="null" :confirm="buying?.now ? 'Back up now' : 'Turn on backups'" :busy="busy" :error="buyError" @confirm="buy" />
     <ConfirmDialog :open="confirming !== null" :title="confirming?.title ?? ''" :description="confirming?.description ?? ''" :confirm="confirming?.confirm ?? ''" :destructive="confirming?.destructive"
       @update:open="(o: boolean) => { if (!o) confirming = null }" @confirmed="confirming && run(confirming.go, confirming.done)" />
   </section>

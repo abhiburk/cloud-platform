@@ -643,7 +643,8 @@ it('backs a machine up on a plan, finds and bills each backup per GB, restores o
     $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
-    $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertOk()->assertJsonPath('data.status', 'off')->assertJsonPath('data.plans.0.name', 'Daily, kept 7 days');
+    $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertOk()->assertJsonPath('data.status', 'off')->assertJsonPath('data.plans.0.name', 'Daily, kept 7 days')
+        ->assertJsonPath('data.plans.0.per_gb.monthly.amount', '1.46')->assertJsonPath('data.plans.0.per_gb.unit', 'hour')->assertJsonPath('data.disk_gb', 40);   // the plan's 40 GB disk
 
     $this->postJson("{$this->base}/virtual-machines/{$id}/backup-plan", ['backup_plan_id' => $daily->id])->assertOk()->assertJsonPath('data.status', 'enabling');
     $this->travel(9)->seconds();

@@ -2,14 +2,15 @@
 import { useQuery } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 
+import ChargeRows from '@/components/billing/ChargeRows.vue'
 import FormField from '@/components/forms/FormField.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { computeApi, snapshotApi, storageApi, type Snapshot } from '@/lib/compute'
-import { useAccountStatus } from '@/lib/billing'
+import { computeApi, monthlyEstimate, rateText, snapshotApi, storageApi, usageChargedText, type ChargeRow, type Snapshot } from '@/lib/compute'
+import { useAccountStatus, usePaymentModel } from '@/lib/billing'
 
 /** Take a snapshot of a machine's disks or of one volume; `subject` preselects it. */
 const open = defineModel<boolean>('open', { required: true })
@@ -26,10 +27,31 @@ const { data: volumes } = useQuery({
   queryFn: () => storageApi.volumes(props.org, { per_page: 100, project_id: props.projectId ?? undefined }),
   enabled: computed(() => open.value && props.kind === 'volume'),
 })
-// What can be snapshotted now: running or stopped machines; volumes, attached or not.
+// What can be snapshotted now: running or stopped machines; volumes, attached or not. `gb`: about the snapshot's size.
 const choices = computed(() => props.kind === 'machine'
-  ? (machines.value?.data ?? []).filter((m) => ['running', 'stopped'].includes(m.status)).map((m) => ({ id: m.id, label: m.name, hint: m.status }))
-  : (volumes.value?.data ?? []).filter((v) => ['available', 'attached'].includes(v.status)).map((v) => ({ id: v.id, label: v.name, hint: `${v.size_gb} GB` })))
+  ? (machines.value?.data ?? []).filter((m) => ['running', 'stopped'].includes(m.status)).map((m) => ({ id: m.id, label: m.name, hint: m.status, gb: m.boot_disk_gb }))
+  : (volumes.value?.data ?? []).filter((v) => ['available', 'attached'].includes(v.status)).map((v) => ({ id: v.id, label: v.name, hint: `${v.size_gb} GB`, gb: v.size_gb })))
+// What it costs: the per-GB rate (the snapshots list carries it), about its size, and when it is charged.
+const { data: priced } = useQuery({
+  queryKey: computed(() => ['snapshot-price', props.org]),
+  queryFn: () => snapshotApi.list(props.org, { kind: props.kind }),
+  enabled: open,
+})
+const model = usePaymentModel()
+const rows = computed((): ChargeRow[] => {
+  const price = priced.value?.meta.per_gb
+  const gb = choices.value.find((c) => c.id === chosen.value)?.gb ?? null
+  const each = price && gb ? monthlyEstimate(price, gb) : null
+  return [
+    { label: 'Price', value: price ? rateText(price, 'GB') : 'Not priced yet', strong: true },
+    ...(price?.monthly ? [{ label: 'Per GB a month', value: `about ${monthlyEstimate(price)}` }] : []),
+    ...(gb ? [{ label: 'Snapshot size', value: `about ${gb} GB` }] : []),
+    ...(each ? [{ label: 'It costs', value: `about ${each} a month while kept`, strong: true }] : []),
+    { label: 'Billed', value: 'Per GB, hourly, from when it is ready until you delete it' },
+    { label: 'Tax', value: 'Added on the invoice' },
+    { label: 'Charged', value: usageChargedText(model.value) },
+  ]
+})
 const chosen = ref('')
 const name = ref('')
 const errors = ref<FieldErrors>({})
@@ -87,6 +109,7 @@ const { blocked } = useAccountStatus()   // restricted or suspended: the banner 
         <FormField id="snapshot-name" label="Name" :error="errors.name">
           <Input id="snapshot-name" v-model="name" maxlength="60" class="h-10" :aria-invalid="!!errors.name" />
         </FormField>
+        <ChargeRows :rows="rows" />
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">Cancel</Button>
           <Button type="submit" :disabled="busy || blocked || !chosen || !name.trim()">{{ busy ? 'Taking…' : 'Take snapshot' }}</Button>

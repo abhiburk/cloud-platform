@@ -1,5 +1,5 @@
 import { api } from '@/lib/api'
-import type { Money } from '@/lib/onboarding'
+import { formatMoney, type Money } from '@/lib/onboarding'
 
 /** A CloudBill price for one unit, plus CloudBill's monthly figure (730 hours for hourly prices). Excludes tax. */
 /** How one signs in to machines from an image: its template's settings (staff's, else its OS family's defaults). */
@@ -422,7 +422,9 @@ export interface MachineBackups {
   busy: boolean
   failure_message: string | null
   plan_id: string | null
-  plans: { id: string; name: string; description: string | null }[]
+  plans: { id: string; name: string; description: string | null; per_gb: Price | null }[]
+  /** The machine's disks: about the size of each backup. */
+  disk_gb: number
   backups: { id: string; size_gb: number; status: 'ready' | 'restoring' | 'deleting'; taken_at: string; failure_message: string | null }[]
 }
 
@@ -481,6 +483,8 @@ export interface Vpc {
   id: string; name: string; cidr: string; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null
   project: { id: string; name: string }; region: { id: string; code: string; name: string; country_code: string | null }; type: { id: string; name: string }
   source_nat_ip: string | null; billing_cycle: BillingCycle; paid_monthly: boolean; tiers: VpcTier[]; created_at: string; ready_at: string | null
+  /** On its own page: what a new tier costs (null with tiers_billed false: free). */
+  tier_price?: Price | null; tiers_billed?: boolean
 }
 export const vpcApi = {
   vpcs: async (org: string, query: ListQuery = {}) => (await api.get<{ data: Vpc[]; meta: ListMeta; limits: { max_vpcs: number } }>(`${base(org)}/vpcs`, { params: query })).data,
@@ -493,4 +497,24 @@ export const vpcApi = {
 /** Friendly names for CloudStack's network services. */
 export const serviceLabel: Record<string, string> = {
   Dhcp: 'DHCP', Dns: 'DNS', SourceNat: 'Outbound NAT', StaticNat: 'Static NAT', PortForwarding: 'Port forwarding', Firewall: 'Firewall', Lb: 'Load balancer', Vpn: 'VPN',
+}
+
+/** A summary line of what something costs (the purchase dialogs' rows). */
+export interface ChargeRow { label: string; value: string; strong?: boolean }
+
+/** "₹0.002 / GB / hour" — a usage rate as it is billed. */
+export function rateText(price: Price, per?: string): string {
+  return `${formatMoney(price.amount.amount, price.amount.currency)}${per ? ` / ${per}` : ''} / ${unitShort(price.unit)}`
+}
+
+/** About a month of a usage rate for a quantity (per-GB prices × GB): an estimate, CloudBill bills the actual hours. */
+export function monthlyEstimate(price: Price, quantity = 1): string | null {
+  if (!price.monthly) return null
+  return formatMoney((Number(price.monthly.amount) * quantity).toFixed(2), price.monthly.currency)
+}
+
+/** When usage is charged, by how the organization pays. */
+export function usageChargedText(model: 'prepaid' | 'postpaid' | undefined): string {
+  if (!model) return 'For the hours used, with your other usage'
+  return model === 'prepaid' ? 'From your wallet as it is used' : 'On your monthly invoice, for what you used'
 }

@@ -9,6 +9,8 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use LogicException;
+use Modules\Billing\Application\Prices;
+use Modules\Billing\Domain\BillingProfile;
 use Modules\Compute\Domain\Machine;
 use Modules\Network\Application\Vpcs;
 use Modules\Network\Domain\Network;
@@ -59,7 +61,13 @@ final class VpcController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
 
-        return new JsonResponse(['data' => self::json($this->vpcs->refresh($this->find($request, $organization, $vpc))->load(['region', 'type', 'project']))]);
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        $tier = Vpcs::tierPrice();
+        // What a new tier costs this customer (the Add tier summary); null: tiers are free here.
+        $tierPrice = $tier === null || $profile === null ? null : (app(Prices::class)->quote($profile, ['t' => $tier])['t'] ?? null);
+
+        return new JsonResponse(['data' => [...self::json($this->vpcs->refresh($this->find($request, $organization, $vpc))->load(['region', 'type', 'project'])),
+            'tier_price' => $tierPrice, 'tiers_billed' => $tier !== null]]);
     }
 
     /** Deletes the VPC once it has no tiers. */

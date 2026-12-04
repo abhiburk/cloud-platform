@@ -341,3 +341,10 @@ export function accountStatusCause(reason: string | null): { text: string; actio
 
 /** What the next step does, for "… on 23 Dec, 00:00". */
 export const accountNextText = { restrict: 'Creating and starting resources will be paused', suspend: 'Your machines will be stopped', terminate: 'Your account will be closed' } as const
+
+/** How the current organization pays (prepaid wallet or pay later), when the member may see billing; else undefined. */
+export function usePaymentModel() {
+  const auth = useAuth()
+  const { data } = useBalance(computed(() => auth.organization?.id), computed(() => auth.can('billing.view')))
+  return computed(() => data.value?.payment_model)
+}
