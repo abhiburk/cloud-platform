@@ -457,7 +457,7 @@ export const publicIpApi = {
   ofNetwork: async (org: string, network: string) => (await api.get<{ data: PublicIp[] }>(`${base(org)}/networks/${network}/public-ips`)).data.data,
   acquire: async (org: string, network: string) => (await api.post<{ data: PublicIp }>(`${base(org)}/networks/${network}/public-ips`)).data.data,
   release: async (org: string, id: string) => (await api.delete<{ data: PublicIp }>(`${base(org)}/public-ips/${id}`)).data.data,
-  addForward: async (org: string, id: string, body: { protocol: string; public_start: number; public_end?: number | null; private_start: number; virtual_machine_id: string }) =>
+  addForward: async (org: string, id: string, body: { protocol: string; public_start: number; public_end?: number | null; private_start: number; private_end?: number | null; virtual_machine_id: string }) =>
     (await api.post<{ data: PortForwardingRule }>(`${base(org)}/public-ips/${id}/port-forwarding-rules`, body)).data.data,
   addBalancer: async (org: string, id: string, body: { name: string; algorithm: string; protocol: string; public_port: number; private_port?: number | null; virtual_machine_ids: string[] }) =>
     (await api.post<{ data: LoadBalancer }>(`${base(org)}/public-ips/${id}/load-balancers`, body)).data.data,

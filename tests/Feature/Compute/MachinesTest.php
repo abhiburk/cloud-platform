@@ -553,6 +553,8 @@ it('acquires extra public IPs on a network, billed per IP, forwards their ports 
         ->assertCreated()->assertJsonPath('data.private_end', 80)->assertJsonPath('data.virtual_machine.name', 'web-prod-01');
     $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 8000, 'public_end' => 8100, 'private_start' => 8000, 'virtual_machine_id' => $machine['id']])
         ->assertUnprocessable()->assertJsonValidationErrors(['public_start' => '8080 is already forwarded']);
+    $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 9000, 'public_end' => 9009, 'private_start' => 3000, 'private_end' => 3005, 'virtual_machine_id' => $machine['id']])
+        ->assertUnprocessable()->assertJsonValidationErrors(['private_end' => 'as many ports as the public range (10)']);
     $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'udp', 'public_start' => 53, 'private_start' => 53, 'virtual_machine_id' => (string) Str::uuid()])
         ->assertUnprocessable()->assertJsonValidationErrors(['virtual_machine_id' => 'this IP\'s network']);
     $this->travel(9)->seconds();

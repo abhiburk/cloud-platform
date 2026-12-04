@@ -3,6 +3,7 @@ import { Camera } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
+import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { api, errorMessage, fieldErrors } from '@/lib/api'
@@ -31,6 +32,7 @@ async function upload(event: Event): Promise<void> {
     if (input.value) input.value.value = ''
   }
 }
+const removing = ref(false)
 async function remove(): Promise<void> {
   busy.value = true
   try {
@@ -53,10 +55,11 @@ async function remove(): Promise<void> {
     <div class="flex flex-col gap-1.5">
       <div class="flex gap-2">
         <Button type="button" variant="outline" size="sm" :disabled="busy" @click="input?.click()"><Camera class="size-4" aria-hidden="true" />{{ auth.user?.avatar_url ? 'Change photo' : 'Add a photo' }}</Button>
-        <Button v-if="auth.user?.avatar_url" type="button" variant="ghost" size="sm" :disabled="busy" @click="remove">Remove</Button>
+        <Button v-if="auth.user?.avatar_url" type="button" variant="ghost" size="sm" :disabled="busy" @click="removing = true">Remove</Button>
       </div>
       <p class="text-[12px] text-muted-foreground">Optional. JPEG, PNG or WebP, up to 2 MB.</p>
     </div>
     <input ref="input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" aria-label="Profile photo" @change="upload" />
+    <ConfirmDialog v-model:open="removing" title="Remove your photo?" description="Your initials show instead until you upload another." confirm="Remove photo" destructive @confirmed="remove" />
   </div>
 </template>

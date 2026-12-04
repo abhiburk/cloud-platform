@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
-import { ArrowRight, Plus, Trash2 } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { Plus, Trash2 } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import FormField from '@/components/forms/FormField.vue'
+import PortRangeInput from '@/components/forms/PortRangeInput.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { publicIpApi, type PortForwardingRule, type PublicIp } from '@/lib/compute'
@@ -16,19 +16,24 @@ import { publicIpApi, type PortForwardingRule, type PublicIp } from '@/lib/compu
 const props = defineProps<{ org: string; ip: PublicIp; machines: { id: string; name: string; private_ip: string | null; status: string }[]; canManage: boolean; queryKey: unknown[] }>()
 const queryClient = useQueryClient()
 const adding = ref(false)
-const form = ref({ protocol: 'tcp' as 'tcp' | 'udp', publicPorts: '', privatePort: '', machine: '' })
+const blank = () => ({ protocol: 'tcp' as 'tcp' | 'udp', privateStart: '', privateEnd: '', publicStart: '', publicEnd: '', machine: '' })
+const form = ref(blank())
 const errors = ref<Record<string, string>>({})
 const saving = ref(false)
+const machineChoices = computed(() => props.machines.filter((x) => ['running', 'stopped'].includes(x.status)))
 
+// CloudStack's form: private range, public range, protocol, machine. The public range defaults to the private one.
 async function add() {
-  const [start, end] = form.value.publicPorts.split('-').map((x) => x.trim())
+  const f = form.value
+  const publicStart = f.publicStart || f.privateStart
+  const publicEnd = f.publicStart ? f.publicEnd : f.privateEnd
   saving.value = true
   errors.value = {}
   try {
-    await publicIpApi.addForward(props.org, props.ip.id, { protocol: form.value.protocol, public_start: Number(start), public_end: end ? Number(end) : null,
-      private_start: Number(form.value.privatePort || start), virtual_machine_id: form.value.machine })
-    toast.success('Forwarding added. Allow the public ports in the firewall below for traffic to get through.')
-    form.value = { protocol: 'tcp', publicPorts: '', privatePort: '', machine: '' }
+    await publicIpApi.addForward(props.org, props.ip.id, { protocol: f.protocol, public_start: Number(publicStart), public_end: publicEnd ? Number(publicEnd) : null,
+      private_start: Number(f.privateStart), private_end: f.privateEnd ? Number(f.privateEnd) : null, virtual_machine_id: f.machine })
+    toast.success('Forwarding added. Allow the public ports in the Firewall tab for traffic to get through.')
+    form.value = blank()
     adding.value = false
     await queryClient.invalidateQueries({ queryKey: props.queryKey })
   } catch (e) {
@@ -60,45 +65,56 @@ const statusText: Record<PortForwardingRule['status'], string> = { adding: 'Addi
       <h4 class="flex-1 text-sm font-semibold">Port forwarding</h4>
       <Button v-if="canManage && ip.status === 'ready' && !adding" size="sm" variant="outline" class="bg-card shadow-none" @click="adding = true"><Plus class="size-4" aria-hidden="true" />Forward ports</Button>
     </div>
-    <ul v-if="ip.port_forwarding_rules.length" class="divide-y rounded-2xl border">
-      <li v-for="r in ip.port_forwarding_rules" :key="r.id" class="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
-        <span class="font-mono uppercase text-muted-foreground">{{ r.protocol }}</span>
-        <span class="font-mono">{{ ip.address }}:{{ range(r.public_start, r.public_end) }}</span>
-        <ArrowRight class="size-4 text-muted-foreground" aria-hidden="true" />
-        <span class="flex-1 font-mono">{{ r.virtual_machine.name }} <span class="text-muted-foreground">({{ r.virtual_machine.private_ip }}:{{ range(r.private_start, r.private_end) }})</span></span>
-        <span :class="r.status === 'failed' ? 'text-destructive' : r.busy ? 'text-muted-foreground' : ''" :title="r.failure_message ?? undefined">{{ statusText[r.status] }}</span>
-        <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Remove forwarding of port ${r.public_start}`" @click="removing = r">
-          <Trash2 class="size-4" aria-hidden="true" />
-        </Button>
-      </li>
-    </ul>
+    <div v-if="ip.port_forwarding_rules.length" class="overflow-x-auto rounded-2xl border">
+      <table class="w-full min-w-[620px] text-sm">
+        <thead class="bg-muted/50"><tr class="text-left text-[12px] text-muted-foreground">
+          <th class="px-4 py-2 font-semibold">Private port</th><th class="font-semibold">Public port</th><th class="font-semibold">Protocol</th><th class="font-semibold">Machine</th><th class="font-semibold">Status</th><th><span class="sr-only">Actions</span></th>
+        </tr></thead>
+        <tbody>
+          <tr v-for="r in ip.port_forwarding_rules" :key="r.id" class="border-t">
+            <td class="px-4 py-2.5 font-mono">{{ range(r.private_start, r.private_end) }}</td>
+            <td class="font-mono">{{ range(r.public_start, r.public_end) }}</td>
+            <td><span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12px] uppercase">{{ r.protocol }}</span></td>
+            <td class="font-mono">{{ r.virtual_machine.name }}<span class="block text-[12px] text-muted-foreground">{{ r.virtual_machine.private_ip }}</span></td>
+            <td :class="r.status === 'failed' ? 'text-destructive' : r.busy ? 'text-muted-foreground' : ''" :title="r.failure_message ?? undefined">{{ statusText[r.status] }}</td>
+            <td class="w-12 pr-2 text-right">
+              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Remove forwarding of port ${r.public_start}`" @click="removing = r">
+                <Trash2 class="size-4" aria-hidden="true" />
+              </Button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <p v-else-if="!adding" class="text-sm text-muted-foreground">No ports forwarded. Forward a port to reach a machine through this IP.</p>
 
-    <form v-if="adding" class="flex flex-col gap-4 rounded-2xl border p-4" @submit.prevent="add">
-      <div class="grid gap-4 sm:grid-cols-[110px_150px_1fr_130px]">
+    <form v-if="adding" class="flex flex-col gap-3 rounded-2xl border p-4" @submit.prevent="add">
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_104px_minmax(0,1.2fr)]">
+        <FormField id="pf-private" label="Private port" :error="errors.private_start ?? errors.private_end">
+          <PortRangeInput id="pf-private" v-model:start="form.privateStart" v-model:end="form.privateEnd" label="Private port" :invalid="!!(errors.private_start ?? errors.private_end)" />
+        </FormField>
+        <FormField id="pf-public" label="Public port" :error="errors.public_start ?? errors.public_end">
+          <PortRangeInput id="pf-public" v-model:start="form.publicStart" v-model:end="form.publicEnd" label="Public port" :invalid="!!(errors.public_start ?? errors.public_end)"
+            :start-placeholder="form.privateStart || 'Start'" :end-placeholder="form.publicStart ? 'End' : form.privateEnd || 'End'" />
+        </FormField>
         <FormField id="pf-protocol" label="Protocol" :error="errors.protocol">
           <Select v-model="form.protocol">
-            <SelectTrigger id="pf-protocol" class="h-10"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="pf-protocol" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="tcp">TCP</SelectItem><SelectItem value="udp">UDP</SelectItem></SelectContent>
           </Select>
         </FormField>
-        <FormField id="pf-public" label="Public ports" :error="errors.public_start ?? errors.public_end" hint="One, or a range like 8000-8100.">
-          <Input id="pf-public" v-model="form.publicPorts" class="h-10 font-mono" inputmode="numeric" placeholder="8080" />
-        </FormField>
         <FormField id="pf-machine" label="Machine" :error="errors.virtual_machine_id">
           <Select v-model="form.machine">
-            <SelectTrigger id="pf-machine" class="h-10"><SelectValue placeholder="Choose a machine" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="m in machines.filter((x) => ['running', 'stopped'].includes(x.status))" :key="m.id" :value="m.id">{{ m.name }} ({{ m.private_ip }})</SelectItem>
+            <SelectTrigger id="pf-machine" class="data-[size=default]:h-10 w-full"><SelectValue placeholder="Choose a machine" /></SelectTrigger>
+            <SelectContent empty="No machines on this network yet.">
+              <SelectItem v-for="m in machineChoices" :key="m.id" :value="m.id"><span class="font-mono">{{ m.name }}</span> <span class="text-muted-foreground">· {{ m.private_ip }}</span></SelectItem>
             </SelectContent>
           </Select>
         </FormField>
-        <FormField id="pf-private" label="Machine port" :error="errors.private_start" hint="Same as public when empty." optional>
-          <Input id="pf-private" v-model="form.privatePort" class="h-10 font-mono" inputmode="numeric" placeholder="80" />
-        </FormField>
       </div>
+      <p class="text-[12.5px] text-muted-foreground">One port, or a range: both ranges have as many ports. The public port is the private one when left empty.</p>
       <div class="flex gap-2">
-        <Button type="submit" :disabled="saving || !form.machine || !form.publicPorts">Forward</Button>
+        <Button type="submit" :disabled="saving || !form.machine || !form.privateStart">{{ saving ? 'Adding…' : 'Add forwarding' }}</Button>
         <Button type="button" variant="ghost" @click="adding = false; errors = {}">Cancel</Button>
       </div>
     </form>

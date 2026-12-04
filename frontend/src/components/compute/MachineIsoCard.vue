@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import SectionHeader from '@/components/layout/SectionHeader.vue'
+import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage } from '@/lib/api'
@@ -18,6 +19,7 @@ const { data } = useQuery({ queryKey: key, queryFn: () => isoApi.list(props.org,
   refetchInterval: (q) => (['attaching', 'detaching'].includes(q.state.data?.attached?.status ?? '') ? 4000 : false) })
 const chosen = ref('')
 const busy = ref(false)
+const ejecting = ref(false)
 const usable = computed(() => ['running', 'stopped'].includes(props.machine.status) && !props.machine.busy)
 
 async function run(fn: () => Promise<unknown>, done: string) {
@@ -44,7 +46,7 @@ const statusText: Record<string, string> = { attaching: 'Attaching…', attached
       <span class="flex-1 font-semibold">{{ data.attached.name ?? 'ISO' }}</span>
       <span :class="data.attached.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'" :title="data.attached.failure_message ?? undefined">{{ statusText[data.attached.status] }}</span>
       <Button v-if="canManage && data.attached.status === 'attached'" size="sm" variant="outline" class="bg-card shadow-none" :disabled="busy || !usable"
-        @click="run(() => isoApi.detach(org, machine.id), 'Ejecting the ISO.')">Eject</Button>
+        @click="ejecting = true">Eject</Button>
     </div>
     <div v-if="canManage && (!data.attached || data.attached.status === 'failed')" class="flex flex-wrap items-center gap-2">
       <Select v-model="chosen">
@@ -53,5 +55,7 @@ const statusText: Record<string, string> = { attaching: 'Attaching…', attached
       </Select>
       <Button :disabled="!chosen || busy || !usable" @click="run(() => isoApi.attach(org, machine.id, chosen), 'Attaching the ISO.')">Attach</Button>
     </div>
+    <ConfirmDialog v-model:open="ejecting" title="Eject the ISO?" description="The machine loses the disc in its drive. Anything running from it stops working." confirm="Eject ISO"
+      @confirmed="run(() => isoApi.detach(org, machine.id), 'Ejecting the ISO.')" />
   </section>
 </template>

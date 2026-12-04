@@ -106,7 +106,7 @@ final class PublicIps
     /**
      * Public ports of an extra IP → the same number of ports on a machine of its network.
      *
-     * @param  array{protocol: 'tcp'|'udp', public_start: int, public_end: int|null, private_start: int, virtual_machine_id: string}  $input
+     * @param  array{protocol: 'tcp'|'udp', public_start: int, public_end: int|null, private_start: int, private_end?: int|null, virtual_machine_id: string}  $input
      */
     public function addForward(PublicIp $ip, array $input, ?string $userId): PortForwardingRule
     {
@@ -121,6 +121,9 @@ final class PublicIps
             ->find($input['virtual_machine_id']) ?? throw ValidationException::withMessages(['virtual_machine_id' => 'Choose a machine on this IP\'s network.']);
         $publicEnd = $input['public_end'] ?? $input['public_start'];
         $privateEnd = $input['private_start'] + ($publicEnd - $input['public_start']);
+        if (($input['private_end'] ?? $privateEnd) !== $privateEnd) {
+            throw ValidationException::withMessages(['private_end' => 'The private range must have as many ports as the public range ('.($publicEnd - $input['public_start'] + 1).').']);
+        }
         if ($privateEnd > 65535) {
             throw ValidationException::withMessages(['private_start' => 'The private ports run past 65535.']);
         }
