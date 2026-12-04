@@ -543,6 +543,10 @@ it('acquires extra public IPs on a network, billed per IP, forwards their ports 
     expect($shown['address'])->toStartWith('103.21.58.')
         ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.ip_address' && $r['external_resource_id'] === $ip))->toHaveCount(1);
     $this->getJson("{$this->base}/networks/{$network}/public-ips")->assertJsonCount(1, 'data');
+    // The Public IPs page: every network's, with where each is.
+    $this->getJson("{$this->base}/public-ips")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.network.id', $network)
+        ->assertJsonPath('data.0.network.region.name', 'Mumbai 1')->assertJsonPath('data.0.virtual_machine', null);
+    $this->getJson("{$this->base}/public-ips?project_id=".Str::uuid7())->assertJsonCount(0, 'data');
 
     // Port forwarding: public 8080 → the machine's 80; overlapping public ports and machines elsewhere refused.
     $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 8080, 'private_start' => 80, 'virtual_machine_id' => $machine['id']])

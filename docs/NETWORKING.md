@@ -211,3 +211,12 @@ region, with **tiers** (networks inside it) for machines.
   range lets tiers talk. At most 50 rules per tier; free. API: `GET /networks/{tier}/acl`,
   `POST /networks/{tier}/acl/rules`, `DELETE /network-acl-rules/{id}`. Portal: the tier's page → Network ACL.
 - Not yet: public IPs and load balancers on a VPC (machines on tiers are ordered without a public IPv4).
+
+## Portal pages (2026-12-04)
+
+The menu follows CloudStack's console: **Compute** (virtual machines, VM snapshots, SSH key pairs), **Storage** (volumes,
+volume snapshots), **Network** (guest networks, VPCs, public IP addresses); Images and the other CloudStack kinds join
+their group as they ship. **Public IP addresses** (`GET /public-ips`, the member's projects, `project_id` narrows) lists
+every IP in use with its network and region; each IP has its own page with tabs Overview, Firewall, and for extra IPs
+Port forwarding and Load balancing (a table of load balancers with their machines, a dialog to add one; no charge).
+A network's Public IPs tab lists its IPs and links to those pages.

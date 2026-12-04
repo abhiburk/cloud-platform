@@ -7,9 +7,6 @@ import { toast } from 'vue-sonner'
 
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import AcquireIpDialog from '@/components/network/AcquireIpDialog.vue'
-import FirewallPanel from '@/components/network/FirewallPanel.vue'
-import LoadBalancerPanel from '@/components/network/LoadBalancerPanel.vue'
-import PortForwardingPanel from '@/components/network/PortForwardingPanel.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/api'
@@ -53,32 +50,25 @@ const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiring�
 <template>
   <div class="flex flex-col gap-4">
     <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-      <SectionHeader title="Public IPs" :hint="`Machines' own addresses, and extra IPs that forward ports to machines on this network.${priceText ? ` An extra IP costs ${priceText}, from acquire until release.` : ''}`">
+      <SectionHeader title="Public IPs" :hint="`Machines' own addresses, and extra IPs for port forwarding and load balancing. Open one to manage its firewall and rules.${priceText ? ` An extra IP costs ${priceText}, from acquire until release.` : ''}`">
         <Button v-if="canManage && usable" size="sm" variant="outline" class="bg-card shadow-none" :disabled="busy" @click="acquireOpen = true"><Plus class="size-4" aria-hidden="true" />Acquire IP</Button>
       </SectionHeader>
       <p v-if="!usable" class="text-sm text-muted-foreground">Public IPs are acquired on isolated networks in use.</p>
       <p v-else-if="ips && !ips.length" class="flex items-center gap-2 text-sm text-muted-foreground"><Globe class="size-4" aria-hidden="true" />No public IPs yet. Machines ordered with a public IPv4 get their own; acquire one to forward ports.</p>
       <ul v-else class="divide-y">
         <li v-for="ip in ips ?? []" :key="ip.id" class="flex flex-wrap items-center gap-3 py-3 text-sm">
-          <span class="w-36 font-mono font-semibold">{{ ip.address ?? '—' }}</span>
+          <RouterLink :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }" class="w-36 font-mono font-semibold hover:underline">{{ ip.address ?? '—' }}</RouterLink>
           <span class="min-w-48 flex-1 text-muted-foreground">
-            <template v-if="ip.extra">Extra IP · {{ ip.port_forwarding_rules.length }} forwarded {{ ip.port_forwarding_rules.length === 1 ? 'port' : 'ports' }}</template>
-            <template v-else>Points at <RouterLink v-if="ip.virtual_machine_id" :to="{ name: 'virtual-machines.show', params: { virtualMachine: ip.virtual_machine_id, tab: 'networking' } }" class="text-primary hover:underline">{{ machineName(ip.virtual_machine_id) }}</RouterLink> (all ports, firewall on its page)</template>
+            <template v-if="ip.extra">Extra IP · {{ ip.port_forwarding_rules.length }} forwarded {{ ip.port_forwarding_rules.length === 1 ? 'port' : 'ports' }} · {{ ip.load_balancers.length }} load {{ ip.load_balancers.length === 1 ? 'balancer' : 'balancers' }}</template>
+            <template v-else>Points at <RouterLink v-if="ip.virtual_machine_id" :to="{ name: 'virtual-machines.show', params: { virtualMachine: ip.virtual_machine_id, tab: 'networking' } }" class="text-primary hover:underline">{{ machineName(ip.virtual_machine_id) }}</RouterLink> (all ports)</template>
           </span>
           <span :class="ip.status === 'failed' ? 'text-destructive' : ip.busy ? 'text-muted-foreground' : ''" :title="ip.failure_message ?? undefined">{{ statusText[ip.status] }}</span>
+          <Button size="sm" variant="outline" class="bg-card shadow-none" as-child><RouterLink :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }">Manage</RouterLink></Button>
           <Button v-if="canManage && ip.extra && ip.status === 'ready'" size="sm" variant="ghost" class="text-destructive hover:text-destructive" @click="releasing = ip">Release</Button>
         </li>
       </ul>
     </section>
 
-    <template v-for="ip in (ips ?? []).filter((x) => x.extra && x.status === 'ready')" :key="ip.id">
-      <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-        <SectionHeader :title="ip.address ?? 'Extra IP'" hint="Forwarded and balanced ports reach machines only when the firewall allows them." />
-        <PortForwardingPanel :org="org" :ip="ip" :machines="network.machines ?? []" :can-manage="canManage" :query-key="key" />
-        <LoadBalancerPanel :org="org" :ip="ip" :machines="network.machines ?? []" :can-manage="canManage" :query-key="key" />
-      </section>
-      <FirewallPanel :org="org" :public-ip-id="ip.id" :can-manage="canManage" />
-    </template>
 
     <AcquireIpDialog v-model:open="acquireOpen" :org="org" :network="network" @acquired="acquired" />
     <ConfirmDialog :open="releasing !== null" :title="releasing ? `Release ${releasing.address}?` : ''" description="Its forwarded ports and firewall rules go with it, and its charges stop. The address may go to someone else."

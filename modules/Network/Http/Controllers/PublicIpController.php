@@ -34,8 +34,23 @@ final class PublicIpController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $found = $this->network($request, $organization, $network);
-        $ips = PublicIp::query()->with('network')->where('network_id', $found->id)->where(fn ($q) => $q->whereIn('status', ['acquiring', 'ready', 'releasing'])
+        $ips = PublicIp::query()->with('network.region')->where('network_id', $found->id)->where(fn ($q) => $q->whereIn('status', ['acquiring', 'ready', 'releasing'])
             ->orWhere(fn ($r) => $r->where('status', 'failed')->where('updated_at', '>', now()->subDay())))->orderBy('created_at')->get();
+
+        return new JsonResponse(['data' => array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all())]);
+    }
+
+    /** The organization's public IPs in use, across its networks (the Public IPs page); `project_id` narrows to one project. */
+    public function all(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $request->validate(['project_id' => ['nullable', 'uuid']]);
+        $allowed = Membership::of($request, $organization)->projectIds();
+        $ips = PublicIp::query()->with('network.region')->where('organization_id', $organization->id)
+            ->whereHas('network', fn ($q) => $q->when($allowed !== null, fn ($n) => $n->whereIn('project_id', $allowed ?? []))
+                ->when($request->filled('project_id'), fn ($n) => $n->where('project_id', $request->string('project_id')->toString())))
+            ->where(fn ($q) => $q->whereIn('status', ['acquiring', 'ready', 'releasing'])->orWhere(fn ($r) => $r->where('status', 'failed')->where('updated_at', '>', now()->subDay())))
+            ->orderBy('created_at')->get();
 
         return new JsonResponse(['data' => array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all())]);
     }
@@ -148,8 +163,13 @@ final class PublicIpController
     /** @return array<string, mixed> */
     private static function json(PublicIp $ip): array
     {
+        $ip->loadMissing('network.region');
+
         return ['object' => 'public_ip', 'id' => $ip->id, 'address' => $ip->address, 'status' => $ip->status, 'busy' => $ip->pending_operation !== null || $ip->status === 'acquiring',
             'failure_message' => $ip->failure_message, 'virtual_machine_id' => $ip->machine_id, 'network_id' => $ip->network_id,
+            'network' => ['id' => $ip->network->id, 'name' => $ip->network->name, 'region' => ['name' => $ip->network->region->name, 'country_code' => $ip->network->region->country_code]],
+            'virtual_machine' => $ip->machine_id === null ? null : ['id' => $ip->machine_id, 'name' => DB::table('machines')->where('id', $ip->machine_id)->value('name')],
+            'created_at' => $ip->created_at->toIso8601ZuluString(),
             /** extra: acquired by hand, billed per IP; otherwise a machine's own (static NAT), billed with it */
             'extra' => $ip->isExtra(), 'price' => $ip->price_reference === null ? null : ['offering' => $ip->price_reference['offering'], 'billing_cycle' => $ip->price_reference['billing_cycle']],
             'firewall_rules' => array_values($ip->firewallRules()->where('status', '!=', 'deleted')->orderBy('created_at')->get()->map(self::rule(...))->all()),
@@ -189,7 +209,7 @@ final class PublicIpController
 
     private function find(Request $request, Organization $organization, string $id): PublicIp
     {
-        $ip = PublicIp::query()->with('network')->where('organization_id', $organization->id)->find($id) ?? throw new NotFoundHttpException;
+        $ip = PublicIp::query()->with('network.region')->where('organization_id', $organization->id)->find($id) ?? throw new NotFoundHttpException;
         $allowed = Membership::of($request, $organization)->projectIds();
         if ($allowed !== null && ! in_array($ip->network->project_id, $allowed, true)) {
             throw new NotFoundHttpException;

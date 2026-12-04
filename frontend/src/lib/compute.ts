@@ -386,6 +386,10 @@ export interface PublicIp {
   virtual_machine_id: string | null
   /** Acquired by hand: billed per IP, used for port forwarding. */
   extra: boolean
+  network_id: string
+  network: { id: string; name: string; region: { name: string; country_code: string | null } }
+  virtual_machine: { id: string; name: string | null } | null
+  created_at: string
   firewall_rules: FirewallRule[]
   port_forwarding_rules: PortForwardingRule[]
   load_balancers: LoadBalancer[]
@@ -449,6 +453,7 @@ export const publicIpApi = {
   addRule: async (org: string, id: string, body: { protocol: string; start_port?: number | null; end_port?: number | null; cidrs?: string[] }) =>
     (await api.post<{ data: FirewallRule }>(`${base(org)}/public-ips/${id}/firewall-rules`, body)).data.data,
   deleteRule: async (org: string, id: string) => (await api.delete<{ data: FirewallRule }>(`${base(org)}/firewall-rules/${id}`)).data.data,
+  all: async (org: string, query: { project_id?: string } = {}) => (await api.get<{ data: PublicIp[] }>(`${base(org)}/public-ips`, { params: query })).data.data,
   ofNetwork: async (org: string, network: string) => (await api.get<{ data: PublicIp[] }>(`${base(org)}/networks/${network}/public-ips`)).data.data,
   acquire: async (org: string, network: string) => (await api.post<{ data: PublicIp }>(`${base(org)}/networks/${network}/public-ips`)).data.data,
   release: async (org: string, id: string) => (await api.delete<{ data: PublicIp }>(`${base(org)}/public-ips/${id}`)).data.data,
