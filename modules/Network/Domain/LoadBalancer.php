@@ -39,7 +39,7 @@ final class LoadBalancer extends Model
 
     protected function casts(): array
     {
-        return ['public_port' => 'integer', 'private_port' => 'integer', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+        return ['public_port' => 'integer', 'private_port' => 'integer', 'stickiness' => 'array', 'stickiness_wanted' => 'array', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<PublicIp, $this> */

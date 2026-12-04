@@ -187,6 +187,18 @@ it('lists each ready ISO once, with the zones it is in', function (): void {
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listIsos') && str_contains($r->url(), 'isready=true'));
 });
 
+it('sets load balancer stickiness with its parameters, and removes it', function (): void {
+    Http::fake([
+        'cs.test/*command=createLBStickinessPolicy*' => Http::response(answer('createLBStickinessPolicy', ['jobid' => 'job-s', 'id' => 'pol-1'])),
+        'cs.test/*command=deleteLBStickinessPolicy*' => Http::response(answer('deleteLBStickinessPolicy', ['jobid' => 'job-d'])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->createStickinessPolicy('lb-1', 'AppCookie', 'web-sticky', ['cookie-name' => 'JSESSIONID', 'holdtime' => '3h'])->resourceId)->toBe('pol-1')
+        ->and($cloud->deleteStickinessPolicy('pol-1')->id)->toBe('job-d');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createLBStickinessPolicy') && str_contains($r->url(), 'lbruleid=lb-1') && str_contains($r->url(), 'methodname=AppCookie')
+        && str_contains(urldecode($r->url()), 'param[0].name=cookie-name') && str_contains(urldecode($r->url()), 'param[0].value=JSESSIONID') && str_contains(urldecode($r->url()), 'param[1].name=holdtime'));
+});
+
 it('creates a VPC without starting its router', function (): void {
     Http::fake(['cs.test/*command=createVPC*' => Http::response(answer('createVPC', ['jobid' => 'job-v', 'id' => 'vpc-1']))]);
     expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->createVpc('web', 'zone-1', 'vo-1', '10.10.0.0/16')->resourceId)->toBe('vpc-1');

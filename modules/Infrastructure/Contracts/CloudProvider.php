@@ -110,6 +110,16 @@ interface CloudProvider
     /** @param  list<string>  $virtualMachineIds */
     public function removeFromLoadBalancer(string $loadBalancerId, array $virtualMachineIds): AsyncJob;
 
+    /**
+     * A load balancer's sticky sessions (one policy per balancer): LbCookie, AppCookie or SourceBased. The job's
+     * resourceId is the policy.
+     *
+     * @param  array<string, string>  $params  e.g. cookie-name, holdtime, tablesize, expire
+     */
+    public function createStickinessPolicy(string $loadBalancerId, string $method, string $name, array $params): AsyncJob;
+
+    public function deleteStickinessPolicy(string $policyId): AsyncJob;
+
     /** Backups (CloudStack Backup and Recovery): the machine follows a backup offering; the job's resourceId is the machine. */
     public function assignBackupOffering(string $virtualMachineId, string $backupOfferingId): AsyncJob;
 

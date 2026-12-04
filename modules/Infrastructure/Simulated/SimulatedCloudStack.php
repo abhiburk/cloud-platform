@@ -499,6 +499,36 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
+    public function createStickinessPolicy(string $loadBalancerId, string $method, string $name, array $params): AsyncJob
+    {
+        return $this->db->transaction(function () use ($loadBalancerId, $method, $name, $params): AsyncJob {
+            $this->settle($this->pendingJobIds($loadBalancerId, 'resource_id'));
+            if ($this->db->table('sim_load_balancers')->where('id', $loadBalancerId)->lockForUpdate()->value('state') !== 'Active') {
+                throw new ProviderError('Unknown load balancer.');
+            }
+            if (! in_array($method, ['LbCookie', 'AppCookie', 'SourceBased'], true)) {
+                throw new ProviderError("Unknown stickiness method {$method}.");
+            }
+            if ($this->db->table('sim_lb_stickiness_policies')->where('load_balancer_id', $loadBalancerId)->whereIn('state', ['Add', 'Active'])->exists()) {
+                throw new ProviderError('The load balancer already has a stickiness policy.');
+            }
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_lb_stickiness_policies')->insert(['id' => $id, 'load_balancer_id' => $loadBalancerId, 'method' => $method, 'name' => $name,
+                'params' => json_encode((object) $params), 'state' => 'Add', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('add_stickiness', null, $id);
+        });
+    }
+
+    public function deleteStickinessPolicy(string $policyId): AsyncJob
+    {
+        if ($this->db->table('sim_lb_stickiness_policies')->where('id', $policyId)->value('state') !== 'Active') {
+            throw new ProviderError('Unknown stickiness policy.');
+        }
+
+        return $this->startJob('delete_stickiness', null, $policyId);
+    }
+
     public function deleteLoadBalancer(string $loadBalancerId): AsyncJob
     {
         if (! in_array($this->db->table('sim_load_balancers')->where('id', $loadBalancerId)->value('state'), ['Add', 'Active'], true)) {
@@ -1013,6 +1043,15 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 'add_acl' => $this->db->table('sim_network_acl_rules')->where('id', $job->resource_id)->update(['state' => $failed ? 'Revoked' : 'Active', 'updated_at' => $now]),
                 'delete_acl' => $failed ? null : $this->db->table('sim_network_acl_rules')->where('id', $job->resource_id)->update(['state' => 'Revoked', 'updated_at' => $now]),
                 default => $failed ? null : $this->db->table('sim_networks')->where('id', $job->resource_id)->update(['acl_list_id' => json_decode((string) $job->payload, true)['list'], 'updated_at' => $now]),
+            };
+
+            return;
+        }
+        if (str_ends_with($job->operation, '_stickiness')) {
+            $policies = $this->db->table('sim_lb_stickiness_policies')->where('id', $job->resource_id);
+            match ($job->operation) {
+                'add_stickiness' => $policies->update(['state' => $failed ? 'Revoked' : 'Active', 'updated_at' => $now]),
+                default => $failed ? null : $policies->update(['state' => 'Revoked', 'updated_at' => $now]),
             };
 
             return;

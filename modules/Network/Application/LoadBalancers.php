@@ -74,7 +74,7 @@ final class LoadBalancers
     public function delete(LoadBalancer $lb): LoadBalancer
     {
         $lb = $this->settle($lb);
-        if ($lb->status !== 'active' || $lb->provider_job_id !== null) {
+        if ($lb->status !== 'active' || $lb->provider_job_id !== null || $lb->stickiness_job_id !== null) {
             throw new ConflictHttpException("This load balancer is {$lb->status}; it can't be deleted now.");
         }
         try {
@@ -120,6 +120,76 @@ final class LoadBalancers
         return $member;
     }
 
+    /**
+     * Sets the balancer's sticky sessions, or turns them off (null). CloudStack keeps one policy per balancer: a change
+     * removes the old one first (a job), then creates the new one when that is done (settle).
+     *
+     * @param  array{method: 'LbCookie'|'AppCookie'|'SourceBased', params: array<string, string>}|null  $policy
+     */
+    public function configureStickiness(LoadBalancer $lb, ?array $policy): LoadBalancer
+    {
+        $lb = $this->settle($lb);
+        $this->ready($lb);
+        if ($lb->stickiness_job_id !== null) {
+            throw new ConflictHttpException('Its stickiness is being changed. Try again in a moment.');
+        }
+        if ($lb->provider_stickiness_id === null && $policy === null) {
+            return $lb;
+        }
+        try {
+            if ($lb->provider_stickiness_id !== null) {
+                $job = $this->cloud($lb->publicIp)->deleteStickinessPolicy($lb->provider_stickiness_id);
+                $lb->forceFill(['stickiness_status' => 'removing', 'stickiness_job_id' => $job->id, 'stickiness_wanted' => $policy, 'stickiness_failure' => null])->save();
+            } else {
+                $this->applyStickiness($lb, $policy);
+            }
+        } catch (ProviderError $error) {
+            throw ValidationException::withMessages(['method' => $error->getMessage()]);
+        }
+
+        return $lb;
+    }
+
+    /** @param  array{method: string, params: array<string, string>}|null  $policy */
+    private function applyStickiness(LoadBalancer $lb, ?array $policy): void
+    {
+        if ($policy === null) {
+            $lb->forceFill(['stickiness' => null, 'stickiness_wanted' => null, 'provider_stickiness_id' => null, 'stickiness_status' => null, 'stickiness_job_id' => null])->save();
+
+            return;
+        }
+        $job = $this->cloud($lb->publicIp)->createStickinessPolicy((string) $lb->provider_lb_id, $policy['method'], "{$lb->name}-sticky", $policy['params']);
+        $lb->forceFill(['stickiness' => $policy, 'stickiness_wanted' => null, 'provider_stickiness_id' => $job->resourceId ?: null, 'stickiness_status' => 'applying',
+            'stickiness_job_id' => $job->id, 'stickiness_failure' => null])->save();
+    }
+
+    private function settleStickiness(LoadBalancer $lb, CloudProvider $cloud): void
+    {
+        if ($lb->stickiness_job_id === null || ! ($job = $cloud->job($lb->stickiness_job_id))->isFinished()) {
+            return;
+        }
+        $ok = $job->status === 'succeeded';
+        $failure = $ok ? null : mb_substr((string) $job->error, 0, 500);
+        if ($lb->stickiness_status === 'removing') {
+            if (! $ok) {
+                $lb->forceFill(['stickiness_status' => 'active', 'stickiness_job_id' => null, 'stickiness_wanted' => null, 'stickiness_failure' => $failure])->save();
+
+                return;
+            }
+            $wanted = $lb->stickiness_wanted;
+            $lb->forceFill(['stickiness' => null, 'provider_stickiness_id' => null, 'stickiness_status' => null, 'stickiness_job_id' => null])->save();
+            try {
+                $this->applyStickiness($lb, $wanted);
+            } catch (ProviderError $error) {
+                $lb->forceFill(['stickiness_wanted' => null, 'stickiness_failure' => mb_substr($error->getMessage(), 0, 500)])->save();
+            }
+
+            return;
+        }
+        $lb->forceFill($ok ? ['stickiness_status' => 'active', 'stickiness_job_id' => null, 'provider_stickiness_id' => $lb->provider_stickiness_id ?? $job->resourceId]
+            : ['stickiness' => null, 'provider_stickiness_id' => null, 'stickiness_status' => null, 'stickiness_job_id' => null, 'stickiness_failure' => $failure])->save();
+    }
+
     /** Moves the balancer and its machines along. */
     public function settle(LoadBalancer $lb): LoadBalancer
     {
@@ -132,6 +202,7 @@ final class LoadBalancers
                 $lb->members()->whereNotIn('status', ['removed', 'failed'])->update(['status' => 'removed', 'provider_job_id' => null]);
             }
         }
+        $this->settleStickiness($lb, $cloud);
         // Machines destroyed meanwhile leave it (CloudStack drops them).
         $lb->members()->whereNotIn('status', ['removed', 'failed'])->whereIn('machine_id', Machine::query()->select('id')->where('status', 'destroyed'))->update(['status' => 'removed', 'provider_job_id' => null]);
         foreach ($lb->members()->whereIn('status', ['adding', 'removing'])->whereNotNull('provider_job_id')->get() as $member) {
@@ -159,7 +230,7 @@ final class LoadBalancers
 
     public function settleAll(): int
     {
-        $open = LoadBalancer::query()->with('publicIp.network')->where(fn ($q) => $q->whereNotNull('provider_job_id')
+        $open = LoadBalancer::query()->with('publicIp.network')->where(fn ($q) => $q->whereNotNull('provider_job_id')->orWhereNotNull('stickiness_job_id')
             ->orWhereHas('members', fn ($m) => $m->whereIn('status', ['waiting', 'adding', 'removing'])))->limit(500)->get();
         foreach ($open as $lb) {
             try {

@@ -18,6 +18,7 @@ use Modules\Network\Domain\PublicIp;
 use Modules\Network\Http\Requests\FirewallRuleRequest;
 use Modules\Network\Http\Requests\LoadBalancerRequest;
 use Modules\Network\Http\Requests\PortForwardingRuleRequest;
+use Modules\Network\Http\Requests\StickinessRequest;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -177,6 +178,15 @@ final class PublicIpController
             'load_balancers' => array_values($ip->loadBalancers()->where('status', '!=', 'deleted')->orderBy('public_port')->get()->map(self::balancer(...))->all())];
     }
 
+    /** Configure the balancer's sticky sessions (or turn them off with method none). */
+    public function stickiness(StickinessRequest $request, Organization $organization, string $loadBalancer): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $lb = $this->findBalancer($request, $organization, $loadBalancer);
+
+        return new JsonResponse(['data' => self::balancer($this->balancers->configureStickiness($lb, $request->policy()))]);
+    }
+
     /** @return array<string, mixed> */
     private static function balancer(LoadBalancer $lb): array
     {
@@ -184,8 +194,12 @@ final class PublicIpController
             ->get(['load_balancer_members.*', 'machines.name as machine_name', 'machines.private_ip as machine_private_ip']);
 
         return ['object' => 'load_balancer', 'id' => $lb->id, 'name' => $lb->name, 'algorithm' => $lb->algorithm, 'protocol' => $lb->protocol, 'public_port' => $lb->public_port,
-            'private_port' => $lb->private_port, 'status' => $lb->status, 'busy' => $lb->provider_job_id !== null || $members->contains(fn ($m) => in_array($m->status, ['waiting', 'adding', 'removing'], true)),
+            'private_port' => $lb->private_port, 'status' => $lb->status, 'busy' => $lb->provider_job_id !== null || $lb->stickiness_job_id !== null || $members->contains(fn ($m) => in_array($m->status, ['waiting', 'adding', 'removing'], true)),
             'failure_message' => $lb->failure_message,
+            /** method LbCookie|AppCookie|SourceBased with its params; status applying|active|removing; null: no stickiness */
+            'stickiness' => $lb->stickiness === null && $lb->stickiness_status === null ? null : ['method' => $lb->stickiness['method'] ?? null, 'params' => $lb->stickiness['params'] ?? [],
+                'status' => $lb->stickiness_status, 'busy' => $lb->stickiness_job_id !== null],
+            'stickiness_failure' => $lb->stickiness_failure,
             'machines' => array_values($members->map(fn ($m): array => ['id' => $m->machine_id, 'name' => $m->getAttribute('machine_name'), 'private_ip' => $m->getAttribute('machine_private_ip'),
                 'status' => $m->status, 'failure_message' => $m->failure_message])->all())];
     }

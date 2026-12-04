@@ -602,6 +602,26 @@ it('load balances a public port of an extra IP between machines of the network, 
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonCount(2, 'data.load_balancers.0.machines');
     expect(DB::table('sim_load_balancer_members')->pluck('virtual_machine_id')->sort()->values()->all())
         ->toBe(Machine::query()->whereIn('id', [$b['id'], $c['id']])->pluck('provider_vm_id')->sort()->values()->all());
+
+    // Sticky sessions: one policy at a time; a change removes the old one, then applies the new one.
+    $this->putJson("{$this->base}/load-balancers/{$lb}/stickiness", ['method' => 'AppCookie'])->assertUnprocessable()->assertJsonValidationErrors('cookie_name');
+    $this->putJson("{$this->base}/load-balancers/{$lb}/stickiness", ['method' => 'SourceBased', 'expire' => '30m', 'table_size' => '200k'])->assertOk()
+        ->assertJsonPath('data.stickiness.method', 'SourceBased')->assertJsonPath('data.stickiness.status', 'applying')->assertJsonPath('data.stickiness.params', ['expire' => '30m', 'tablesize' => '200k']);
+    $this->deleteJson("{$this->base}/load-balancers/{$lb}")->assertConflict();   // busy changing
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers.0.stickiness.status', 'active');
+    expect(DB::table('sim_lb_stickiness_policies')->where('state', 'Active')->value('method'))->toBe('SourceBased');
+    $this->putJson("{$this->base}/load-balancers/{$lb}/stickiness", ['method' => 'LbCookie', 'cookie_name' => 'SRV'])->assertOk()->assertJsonPath('data.stickiness.status', 'removing');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers.0.stickiness.status', 'applying');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers.0.stickiness.method', 'LbCookie')->assertJsonPath('data.load_balancers.0.stickiness.status', 'active');
+    expect(DB::table('sim_lb_stickiness_policies')->where('state', 'Active')->pluck('method')->all())->toBe(['LbCookie']);
+    $this->putJson("{$this->base}/load-balancers/{$lb}/stickiness", ['method' => 'none'])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers.0.stickiness', null);
+    expect(DB::table('sim_lb_stickiness_policies')->where('state', 'Active')->count())->toBe(0);
+
     $this->deleteJson("{$this->base}/load-balancers/{$lb}")->assertOk()->assertJsonPath('data.status', 'deleting');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonCount(0, 'data.load_balancers');

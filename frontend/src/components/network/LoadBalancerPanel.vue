@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
-import { Plus, Scale, Trash2, X } from 'lucide-vue-next'
+import { ArrowRight, Magnet, Plus, Scale, Trash2, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import ChargeRows from '@/components/billing/ChargeRows.vue'
 import FormField from '@/components/forms/FormField.vue'
+import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
+import StickinessDialog from '@/components/network/StickinessDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -63,8 +65,20 @@ async function act(fn: () => Promise<unknown>, done: string) {
 }
 const joining = ref<Record<string, string>>({})
 const removing = ref<LoadBalancer | null>(null)
-const memberText = { waiting: 'Waiting…', adding: 'Joining…', active: 'In rotation', removing: 'Leaving…', removed: 'Removed', failed: 'Failed' } as const
-const lbStatus = (lb: LoadBalancer) => (lb.status === 'active' ? (lb.busy ? 'Updating…' : 'Active') : lb.status === 'adding' ? 'Adding…' : lb.status === 'deleting' ? 'Removing…' : 'Failed')
+const leaving = ref<{ lb: LoadBalancer; machine: LoadBalancer['machines'][number] } | null>(null)
+const sticky = ref<LoadBalancer | null>(null)
+async function stickySaved(lb: LoadBalancer) {
+  toast.success(lb.stickiness?.status === 'removing' ? 'Changing its stickiness.' : lb.stickiness ? 'Applying stickiness.' : 'Stickiness is off.')
+  await refresh()
+}
+const stickyNames: Record<string, string> = { LbCookie: 'balancer cookie', AppCookie: 'app cookie', SourceBased: 'client address' }
+function stickyText(lb: LoadBalancer): string {
+  const s = lb.stickiness
+  if (!s?.method) return 'Not sticky'
+  const cookie = s.params['cookie-name']
+  const state = s.status === 'applying' ? ' · applying…' : s.status === 'removing' ? ' · changing…' : ''
+  return `Sticky: ${stickyNames[s.method]}${cookie ? ` ${cookie}` : ''}${state}`
+}
 const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 'active').length
 </script>
 
@@ -79,38 +93,60 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
       <p class="text-sm text-muted-foreground">No load balancers yet. One shares a public port, like 80 or 443, between several machines.</p>
     </div>
 
-    <article v-for="lb in ip.load_balancers" :key="lb.id" class="flex flex-col gap-3 rounded-2xl border p-4">
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span class="font-mono text-base font-semibold">{{ lb.name }}</span>
-        <span class="font-mono text-sm text-muted-foreground">{{ lb.protocol.toUpperCase() }} {{ ip.address }}:{{ lb.public_port }} → :{{ lb.private_port }}</span>
-        <span class="text-sm text-muted-foreground">{{ algorithms[lb.algorithm] }} · {{ inRotation(lb) }} of {{ lb.machines.length }} in rotation</span>
-        <span class="ml-auto text-sm" :class="lb.status === 'failed' ? 'text-destructive' : lb.busy ? 'text-muted-foreground' : 'font-medium'" :title="lb.failure_message ?? undefined">{{ lbStatus(lb) }}</span>
-        <Button v-if="canManage && lb.status === 'active' && !lb.busy" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Delete load balancer ${lb.name}`" @click="removing = lb">
-          <Trash2 class="size-4" aria-hidden="true" />
-        </Button>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="w-full min-w-[420px] text-sm">
-          <thead><tr class="text-left text-[12px] text-muted-foreground"><th class="py-1.5 font-semibold">Machine</th><th class="font-semibold">Private IP</th><th class="font-semibold">Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
-          <tbody>
-            <tr v-for="m in lb.machines" :key="m.id" class="border-t">
-              <td class="py-2 font-mono">{{ m.name }}</td>
-              <td class="font-mono text-muted-foreground">{{ m.private_ip ?? '—' }}</td>
-              <td :class="m.status === 'failed' ? 'text-destructive' : m.status === 'active' ? '' : 'text-muted-foreground'" :title="m.failure_message ?? undefined">{{ memberText[m.status] }}</td>
-              <td class="w-10 text-right">
-                <Button v-if="canManage && m.status === 'active' && inRotation(lb) > 1" variant="ghost" size="icon" class="size-8" :aria-label="`Take ${m.name} out of ${lb.name}`"
-                  @click="act(() => publicIpApi.removeBalanced(org, lb.id, m.id), `${m.name} is leaving the rotation.`)"><X class="size-4" aria-hidden="true" /></Button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div v-if="canManage && lb.status === 'active' && usable.some((u) => !lb.machines.some((m) => m.id === u.id))" class="flex flex-wrap items-center gap-2">
-        <Select v-model="joining[lb.id]">
-          <SelectTrigger class="h-9 w-full sm:w-64" :aria-label="`Machine to add to ${lb.name}`"><SelectValue placeholder="Add a machine" /></SelectTrigger>
-          <SelectContent><SelectItem v-for="u in usable.filter((u) => !lb.machines.some((m) => m.id === u.id))" :key="u.id" :value="u.id">{{ u.name }} ({{ u.private_ip }})</SelectItem></SelectContent>
-        </Select>
-        <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="!joining[lb.id]" @click="act(() => publicIpApi.addBalanced(org, lb.id, joining[lb.id]!), 'The machine is joining the rotation.'); joining[lb.id] = ''">Add to rotation</Button>
+    <article v-for="lb in ip.load_balancers" :key="lb.id" class="flex flex-col overflow-hidden rounded-2xl border">
+      <header class="flex flex-wrap items-center gap-3 border-b bg-muted/40 px-4 py-3">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><Scale class="size-4" aria-hidden="true" /></span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-mono text-base font-semibold">{{ lb.name }}</p>
+          <p class="text-[12.5px] text-muted-foreground">{{ inRotation(lb) }} of {{ lb.machines.length }} {{ lb.machines.length === 1 ? 'machine' : 'machines' }} in rotation</p>
+        </div>
+        <StatusBadge :status="lb.status" :busy="lb.busy" :title="lb.failure_message ?? undefined" />
+        <template v-if="canManage && lb.status === 'active'">
+          <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="lb.busy" @click="sticky = lb"><Magnet class="size-4" aria-hidden="true" />Stickiness</Button>
+          <Button variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :disabled="lb.busy" :aria-label="`Delete load balancer ${lb.name}`" @click="removing = lb">
+            <Trash2 class="size-4" aria-hidden="true" />
+          </Button>
+        </template>
+      </header>
+
+      <div class="flex flex-col gap-4 p-4">
+        <!-- The rule: where traffic comes in, how it is shared, where it lands. -->
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+          <span class="rounded-lg border bg-card px-2.5 py-1.5"><span class="block text-[11px] text-muted-foreground">Public</span><span class="font-mono font-semibold">{{ ip.address }}:{{ lb.public_port }}</span></span>
+          <ArrowRight class="size-4 text-muted-foreground" aria-hidden="true" />
+          <span class="rounded-lg border bg-card px-2.5 py-1.5"><span class="block text-[11px] text-muted-foreground">Machines</span><span class="font-mono font-semibold">:{{ lb.private_port }}</span></span>
+          <span class="ml-1 flex flex-wrap gap-1.5">
+            <span class="rounded-full bg-muted px-2.5 py-1 font-mono text-[12px] uppercase">{{ lb.protocol }}</span>
+            <span class="rounded-full bg-muted px-2.5 py-1 text-[12px]">{{ algorithms[lb.algorithm] }}</span>
+            <span class="rounded-full px-2.5 py-1 text-[12px]" :class="lb.stickiness ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'" :title="lb.stickiness_failure ?? undefined">
+              {{ stickyText(lb) }}</span>
+          </span>
+        </div>
+        <p v-if="lb.stickiness_failure" class="text-[13px] text-destructive">Stickiness: {{ lb.stickiness_failure }}</p>
+
+        <div class="overflow-x-auto rounded-xl border">
+          <table class="w-full min-w-[420px] text-sm">
+            <thead class="bg-muted/50"><tr class="text-left text-[12px] text-muted-foreground"><th class="px-3 py-2 font-semibold">Machine</th><th class="font-semibold">Private IP</th><th class="font-semibold">Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              <tr v-for="m in lb.machines" :key="m.id" class="border-t">
+                <td class="px-3 py-2 font-mono">{{ m.name }}</td>
+                <td class="font-mono text-muted-foreground">{{ m.private_ip ?? '—' }}</td>
+                <td :title="m.failure_message ?? undefined"><StatusBadge :status="m.status" :busy="['waiting', 'adding', 'removing'].includes(m.status)" /></td>
+                <td class="w-10 pr-2 text-right">
+                  <Button v-if="canManage && m.status === 'active' && inRotation(lb) > 1" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Take ${m.name} out of ${lb.name}`"
+                    @click="leaving = { lb, machine: m }"><X class="size-4" aria-hidden="true" /></Button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="canManage && lb.status === 'active' && usable.some((u) => !lb.machines.some((m) => m.id === u.id))" class="flex flex-wrap items-center gap-2">
+          <Select v-model="joining[lb.id]">
+            <SelectTrigger class="data-[size=default]:h-9 w-full sm:w-64" :aria-label="`Machine to add to ${lb.name}`"><SelectValue placeholder="Add a machine" /></SelectTrigger>
+            <SelectContent><SelectItem v-for="u in usable.filter((u) => !lb.machines.some((m) => m.id === u.id))" :key="u.id" :value="u.id">{{ u.name }} ({{ u.private_ip }})</SelectItem></SelectContent>
+          </Select>
+          <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="!joining[lb.id]" @click="act(() => publicIpApi.addBalanced(org, lb.id, joining[lb.id]!), 'The machine is joining the rotation.'); joining[lb.id] = ''">Add to rotation</Button>
+        </div>
       </div>
     </article>
 
@@ -152,6 +188,10 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
       </DialogContent>
     </Dialog>
 
+    <StickinessDialog :open="sticky !== null" :org="org" :balancer="sticky" @update:open="(o: boolean) => { if (!o) sticky = null }" @saved="stickySaved" />
+    <ConfirmDialog :open="leaving !== null" :title="leaving ? `Take ${leaving.machine.name} out of ${leaving.lb.name}?` : ''"
+      :description="leaving ? `New connections to ${ip.address}:${leaving.lb.public_port} stop going to ${leaving.machine.name}. The machine keeps running.` : ''" confirm="Take out" destructive
+      @update:open="(o: boolean) => { if (!o) leaving = null }" @confirmed="leaving && act(() => publicIpApi.removeBalanced(org, leaving!.lb.id, leaving!.machine.id), `${leaving.machine.name} is leaving the rotation.`)" />
     <ConfirmDialog :open="removing !== null" :title="removing ? `Delete load balancer ${removing.name}?` : ''"
       :description="removing ? `Traffic to ${ip.address}:${removing.public_port} stops reaching its machines. The machines keep running.` : ''"
       confirm="Delete load balancer" destructive @update:open="(o: boolean) => { if (!o) removing = null }" @confirmed="removing && act(() => publicIpApi.deleteBalancer(org, removing!.id), 'Load balancer is being removed.')" />

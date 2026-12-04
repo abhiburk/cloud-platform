@@ -121,9 +121,9 @@ final readonly class TasksController
             };
             $add('public_ip', $ip->id, $what, "/public-ips/{$ip->id}", $ip->updated_at);
         }
-        foreach ($this->scoped('load_balancers', $org, $allowed, 'public_ip')->whereNotNull('load_balancers.provider_job_id')
+        foreach ($this->scoped('load_balancers', $org, $allowed, 'public_ip')->where(fn ($q) => $q->whereNotNull('load_balancers.provider_job_id')->orWhereNotNull('load_balancers.stickiness_job_id'))
             ->get(['load_balancers.id', 'load_balancers.name', 'load_balancers.status', 'load_balancers.public_ip_id', 'load_balancers.updated_at']) as $lb) {
-            $add('load_balancer', $lb->id, ($lb->status === 'deleting' ? 'Deleting' : 'Setting up')." load balancer {$lb->name}", "/public-ips/{$lb->public_ip_id}", $lb->updated_at);
+            $add('load_balancer', $lb->id, ($lb->status === 'deleting' ? 'Deleting' : ($lb->status === 'active' ? 'Updating' : 'Setting up'))." load balancer {$lb->name}", "/public-ips/{$lb->public_ip_id}", $lb->updated_at);
         }
         usort($tasks, static fn (array $a, array $b): int => strcmp($b['since'], $a['since']));
 
@@ -199,7 +199,7 @@ final readonly class TasksController
         $each(Vpc::query()->whereIn('id', $this->scoped('vpcs', $org, $allowed)->whereIn('status', ['creating', 'deleting'])->select('id'))->get(), fn (Vpc $v) => app(Vpcs::class)->refresh($v));
         $each(PublicIp::query()->whereIn('id', $this->scoped('public_ips', $org, $allowed, 'network')->where(fn ($q) => $q->whereNotNull('public_ips.pending_operation')->orWhere('public_ips.status', 'acquiring'))
             ->select('public_ips.id'))->get(), fn (PublicIp $ip) => app(PublicIps::class)->settle($ip));
-        $each(LoadBalancer::query()->whereIn('id', $this->scoped('load_balancers', $org, $allowed, 'public_ip')->whereNotNull('load_balancers.provider_job_id')->select('load_balancers.id'))->get(),
+        $each(LoadBalancer::query()->whereIn('id', $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where(fn ($q) => $q->whereNotNull('load_balancers.provider_job_id')->orWhereNotNull('load_balancers.stickiness_job_id'))->select('load_balancers.id'))->get(),
             fn (LoadBalancer $lb) => app(LoadBalancers::class)->settle($lb));
     }
 

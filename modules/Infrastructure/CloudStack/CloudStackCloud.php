@@ -336,6 +336,27 @@ final readonly class CloudStackCloud implements CloudProvider
         return new AsyncJob((string) $r['jobid'], 'add_lb', 'pending', null, null, (string) $r['id']);
     }
 
+    public function createStickinessPolicy(string $loadBalancerId, string $method, string $name, array $params): AsyncJob
+    {
+        $list = [];
+        $i = 0;
+        foreach ($params as $key => $value) {
+            $list["param[{$i}].name"] = $key;
+            $list["param[{$i}].value"] = $value;
+            $i++;
+        }
+        $r = $this->api->call('createLBStickinessPolicy', ['lbruleid' => $loadBalancerId, 'methodname' => $method, 'name' => $name, ...$list]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_stickiness', 'pending', null, null, (string) ($r['id'] ?? ''));
+    }
+
+    public function deleteStickinessPolicy(string $policyId): AsyncJob
+    {
+        $r = $this->api->call('deleteLBStickinessPolicy', ['id' => $policyId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_stickiness', 'pending', null, null, $policyId);
+    }
+
     public function deleteLoadBalancer(string $loadBalancerId): AsyncJob
     {
         $r = $this->api->call('deleteLoadBalancerRule', ['id' => $loadBalancerId]);

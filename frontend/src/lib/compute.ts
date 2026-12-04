@@ -230,12 +230,13 @@ const statusWords: Record<string, string> = {
   provisioning: 'Creating', creating: 'Creating', running: 'Running', starting: 'Starting', stopping: 'Stopping', stopped: 'Stopped',
   rebooting: 'Rebooting', destroying: 'Destroying', destroyed: 'Destroyed', failed: 'Failed', available: 'Available', attaching: 'Attaching',
   attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted', implemented: 'Active', allocated: 'Not in use', resizing: 'Resizing', ready: 'Ready', reverting: 'Reverting', open: 'Due', paid: 'Paid', succeeded: 'Succeeded', pending: 'Processing', requires_action: 'Not completed', canceled: 'Cancelled', refunded: 'Refunded', partially_refunded: 'Partly refunded', void: 'Void', uncollectible: 'Written off',
+  active: 'Active', adding: 'Adding', removing: 'Leaving', waiting: 'Waiting', applying: 'Applying',
 }
 export const statusText = (status: string) => statusWords[status] ?? status
 
 /** Badge colours (theme tokens only): working, idle, gone, broken; anything in progress is amber. */
 export const statusTone = (status: string) => ({
-  paid: 'bg-success text-success-foreground', succeeded: 'bg-success text-success-foreground', running: 'bg-success text-success-foreground', attached: 'bg-success text-success-foreground', ready: 'bg-success text-success-foreground', implemented: 'bg-success text-success-foreground',
+  paid: 'bg-success text-success-foreground', succeeded: 'bg-success text-success-foreground', running: 'bg-success text-success-foreground', attached: 'bg-success text-success-foreground', ready: 'bg-success text-success-foreground', implemented: 'bg-success text-success-foreground', active: 'bg-success text-success-foreground',
   stopped: 'bg-secondary text-secondary-foreground', available: 'bg-secondary text-secondary-foreground', allocated: 'bg-secondary text-secondary-foreground',
   destroyed: 'bg-muted text-muted-foreground', deleted: 'bg-muted text-muted-foreground', void: 'bg-muted text-muted-foreground', canceled: 'bg-muted text-muted-foreground', refunded: 'bg-muted text-muted-foreground', uncollectible: 'bg-muted text-muted-foreground',
   failed: 'bg-destructive/10 text-destructive',
@@ -373,8 +374,12 @@ export interface LoadBalancer {
   status: FirewallRule['status']
   busy: boolean
   failure_message: string | null
+  /** Sticky sessions: null when off. */
+  stickiness: { method: StickinessMethod | null; params: Record<string, string>; status: 'applying' | 'active' | 'removing' | null; busy: boolean } | null
+  stickiness_failure: string | null
   machines: { id: string; name: string; private_ip: string | null; status: 'waiting' | 'adding' | 'active' | 'removing' | 'removed' | 'failed'; failure_message: string | null }[]
 }
+export type StickinessMethod = 'LbCookie' | 'AppCookie' | 'SourceBased'
 
 export interface PublicIp {
   id: string
@@ -461,6 +466,8 @@ export const publicIpApi = {
     (await api.post<{ data: PortForwardingRule }>(`${base(org)}/public-ips/${id}/port-forwarding-rules`, body)).data.data,
   addBalancer: async (org: string, id: string, body: { name: string; algorithm: string; protocol: string; public_port: number; private_port?: number | null; virtual_machine_ids: string[] }) =>
     (await api.post<{ data: LoadBalancer }>(`${base(org)}/public-ips/${id}/load-balancers`, body)).data.data,
+  stickiness: async (org: string, id: string, body: { method: StickinessMethod | 'none'; cookie_name?: string; holdtime?: string; expire?: string; table_size?: string }) =>
+    (await api.put<{ data: LoadBalancer }>(`${base(org)}/load-balancers/${id}/stickiness`, body)).data.data,
   deleteBalancer: async (org: string, id: string) => (await api.delete<{ data: LoadBalancer }>(`${base(org)}/load-balancers/${id}`)).data.data,
   addBalanced: async (org: string, id: string, machine: string) => (await api.post<{ data: LoadBalancer }>(`${base(org)}/load-balancers/${id}/machines`, { virtual_machine_id: machine })).data.data,
   removeBalanced: async (org: string, id: string, machine: string) => (await api.delete<{ data: LoadBalancer }>(`${base(org)}/load-balancers/${id}/machines/${machine}`)).data.data,
