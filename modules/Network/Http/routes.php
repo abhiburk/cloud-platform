@@ -70,8 +70,10 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/acl-lists', [NetworkAclController::class, 'all'])->name('api.v1.acl-lists.index');
     Route::get('/vpcs/{vpc}/acl-lists', [NetworkAclController::class, 'lists'])->whereUuid('vpc')->name('api.v1.vpcs.acl-lists.index');
     Route::post('/vpcs/{vpc}/acl-lists', [NetworkAclController::class, 'storeList'])->whereUuid('vpc')->middleware('throttle:30,1')->name('api.v1.vpcs.acl-lists.store');
+    Route::patch('/acl-lists/{acl_list}', [NetworkAclController::class, 'updateList'])->whereUuid('acl_list')->middleware('throttle:30,1')->name('api.v1.acl-lists.update');
     Route::delete('/acl-lists/{acl_list}', [NetworkAclController::class, 'destroyList'])->whereUuid('acl_list')->middleware('throttle:30,1')->name('api.v1.acl-lists.destroy');
     Route::post('/acl-lists/{acl_list}/rules', [NetworkAclController::class, 'storeListRule'])->whereUuid('acl_list')->middleware('throttle:30,1')->name('api.v1.acl-lists.rules.store');
+    Route::patch('/network-acl-rules/{network_acl_rule}', [NetworkAclController::class, 'update'])->whereUuid('network_acl_rule')->middleware('throttle:30,1')->name('api.v1.network-acl-rules.update');
     Route::delete('/network-acl-rules/{network_acl_rule}', [NetworkAclController::class, 'destroy'])->whereUuid('network_acl_rule')->middleware('throttle:30,1')->name('api.v1.network-acl-rules.destroy');
     // Public IPs and their firewall rules (docs/NETWORKING.md, N2).
     Route::get('/networks/{network}/public-ips', [PublicIpController::class, 'index'])->whereUuid('network')->name('api.v1.networks.public-ips.index');
@@ -84,10 +86,12 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::delete('/public-ips/{public_ip}', [PublicIpController::class, 'destroy'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.destroy');
     Route::post('/public-ips/{public_ip}/port-forwarding-rules', [PublicIpController::class, 'storeForward'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.port-forwarding-rules.store');
     Route::post('/public-ips/{public_ip}/load-balancers', [PublicIpController::class, 'storeBalancer'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.load-balancers.store');
+    Route::patch('/load-balancers/{load_balancer}', [PublicIpController::class, 'updateBalancer'])->whereUuid('load_balancer')->middleware('throttle:30,1')->name('api.v1.load-balancers.update');
     Route::delete('/load-balancers/{load_balancer}', [PublicIpController::class, 'destroyBalancer'])->whereUuid('load_balancer')->middleware('throttle:30,1')->name('api.v1.load-balancers.destroy');
     Route::put('/load-balancers/{load_balancer}/stickiness', [PublicIpController::class, 'stickiness'])->whereUuid('load_balancer')->middleware('throttle:30,1')->name('api.v1.load-balancers.stickiness.update');
     Route::post('/load-balancers/{load_balancer}/machines', [PublicIpController::class, 'addBalancedMachine'])->whereUuid('load_balancer')->middleware('throttle:30,1')->name('api.v1.load-balancers.machines.store');
     Route::delete('/load-balancers/{load_balancer}/machines/{virtual_machine}', [PublicIpController::class, 'removeBalancedMachine'])->whereUuid(['load_balancer', 'virtual_machine'])->middleware('throttle:30,1')->name('api.v1.load-balancers.machines.destroy');
+    Route::patch('/port-forwarding-rules/{port_forwarding_rule}', [PublicIpController::class, 'updateForward'])->whereUuid('port_forwarding_rule')->middleware('throttle:30,1')->name('api.v1.port-forwarding-rules.update');
     Route::delete('/port-forwarding-rules/{port_forwarding_rule}', [PublicIpController::class, 'destroyForward'])->whereUuid('port_forwarding_rule')->middleware('throttle:30,1')->name('api.v1.port-forwarding-rules.destroy');
     Route::post('/public-ips/{public_ip}/firewall-rules', [PublicIpController::class, 'storeRule'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.firewall-rules.store');
     Route::delete('/firewall-rules/{firewall_rule}', [PublicIpController::class, 'destroyRule'])->whereUuid('firewall_rule')->middleware('throttle:30,1')->name('api.v1.firewall-rules.destroy');

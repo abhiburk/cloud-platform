@@ -357,3 +357,11 @@ A group can be renamed (`updateSecurityGroup`; CloudStack gives it to root admin
 connection uses a Domain Admin role adds an Allow rule for `updateSecurityGroup` to that role). On a network without
 security groups, CloudStack accepts a machine's security groups but ignores them; the portal shows the option disabled
 there, with the reason.
+
+## Editing
+
+Everything CloudStack lets a customer change can be edited (see each `update*` command's parameters in `listApis`):
+networks and VPCs (name, description), ACL lists (name, description), ACL rules (all their fields), load balancers (name,
+algorithm; ports stay), port forwarding rules (machine, private ports; public ports stay), security groups (name, see
+above). CloudStack has no update for firewall, egress or security group rules, affinity groups, key pairs or VPN
+connections: they are deleted and made again. Short update jobs are waited for by the connector, so an error shows at once.

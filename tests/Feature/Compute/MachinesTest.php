@@ -771,6 +771,10 @@ it('acquires extra public IPs on a network, billed per IP, forwards their ports 
     $this->travel(9)->seconds();
     $forward = $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.port_forwarding_rules.0.status', 'active')->json('data.port_forwarding_rules.0.id');
     expect(DB::table('sim_port_forwarding_rules')->where('state', 'Active')->count())->toBe(1);
+    // Edit: the machine and private ports; the public ports stay.
+    $this->patchJson("{$this->base}/port-forwarding-rules/{$forward}", ['virtual_machine_id' => (string) Str::uuid(), 'private_start' => 81])->assertUnprocessable()->assertJsonValidationErrors('virtual_machine_id');
+    $this->patchJson("{$this->base}/port-forwarding-rules/{$forward}", ['virtual_machine_id' => $machine['id'], 'private_start' => 8081])->assertOk()->assertJsonPath('data.private_start', 8081)->assertJsonPath('data.private_end', 8081);
+    expect(DB::table('sim_port_forwarding_rules')->where('state', 'Active')->value('private_start'))->toBe(8081);
     $this->deleteJson("{$this->base}/port-forwarding-rules/{$forward}")->assertOk()->assertJsonPath('data.status', 'deleting');
 
     // A machine's own IP is released with the machine; an extra one by hand, and its billing ends.
@@ -843,6 +847,11 @@ it('load balances a public port of an extra IP between machines of the network, 
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonCount(2, 'data.load_balancers.0.machines');
     expect(DB::table('sim_load_balancer_members')->pluck('virtual_machine_id')->sort()->values()->all())
         ->toBe(Machine::query()->whereIn('id', [$b['id'], $c['id']])->pluck('provider_vm_id')->sort()->values()->all());
+
+    // Edit: name and algorithm (ports stay).
+    $this->patchJson("{$this->base}/load-balancers/{$lb}", ['name' => 'web', 'algorithm' => 'random'])->assertUnprocessable()->assertJsonValidationErrors('algorithm');
+    $this->patchJson("{$this->base}/load-balancers/{$lb}", ['name' => 'web-lb', 'algorithm' => 'leastconn'])->assertOk()->assertJsonPath('data.name', 'web-lb')->assertJsonPath('data.algorithm', 'leastconn');
+    expect(DB::table('sim_load_balancers')->where('id', DB::table('load_balancers')->where('id', $lb)->value('provider_lb_id'))->value('algorithm'))->toBe('leastconn');
 
     // Sticky sessions: one policy at a time; a change removes the old one, then applies the new one.
     $this->putJson("{$this->base}/load-balancers/{$lb}/stickiness", ['method' => 'AppCookie'])->assertUnprocessable()->assertJsonValidationErrors('cookie_name');
@@ -1146,6 +1155,17 @@ it('keeps ACL lists on the VPC, switches tiers between them and the built-in def
     expect($simTier())->toBe(DB::table('network_acl_lists')->where('id', $list)->value('provider_acl_list_id'));
     $this->getJson("{$this->base}/vpcs/{$vpc}/acl-lists")->assertJsonPath('data.2.tiers.0.name', 'web')->assertJsonCount(0, 'data.0.tiers');
     $this->getJson("{$this->base}/acl-lists")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'web-in')->assertJsonPath('data.0.vpc.name', 'prod')->assertJsonPath('data.0.tiers.0.name', 'web');
+
+    // Edit: name and description, in the cloud too; names stay unique in the VPC.
+    $this->patchJson("{$this->base}/acl-lists/{$list}", ['name' => 'default_deny'])->assertUnprocessable()->assertJsonValidationErrors('name');
+    $this->patchJson("{$this->base}/acl-lists/{$list}", ['name' => 'web-inbound', 'description' => 'HTTPS and ping'])->assertOk()
+        ->assertJsonPath('data.name', 'web-inbound')->assertJsonPath('data.description', 'HTTPS and ping')->assertJsonPath('data.tiers.0.name', 'web');
+    expect(DB::table('sim_network_acl_lists')->where('id', DB::table('network_acl_lists')->where('id', $list)->value('provider_acl_list_id'))->value('name'))->toBe('web-inbound');
+    $rule = $this->getJson("{$this->base}/networks/{$web}/acl")->json('data.rules.0');
+    $this->patchJson("{$this->base}/network-acl-rules/{$rule['id']}", ['number' => 1000, 'protocol' => 'tcp', 'start_port' => 443])->assertUnprocessable()->assertJsonValidationErrors('number');
+    $this->patchJson("{$this->base}/network-acl-rules/{$rule['id']}", ['number' => $rule['number'], 'protocol' => 'tcp', 'start_port' => 8443, 'cidrs' => ['10.0.0.0/8'], 'action' => 'deny'])->assertOk()
+        ->assertJsonPath('data.start_port', 8443)->assertJsonPath('data.action', 'deny')->assertJsonPath('data.status', 'active');
+    expect(DB::table('sim_network_acl_rules')->where('id', DB::table('network_acl_rules')->where('id', $rule['id'])->value('provider_rule_id'))->value('start_port'))->toBe(8443);
 
     $this->deleteJson("{$this->base}/acl-lists/{$list}")->assertConflict();   // web uses it
     $this->putJson("{$this->base}/networks/{$web}/acl", ['acl_list_id' => 'default_deny'])->assertOk()->assertJsonPath('data.mode', 'deny_all');

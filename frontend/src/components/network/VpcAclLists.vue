@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ChevronDown, Plus, ShieldCheck, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -9,6 +9,7 @@ import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import AclRulesEditor from '@/components/network/AclRulesEditor.vue'
+import EditNetworkDialog from '@/components/network/EditNetworkDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -49,6 +50,9 @@ async function create() {
   }
 }
 const removing = ref<NetworkAclList | null>(null)
+const editing = ref<NetworkAclList | null>(null)
+const editOpen = ref(false)
+const saveList = async (body: { name: string; description: string | null }) => { await aclApi.updateList(props.org, editing.value!.id, body); await queryClient.invalidateQueries({ queryKey: key.value }) }
 async function removeList() {
   const l = removing.value
   if (!l) return
@@ -79,11 +83,12 @@ async function removeList() {
         </div>
         <StatusBadge v-if="!l.built_in" :status="l.status === 'creating' ? 'creating' : l.status" :busy="l.busy" :title="l.failure_message ?? undefined" />
         <Button v-if="!l.built_in" size="sm" variant="ghost" :aria-expanded="!!open[l.id]" @click="open[l.id] = !open[l.id]">Rules<ChevronDown class="size-4 transition-transform" :class="open[l.id] ? 'rotate-180' : ''" aria-hidden="true" /></Button>
+        <Button v-if="canManage && !l.built_in && l.status === 'ready'" variant="ghost" size="icon-sm" :aria-label="`Edit ACL list ${l.name}`" @click="editing = l; editOpen = true"><Pencil class="size-4" aria-hidden="true" /></Button>
         <Button variant="danger-ghost" size="icon-sm" v-if="canManage && !l.built_in && l.status === 'ready'" :disabled="l.tiers.length > 0"
           :title="l.tiers.length ? 'Switch its tiers to another list first' : undefined" :aria-label="`Delete ACL list ${l.name}`" @click="removing = l"><Trash2 class="size-4" aria-hidden="true" /></Button>
       </header>
       <div v-if="open[l.id] && !l.built_in" class="border-t p-4 [--card-pad:1rem]">
-        <AclRulesEditor :rules="l.rules" :can-manage="canManage && ['creating', 'ready'].includes(l.status)" :add="(body) => aclApi.addToList(org, l.id, body)" :remove="(r) => aclApi.remove(org, r.id)" @changed="refresh" />
+        <AclRulesEditor :rules="l.rules" :can-manage="canManage && ['creating', 'ready'].includes(l.status)" :add="(body) => aclApi.addToList(org, l.id, body)" :remove="(r) => aclApi.remove(org, r.id)" :update="(r, body) => aclApi.updateRule(org, r.id, body)" @changed="refresh" />
       </div>
     </article>
 
@@ -104,5 +109,6 @@ async function removeList() {
     </Dialog>
     <ConfirmDialog :open="removing !== null" :title="removing ? `Delete ACL list ${removing.name}?` : ''" description="The list and its rules are deleted. No tier uses it."
       confirm="Delete list" destructive @update:open="(o: boolean) => { if (!o) removing = null }" @confirmed="removeList" />
+    <EditNetworkDialog v-model:open="editOpen" what="ACL list" :name="editing?.name ?? ''" :description="editing?.description ?? null" :cidr="null" :save="saveList" />
   </section>
 </template>

@@ -103,6 +103,28 @@ final class LoadBalancers
         });
     }
 
+    /** Renames the balancer and sets its algorithm (CloudStack's updateLoadBalancerRule); ports stay as made. */
+    public function update(LoadBalancer $lb, string $name, string $algorithm): LoadBalancer
+    {
+        $lb = $this->settle($lb);
+        $this->ready($lb);
+
+        return DB::transaction(function () use ($lb, $name, $algorithm): LoadBalancer {
+            PublicIp::query()->whereKey($lb->public_ip_id)->lockForUpdate()->first();
+            if (LoadBalancer::query()->where('public_ip_id', $lb->public_ip_id)->whereIn('status', ['adding', 'active'])->whereKeyNot($lb->id)->where('name', $name)->exists()) {
+                throw ValidationException::withMessages(['name' => 'This IP already has a load balancer with this name.']);
+            }
+            try {
+                $this->cloud($lb->publicIp)->updateLoadBalancer((string) $lb->provider_lb_id, $name, $algorithm);
+            } catch (ProviderError $error) {
+                throw ValidationException::withMessages(['name' => $error->getMessage()]);
+            }
+            $lb->forceFill(['name' => $name, 'algorithm' => $algorithm])->save();
+
+            return $lb;
+        });
+    }
+
     public function delete(LoadBalancer $lb): LoadBalancer
     {
         $lb = $this->settle($lb);

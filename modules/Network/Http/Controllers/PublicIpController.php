@@ -185,6 +185,17 @@ final class PublicIpController
         return new JsonResponse(['data' => self::forward($rule)], 201);
     }
 
+    /** Points a rule at another machine or private ports; its public ports stay. */
+    public function updateForward(Request $request, Organization $organization, string $portForwardingRule): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['virtual_machine_id' => ['required', 'uuid'], 'private_start' => ['required', 'integer', 'between:1,65535']]);
+        $rule = PortForwardingRule::query()->with('publicIp.network')->where('organization_id', $organization->id)->find($portForwardingRule) ?? throw new NotFoundHttpException;
+        $this->find($request, $organization, $rule->public_ip_id);
+
+        return new JsonResponse(['data' => self::forward($this->ips->updateForward($rule, $request->string('virtual_machine_id')->toString(), $request->integer('private_start')))]);
+    }
+
     public function destroyForward(Request $request, Organization $organization, string $portForwardingRule): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
@@ -296,6 +307,22 @@ final class PublicIpController
     }
 
     /** Configure the balancer's sticky sessions (or turn them off with method none). */
+    /** Renames a load balancer and sets its algorithm; its ports stay as made. */
+    public function updateBalancer(Request $request, Organization $organization, string $loadBalancer): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate([
+            'name' => ['required', 'string', 'max:63', 'regex:/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/D'],
+            'algorithm' => ['required', 'in:roundrobin,leastconn,source'],
+        ], ['name.regex' => 'Use lowercase letters, numbers and hyphens (not at the start or end), like web-lb.',
+        ]);
+        /** @var 'roundrobin'|'leastconn'|'source' $algorithm */
+        $algorithm = $request->string('algorithm')->toString();
+        $lb = $this->balancers->update($this->findBalancer($request, $organization, $loadBalancer), $request->string('name')->toString(), $algorithm);
+
+        return new JsonResponse(['data' => self::balancer($lb)]);
+    }
+
     public function stickiness(StickinessRequest $request, Organization $organization, string $loadBalancer): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);

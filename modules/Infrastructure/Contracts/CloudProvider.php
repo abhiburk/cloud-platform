@@ -238,12 +238,25 @@ interface CloudProvider
     public function deleteFirewallRule(string $ruleId): AsyncJob;
 
     /** Public ports of the IP → the same number of private ports on a machine of the IP's network (TCP or UDP). */
+    /** Points a port forwarding rule at another machine or private ports (public ports stay); waits for the short job. */
+    public function updatePortForwardingRule(string $ruleId, string $virtualMachineId, int $privateStart, int $privateEnd): void;
+
+    /**
+     * Changes an ACL rule in place (CloudStack's updateNetworkACLItem); waits for the short job.
+     *
+     * @param  list<string>  $cidrs
+     */
+    public function updateNetworkAclRule(string $ruleId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction, ?int $icmpType = null, ?int $icmpCode = null, ?string $reason = null): void;
+
     public function createPortForwardingRule(string $publicIpId, string $protocol, int $publicStart, int $publicEnd, string $virtualMachineId, int $privateStart, int $privateEnd, ?string $networkId = null): AsyncJob;
 
     public function deletePortForwardingRule(string $ruleId): AsyncJob;
 
     /** A network ACL list in a VPC (a job; resourceId: the list): rules in it apply to the tiers using it, everything else is denied. */
     public function createNetworkAclList(string $vpcId, string $name): AsyncJob;
+
+    /** Renames an ACL list and sets its description; waits for CloudStack's short job, failing with its error. */
+    public function updateNetworkAclList(string $listId, string $name, ?string $description): void;
 
     /**
      * A rule in an ACL list, applied in number order: protocol tcp/udp/icmp/all, action allow/deny, direction ingress/egress.
@@ -306,6 +319,9 @@ interface CloudProvider
     public function defaultNetworkAclList(string $name): string;
 
     /** A load balancer on an IP: public port → the same private port on its machines; algorithm roundrobin, leastconn or source. */
+    /** Renames a load balancer and sets its algorithm; waits for CloudStack's short job, failing with its error. */
+    public function updateLoadBalancer(string $loadBalancerId, string $name, string $algorithm): void;
+
     public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort, ?string $networkId = null): AsyncJob;
 
     /**

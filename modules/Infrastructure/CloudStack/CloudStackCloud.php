@@ -1126,6 +1126,50 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->startJob($command, $operation, ['id' => $virtualMachineId, ...$params], $virtualMachineId);
     }
 
+    /**
+     * Runs a short update job and waits for it (up to 15 s), so the caller can show its error at once.
+     *
+     * @param  array<string, mixed>  $params
+     */
+    private function runShortJob(string $command, array $params): void
+    {
+        $r = $this->api->call($command, $params);
+        for ($try = 0; $try < 30 && isset($r['jobid']); $try++) {
+            $job = $this->job((string) $r['jobid']);
+            if ($job->status === 'failed') {
+                throw new ProviderError($job->error ?? "CloudStack could not run {$command}.");
+            }
+            if ($job->isFinished()) {
+                return;
+            }
+            usleep(500_000);
+        }
+    }
+
+    public function updateNetworkAclList(string $listId, string $name, ?string $description): void
+    {
+        $this->runShortJob('updateNetworkACLList', ['id' => $listId, 'name' => $name, 'description' => $description ?? $name]);
+    }
+
+    public function updatePortForwardingRule(string $ruleId, string $virtualMachineId, int $privateStart, int $privateEnd): void
+    {
+        $this->runShortJob('updatePortForwardingRule', ['id' => $ruleId, 'virtualmachineid' => $virtualMachineId, 'privateport' => $privateStart, 'privateendport' => $privateEnd]);
+    }
+
+    public function updateNetworkAclRule(string $ruleId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction, ?int $icmpType = null, ?int $icmpCode = null, ?string $reason = null): void
+    {
+        $this->runShortJob('updateNetworkACLItem', ['id' => $ruleId, 'number' => $number, 'protocol' => $protocol, 'cidrlist' => implode(',', $cidrs), 'action' => $action,
+            'traffictype' => $direction === 'egress' ? 'Egress' : 'Ingress', 'reason' => $reason,
+            ...match ($protocol) {
+                'icmp' => ['icmptype' => $icmpType ?? -1, 'icmpcode' => $icmpCode ?? -1], 'all' => [], default => ['startport' => $startPort, 'endport' => $endPort ?? $startPort]
+            }]);
+    }
+
+    public function updateLoadBalancer(string $loadBalancerId, string $name, string $algorithm): void
+    {
+        $this->runShortJob('updateLoadBalancerRule', ['id' => $loadBalancerId, 'name' => $name, 'algorithm' => $algorithm]);
+    }
+
     /** @param  array<string, scalar|null>  $params */
     private function startJob(string $command, string $operation, array $params, ?string $virtualMachineId = null, ?string $resourceId = null): AsyncJob
     {

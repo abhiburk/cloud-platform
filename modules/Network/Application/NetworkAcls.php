@@ -65,6 +65,30 @@ final class NetworkAcls
         });
     }
 
+    /** Renames a list and sets its description (CloudStack's updateNetworkACLList). */
+    public function updateList(NetworkAclList $list, string $name, ?string $description): NetworkAclList
+    {
+        if ($list->status !== 'ready') {
+            throw new ConflictHttpException("This ACL list is {$list->status}; it can't be edited now.");
+        }
+
+        return DB::transaction(function () use ($list, $name, $description): NetworkAclList {
+            Vpc::query()->whereKey($list->vpc_id)->lockForUpdate()->first();
+            if (in_array($name, ['default_allow', 'default_deny'], true) || NetworkAclList::query()->where('vpc_id', $list->vpc_id)->whereNotIn('status', ['deleted', 'failed'])
+                ->whereKeyNot($list->id)->where('name', $name)->exists()) {
+                throw ValidationException::withMessages(['name' => 'The VPC already has an ACL list with this name.']);
+            }
+            try {
+                $this->cloud((string) Vpc::query()->whereKey($list->vpc_id)->value('region_id'))->updateNetworkAclList((string) $list->provider_acl_list_id, $name, $description);
+            } catch (ProviderError $error) {
+                throw ValidationException::withMessages(['name' => $error->getMessage()]);
+            }
+            $list->forceFill(['name' => $name, 'description' => $description])->save();
+
+            return $list;
+        });
+    }
+
     public function deleteList(NetworkAclList $list): NetworkAclList
     {
         $list = $this->settleList($list);
@@ -135,6 +159,40 @@ final class NetworkAcls
         }
 
         return $this->addRule($list, $input, $userId);
+    }
+
+    /**
+     * Changes a rule in place (CloudStack's updateNetworkACLItem); a rule not yet sent (its list still being made) changes here only.
+     *
+     * @param  array{number: int|null, protocol: 'tcp'|'udp'|'icmp'|'all', start_port: int|null, end_port: int|null, cidrs: list<string>, action: 'allow'|'deny', direction: 'ingress'|'egress', icmp_type?: int|null, icmp_code?: int|null, reason?: string|null}  $input
+     */
+    public function updateRule(NetworkAclRule $rule, array $input): NetworkAclRule
+    {
+        $rule->loadMissing('list.vpc');
+        $this->settleList($rule->list);
+        $rule->refresh();
+        if (! in_array($rule->status, ['active', 'waiting'], true) || ($rule->status === 'active' && $rule->provider_rule_id === null)) {
+            throw new ConflictHttpException("This rule is {$rule->status}; it can't be edited now.");
+        }
+        $number = $input['number'] ?? $rule->number;
+        if (NetworkAclRule::query()->where('acl_list_id', $rule->acl_list_id)->whereNotIn('status', ['deleted', 'failed'])->whereKeyNot($rule->id)->where('number', $number)->exists()) {
+            throw ValidationException::withMessages(['number' => "Rule {$number} is already there: choose another number."]);
+        }
+        $icmp = $input['protocol'] === 'icmp';
+        $ports = in_array($input['protocol'], ['icmp', 'all'], true) ? [null, null] : [$input['start_port'], $input['end_port'] ?? $input['start_port']];
+        $values = ['number' => $number, 'protocol' => $input['protocol'], 'start_port' => $ports[0], 'end_port' => $ports[1], 'cidrs' => $input['cidrs'], 'action' => $input['action'],
+            'direction' => $input['direction'], 'icmp_type' => $icmp ? ($input['icmp_type'] ?? null) : null, 'icmp_code' => $icmp ? ($input['icmp_code'] ?? null) : null, 'reason' => $input['reason'] ?? null];
+        if ($rule->status === 'active') {
+            try {
+                $this->cloud($rule->list->vpc->region_id)->updateNetworkAclRule((string) $rule->provider_rule_id, $number, $values['protocol'], $ports[0], $ports[1], $values['cidrs'],
+                    $values['action'], $values['direction'], $values['icmp_type'], $values['icmp_code'], $values['reason']);
+            } catch (ProviderError $error) {
+                throw ValidationException::withMessages(['protocol' => $error->getMessage()]);
+            }
+        }
+        $rule->forceFill($values)->save();
+
+        return $rule;
     }
 
     public function deleteRule(NetworkAclRule $rule): NetworkAclRule

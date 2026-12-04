@@ -236,6 +236,30 @@ final class PublicIps
         });
     }
 
+    /** Points a rule at another machine of the IP's network or other private ports; its public ports stay (as CloudStack). */
+    public function updateForward(PortForwardingRule $rule, string $machineId, int $privateStart): PortForwardingRule
+    {
+        $this->settleRules($rule->publicIp);
+        $rule->refresh();
+        if ($rule->status !== 'active' || $rule->provider_rule_id === null) {
+            throw new ConflictHttpException("This rule is {$rule->status}; it can't be edited now.");
+        }
+        $machine = Machine::query()->where('organization_id', $rule->organization_id)->where('network_id', $rule->publicIp->network_id)->whereIn('status', ['running', 'stopped'])
+            ->find($machineId) ?? throw ValidationException::withMessages(['virtual_machine_id' => 'Choose a machine on this IP\'s network.']);
+        $privateEnd = $privateStart + ($rule->public_end - $rule->public_start);
+        if ($privateEnd > 65535) {
+            throw ValidationException::withMessages(['private_start' => 'The private ports run past 65535.']);
+        }
+        try {
+            $this->cloud($rule->publicIp->network)->updatePortForwardingRule($rule->provider_rule_id, (string) $machine->provider_vm_id, $privateStart, $privateEnd);
+        } catch (ProviderError $error) {
+            throw ValidationException::withMessages(['private_start' => $error->getMessage()]);
+        }
+        $rule->forceFill(['machine_id' => $machine->id, 'private_start' => $privateStart, 'private_end' => $privateEnd])->save();
+
+        return $rule;
+    }
+
     public function deleteForward(PortForwardingRule $rule): PortForwardingRule
     {
         $this->settleRules($rule->publicIp);

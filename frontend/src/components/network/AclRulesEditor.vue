@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus, ShieldCheck, Trash2 } from 'lucide-vue-next'
+import { Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -15,7 +15,7 @@ import { errorMessage, fieldErrors } from '@/lib/api'
 import type { NetworkAclRule } from '@/lib/compute'
 
 /** An ACL list's rules (CloudStack's ACL rules): a table in number order, a form to add one, removal after asking. */
-const props = defineProps<{ rules: NetworkAclRule[]; canManage: boolean; add: (body: Record<string, unknown>) => Promise<unknown>; remove: (rule: NetworkAclRule) => Promise<unknown>; empty?: string }>()
+const props = defineProps<{ rules: NetworkAclRule[]; canManage: boolean; add: (body: Record<string, unknown>) => Promise<unknown>; remove: (rule: NetworkAclRule) => Promise<unknown>; update?: (rule: NetworkAclRule, body: Record<string, unknown>) => Promise<unknown>; empty?: string }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const adding = ref(false)
@@ -23,6 +23,16 @@ const blank = () => ({ number: '', direction: 'ingress' as NetworkAclRule['direc
 const form = ref(blank())
 const errors = ref<Record<string, string>>({})
 const saving = ref(false)
+// The same form edits a rule in place (CloudStack's updateNetworkACLItem).
+const editing = ref<NetworkAclRule | null>(null)
+function openEdit(r: NetworkAclRule) {
+  editing.value = r
+  form.value = { number: String(r.number), direction: r.direction, action: r.action, protocol: r.protocol, start: r.start_port === null ? '' : String(r.start_port),
+    end: r.end_port === null || r.end_port === r.start_port ? '' : String(r.end_port), cidrs: r.cidrs.join(', '), icmpType: r.icmp_type === null ? '' : String(r.icmp_type),
+    icmpCode: r.icmp_code === null ? '' : String(r.icmp_code), reason: r.reason ?? '' }
+  errors.value = {}
+  adding.value = true
+}
 const portless = computed(() => ['icmp', 'all'].includes(form.value.protocol))
 
 async function submit() {
@@ -31,9 +41,13 @@ async function submit() {
   saving.value = true
   errors.value = {}
   try {
-    await props.add({ direction: f.direction, action: f.action, protocol: f.protocol, ...(portless.value ? {} : { start_port: f.start ? Number(f.start) : null, end_port: f.end ? Number(f.end) : null }),
+    const body = { direction: f.direction, action: f.action, protocol: f.protocol, ...(portless.value ? {} : { start_port: f.start ? Number(f.start) : null, end_port: f.end ? Number(f.end) : null }),
       ...(f.protocol === 'icmp' ? { icmp_type: f.icmpType === '' ? null : Number(f.icmpType), icmp_code: f.icmpCode === '' ? null : Number(f.icmpCode) } : {}),
-      ...(cidrs.length ? { cidrs } : {}), ...(f.number ? { number: Number(f.number) } : {}), ...(f.reason.trim() ? { reason: f.reason.trim() } : {}) })
+      ...(cidrs.length ? { cidrs } : {}), ...(f.number ? { number: Number(f.number) } : {}), ...(f.reason.trim() ? { reason: f.reason.trim() } : {}) }
+    if (editing.value && props.update) await props.update(editing.value, body)
+    else await props.add(body)
+    if (editing.value) toast.success(`Updated rule ${f.number}`)
+    editing.value = null
     form.value = { ...blank(), direction: f.direction }
     adding.value = false
     emit('changed')
@@ -76,6 +90,7 @@ const where = (r: NetworkAclRule) => (r.cidrs.length === 1 && r.cidrs[0] === '0.
             <td class="font-mono">{{ where(r) }}</td>
             <td :title="r.failure_message ?? undefined"><StatusBadge :status="r.status === 'waiting' ? 'pending' : r.status" :busy="['waiting', 'adding', 'deleting'].includes(r.status)" /></td>
             <td class="w-10 text-right">
+              <Button variant="ghost" size="icon-sm" v-if="canManage && update && ['active', 'waiting'].includes(r.status)" :aria-label="`Edit rule ${r.number}`" @click="openEdit(r)"><Pencil class="size-4" aria-hidden="true" /></Button>
               <Button variant="danger-ghost" size="icon-sm" v-if="canManage && r.status === 'active'" :aria-label="`Remove rule ${r.number}`" @click="removing = r"><Trash2 class="size-4" aria-hidden="true" /></Button>
             </td>
           </tr>
@@ -84,10 +99,10 @@ const where = (r: NetworkAclRule) => (r.cidrs.length === 1 && r.cidrs[0] === '0.
     </div>
     <p v-else class="flex items-center gap-2 text-sm text-muted-foreground"><ShieldCheck class="size-4" aria-hidden="true" />{{ empty ?? 'No rules yet.' }}</p>
 
-    <Button v-if="canManage" size="sm" variant="outline" class="self-start bg-card shadow-none" @click="form = blank(); errors = {}; adding = true"><Plus class="size-4" aria-hidden="true" />Add rule</Button>
+    <Button v-if="canManage" size="sm" variant="outline" class="self-start bg-card shadow-none" @click="editing = null; form = blank(); errors = {}; adding = true"><Plus class="size-4" aria-hidden="true" />Add rule</Button>
     <Dialog v-model:open="adding">
       <DialogContent class="sm:max-w-xl">
-        <DialogHeader><DialogTitle>Add an ACL rule</DialogTitle><DialogDescription>Rules apply in number order; traffic no rule allows is denied.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{{ editing ? `Edit rule ${editing.number}` : 'Add an ACL rule' }}</DialogTitle><DialogDescription>Rules apply in number order; traffic no rule allows is denied.</DialogDescription></DialogHeader>
         <form class="flex min-w-0 flex-col gap-4" @submit.prevent="submit">
           <div class="grid gap-4 sm:grid-cols-3">
             <FormField id="acl-direction" label="Direction">
@@ -120,7 +135,7 @@ const where = (r: NetworkAclRule) => (r.cidrs.length === 1 && r.cidrs[0] === '0.
           <FormField id="acl-reason" label="Reason" :error="errors.reason" optional><Input id="acl-reason" v-model="form.reason" class="h-10" maxlength="255" placeholder="Why this rule exists" /></FormField>
           <DialogFooter>
             <Button type="button" variant="outline" @click="adding = false">Cancel</Button>
-            <Button type="submit" :disabled="saving || ((form.protocol === 'tcp' || form.protocol === 'udp') && !form.start)">{{ saving ? 'Adding…' : 'Add rule' }}</Button>
+            <Button type="submit" :disabled="saving || ((form.protocol === 'tcp' || form.protocol === 'udp') && !form.start)">{{ saving ? 'Saving…' : editing ? 'Save' : 'Add rule' }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

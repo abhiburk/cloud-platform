@@ -765,6 +765,31 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('remove_lb', null, $loadBalancerId, ['vms' => $virtualMachineIds]);
     }
 
+    public function updateNetworkAclList(string $listId, string $name, ?string $description): void
+    {
+        $this->db->table('sim_network_acl_lists')->where('id', $listId)->update(['name' => $name, 'updated_at' => $this->now()]);
+    }
+
+    public function updatePortForwardingRule(string $ruleId, string $virtualMachineId, int $privateStart, int $privateEnd): void
+    {
+        $this->db->table('sim_port_forwarding_rules')->where('id', $ruleId)->update(['virtual_machine_id' => $virtualMachineId, 'private_start' => $privateStart, 'private_end' => $privateEnd, 'updated_at' => $this->now()]);
+    }
+
+    public function updateNetworkAclRule(string $ruleId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction, ?int $icmpType = null, ?int $icmpCode = null, ?string $reason = null): void
+    {
+        $listId = $this->db->table('sim_network_acl_rules')->where('id', $ruleId)->value('list_id');
+        if ($this->db->table('sim_network_acl_rules')->where('list_id', $listId)->where('number', $number)->where('id', '!=', $ruleId)->whereIn('state', ['Add', 'Active'])->exists()) {
+            throw new ProviderError("ACL item with number {$number} already exists in this list.");
+        }
+        $this->db->table('sim_network_acl_rules')->where('id', $ruleId)->update(['number' => $number, 'protocol' => $protocol, 'start_port' => $startPort, 'end_port' => $endPort ?? $startPort,
+            'cidrs' => implode(',', $cidrs), 'action' => $action, 'direction' => $direction, 'updated_at' => $this->now()]);
+    }
+
+    public function updateLoadBalancer(string $loadBalancerId, string $name, string $algorithm): void
+    {
+        $this->db->table('sim_load_balancers')->where('id', $loadBalancerId)->update(['name' => $name, 'algorithm' => $algorithm, 'updated_at' => $this->now()]);
+    }
+
     public function createNetworkAclList(string $vpcId, string $name): AsyncJob
     {
         if (! in_array($this->db->table('sim_vpcs')->where('id', $vpcId)->value('state'), ['Enabled', 'Creating'], true)) {

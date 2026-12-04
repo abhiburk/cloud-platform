@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
-import { ArrowRight, Magnet, Plus, Scale, Trash2 } from 'lucide-vue-next'
+import { ArrowRight, Magnet, Pencil, Plus, Scale, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -49,6 +49,26 @@ const form = ref(blank())
 const errors = ref<Record<string, string>>({})
 const failure = ref('')
 const saving = ref(false)
+// Edit: its name and how it shares traffic; ports stay as made.
+const editing = ref<LoadBalancer | null>(null)
+const editForm = ref({ name: '', algorithm: 'roundrobin' as LoadBalancer['algorithm'] })
+const editErrors = ref<Record<string, string>>({})
+function openEdit(lb: LoadBalancer) { editing.value = lb; editForm.value = { name: lb.name, algorithm: lb.algorithm }; editErrors.value = {} }
+async function saveEdit() {
+  if (!editing.value) return
+  saving.value = true
+  editErrors.value = {}
+  try {
+    await publicIpApi.updateBalancer(props.org, editing.value.id, editForm.value)
+    toast.success(`Updated load balancer ${editForm.value.name}`)
+    editing.value = null
+    await refresh()
+  } catch (e) {
+    editErrors.value = fieldErrors(e) ?? { name: errorMessage(e) }
+  } finally {
+    saving.value = false
+  }
+}
 function openNew() { form.value = blank(); errors.value = {}; failure.value = ''; creating.value = true }
 function toggle(id: string, on: boolean) { form.value.machines = on ? [...form.value.machines, id] : form.value.machines.filter((m) => m !== id) }
 async function create() {
@@ -118,6 +138,7 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
         <StatusBadge :status="lb.status" :busy="lb.busy" :title="lb.failure_message ?? undefined" />
         <template v-if="canManage && lb.status === 'active'">
           <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="lb.busy" @click="sticky = lb"><Magnet class="size-4" aria-hidden="true" />Stickiness</Button>
+          <Button variant="ghost" size="icon-sm" :disabled="lb.busy" :aria-label="`Edit load balancer ${lb.name}`" @click="openEdit(lb)"><Pencil class="size-4" aria-hidden="true" /></Button>
           <Button variant="danger-ghost" size="icon-sm" :disabled="lb.busy" :aria-label="`Delete load balancer ${lb.name}`" @click="removing = lb">
             <Trash2 class="size-4" aria-hidden="true" />
           </Button>
@@ -207,6 +228,22 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
     <ConfirmDialog :open="leaving !== null" :title="leaving ? `Take ${leaving.machine.name} out of ${leaving.lb.name}?` : ''"
       :description="leaving ? `New connections to ${ip.address}:${leaving.lb.public_port} stop going to ${leaving.machine.name}. The machine keeps running.` : ''" confirm="Take out" destructive
       @update:open="(o: boolean) => { if (!o) leaving = null }" @confirmed="leaving && act(() => publicIpApi.removeBalanced(org, leaving!.lb.id, leaving!.machine.id), `${leaving.machine.name} is leaving the rotation.`)" />
+    <Dialog :open="editing !== null" @update:open="(o: boolean) => { if (!o) editing = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader><DialogTitle>Edit load balancer</DialogTitle><DialogDescription>Its name and how it shares traffic. Its ports stay as they are.</DialogDescription></DialogHeader>
+        <form class="flex flex-col gap-4" @submit.prevent="saveEdit">
+          <FormField id="lbe-name" label="Name" :error="editErrors.name"><Input id="lbe-name" v-model="editForm.name" class="h-10 font-mono" spellcheck="false" /></FormField>
+          <FormField id="lbe-algorithm" label="How it shares traffic" :error="editErrors.algorithm">
+            <Select v-model="editForm.algorithm"><SelectTrigger id="lbe-algorithm" class="h-10 w-full"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem v-for="(label, k) in algorithms" :key="k" :value="k">{{ label }}</SelectItem></SelectContent></Select>
+          </FormField>
+          <DialogFooter>
+            <Button type="button" variant="outline" @click="editing = null">Cancel</Button>
+            <Button type="submit" :disabled="saving || !editForm.name.trim()">{{ saving ? 'Saving…' : 'Save' }}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
     <ConfirmDialog :open="removing !== null" :title="removing ? `Delete load balancer ${removing.name}?` : ''"
       :description="removing ? `Traffic to ${ip.address}:${removing.public_port} stops reaching its machines. The machines keep running.` : ''"
       confirm="Delete load balancer" destructive @update:open="(o: boolean) => { if (!o) removing = null }" @confirmed="removing && act(() => publicIpApi.deleteBalancer(org, removing!.id), 'Load balancer is being removed.')" />

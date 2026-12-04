@@ -60,6 +60,15 @@ final class NetworkAclController
         return new JsonResponse(['data' => self::json($this->acls->assign($tier, $target))]);
     }
 
+    public function update(NetworkAclRuleRequest $request, Organization $organization, string $networkAclRule): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $rule = NetworkAclRule::query()->with('list.vpc')->where('organization_id', $organization->id)->find($networkAclRule) ?? throw new NotFoundHttpException;
+        $this->vpc($request, $organization, $rule->list->vpc_id);
+
+        return new JsonResponse(['data' => self::rule($this->acls->updateRule($rule, $request->rule()))]);
+    }
+
     public function destroy(Request $request, Organization $organization, string $networkAclRule): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
@@ -117,6 +126,21 @@ final class NetworkAclController
             $request->filled('description') ? $request->string('description')->toString() : null, $user instanceof User ? $user->id : null);
 
         return new JsonResponse(['data' => self::list($list->load('vpc'), [])], 201);
+    }
+
+    public function updateList(Request $request, Organization $organization, string $aclList): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate([
+            /** Lowercase letters, numbers and hyphens. */
+            'name' => ['required', 'string', 'max:63', 'regex:/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/D'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ], ['name.regex' => 'Use lowercase letters, numbers and hyphens (not at the start or end), like web-in.']);
+        $list = $this->acls->updateList($this->findList($request, $organization, $aclList), $request->string('name')->toString(),
+            $request->filled('description') ? $request->string('description')->toString() : null);
+
+        return new JsonResponse(['data' => self::list($list->load('vpc'), array_values(Network::query()->where('acl_list_id', $list->id)->where('status', '!=', 'deleted')->get(['id', 'name'])
+            ->map(fn (Network $t): array => ['id' => $t->id, 'name' => $t->name])->all()))]);
     }
 
     public function destroyList(Request $request, Organization $organization, string $aclList): JsonResponse

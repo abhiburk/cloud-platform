@@ -74,7 +74,7 @@ const hint = computed(() => acl.value?.mode === 'rules' ? 'Rules apply in number
       <StatusBadge v-if="acl.busy" status="pending" busy />
       <RouterLink :to="{ name: 'vpcs.show', params: { vpc: acl.vpc_id }, query: { tab: 'acl-lists' } }" class="ml-auto text-[13px] font-semibold text-primary hover:underline">Manage the VPC's lists</RouterLink>
     </div>
-    <AclRulesEditor v-if="acl && acl.mode === 'rules'" :rules="acl.rules" :can-manage="canManage" :add="(body) => aclApi.add(org, networkId, body)" :remove="(r) => aclApi.remove(org, r.id)" @changed="refresh" />
+    <AclRulesEditor v-if="acl && acl.mode === 'rules'" :rules="acl.rules" :can-manage="canManage" :add="(body) => aclApi.add(org, networkId, body)" :remove="(r) => aclApi.remove(org, r.id)" :update="(r, body) => aclApi.updateRule(org, r.id, body)" @changed="refresh" />
     <AclRulesEditor v-else-if="acl && acl.mode === 'allow_all'" :rules="[]" :can-manage="canManage" empty="No rules: all traffic is allowed."
       :add="(body) => aclApi.add(org, networkId, body)" :remove="(r) => aclApi.remove(org, r.id)" @changed="refresh" />
 

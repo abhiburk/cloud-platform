@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
-import { Plus, Trash2 } from 'lucide-vue-next'
+import { Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -9,6 +9,7 @@ import PortRangeInput from '@/components/forms/PortRangeInput.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { publicIpApi, type PortForwardingRule, type PublicIp } from '@/lib/compute'
@@ -40,6 +41,27 @@ async function add() {
   } catch (e) {
     errors.value = fieldErrors(e) ?? {}
     if (!Object.keys(errors.value).length) toast.error(errorMessage(e))
+  } finally {
+    saving.value = false
+  }
+}
+
+// Edit: another machine or private ports; the public ports stay (as CloudStack).
+const editing = ref<PortForwardingRule | null>(null)
+const editForm = ref({ machine: '', privateStart: '' })
+const editErrors = ref<Record<string, string>>({})
+function openEdit(r: PortForwardingRule) { editing.value = r; editForm.value = { machine: r.virtual_machine.id, privateStart: String(r.private_start) }; editErrors.value = {} }
+async function saveEdit() {
+  if (!editing.value) return
+  saving.value = true
+  editErrors.value = {}
+  try {
+    await publicIpApi.updateForward(props.org, editing.value.id, { virtual_machine_id: editForm.value.machine, private_start: Number(editForm.value.privateStart) })
+    toast.success(`Updated forwarding of port ${range(editing.value.public_start, editing.value.public_end)}`)
+    editing.value = null
+    await queryClient.invalidateQueries({ queryKey: props.queryKey })
+  } catch (e) {
+    editErrors.value = fieldErrors(e) ?? { private_start: errorMessage(e) }
   } finally {
     saving.value = false
   }
@@ -78,7 +100,8 @@ const statusText: Record<PortForwardingRule['status'], string> = { adding: 'Addi
             <td><span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12px] uppercase">{{ r.protocol }}</span></td>
             <td class="font-mono">{{ r.virtual_machine.name }}<span class="block text-[12px] text-muted-foreground">{{ r.virtual_machine.private_ip }}</span></td>
             <td :class="r.status === 'failed' ? 'text-destructive' : r.busy ? 'text-muted-foreground' : ''" :title="r.failure_message ?? undefined">{{ statusText[r.status] }}</td>
-            <td class="w-12 text-right">
+            <td class="w-20 text-right whitespace-nowrap">
+              <Button variant="ghost" size="icon-sm" v-if="canManage && r.status === 'active'" :aria-label="`Edit forwarding of port ${r.public_start}`" @click="openEdit(r)"><Pencil class="size-4" aria-hidden="true" /></Button>
               <Button variant="danger-ghost" size="icon-sm" v-if="canManage && r.status === 'active'" :aria-label="`Remove forwarding of port ${r.public_start}`" @click="removing = r">
                 <Trash2 class="size-4" aria-hidden="true" />
               </Button>
@@ -122,6 +145,29 @@ const statusText: Record<PortForwardingRule['status'], string> = { adding: 'Addi
           <DialogFooter>
             <Button type="button" variant="outline" @click="adding = false">Cancel</Button>
             <Button type="submit" :disabled="saving || !form.machine || !form.privateStart">{{ saving ? 'Adding…' : 'Add forwarding' }}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="editing !== null" @update:open="(o: boolean) => { if (!o) editing = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader><DialogTitle>Edit forwarding of port {{ editing ? range(editing.public_start, editing.public_end) : '' }}</DialogTitle>
+          <DialogDescription>Send it to another machine or other private ports. The public ports stay as they are.</DialogDescription></DialogHeader>
+        <form class="flex min-w-0 flex-col gap-4" @submit.prevent="saveEdit">
+          <FormField id="pfe-machine" label="Machine" :error="editErrors.virtual_machine_id">
+            <Select v-model="editForm.machine">
+              <SelectTrigger id="pfe-machine" class="data-[size=default]:h-10 w-full"><SelectValue placeholder="Choose a machine" /></SelectTrigger>
+              <SelectContent><SelectItem v-for="m in machineChoices" :key="m.id" :value="m.id"><span class="font-mono">{{ m.name }}</span> <span class="text-muted-foreground">· {{ m.private_ip }}</span></SelectItem></SelectContent>
+            </Select>
+          </FormField>
+          <FormField id="pfe-private" label="First private port" :error="editErrors.private_start"
+            :hint="editing && editing.public_end > editing.public_start ? `It takes ${editing.public_end - editing.public_start + 1} ports from here, as many as the public range.` : undefined">
+            <Input id="pfe-private" v-model="editForm.privateStart" class="h-10 font-mono" inputmode="numeric" />
+          </FormField>
+          <DialogFooter>
+            <Button type="button" variant="outline" @click="editing = null">Cancel</Button>
+            <Button type="submit" :disabled="saving || !editForm.machine || !editForm.privateStart">{{ saving ? 'Saving…' : 'Save' }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

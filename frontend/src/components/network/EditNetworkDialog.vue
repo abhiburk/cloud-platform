@@ -10,8 +10,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { startTask } from '@/lib/tasks'
 
-/** A network's or VPC's name and description (sent to the cloud); its range stays as it was made. */
-const props = defineProps<{ what: 'network' | 'VPC'; name: string; description: string | null; cidr: string | null; save: (body: { name: string; description: string | null }) => Promise<unknown> }>()
+/** A network's, VPC's or ACL list's name and description (sent to the cloud); a network's range stays as it was made. */
+const props = defineProps<{ what: 'network' | 'VPC' | 'ACL list'; name: string; description: string | null; cidr: string | null; save: (body: { name: string; description: string | null }) => Promise<unknown> }>()
 const open = defineModel<boolean>('open', { required: true })
 const form = ref({ name: '', description: '' })
 const errors = ref<Record<string, string>>({})
@@ -22,7 +22,9 @@ async function submit(): Promise<void> {
   errors.value = {}
   try {
     await props.save({ name: form.value.name.trim(), description: form.value.description.trim() || null })
-    startTask(`Updating ${props.what} ${form.value.name.trim()}`)
+    // An ACL list's edit is done when the call returns; a network's or VPC's runs on as a task.
+    if (props.what === 'ACL list') toast.success(`Updated ACL list ${form.value.name.trim()}`)
+    else startTask(`Updating ${props.what} ${form.value.name.trim()}`)
     open.value = false
   } catch (e) {
     errors.value = fieldErrors(e) ?? {}
