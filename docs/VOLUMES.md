@@ -21,7 +21,8 @@ available ─► deleting ─► deleted
 - **Storage class** (SSD, HDD…; admin → Catalog → Storage classes): chosen on Create volume among the classes with a
   disk offering in the region (the region's first by default); the volume is created with that offering and billed
   with the class's prices.
-- **Volume plans** (admin → Products → Volume plans): fixed sizes of a storage class ("SSD 50 GB"), each mapped per region
+- **Storage plans and volume sizes.** A *storage plan* (admin → Products → Storage plans; code: storage class, `kind volume`) is a kind of disk (SSD, HDD, NVMe…) with its per-GB price and a custom-size disk offering per region: customers pick any size. A *volume size* (Storage plans → Volume sizes; code: `VolumePlan`) is a ready-made size of a storage plan.
+- **Volume sizes** (admin → Products → Storage plans → Volume sizes): fixed sizes of a storage class ("SSD 50 GB"), each mapped per region
   to a fixed-size CloudStack disk offering (Suggest matches picks the offering of that size). Create volume shows the
   class's plans and "Custom size"; a plan's volume is made with the plan's offering and priced as its class per GB.
 - **Resize** (grow only): to a larger plan of its class (CloudStack `changeOfferingForVolume` with the plan's offering),

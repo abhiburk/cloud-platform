@@ -174,6 +174,27 @@ final class ProductAvailability
         return $set;
     }
 
+    /**
+     * Uses the cloud offering $offeringId in every region of the connection that offers this service (a product just made
+     * from it): mapped where that region's cloud lists it. Returns how many regions.
+     */
+    public function mapEverywhere(string $connectionId, string $offeringId): int
+    {
+        $set = 0;
+        foreach (Region::query()->with('connection.provider')->where('connection_id', $connectionId)->get() as $region) {
+            if ($region->connection === null || ! $region->connection->offers($this->service)) {
+                continue;
+            }
+            $item = collect($this->inventory($region))->firstWhere('id', $offeringId);
+            if ($item !== null) {
+                $this->map($region, $item);
+                $set++;
+            }
+        }
+
+        return $set;
+    }
+
     private function set(): Action
     {
         return Action::make('setOffering')->label(fn (Region $record): string => $this->mapped($record) === null ? 'Make available' : 'Change')

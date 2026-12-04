@@ -114,6 +114,6 @@ class Extra extends Model
             ->whereIn('id', ProductOffering::query()->where('product_type', ProductOffering::STORAGE_CLASS)->where('region_id', $regionId)->select('product_id'))
             ->when($id !== null, fn ($q) => $q->whereKey($id))->orderBy('sort')->orderBy('name')->first();
 
-        return $class ?? throw ValidationException::withMessages([$field => $id === null ? 'Disks are not offered in this region.' : 'This storage class is not offered in this region.']);
+        return $class ?? throw ValidationException::withMessages([$field => $id === null ? 'Disks are not offered in this region.' : 'This storage plan is not offered in this region.']);
     }
 }

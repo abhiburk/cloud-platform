@@ -375,3 +375,13 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
    sent/coming), grouping by category, edit, preview and Reset to default. Emails for coming features (backups,
    public IPs, load balancers, Kubernetes) are ready and marked Coming.
 
+## Products from a cloud offering
+
+Every product's create form (compute plans, storage plans, volume sizes, backup plans, network and VPC types) starts
+with **From the cloud**: a connection, then one of its offerings (compute offerings; custom-size disk offerings for a
+storage plan, fixed-size ones for a volume size; backup offerings; network, VPC offerings or shared networks by the
+type's kind). Its specs fill the form and are locked (vCPU, memory and disk of a fixed compute offering; a volume size's
+GB); saving makes the product available with that offering in every region of the connection that lists it
+(`ProductAvailability::mapEverywhere`). Left empty, the product is made by hand and mapped per region on its page, as
+before. The connection page no longer lists the cloud's inventory: regions come from Regions (Import zones / New
+region), offerings from each product's form.

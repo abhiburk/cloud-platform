@@ -7,7 +7,6 @@ use App\Filament\Resources\Catalog\Pages\ViewRegion;
 use App\Filament\Resources\Infrastructure\Pages\ListConnections;
 use App\Filament\Resources\Infrastructure\Pages\ManageProviders;
 use App\Filament\Resources\Infrastructure\Pages\ViewConnection;
-use App\Filament\Widgets\InventoryTable;
 use App\Filament\Widgets\RelatedRecordsTable;
 use App\Models\Staff;
 use Illuminate\Support\Facades\Http;
@@ -68,9 +67,7 @@ it('lists the inventory from the cloud within the parent domain, and saves setti
         expect(app(Connections::class)->inventory($sim, $kind))->not->toBeEmpty();
     }
     expect(collect(app(Connections::class)->inventory($sim, InventoryKind::Domains))->pluck('name')->all())->toBe(['jeev']);   // only the parent domain and below
-    Livewire::test(InventoryTable::class, ['connectionId' => $sim->id, 'kind' => 'compute_offerings'])->assertSee('Starter');
-
-    Livewire::test(ViewConnection::class, ['record' => $sim->id])->assertSee('Zones')->assertSee('Offerings')->assertSee('jeev (ROOT/jeev)')
+    Livewire::test(ViewConnection::class, ['record' => $sim->id])->assertSee('Regions')->assertDontSee('Offerings')->assertSee('jeev (ROOT/jeev)')
         ->callAction('settings', data: ['settings' => ['expunge_on_delete' => false, 'template_filter' => 'featured'], 'extra_settings' => ['vm_ha' => 'true']])
         ->assertHasNoActionErrors();
     $sim->refresh();
@@ -91,17 +88,16 @@ it('creates a region on a free zone of a connection, imports the rest hidden, an
     expect(app(Connections::class)->forRegion(Region::query()->where('code', 'in-mum-9')->sole()->id)->zones())->not->toBeEmpty();
 });
 
-it('turns a zone into a region from the connection page, and keeps each service\'s choices per region', function (): void {
+it('keeps each service\'s choices per region', function (): void {
     $sim = Connection::query()->create(['provider_id' => $this->cloudstack->id, 'name' => 'Sim', 'code' => 'sim', 'simulated' => true, 'parent_domain_id' => 'sim-domain-root',
         'services' => ['virtual_machines', 'volumes', 'isolated_networks', 'vpc', 'object_storage']]);
     app(Connections::class)->check($sim->load('provider'));
     $zone = array_key_first(app(Connections::class)->places($sim));
 
-    Livewire::test(InventoryTable::class, ['connectionId' => $sim->id, 'kind' => 'zones'])
-        ->callTableAction('useAsRegion', $zone, data: ['code' => 'in-mum-7', 'name' => 'Mumbai 7', 'country_code' => 'in'])->assertHasNoTableActionErrors();
+    Livewire::test(ManageRegions::class)->callAction('create', data: ['connection_id' => $sim->id, 'provider_zone_id' => $zone, 'code' => 'in-mum-7', 'name' => 'Mumbai 7'])->assertHasNoActionErrors();
     $region = Region::query()->where('code', 'in-mum-7')->sole();
-    expect($region->provider_zone_id)->toBe($zone)->and($region->country_code)->toBe('IN')->and($region->is_enabled)->toBeFalse();
-    Livewire::test(InventoryTable::class, ['connectionId' => $sim->id, 'kind' => 'zones'])->assertSee('Mumbai 7 (hidden)');
+    expect($region->provider_zone_id)->toBe($zone);
+    Livewire::test(ViewConnection::class, ['record' => $sim->id])->assertSee('Mumbai 7');
 
     $tiers = app(Connections::class)->options($sim, InventoryKind::NetworkOfferings);
     $tier = array_key_first($tiers);

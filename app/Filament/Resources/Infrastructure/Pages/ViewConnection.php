@@ -6,18 +6,11 @@ namespace App\Filament\Resources\Infrastructure\Pages;
 
 use App\Filament\Resources\DetailRecordPage;
 use App\Filament\Resources\Infrastructure\ConnectionResource;
-use App\Filament\Widgets\InventoryTable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Notifications\Notification;
-use Filament\Schemas\Components\Livewire;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Tabs;
-use Filament\Schemas\Components\Tabs\Tab;
-use Filament\Schemas\Components\View;
-use Filament\Schemas\Schema;
 use LogicException;
 use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Region;
@@ -88,40 +81,9 @@ class ViewConnection extends DetailRecordPage
 
     protected function sections(): array
     {
-        return [];   // the Zones card shows each zone's region
-    }
-
-    public function content(Schema $schema): Schema
-    {
-        $id = $this->connection()->id;
-        // One card per kind of inventory, read live from the cloud in the parent domain (kept a few minutes).
-        $card = static fn (InventoryKind $kind, string $description, string $icon): Section => Section::make($kind->label())->description($description)->icon($icon)->compact()
-            ->extraAttributes(['class' => 'cb-detail-section'])
-            ->schema([Livewire::make(InventoryTable::class, ['connectionId' => $id, 'kind' => $kind->value])->lazy()->key("inv-{$kind->value}")]);
-        $tab = static fn (string $label, string $icon, array $cards): Tab => Tab::make($label)->icon($icon)->schema($cards);
-
-        return $schema->components([
-            View::make('filament.detail-summary')->viewData($this->summary()),
-            Tabs::make('cloud')->contained(false)->persistTabInQueryString()->visible(fn (): bool => $this->connection()->status === 'connected')->tabs([
-                $tab('Zones', 'heroicon-o-globe-asia-australia', [$card(InventoryKind::Zones, 'Each zone can be one region customers choose. "Use as region" adds it, hidden until you offer it.', 'heroicon-o-globe-asia-australia')]),
-                $tab('Offerings', 'heroicon-o-rectangle-stack', [
-                    $card(InventoryKind::ComputeOfferings, 'Machine sizes in the cloud; compute plans use them.', 'heroicon-o-cpu-chip'),
-                    $card(InventoryKind::DiskOfferings, 'Disk types and sizes; storage classes use them.', 'heroicon-o-circle-stack'),
-                    $card(InventoryKind::NetworkOfferings, 'Network types (isolated, shared, for VPCs).', 'heroicon-o-share'),
-                    $card(InventoryKind::VpcOfferings, 'VPC types.', 'heroicon-o-squares-2x2'),
-                    $card(InventoryKind::SharedNetworks, 'Networks your team created for many customers (CloudStack Shared); shared network types join machines to them.', 'heroicon-o-share'),
-                    $card(InventoryKind::BackupOfferings, 'Backup policies the cloud offers.', 'heroicon-o-archive-box'),
-                ]),
-                $tab('Images', 'heroicon-o-command-line', [
-                    $card(InventoryKind::Templates, 'Operating system templates machines start from.', 'heroicon-o-command-line'),
-                    $card(InventoryKind::Isos, 'ISOs machines can boot or install from.', 'heroicon-o-play-circle'),
-                ]),
-                $tab('Storage', 'heroicon-o-server', [
-                    $card(InventoryKind::PrimaryStorage, 'Where machine disks live. Listing needs root administrator keys.', 'heroicon-o-server'),
-                    $card(InventoryKind::ObjectStorage, 'S3-compatible object stores.', 'heroicon-o-cloud'),
-                ]),
-            ]),
-        ]);
+        // Its regions (Regions → Import zones or New region adds them); products pick their cloud offerings when made.
+        return [['scope' => 'connection.regions', 'title' => 'Regions', 'icon' => 'heroicon-o-globe-asia-australia',
+            'description' => 'The zones of this cloud sold as regions. Add more from Regions → Import zones or New region.']];
     }
 
     protected function getHeaderActions(): array

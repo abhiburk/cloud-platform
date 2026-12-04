@@ -208,7 +208,7 @@ final readonly class Volumes
         if ($planId !== null) {
             $plan = VolumePlan::offered($planId, $volume->region_id) ?? throw ValidationException::withMessages(['volume_plan_id' => 'This plan is not offered in this region.']);
             if ($plan->storage_class_id !== $volume->storage_class_id || $volume->kind === 'boot') {
-                throw ValidationException::withMessages(['volume_plan_id' => 'Choose a plan of the volume\'s own storage class.']);
+                throw ValidationException::withMessages(['volume_plan_id' => 'Choose a size of the volume\'s own storage plan.']);
             }
             $sizeGb = $plan->size_gb;
         }
@@ -234,7 +234,7 @@ final readonly class Volumes
             return $this->start($volume, 'resize', fn () => $cloud->changeVolumeOffering((string) $volume->provider_volume_id, $offering), VolumeStatus::Resizing, ['plan_change' => $plan->id]);
         }
         if ($volume->volume_plan_id !== null) {
-            $custom = $this->classOf($volume)->offeringIn($volume->region_id)->offering_id ?? throw ValidationException::withMessages(['size_gb' => 'Custom sizes are not offered for this storage class here.']);
+            $custom = $this->classOf($volume)->offeringIn($volume->region_id)->offering_id ?? throw ValidationException::withMessages(['size_gb' => 'Custom sizes are not offered for this storage plan here.']);
 
             return $this->start($volume, 'resize', fn () => $cloud->changeVolumeOffering((string) $volume->provider_volume_id, $custom, $sizeGb), VolumeStatus::Resizing, ['plan_change' => 'custom']);
         }

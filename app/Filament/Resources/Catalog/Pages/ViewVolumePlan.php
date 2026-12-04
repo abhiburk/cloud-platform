@@ -34,9 +34,9 @@ class ViewVolumePlan extends DetailRecordPage
             'icon' => 'heroicon-o-squares-2x2',
             'chips' => [[$p->is_enabled ? 'Offered' : 'Hidden', $p->is_enabled ? 'success' : null],
                 [$regions === 0 ? 'In no region yet' : "In {$regions} region".($regions === 1 ? '' : 's'), $regions === 0 ? 'warning' : null]],
-            'description' => 'Customers see it in a region where it has a fixed-size disk offering below and its storage class is sold.',
+            'description' => 'Customers see it in a region where it has a fixed-size disk offering below and its storage plan is sold.',
             'stats' => [[Volume::query()->where('volume_plan_id', $p->id)->whereNotIn('status', ['deleted', 'failed'])->count(), 'Volumes'], [number_format($p->size_gb).' GB', 'Size'], [$regions, 'Regions']],
-            'details' => [['Storage class', $p->storageClass->name], ['Price', 'The storage class\'s, per GB']],
+            'details' => [['Storage plan', $p->storageClass->name], ['Price', 'The storage plan\'s, per GB']],
         ];
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog;
 
 use App\Filament\Concerns\GatedByRole;
+use App\Filament\Support\FromCloud;
 use App\Filament\Support\ProductBulkActions;
 use BackedEnum;
 use Filament\Actions\EditAction;
@@ -13,6 +14,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -21,6 +23,8 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\ProductOffering;
+use Modules\Infrastructure\Contracts\InventoryItem;
+use Modules\Infrastructure\Contracts\InventoryKind;
 
 /** Storage classes (docs/ADMIN_PLAN.md S3b): SSD, HDD… for volumes, priced per GB, each mapped per region to a disk offering. */
 class StorageClassResource extends Resource
@@ -33,16 +37,16 @@ class StorageClassResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Products';
 
-    protected static ?string $navigationLabel = 'Storage classes';
+    protected static ?string $navigationLabel = 'Storage plans';
 
-    protected static ?string $modelLabel = 'storage class';
+    protected static ?string $modelLabel = 'storage plan';
 
-    protected static ?string $pluralModelLabel = 'Storage classes';
+    protected static ?string $pluralModelLabel = 'Storage plans';
 
     protected static ?int $navigationSort = 3;
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
-    public const string DESCRIPTION = 'Kinds of disk customers choose for volumes (SSD, HDD…), priced per GB. Open a class to choose the disk offering it uses in each region.';
+    public const string DESCRIPTION = 'Kinds of disk customers choose for volumes (SSD, HDD, NVMe…), priced per GB, in any size. Fixed sizes of a plan are its Volume sizes. Open a plan to choose its custom-size disk offering in each region.';
 
     /** The kind of priced item, and its type in product_offerings (Backup plans reuse this page with their own). */
     public const string KIND = Extra::VOLUME;
@@ -59,7 +63,15 @@ class StorageClassResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
+        $backup = static::KIND === Extra::BACKUP_PLAN;
+
         return $schema->columns(2)->components([
+            // A storage class uses a custom-size disk offering; a backup plan a backup offering.
+            FromCloud::section(fn (): InventoryKind => $backup ? InventoryKind::BackupOfferings : InventoryKind::DiskOfferings, function (InventoryItem $i, Set $set): bool {
+                $set('name', $i->name);
+
+                return false;
+            }, $backup ? null : fn (InventoryItem $i): bool => ($i->details['Size'] ?? null) === 'custom'),
             TextInput::make('name')->required()->maxLength(100)->placeholder(static::EXAMPLES['name']),
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
             TextInput::make('description')->label('Summary customers see')->maxLength(255)->columnSpanFull()->placeholder(static::EXAMPLES['summary']),

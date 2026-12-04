@@ -16,9 +16,13 @@ use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\PlanTier;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\Contracts\InventoryKind;
+use Modules\Infrastructure\Domain\Connection;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Organizations\Domain\Member;
 
@@ -141,6 +145,24 @@ it('lets staff price a size from CloudBill\'s price book and then offer it', fun
 
     $this->get('/admin/catalog/regions')->assertOk();
     $this->get('/admin/catalog/images')->assertOk();
+});
+
+it('makes products from a cloud offering: specs filled and locked, available in every region of the connection', function (): void {
+    importCatalog();
+    $this->actingAs(Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
+    $connection = Connection::query()->where('code', 'sim')->sole();
+    $regions = Region::query()->where('connection_id', $connection->id)->count();
+    $offering = collect(app(Connections::class)->inventory($connection, InventoryKind::ComputeOfferings))->first(fn ($i) => is_numeric($i->details['CPU'] ?? null));
+
+    Livewire::test(ManageSizes::class)->mountAction('create')
+        ->fillForm(['cloud_connection_id' => $connection->id])->fillForm(['cloud_offering_id' => $offering->id])
+        ->fillForm(['tier_id' => PlanTier::query()->value('id'), 'code' => 'from-cloud'])->callMountedAction()->assertHasNoActionErrors();
+    $size = Size::query()->where('code', 'from-cloud')->sole();
+    expect($size->cpu)->toBe((int) $offering->details['CPU'])->and($size->name)->toBe($offering->name)   // filled from the offering, never typed
+        ->and(ProductOffering::query()->where('product_type', ProductOffering::PLAN)->where('product_id', $size->id)->pluck('offering_id')->unique()->all())->toBe([$offering->id])
+        ->and(ProductOffering::query()->where('product_type', ProductOffering::PLAN)->where('product_id', $size->id)->count())->toBe($regions);
+
+    $this->get('/admin/catalog/volume-plans')->assertOk();   // its list loads (it once failed on a misnamed query argument)
 });
 
 it('marks a region missing when its cloud no longer has its place, and never creates regions by itself', function (): void {

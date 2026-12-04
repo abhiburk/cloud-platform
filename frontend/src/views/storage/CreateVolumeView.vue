@@ -125,9 +125,9 @@ async function create(): Promise<void> {
           </div>
         </section>
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="Storage class" hint="The kind of disk. Each is priced per GB." />
+          <SectionHeader title="Storage plan" hint="The kind of disk. Each is priced per GB." />
           <p v-if="!classesHere.length" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">Volumes aren't available in this region yet. Choose another region, or <RouterLink :to="{ name: 'support.new', query: { category: 'storage', subject: 'Please offer volumes in this region' } }" class="font-semibold text-primary underline underline-offset-2">ask our team</RouterLink>.</p>
-          <div v-else role="radiogroup" aria-label="Storage class" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div v-else role="radiogroup" aria-label="Storage plan" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button v-for="c in classesHere" :key="c.id" type="button" role="radio" :aria-checked="form.storageClass === c.id" class="rounded-2xl border p-4 text-left"
               :class="form.storageClass === c.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.storageClass = c.id">
               <span class="block font-semibold">{{ c.name }}</span>
@@ -136,7 +136,7 @@ async function create(): Promise<void> {
           </div>
         </section>
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="Size" :hint="plansHere.length ? 'A plan, or a custom size.' : `From ${volumes?.limits.min_gb ?? 10} to ${volumes?.limits.max_gb ?? 2000} GB.`" />
+          <SectionHeader title="Size" :hint="plansHere.length ? 'A ready-made size, or any size.' : `From ${volumes?.limits.min_gb ?? 10} to ${volumes?.limits.max_gb ?? 2000} GB.`" />
           <div v-if="plansHere.length" role="radiogroup" aria-label="Plan" class="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
             <button v-for="p in plansHere" :key="p.id" type="button" role="radio" :aria-checked="form.plan === p.id" class="rounded-2xl border p-4 text-left"
               :class="form.plan === p.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.plan = p.id">
@@ -178,7 +178,7 @@ async function create(): Promise<void> {
         <BillingCycleSwitch v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="storageClass?.paid_monthly ?? catalog?.disk?.paid_monthly" />
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
-          <div v-if="storageClass" class="flex gap-3"><dt class="text-muted-foreground">Storage class</dt><dd class="ml-auto">{{ storageClass.name }}</dd></div>
+          <div v-if="storageClass" class="flex gap-3"><dt class="text-muted-foreground">Storage plan</dt><dd class="ml-auto">{{ storageClass.name }}</dd></div>
           <div v-if="plan" class="flex gap-3"><dt class="text-muted-foreground">Plan</dt><dd class="ml-auto">{{ plan.name }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Size</dt><dd class="ml-auto font-mono">{{ size }} GB</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Per GB</dt><dd class="ml-auto font-mono">{{ estimate?.unit_price ? `${formatMoney(estimate.unit_price.amount.amount, estimate.unit_price.amount.currency)}/${unitShort(estimate.unit_price.unit)}` : '—' }}</dd></div>

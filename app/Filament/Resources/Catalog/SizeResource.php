@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog;
 
 use App\Filament\Concerns\GatedByRole;
+use App\Filament\Support\FromCloud;
 use App\Filament\Support\ProductBulkActions;
 use BackedEnum;
 use Filament\Actions\EditAction;
@@ -13,6 +14,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -25,6 +27,8 @@ use Modules\Billing\Application\Prices;
 use Modules\Catalog\Domain\PlanTier;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Size;
+use Modules\Infrastructure\Contracts\InventoryItem;
+use Modules\Infrastructure\Contracts\InventoryKind;
 use Throwable;
 
 /**
@@ -55,15 +59,28 @@ class SizeResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
+            // From a compute offering: its vCPU, memory and disk (locked); a custom one leaves them to choose.
+            FromCloud::section(fn (): InventoryKind => InventoryKind::ComputeOfferings, function (InventoryItem $i, Set $set): bool {
+                $set('name', $i->name);
+                $cpu = FromCloud::number($i->details['CPU'] ?? null);
+                if ($cpu === null) {
+                    return false;
+                }
+                $set('cpu', (int) $cpu);
+                $set('memory_mb', (int) round((FromCloud::number($i->details['Memory'] ?? null) ?? 0) * 1024));
+                $set('disk_gb', (int) (FromCloud::number($i->details['Root disk'] ?? null) ?? 0));
+
+                return true;
+            }),
             Select::make('tier_id')->label('Category › tier')->required()->native(false)->searchable()
                 ->options(fn (): array => PlanTier::query()->with('category')->get()->sortBy(fn (PlanTier $t): string => sprintf('%05d%05d', $t->category->sort, $t->sort))
                     ->groupBy(fn (PlanTier $t): string => $t->category->name)->map(fn ($tiers) => $tiers->mapWithKeys(fn (PlanTier $t): array => [$t->id => $t->label()])->all())->all())
                 ->helperText('Manage categories and tiers in Products → Compute plans → Plan categories.'),
             TextInput::make('name')->required()->maxLength(100),
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
-            TextInput::make('cpu')->label('vCPU')->required()->integer()->minValue(1)->maxValue(512)->disabledOn('edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
-            TextInput::make('memory_mb')->label('Memory (MB)')->required()->integer()->minValue(256)->disabledOn('edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
-            TextInput::make('disk_gb')->label('Boot disk (GB, 0: chosen by the customer)')->required()->integer()->minValue(0)->default(0)->disabledOn('edit')->dehydrated(fn (string $operation): bool => $operation === 'create'),
+            TextInput::make('cpu')->label('vCPU')->required()->integer()->minValue(1)->maxValue(512)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
+            TextInput::make('memory_mb')->label('Memory (MB)')->required()->integer()->minValue(256)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
+            TextInput::make('disk_gb')->label('Boot disk (GB, 0: chosen by the customer)')->required()->integer()->minValue(0)->default(0)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
             TextInput::make('included_traffic_gb')->label('Included outbound traffic per month (GB)')->integer()->minValue(0)->placeholder('None'),
             TextInput::make('sort')->numeric()->default(0)->helperText('Smaller first.'),
             Select::make('price')->columnSpanFull()->label('Hourly price (pay as you go)')->options(fn (): array => array_map(fn (array $o): string => $o['label'], self::priceOptions()))
