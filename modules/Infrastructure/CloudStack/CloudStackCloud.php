@@ -798,6 +798,17 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->startJob('deleteVMSnapshot', 'delete_vm_snapshot', ['vmsnapshotid' => $vmSnapshotId], resourceId: $vmSnapshotId);
     }
 
+    public function consoleUrl(string $virtualMachineId, ?string $clientAddress = null): string
+    {
+        $r = $this->api->call('createConsoleEndpoint', ['virtualmachineid' => $virtualMachineId, 'clientaddress' => $clientAddress]);
+        $endpoint = is_array($r['consoleendpoint'] ?? null) ? $r['consoleendpoint'] : $r;
+        if (($endpoint['success'] ?? true) === false || ! is_string($endpoint['url'] ?? null) || $endpoint['url'] === '') {
+            throw new ProviderError((string) ($endpoint['details'] ?? 'CloudStack did not open a console for this machine.'));
+        }
+
+        return (string) $endpoint['url'];
+    }
+
     public function resetPassword(string $virtualMachineId, #[\SensitiveParameter] string $password): AsyncJob
     {
         return $this->vmJob('resetPasswordForVirtualMachine', 'reset_password', $virtualMachineId, ['password' => $password]);

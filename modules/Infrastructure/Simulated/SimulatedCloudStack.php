@@ -1272,6 +1272,16 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
     }
 
+    public function consoleUrl(string $virtualMachineId, ?string $clientAddress = null): string
+    {
+        $state = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('state');
+        if ($state !== 'Running') {
+            throw new ProviderError('The machine is not running.');
+        }
+
+        return 'https://console.simulated.invalid/resource/?token='.Str::random(32);
+    }
+
     public function resetPassword(string $virtualMachineId, #[\SensitiveParameter] string $password): AsyncJob
     {
         return $this->db->transaction(function () use ($virtualMachineId): AsyncJob {   // the simulator never keeps the password

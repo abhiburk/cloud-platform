@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ChevronDown, Copy, KeyRound, MoreHorizontal, Play, Power, RotateCw, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, Copy, KeyRound, Link2, MoreHorizontal, Play, Power, RotateCw, SquareTerminal, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -32,6 +32,7 @@ const { blocked } = useAccountStatus()   // restricted or suspended: starting is
 const can = computed(() => ({
   start: props.machine.status === 'stopped',
   stop: props.machine.status === 'running',
+  console: props.machine.status === 'running' && auth.can('resources.manage'),
   reboot: props.machine.status === 'running',
   destroy: ['running', 'stopped'].includes(props.machine.status),
 }))
@@ -41,6 +42,28 @@ async function done(machine: Machine): Promise<void> {
   emit('updated', machine)
   queries.setQueryData(['machine', props.org, machine.id], machine)
   await queries.invalidateQueries({ queryKey: ['machines', props.org] })
+}
+// The console: a short-lived URL asked for at the click. The tab opens first (a tab opened after waiting is blocked).
+async function openConsole(): Promise<void> {
+  const tab = window.open('about:blank', '_blank')
+  try {
+    const url = await computeApi.console(props.org, props.machine.id)
+    if (tab) {
+      tab.opener = null
+      tab.location.href = url
+    } else window.location.href = url
+  } catch (e) {
+    tab?.close()
+    toast.error(errorMessage(e))
+  }
+}
+async function copyConsoleUrl(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(await computeApi.console(props.org, props.machine.id))
+    toast.success('Console URL copied', { description: 'It works for a short while only.' })
+  } catch (e) {
+    toast.error(errorMessage(e))
+  }
 }
 async function act(action: 'start' | 'stop' | 'reboot'): Promise<void> {
   busy.value = true
@@ -118,6 +141,7 @@ async function destroy(): Promise<void> {
   <div v-if="anything || variant === 'buttons'" class="flex shrink-0 gap-2">
     <template v-if="variant === 'buttons'">
       <Button v-if="can.start" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="busy || machine.busy || blocked" :title="blocked ? 'Not while your account is restricted or suspended: see the notice at the top' : undefined" @click="act('start')"><Play class="size-4" aria-hidden="true" />Start</Button>
+      <Button v-if="can.console" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="busy || machine.busy" @click="openConsole"><SquareTerminal class="size-4" aria-hidden="true" />Console</Button>
       <Button v-if="can.reboot" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="busy || machine.busy" @click="ask('reboot')"><RotateCw class="size-4" aria-hidden="true" />Reboot</Button>
       <Button v-if="can.stop" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="busy || machine.busy" @click="ask('stop')"><Power class="size-4" aria-hidden="true" />Stop</Button>
       <slot name="buttons" />
@@ -128,6 +152,7 @@ async function destroy(): Promise<void> {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" class="w-56">
           <slot name="more" />
+          <DropdownMenuItem v-if="can.console" @select="copyConsoleUrl"><Link2 class="size-4" aria-hidden="true" />Copy console URL</DropdownMenuItem>
           <DropdownMenuItem v-if="canResetPassword && can.destroy" :disabled="!can.start" @select="resetOpen = true">
             <KeyRound class="size-4" aria-hidden="true" /><span>Reset password…<span v-if="!can.start" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
           </DropdownMenuItem>
@@ -144,6 +169,7 @@ async function destroy(): Promise<void> {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-44">
         <DropdownMenuItem v-if="can.start" :disabled="blocked" @select="act('start')"><Play class="size-4" aria-hidden="true" />Start</DropdownMenuItem>
+        <DropdownMenuItem v-if="can.console" @select="openConsole"><SquareTerminal class="size-4" aria-hidden="true" />Console</DropdownMenuItem>
         <DropdownMenuItem v-if="can.reboot" @select="ask('reboot')"><RotateCw class="size-4" aria-hidden="true" />Reboot…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.stop" @select="ask('stop')"><Power class="size-4" aria-hidden="true" />Stop…</DropdownMenuItem>
         <template v-if="can.destroy">

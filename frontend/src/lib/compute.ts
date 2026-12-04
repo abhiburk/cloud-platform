@@ -213,6 +213,8 @@ export const computeApi = {
   cancelScheduledResize: async (org: string, id: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/scheduled-resize`)).data.data,
   changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end' = 'now', paidMonthly = false) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle, paid_monthly: paidMonthly, timing })).data.data,
   cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing-switch`)).data.data,
+  /** A short-lived URL of the running machine's console. */
+  console: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${base(org)}/virtual-machines/${id}/console`)).data.data.url,
   resetPassword: async (org: string, id: string) => (await api.post<{ data: { password: string } }>(`${base(org)}/virtual-machines/${id}/reset-password`)).data.data.password,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,

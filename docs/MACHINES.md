@@ -109,3 +109,11 @@ Viewing needs `resources.view`; everything else `resources.manage` (owner, admin
 ## Not yet
 
 Firewalls (N2); a console; volume snapshots and resetting a Windows password (docs/OPEN_ITEMS.md).
+
+## Console
+
+`POST /virtual-machines/{id}/console` (members who manage resources, running machines only) returns a short-lived
+console URL from CloudStack's `createConsoleEndpoint` (4.18+), with the caller's address. A new one each time; each is
+in the machine's activity. The machine page opens it in a new tab ("Console") or copies it ("Copy console URL"). The
+URL's host is CloudStack's console proxy: in production its public address and SSL come from CloudStack's own settings
+(`consoleproxy.url.domain`, `consoleproxy.sslEnabled`); QA's points at a private address.

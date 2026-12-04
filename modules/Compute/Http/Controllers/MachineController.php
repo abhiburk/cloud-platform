@@ -18,6 +18,7 @@ use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Application\MachineAddons;
+use Modules\Compute\Application\MachineConsole;
 use Modules\Compute\Application\MachineIsos;
 use Modules\Compute\Application\MachineMetrics;
 use Modules\Compute\Application\Machines;
@@ -128,6 +129,15 @@ final readonly class MachineController
         $password = $this->machines->resetPassword($this->find($organization, $virtualMachine), $this->user($request));
 
         return new JsonResponse(['data' => ['password' => $password]]);
+    }
+
+    /** A short-lived URL of the running machine's console (open it, or copy it: it soon stops working). */
+    public function console(Request $request, Organization $organization, string $virtualMachine, MachineConsole $console): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $url = $console->url($this->find($organization, $virtualMachine), $this->user($request), $request->ip());
+
+        return new JsonResponse(['data' => ['object' => 'machine_console', 'url' => $url]]);
     }
 
     /** Destroys the machine and everything on it; the caller repeats the machine's name to confirm. */

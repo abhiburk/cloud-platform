@@ -286,6 +286,20 @@ it('makes an organization\'s account without personal details, and names it as t
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=startVirtualMachine') && ! str_contains($r->url(), 'account='));
 });
 
+it('asks CloudStack for a console endpoint and returns its URL, or why not', function (): void {
+    Http::fake(function (Request $r) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
+
+        return Http::response(answer('createConsoleEndpoint', ($q['virtualmachineid'] ?? '') === 'vm-1'
+            ? ['consoleendpoint' => ['success' => true, 'url' => 'https://cs.test/resource/noVNC/vnc.html?token=abc']]
+            : ['consoleendpoint' => ['success' => false, 'details' => 'VM is not running']]));
+    });
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->consoleUrl('vm-1', '203.0.113.9'))->toBe('https://cs.test/resource/noVNC/vnc.html?token=abc');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createConsoleEndpoint') && str_contains($r->url(), 'clientaddress=203.0.113.9'));
+    expect(fn () => $cloud->consoleUrl('vm-2'))->toThrow(ProviderError::class, 'VM is not running');
+});
+
 it('reads an implemented isolated network\'s outbound address', function (): void {
     Http::fake(function (Request $r) {
         parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);

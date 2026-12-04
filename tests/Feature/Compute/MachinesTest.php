@@ -484,6 +484,17 @@ it('makes a machine\'s things in its account and won\'t attach across accounts',
     $this->postJson("{$this->base}/volumes/{$volume}/attach", ['virtual_machine_id' => $machine])->assertUnprocessable()->assertJsonValidationErrors(['virtual_machine_id' => 'different cloud accounts']);
 });
 
+it('opens a running machine\'s console by a short-lived URL, and records it', function (): void {
+    $machine = runningMachine();
+    $url = $this->postJson("{$this->base}/virtual-machines/{$machine}/console")->assertOk()->assertJsonPath('data.object', 'machine_console')->json('data.url');
+    expect($url)->toStartWith('https://')->and($this->postJson("{$this->base}/virtual-machines/{$machine}/console")->json('data.url'))->not->toBe($url)   // a new one each time
+        ->and(DB::table('machine_events')->where('machine_id', $machine)->where('action', 'console')->count())->toBe(2);
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/console")->assertConflict();
+});
+
 it('keeps a destroyed machine\'s volumes, detached and still billed', function (): void {
     $machine = runningMachine();
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');

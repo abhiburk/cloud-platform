@@ -88,6 +88,9 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** A short-lived URL of a running machine's console in the browser (CloudStack 4.18+: createConsoleEndpoint). */
+    public function consoleUrl(string $virtualMachineId, ?string $clientAddress = null): string;
+
     /** @return list<NetworkOffering> */
     public function networkOfferings(): array;
 
