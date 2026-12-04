@@ -499,7 +499,7 @@ it('takes recurring snapshots on a schedule, billed like manual ones, keeping th
 
     $this->postJson("{$this->base}/volumes/{$volume}/snapshot-schedules", ['interval' => 'weekly', 'minute' => 0, 'hour' => 2, 'timezone' => 'Asia/Kolkata', 'keep' => 2])
         ->assertUnprocessable()->assertJsonValidationErrors('day');
-    $schedule = $this->postJson("{$this->base}/volumes/{$volume}/snapshot-schedules", ['interval' => 'hourly', 'minute' => 15, 'timezone' => 'Asia/Kolkata', 'keep' => 2])
+    $schedule = $this->postJson("{$this->base}/volumes/{$volume}/snapshot-schedules", ['interval' => 'hourly', 'minute' => 15, 'timezone' => 'Asia/Calcutta', 'keep' => 2])   // an older name browsers still give
         ->assertCreated()->assertJsonPath('data.interval', 'hourly')->json('data.id');
     $this->postJson("{$this->base}/volumes/{$volume}/snapshot-schedules", ['interval' => 'hourly', 'minute' => 30, 'timezone' => 'Asia/Kolkata', 'keep' => 2])
         ->assertUnprocessable()->assertJsonValidationErrors(['interval' => 'taking snapshots hourly']);

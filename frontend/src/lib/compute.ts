@@ -304,7 +304,7 @@ export interface Snapshot {
   /** A machine snapshot that kept its memory too: reverting resumes the machine running. */
   with_memory: boolean
   status: 'creating' | 'ready' | 'reverting' | 'deleting' | 'failed'
-  of: { id: string; name: string; status: string } | null
+  of: { id: string; name: string; status: string; region_id: string; storage_class_id: string | null } | null
   busy: boolean
   failure_message: string | null
   ready_at: string | null

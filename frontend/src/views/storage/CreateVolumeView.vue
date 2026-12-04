@@ -76,6 +76,8 @@ const { data: estimate, isFetching, error: estimateError } = useQuery({
 
 // A refused code: say why and price the order without it.
 watch(estimateError, (e) => { const why = fieldErrors(e)?.coupon; if (why) { couponError.value = why; coupon.value = '' } })
+// A size's price on the chosen billing (the class's per-GB price from CloudBill), shown on the plan cards.
+const priceOf = (gb: number) => { const u = estimate.value?.unit_price; return u ? `${formatMoney((Number(u.amount.amount) * gb).toFixed(2), u.amount.currency)}/${unitShort(u.unit)}` : '' }
 const errors = ref<FieldErrors>({})
 const failure = ref('')
 const busy = ref(false)
@@ -140,11 +142,13 @@ async function create(): Promise<void> {
               :class="form.plan === p.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.plan = p.id">
               <span class="block font-semibold">{{ p.name }}</span>
               <span class="block font-mono text-[13px] text-muted-foreground">{{ p.size_gb }} GB</span>
+              <span v-if="priceOf(p.size_gb)" class="mt-1 block font-mono text-[13px] font-semibold">{{ priceOf(p.size_gb) }}</span>
             </button>
             <button type="button" role="radio" :aria-checked="form.plan === ''" class="rounded-2xl border p-4 text-left"
               :class="form.plan === '' ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.plan = ''">
               <span class="block font-semibold">Custom size</span>
               <span class="block text-[13px] text-muted-foreground">{{ volumes?.limits.min_gb ?? 10 }}–{{ volumes?.limits.max_gb ?? 2000 }} GB</span>
+              <span v-if="priceOf(1)" class="mt-1 block font-mono text-[13px] font-semibold">{{ priceOf(1) }} per GB</span>
             </button>
           </div>
           <p v-if="errors.volume_plan_id" class="text-sm text-destructive">{{ errors.volume_plan_id }}</p>
@@ -186,7 +190,12 @@ async function create(): Promise<void> {
           <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
         </div>
         <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="isFetching" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
-        <p class="text-[13px] text-muted-foreground">Plus tax. Billed while the volume exists, attached or not.</p>
+        <p class="text-[13px] text-muted-foreground">
+          Plus tax.
+          <template v-if="form.cycle === 'hourly'">{{ onboarding?.payment_model === 'postpaid' ? 'Billed on your monthly invoice.' : 'Charged hourly from your wallet.' }}</template>
+          <template v-else>{{ onboarding?.payment_model === 'postpaid' ? 'On your next invoice, in advance.' : 'Charged from your wallet when the volume is ready.' }}</template>
+          Billed while the volume exists, attached or not; delete it to stop its charges.
+        </p>
         <Alert v-if="estimate?.wallet_covers === false" variant="destructive"><AlertDescription>Your wallet doesn't cover the first {{ form.paidMonthly ? 'instalment' : cycleUnit(form.cycle) }}. <RouterLink :to="{ name: 'add-funds' }" class="font-semibold underline">Add funds</RouterLink> or choose hourly billing.</AlertDescription></Alert>
         <Button class="h-11" :disabled="busy || !ready || blocked || !form.region || !form.storageClass || estimate?.wallet_covers === false || estimate?.offered === false" @click="create">{{ busy ? 'Creating…' : 'Create volume' }}</Button>
       </aside>

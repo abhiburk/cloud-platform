@@ -119,7 +119,9 @@ final readonly class SnapshotController
         $subject = $s->kind === 'machine' ? $s->machine : $s->volume;
 
         return ['object' => 'snapshot', 'id' => $s->id, 'kind' => $s->kind, 'name' => $s->name, 'size_gb' => $s->size_gb, 'with_memory' => $s->with_memory, 'status' => $s->status,
-            'of' => $subject === null ? null : ['id' => $subject->id, 'name' => $subject->name, 'status' => $subject->status->value],
+            'of' => $subject === null ? null : ['id' => $subject->id, 'name' => $subject->name, 'status' => $subject->status->value, 'region_id' => $subject->region_id,
+                /** A volume's storage class (a new volume from the snapshot takes it). */
+                'storage_class_id' => $subject instanceof Volume ? $subject->storage_class_id : null],
             'busy' => $s->pending_operation !== null, 'failure_message' => $s->failure_message, 'ready_at' => $s->ready_at?->toIso8601ZuluString(),
             'created_at' => $s->created_at->toIso8601ZuluString()];
     }

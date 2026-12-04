@@ -102,9 +102,9 @@ async function remove(s: SnapshotSchedule): Promise<void> {
           </FormField>
           <FormField :id="form.interval === 'hourly' ? 'ss-minute' : 'ss-hour'" :label="form.interval === 'hourly' ? 'At minute' : 'At (hour : minute)'" :error="errors.hour ?? errors.minute">
             <div class="flex items-center gap-2">
-              <Input v-if="form.interval !== 'hourly'" id="ss-hour" v-model="form.hour" class="h-10 w-20 font-mono" inputmode="numeric" aria-label="Hour (0 to 23)" />
+              <Input v-if="form.interval !== 'hourly'" id="ss-hour" v-model="form.hour" class="h-10 min-w-0 flex-1 font-mono" inputmode="numeric" aria-label="Hour (0 to 23)" />
               <span v-if="form.interval !== 'hourly'" aria-hidden="true">:</span>
-              <Input id="ss-minute" v-model="form.minute" class="h-10 w-20 font-mono" inputmode="numeric" aria-label="Minute (0 to 59)" />
+              <Input id="ss-minute" v-model="form.minute" class="h-10 min-w-0 flex-1 font-mono" inputmode="numeric" aria-label="Minute (0 to 59)" />
             </div>
           </FormField>
           <FormField id="ss-tz" label="Timezone" :error="errors.timezone">

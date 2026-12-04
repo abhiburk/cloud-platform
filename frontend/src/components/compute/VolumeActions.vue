@@ -15,7 +15,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '@/components/ui/input'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { billingApi } from '@/lib/billing'
-import { computeApi, cycleLabel, paidMonthlyLabel, storageApi, type BillingCycle, type Volume } from '@/lib/compute'
+import { computeApi, cycleLabel, paidMonthlyLabel, storageApi, unitShort, type BillingCycle, type Volume } from '@/lib/compute'
+import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 import { startTask } from '@/lib/tasks'
 
@@ -35,7 +36,7 @@ const refresh = () => queries.invalidateQueries({ queryKey: ['volumes', props.or
 const auth = useAuth()
 const billingOpen = ref(false)
 const billingError = ref('')
-const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org), enabled: computed(() => billingOpen.value || can.value.billing), staleTime: 5 * 60 * 1000 })
+const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org), enabled: computed(() => billingOpen.value || growOpen.value || can.value.billing), staleTime: 5 * 60 * 1000 })
 const { data: terms } = useQuery({ queryKey: computed(() => ['billing-terms', props.org]), queryFn: () => billingApi.terms(props.org),
   enabled: computed(() => billingOpen.value && props.volume.paid_monthly && auth.can('billing.view')) })
 const commitment = computed(() => terms.value?.find((t) => t.key === `volume:${props.volume.id}`)?.commitment ?? null)
@@ -84,13 +85,23 @@ async function attach(machine: string): Promise<void> {
 // Grow: a larger size, never smaller (CloudStack resizeVolume). The file system is extended inside the machine.
 const growOpen = ref(false)
 const growTo = ref(0)
-const growPlan = ref('')   // a plan of its class (CloudStack changeOfferingForVolume), or '' for a custom size
+const growPlan = ref('')   // a plan of its class (CloudStack changeOfferingForVolume), or '' for the custom size below
 const growError = ref('')
-// Larger plans of its storage class in its region (a boot disk has none: it grows by size).
-const biggerPlans = computed(() => boot.value ? [] : (catalog.value?.storage_classes.find((c) => c.id === props.volume.storage_class?.id)?.plans ?? [])
-  .filter((p) => p.region_ids.includes(props.volume.region.id) && p.size_gb > props.volume.size_gb))
-const growSize = computed(() => biggerPlans.value.find((p) => p.id === growPlan.value)?.size_gb ?? growTo.value)
+// Plans of its storage class in its region (a boot disk has none: it grows by size); smaller ones are shown, not offered.
+const plansHere = computed(() => boot.value ? [] : (catalog.value?.storage_classes.find((c) => c.id === props.volume.storage_class?.id)?.plans ?? [])
+  .filter((p) => p.region_ids.includes(props.volume.region.id)))
+const growSize = computed(() => plansHere.value.find((p) => p.id === growPlan.value)?.size_gb ?? growTo.value)
 function openGrow(): void { growTo.value = props.volume.size_gb + 10; growPlan.value = ''; growError.value = ''; growOpen.value = true }
+// What it costs now and after (CloudBill's price for the size, on its billing): shown before resizing, as for a machine.
+const place = computed(() => props.volume.storage_class ? { region_id: props.volume.region.id, storage_class_id: props.volume.storage_class.id } : undefined)
+const { data: priceNow } = useQuery({ queryKey: computed(() => ['volume-estimate', props.org, props.volume.size_gb, props.volume.billing_cycle, props.volume.paid_monthly, '', props.volume.region.id, props.volume.storage_class?.id]),
+  queryFn: () => storageApi.estimate(props.org, props.volume.size_gb, props.volume.billing_cycle, props.volume.paid_monthly, undefined, place.value), enabled: growOpen })
+const { data: priceAfter, isFetching: pricing } = useQuery({ queryKey: computed(() => ['volume-estimate', props.org, growSize.value, props.volume.billing_cycle, props.volume.paid_monthly, '', props.volume.region.id, props.volume.storage_class?.id]),
+  queryFn: () => storageApi.estimate(props.org, growSize.value, props.volume.billing_cycle, props.volume.paid_monthly, undefined, place.value),
+  enabled: computed(() => growOpen.value && growSize.value > props.volume.size_gb && growSize.value <= 2000) })
+const period = computed(() => ({ hourly: 'About a month', monthly: 'Per month', annual: 'Per year' } as Record<string, string>)[props.volume.billing_cycle] ?? 'Per period')
+const money = (m: { amount: string; currency: string } | null | undefined) => (m ? formatMoney(m.amount, m.currency) : '—')
+const planPrice = (gb: number) => { const u = priceNow.value?.unit_price; return u ? `${formatMoney((Number(u.amount.amount) * gb).toFixed(2), u.amount.currency)}/${unitShort(u.unit)}` : '' }
 async function grow(): Promise<void> {
   busy.value = true
   growError.value = ''
@@ -161,25 +172,36 @@ async function confirmed(): Promise<void> {
       @chosen="attach"
     />
     <Dialog v-model:open="growOpen">
-      <DialogContent class="sm:max-w-md">
+      <DialogContent class="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Resize {{ volume.name }}</DialogTitle>
-          <DialogDescription>{{ volume.plan ? `Now on ${volume.plan.name}. ` : '' }}A disk can grow but never shrink. Billing follows the new size. Afterwards, extend the file system inside the machine{{ boot ? ' (most Linux images do this at the next boot)' : '' }}.</DialogDescription>
+          <DialogDescription>{{ volume.plan ? `Now on ${volume.plan.name} (${volume.size_gb} GB). ` : `Now ${volume.size_gb} GB. ` }}A disk can grow but never shrink. Billing moves to the new size when it's done. Afterwards, extend the file system inside the machine{{ boot ? ' (most Linux images do this at the next boot)' : '' }}.</DialogDescription>
         </DialogHeader>
-        <div v-if="biggerPlans.length" role="radiogroup" aria-label="New plan" class="grid gap-2 sm:grid-cols-2">
-          <button v-for="p in biggerPlans" :key="p.id" type="button" role="radio" :aria-checked="growPlan === p.id" class="rounded-xl border p-3 text-left text-sm"
-            :class="growPlan === p.id ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="growPlan = p.id">
-            <span class="block font-semibold">{{ p.name }}</span><span class="block font-mono text-[12.5px] text-muted-foreground">{{ p.size_gb }} GB</span>
-          </button>
-          <button type="button" role="radio" :aria-checked="growPlan === ''" class="rounded-xl border p-3 text-left text-sm"
-            :class="growPlan === '' ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="growPlan = ''">
-            <span class="block font-semibold">Custom size</span><span class="block text-[12.5px] text-muted-foreground">Any size above {{ volume.size_gb }} GB</span>
+        <div v-if="plansHere.length" role="radiogroup" aria-label="Plan" class="grid gap-2">
+          <button v-for="p in plansHere" :key="p.id" type="button" role="radio" :aria-checked="growPlan === p.id" :disabled="p.size_gb <= volume.size_gb"
+            class="flex items-center gap-3 rounded-xl border p-3 text-left text-sm disabled:opacity-50" :class="growPlan === p.id ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="growPlan = p.id">
+            <span class="font-semibold">{{ p.name }}</span><span class="font-mono text-muted-foreground">{{ p.size_gb }} GB</span>
+            <span v-if="volume.plan?.id === p.id" class="text-[12px] text-muted-foreground">current</span>
+            <span class="ml-auto font-mono">{{ planPrice(p.size_gb) }}</span>
           </button>
         </div>
-        <div v-if="!growPlan" class="flex items-center gap-3">
-          <label for="grow-size" class="text-sm">New size</label>
-          <Input id="grow-size" v-model.number="growTo" type="number" :min="volume.size_gb + 1" max="2000" step="10" class="h-10 w-28 font-mono" :aria-invalid="!!growError" />
-          <span class="text-sm text-muted-foreground">GB (now {{ volume.size_gb }} GB)</span>
+        <div class="flex items-center gap-3 rounded-xl border p-3" :class="growPlan === '' ? 'border-primary ring-1 ring-primary' : ''">
+          <label for="grow-size" class="text-sm font-semibold">Custom size</label>
+          <Input id="grow-size" v-model.number="growTo" type="number" :min="volume.size_gb + 1" max="2000" step="10" class="h-10 w-28 font-mono" :aria-invalid="!!growError" @focus="growPlan = ''" @input="growPlan = ''" />
+          <span class="text-sm text-muted-foreground">GB</span>
+          <span class="ml-auto font-mono text-sm">{{ planPrice(growTo) }}</span>
+        </div>
+        <!-- Now and after, side by side, with the change; amounts are CloudBill's, before tax. -->
+        <div v-if="growSize > volume.size_gb && priceNow?.total && priceAfter?.total" class="rounded-xl bg-muted p-3 text-[13px]" :class="pricing ? 'opacity-60' : ''">
+          <div class="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 gap-y-2">
+            <span class="text-[12px] whitespace-nowrap text-muted-foreground uppercase">Before tax</span>
+            <span class="text-right text-[12px] text-muted-foreground uppercase">Now · {{ volume.size_gb }} GB</span>
+            <span class="text-right text-[12px] text-muted-foreground uppercase">After · {{ growSize }} GB</span>
+            <span class="font-medium">{{ period }}</span>
+            <span class="text-right font-mono text-muted-foreground line-through decoration-muted-foreground/40">{{ money(priceNow.total) }}</span>
+            <span class="text-right font-mono font-semibold">{{ money(priceAfter.total) }}</span>
+          </div>
+          <p class="mt-2 text-[12px] text-muted-foreground">Billed at the new size from when the resize is done. Tax is added on the invoice.</p>
         </div>
         <p v-if="growError" class="text-sm text-destructive">{{ growError }}</p>
         <DialogFooter>

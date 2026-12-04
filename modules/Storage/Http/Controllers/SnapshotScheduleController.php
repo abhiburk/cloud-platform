@@ -42,7 +42,7 @@ final readonly class SnapshotScheduleController
             'hour' => ['required_unless:interval,hourly', 'nullable', 'integer', 'between:0,23'],
             /** Weekly: 1 (Sunday) to 7 (Saturday). Monthly: 1 to 28. */
             'day' => ['required_if:interval,weekly,monthly', 'nullable', 'integer', 'between:1,'.($request->input('interval') === 'weekly' ? 7 : 28)],
-            'timezone' => ['required', 'timezone:all'],
+            'timezone' => ['required', 'timezone:all_with_bc'],
             /** How many of its snapshots to keep: the oldest goes past it. */
             'keep' => ['required', 'integer', 'between:1,'.SnapshotSchedules::MAX_KEEP],
         ]);
