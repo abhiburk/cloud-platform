@@ -24,6 +24,7 @@ import { errorMessage } from '@/lib/api'
 import { computeApi, ipKind, monthlyEstimate, networkApi, publicIpApi, rateText } from '@/lib/compute'
 import { dateTimeText } from '@/lib/dates'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /** One public IP (like CloudStack's IP page): what it is, its firewall, and for extra IPs port forwarding and load balancing. */
 const auth = useAuth()
@@ -84,7 +85,7 @@ async function enableNat() {
 async function disableNat() {
   try {
     queryClient.setQueryData(key.value, await publicIpApi.disableStaticNat(org.value, id.value))
-    toast.success('Turning off static NAT.')
+    startTask('Turning off static NAT')
   } catch (e) {
     toast.error(errorMessage(e))
   }
@@ -92,7 +93,7 @@ async function disableNat() {
 async function release() {
   try {
     await publicIpApi.release(org.value, id.value)
-    toast.success('Releasing the IP. Its charges stop once it is released.')
+    startTask('Releasing the IP')
     await queryClient.invalidateQueries({ queryKey: key.value })
   } catch (e) {
     toast.error(errorMessage(e))

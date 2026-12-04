@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/api'
 import { computeApi, ipKind, publicIpApi, unitShort, type Network, type PublicIp } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
+import { startTask } from '@/lib/tasks'
 
 /** A network's public IPs (docs/NETWORKING.md, N2/N3): machines' own, and extra ones acquired for port forwarding. */
 const props = defineProps<{ org: string; network: Network; canManage: boolean }>()
@@ -29,7 +30,7 @@ const usable = computed(() => props.network.kind === 'isolated' && ['allocated',
 const acquireOpen = ref(false)
 const busy = ref(false)
 async function acquired() {
-  toast.success('Acquiring a public IP. It is ready in a few seconds.')
+  startTask('Acquiring a public IP')
   await queryClient.invalidateQueries({ queryKey: key.value })
 }
 const releasing = ref<PublicIp | null>(null)
@@ -37,7 +38,7 @@ async function release() {
   if (!releasing.value) return
   try {
     await publicIpApi.release(props.org, releasing.value.id)
-    toast.success('Releasing the IP. Its charges stop once it is released.')
+    startTask('Releasing the IP')
     await queryClient.invalidateQueries({ queryKey: key.value })
   } catch (e) {
     toast.error(errorMessage(e))

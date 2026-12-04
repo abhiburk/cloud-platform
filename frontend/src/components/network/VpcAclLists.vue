@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { aclApi, type NetworkAclList, type Vpc } from '@/lib/compute'
+import { startTask } from '@/lib/tasks'
 
 /** A VPC's network ACL lists (CloudStack's VPC → Network ACL lists): built-in defaults and its own lists, each with its rules and the tiers using it. */
 const props = defineProps<{ org: string; vpc: Vpc; canManage: boolean }>()
@@ -35,7 +36,7 @@ async function create() {
   failure.value = ''
   try {
     const list = await aclApi.createList(props.org, props.vpc.id, { name: form.value.name.trim(), description: form.value.description.trim() || null })
-    toast.success(`Creating ${list.name}. It starts with outbound traffic allowed; add the rules for what may come in.`)
+    startTask(`Creating ACL list ${list.name}`)
     open.value[list.id] = true
     creating.value = false
     form.value = { name: '', description: '' }
@@ -53,7 +54,7 @@ async function removeList() {
   if (!l) return
   try {
     await aclApi.deleteList(props.org, l.id)
-    toast.success(`Deleting ${l.name}.`)
+    startTask(`Deleting ACL list ${l.name}`)
     await refresh()
   } catch (e) {
     toast.error(errorMessage(e))

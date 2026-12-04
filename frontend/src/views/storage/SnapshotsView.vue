@@ -23,6 +23,7 @@ import { dateTimeShort } from '@/lib/dates'
 import { formatMoney } from '@/lib/onboarding'
 import { useProjects } from '@/lib/projects'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /**
  * Snapshots of machines (all their disks, CloudStack VM snapshots) and of volumes, one tab each (/snapshots/machines,
@@ -69,7 +70,7 @@ const refresh = () => queries.invalidateQueries({ queryKey: ['snapshots', org.va
 
 // Quick create opens the form at once (?take=1).
 const taking = ref(route.query.take === '1')
-const taken = async () => { await refresh(); toast.success('Taking the snapshot', { description: 'It is billed from when it is ready until it is deleted.' }) }
+const taken = async () => { await refresh(); startTask('Taking the snapshot') }
 
 // Revert and delete ask first: a revert loses what was written since; a delete can't be undone.
 const confirming = ref<{ action: 'revert' | 'delete'; snapshot: Snapshot } | null>(null)

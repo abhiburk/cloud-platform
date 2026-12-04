@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { vpnApi, type VpnConnection } from '@/lib/compute'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /** Site-to-site VPN across the organization's VPCs (CloudStack's Network → VPN gateways and VPN connections). */
 const auth = useAuth()
@@ -32,7 +33,7 @@ const confirming = ref<Confirm | null>(null)
 async function run(c: Confirm) {
   try {
     await c.go()
-    toast.success(c.done)
+    startTask(c.done)
     await queryClient.invalidateQueries({ queryKey: key.value })
   } catch (e) {
     toast.error(errorMessage(e))

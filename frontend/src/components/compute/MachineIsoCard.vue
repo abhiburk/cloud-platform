@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { errorMessage } from '@/lib/api'
 import { isoApi, type Machine } from '@/lib/compute'
+import { startTask } from '@/lib/tasks'
 
 /** The machine's CD drive: one of the region's offered ISOs (installers, rescue media). Free. */
 const props = defineProps<{ org: string; machine: Machine; canManage: boolean }>()
@@ -28,7 +29,7 @@ async function run(fn: () => Promise<unknown>, done: string) {
   busy.value = true
   try {
     await fn()
-    toast.success(done)
+    startTask(done, 'machine_iso')
     chosen.value = ''
     await Promise.all([queryClient.invalidateQueries({ queryKey: key.value }), queryClient.invalidateQueries({ queryKey: ['machine'] })])
   } catch (e) {
@@ -81,6 +82,6 @@ const statusText: Record<string, string> = { attaching: 'Attaching…', attached
       </DialogContent>
     </Dialog>
     <ConfirmDialog v-model:open="ejecting" title="Eject the ISO?" description="The machine loses the disc in its drive. Anything running from it stops working." confirm="Eject ISO"
-      @confirmed="run(() => isoApi.detach(org, machine.id), 'Ejecting the ISO.')" />
+      @confirmed="run(() => isoApi.detach(org, machine.id), 'Detaching the ISO.')" />
   </section>
 </template>

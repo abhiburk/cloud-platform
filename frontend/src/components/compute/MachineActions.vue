@@ -15,6 +15,7 @@ import { computeApi, type Machine } from '@/lib/compute'
 import { dateText } from '@/lib/dates'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /**
  * A machine's actions, as a toolbar (detail page: power buttons, the page's own buttons, then "More" with the page's
@@ -45,6 +46,7 @@ async function act(action: 'start' | 'stop' | 'reboot'): Promise<void> {
   busy.value = true
   try {
     await done(await computeApi.act(props.org, props.machine.id, action))
+    startTask(`${{ start: 'Starting', stop: 'Stopping', reboot: 'Rebooting' }[action]} ${props.machine.name}`)
   } catch (e) {
     toast.error(errorMessage(e))
   } finally {
@@ -103,7 +105,7 @@ async function destroy(): Promise<void> {
   try {
     await done(await computeApi.destroy(props.org, props.machine.id, confirmName.value.trim()))
     destroyOpen.value = false
-    toast.success(`Destroying ${props.machine.name}`, { description: 'Charges stop once it is gone.' })
+    startTask(`Destroying ${props.machine.name}`)
   } catch (e) {
     destroyError.value = fieldErrors(e)?.confirm_name ?? errorMessage(e)
   } finally {

@@ -3,13 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Globe, Plus } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { toast } from 'vue-sonner'
 
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import AcquireIpDialog from '@/components/network/AcquireIpDialog.vue'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { ipKind, type PublicIp, type Vpc } from '@/lib/compute'
+import { startTask } from '@/lib/tasks'
 
 /**
  * A VPC's public IP addresses (CloudStack's VPC → Public IP addresses): its source NAT, and IPs acquired for a tier.
@@ -26,7 +26,7 @@ const { data: ips } = useQuery({
 const tiers = computed(() => props.vpc.tiers.filter((t) => t.status !== 'deleting').map((t) => ({ id: t.id, name: t.name, region: t.cidr })))
 const acquireOpen = ref(false)
 async function acquired() {
-  toast.success('Acquiring a public IP. It is ready in a few seconds.')
+  startTask('Acquiring a public IP')
   await queryClient.invalidateQueries({ queryKey: key.value })
 }
 const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiring…', ready: 'Ready', releasing: 'Releasing…', released: 'Released', failed: 'Failed' }

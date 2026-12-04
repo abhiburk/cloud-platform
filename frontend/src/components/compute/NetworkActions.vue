@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { errorMessage } from '@/lib/api'
 import { networkApi, type Network } from '@/lib/compute'
+import { startTask } from '@/lib/tasks'
 
 /** A network's actions: delete (confirmed; only an empty network). As a "⋯" menu or a button. */
 const props = defineProps<{ org: string; network: Network; variant?: 'menu' | 'button' }>()
@@ -24,7 +25,7 @@ async function remove(): Promise<void> {
     await queries.invalidateQueries({ queryKey: ['networks', props.org] })
     queries.setQueryData(['network', props.org, n.id], { ...props.network, ...n })
     emit('deleted', n)
-    toast.success(`Deleting ${props.network.name}`)
+    startTask(`Deleting network ${props.network.name}`)
   } catch (e) {
     toast.error(errorMessage(e))
   } finally {

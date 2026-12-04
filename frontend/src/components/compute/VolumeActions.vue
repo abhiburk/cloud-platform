@@ -17,6 +17,7 @@ import { errorMessage, fieldErrors } from '@/lib/api'
 import { billingApi } from '@/lib/billing'
 import { computeApi, cycleLabel, paidMonthlyLabel, storageApi, type BillingCycle, type Volume } from '@/lib/compute'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /** A volume's actions in a "⋯" menu: grow, attach (choose a machine), detach and delete (both confirmed). A boot disk can only grow. */
 const props = defineProps<{ org: string; volume: Volume }>()
@@ -89,7 +90,7 @@ async function attach(machine: string): Promise<void> {
     await storageApi.attach(props.org, props.volume.id, machine)
     attachOpen.value = false
     await refresh()
-    toast.success(`Attaching ${props.volume.name}`)
+    startTask(`Attaching volume ${props.volume.name}`)
   } catch (e) {
     attachError.value = errorMessage(e)
   } finally {
@@ -110,7 +111,7 @@ async function grow(): Promise<void> {
     growOpen.value = false
     await refresh()
     await queries.invalidateQueries({ queryKey: ['machine', props.org] })
-    toast.success(`Growing ${props.volume.name} to ${growTo.value} GB`)
+    startTask(`Growing volume ${props.volume.name} to ${growTo.value} GB`)
   } catch (e) {
     growError.value = fieldErrors(e)?.size_gb ?? errorMessage(e)
   } finally {
@@ -130,7 +131,7 @@ async function confirmed(): Promise<void> {
     if (confirming.value === 'detach') await storageApi.detach(props.org, props.volume.id)
     else await storageApi.destroy(props.org, props.volume.id)
     await refresh()
-    toast.success(`${confirming.value === 'detach' ? 'Detaching' : 'Deleting'} ${props.volume.name}`)
+    startTask(`${confirming.value === 'detach' ? 'Detaching' : 'Deleting'} volume ${props.volume.name}`)
   } catch (e) {
     toast.error(errorMessage(e))
   } finally {

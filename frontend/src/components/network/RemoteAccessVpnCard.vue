@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { usePaymentModel } from '@/lib/billing'
 import { monthlyEstimate, rateText, remoteVpnApi, usageChargedText, type ChargeRow } from '@/lib/compute'
+import { startTask } from '@/lib/tasks'
 
 /**
  * Remote access VPN on an isolated network or a VPC (CloudStack's "Enable VPN" on its source NAT address): your VPN
@@ -49,7 +50,7 @@ async function enable() {
   rangeError.value = ''
   try {
     await remoteVpnApi.enable(props.org, props.kind, props.id, ipRange.value.trim() || null)
-    toast.success('Turning on remote access VPN.')
+    startTask('Turning on remote access VPN')
     enabling.value = false
     await refresh()
   } catch (e) {
@@ -64,7 +65,7 @@ async function disable() {
   if (!data.value?.vpn) return
   try {
     await remoteVpnApi.disable(props.org, data.value.vpn.id)
-    toast.success('Turning off remote access VPN.')
+    startTask('Turning off remote access VPN')
     await refresh()
   } catch (e) {
     toast.error(errorMessage(e))

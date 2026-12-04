@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { usePaymentModel } from '@/lib/billing'
 import { monthlyEstimate, publicIpApi, rateText, usageChargedText, type ChargeRow, type LoadBalancer, type PublicIp } from '@/lib/compute'
+import { startTask } from '@/lib/tasks'
 
 /**
  * An extra IP's load balancers (docs/NETWORKING.md, N3), managed on the IP's own page: each shares one public port
@@ -71,7 +72,7 @@ async function create() {
 async function act(fn: () => Promise<unknown>, done: string) {
   try {
     await fn()
-    toast.success(done)
+    startTask(done)
     await refresh()
   } catch (e) {
     toast.error(errorMessage(e))

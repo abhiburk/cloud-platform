@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, remoteVpnApi, type VpnUser } from '@/lib/compute'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /** VPN users (CloudStack's Network → VPN users) and where remote access VPN is on. A user signs in to every remote access VPN of its region. */
 const auth = useAuth()
@@ -43,7 +44,7 @@ async function add() {
   failure.value = ''
   try {
     const u = await remoteVpnApi.addUser(org.value, { region_id: form.value.region, username: form.value.username.trim(), password: form.value.password })
-    toast.success(`Adding ${u.username}.`)
+    startTask(`Adding VPN user ${u.username}`)
     adding.value = false
     await refresh()
   } catch (e) {
@@ -59,7 +60,7 @@ async function remove() {
   if (!u) return
   try {
     await remoteVpnApi.removeUser(org.value, u.id)
-    toast.success(`Removing ${u.username}.`)
+    startTask(`Removing VPN user ${u.username}`)
     await refresh()
   } catch (e) {
     toast.error(errorMessage(e))

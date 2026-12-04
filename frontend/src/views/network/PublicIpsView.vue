@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Globe, Plus } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { toast } from 'vue-sonner'
 
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import SearchBox from '@/components/compute/SearchBox.vue'
@@ -18,6 +17,7 @@ import { dateText, dateTimeText } from '@/lib/dates'
 import { useProjects } from '@/lib/projects'
 import { matches } from '@/lib/search'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /** Every public IP of the organization (like CloudStack's Public IP Addresses): machines' own and extra ones, each with its page. */
 const auth = useAuth()
@@ -43,7 +43,7 @@ const { data: networks } = useQuery({
 const isolated = computed(() => (networks.value?.data ?? []).filter((n) => n.kind === 'isolated' && ['allocated', 'implemented'].includes(n.status))
   .map((n) => ({ id: n.id, name: n.name, region: n.region.name })))
 async function acquired() {
-  toast.success('Acquiring a public IP. It is ready in a few seconds.')
+  startTask('Acquiring a public IP')
   await queryClient.invalidateQueries({ queryKey: key.value })
 }
 const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiring…', ready: 'Ready', releasing: 'Releasing…', released: 'Released', failed: 'Failed' }

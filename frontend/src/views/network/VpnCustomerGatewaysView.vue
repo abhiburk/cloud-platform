@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
 import { computeApi, vpnApi, type VpnCustomerGateway } from '@/lib/compute'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /** The organization's VPN customer gateways (CloudStack's Network → VPN customer gateway): the other ends of site-to-site tunnels. */
 const auth = useAuth()
@@ -38,7 +39,7 @@ async function remove() {
   if (!g) return
   try {
     await vpnApi.deleteCustomerGateway(org.value, g.id)
-    toast.success(`Deleting ${g.name}.`)
+    startTask(`Deleting customer gateway ${g.name}`)
     await queryClient.invalidateQueries({ queryKey: key.value })
   } catch (e) {
     toast.error(errorMessage(e))

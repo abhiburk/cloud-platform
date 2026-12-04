@@ -32,6 +32,7 @@ import { formatMoney, type Money } from '@/lib/onboarding'
 import { billingApi, useSpend, useAccountStatus } from '@/lib/billing'
 import { addAmounts } from '@/lib/money'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /**
  * One machine (design "B3"): a toolbar of actions above the tabs; a side panel with who it is, how to reach it, where it
@@ -99,7 +100,7 @@ async function resize(): Promise<void> {
     updated(await computeApi.resize(org.value, id.value, resizeTo.value, resizeLater.value ? 'term_end' : 'now'))
     resizeOpen.value = false
     if (resizeLater.value) toast.success('Scheduled for the end of the year', { description: 'It will be stopped, resized and started again.' })
-    else toast.success('Resizing', { description: 'It stays stopped; start it when the new size is in place.' })
+    else startTask(`Resizing ${machine.value?.name ?? 'the machine'}`)
   } catch (e) {
     resizeError.value = fieldErrors(e)?.size_id ?? errorMessage(e)
   } finally {

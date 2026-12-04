@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { errorMessage } from '@/lib/api'
 import { usePaymentModel } from '@/lib/billing'
 import { monthlyEstimate, rateText, usageChargedText, vpnApi, type ChargeRow, type VpnConnection, type VpnCustomerGateway, type Vpc } from '@/lib/compute'
+import { startTask } from '@/lib/tasks'
 
 /**
  * A VPC's site-to-site VPN (CloudStack's VPC → VPN gateway and VPN connections, with the region's VPN customer
@@ -38,7 +39,7 @@ const usableCustomers = computed(() => (vpn.value?.customer_gateways ?? []).filt
 async function act(fn: () => Promise<unknown>, done: string) {
   try {
     await fn()
-    toast.success(done)
+    startTask(done)
     await refresh()
   } catch (e) {
     toast.error(errorMessage(e))
@@ -72,7 +73,7 @@ async function connect() {
   connectError.value = ''
   try {
     await vpnApi.connect(props.org, props.vpc.id, { customer_gateway_id: connectTo.value, passive: passive.value })
-    toast.success('Connecting. The tunnel comes up once both sides agree.')
+    startTask('Connecting the VPN')
     connectOpen.value = false
     await refresh()
   } catch (e) {

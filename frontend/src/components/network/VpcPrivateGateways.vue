@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { aclApi, networkApi, privateGatewayApi, type PrivateGateway, type Vpc } from '@/lib/compute'
+import { startTask } from '@/lib/tasks'
 
 /**
  * A VPC's private gateways (CloudStack's VPC → Private gateways): the VPC's address on another of your networks (L2 or
@@ -48,7 +49,7 @@ async function create() {
     const f = form.value
     await privateGatewayApi.create(props.org, props.vpc.id, { network_id: f.network, ip_address: f.ip.trim(), gateway: f.gateway.trim(), netmask: f.netmask.trim(), source_nat: f.sourceNat,
       acl_list_id: f.acl === 'default_allow' ? null : f.acl })
-    toast.success('Adding the private gateway.')
+    startTask('Adding the private gateway')
     creating.value = false
     form.value = blank()
     await refresh()
@@ -66,7 +67,7 @@ async function addRoute(g: PrivateGateway) {
   try {
     await privateGatewayApi.addRoute(props.org, g.id, (routeInput.value[g.id] ?? '').trim())
     routeInput.value[g.id] = ''
-    toast.success('Adding the route.')
+    startTask('Adding the route')
     await refresh()
   } catch (e) {
     routeError.value[g.id] = fieldErrors(e)?.cidr ?? errorMessage(e)
@@ -77,7 +78,7 @@ const confirming = ref<Confirm | null>(null)
 async function run(c: Confirm) {
   try {
     await c.go()
-    toast.success(c.done)
+    startTask(c.done)
     await refresh()
   } catch (e) {
     toast.error(errorMessage(e))

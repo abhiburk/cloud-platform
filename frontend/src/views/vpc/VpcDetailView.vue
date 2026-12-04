@@ -28,6 +28,7 @@ import { usePaymentModel } from '@/lib/billing'
 import { aclApi, cycleLabel, monthlyEstimate, nextTierAddress, networkApi, paidMonthlyLabel, rateText, usageChargedText, vpcApi, type ChargeRow, type VpcTier } from '@/lib/compute'
 import { dateText, dateTimeText } from '@/lib/dates'
 import { useAuth } from '@/stores/auth'
+import { startTask } from '@/lib/tasks'
 
 /** One VPC (docs/NETWORKING.md, VPCs): its range, router address and billing, and its tiers (add, delete). */
 const auth = useAuth()
@@ -102,7 +103,7 @@ async function removeTier(): Promise<void> {
   if (!t) return
   try {
     await networkApi.destroy(org.value, t.id)
-    toast.success(`Deleting tier ${t.name}`)
+    startTask(`Deleting tier ${t.name}`)
     await refetch()
   } catch (e) {
     toast.error(errorMessage(e))
@@ -113,7 +114,7 @@ const deleteOpen = ref(false)
 async function deleteVpc(): Promise<void> {
   try {
     await vpcApi.destroy(org.value, id.value)
-    toast.success(`Deleting ${vpc.value?.name}`)
+    startTask(`Deleting VPC ${vpc.value?.name}`)
     queries.invalidateQueries({ queryKey: ['vpcs', org.value] })
     await router.push({ name: 'vpcs.index' })
   } catch (e) {

@@ -12,6 +12,7 @@ import { errorMessage } from '@/lib/api'
 import { usePaymentModel } from '@/lib/billing'
 import { backupApi, monthlyEstimate, rateText, usageChargedText, type ChargeRow, type Machine, type MachineBackups } from '@/lib/compute'
 import { dateTimeText } from '@/lib/dates'
+import { startTask } from '@/lib/tasks'
 
 /** A machine's backups (backup plans): on with a plan, taken on its schedule or now, billed per GB until deleted. */
 const props = defineProps<{ org: string; machine: Machine; canManage: boolean }>()
@@ -26,7 +27,7 @@ async function run(fn: () => Promise<unknown>, done: string) {
   busy.value = true
   try {
     await fn()
-    toast.success(done)
+    startTask(done)
     await queryClient.invalidateQueries({ queryKey: key.value })
   } catch (e) {
     toast.error(errorMessage(e))
@@ -70,7 +71,7 @@ async function buy() {
   busy.value = true
   try {
     await (b.now ? backupApi.now(props.org, props.machine.id) : backupApi.enable(props.org, props.machine.id, b.plan.id))
-    toast.success(b.now ? 'Backing up now.' : `Turning on ${b.plan.name}.`)
+    startTask(b.now ? `Backing up ${props.machine.name}` : `Turning on backups for ${props.machine.name}`)
     buying.value = null
     await queryClient.invalidateQueries({ queryKey: key.value })
   } catch (e) {

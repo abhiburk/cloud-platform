@@ -11,6 +11,7 @@ import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage } from '@/lib/api'
 import { aclApi } from '@/lib/compute'
+import { startTask } from '@/lib/tasks'
 
 /**
  * A VPC tier's network ACL (docs/NETWORKING.md, VPCs): the list it uses (one of its VPC's, or a built-in default) and
@@ -37,7 +38,7 @@ async function switchList() {
   if (!to) return
   try {
     queryClient.setQueryData(key.value, await aclApi.replace(props.org, props.networkId, to))
-    toast.success(`Switching the tier to ${name}.`)
+    startTask(`Switching the tier to ${name}`)
     await queryClient.invalidateQueries({ queryKey: ['vpc-acl-lists', props.org] })
   } catch (e) {
     toast.error(errorMessage(e))
