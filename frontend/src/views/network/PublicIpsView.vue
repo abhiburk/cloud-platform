@@ -13,7 +13,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api'
-import { networkApi, publicIpApi, type PublicIp } from '@/lib/compute'
+import { ipKind, networkApi, publicIpApi, type PublicIp } from '@/lib/compute'
 import { dateText, dateTimeText } from '@/lib/dates'
 import { useProjects } from '@/lib/projects'
 import { matches } from '@/lib/search'
@@ -47,9 +47,11 @@ async function acquired() {
   await queryClient.invalidateQueries({ queryKey: key.value })
 }
 const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiring…', ready: 'Ready', releasing: 'Releasing…', released: 'Released', failed: 'Failed' }
-const use = (ip: PublicIp) => (ip.extra
-  ? `${ip.port_forwarding_rules.length} forwarded ${ip.port_forwarding_rules.length === 1 ? 'port' : 'ports'} · ${ip.load_balancers.length} load ${ip.load_balancers.length === 1 ? 'balancer' : 'balancers'}`
-  : `Machine ${ip.virtual_machine?.name ?? ''}`)
+const use = (ip: PublicIp) => (ip.nat === 'source' ? 'Outbound traffic of the network'
+  : ip.nat === 'static' ? `${ip.firewall_rules.length} firewall ${ip.firewall_rules.length === 1 ? 'rule' : 'rules'}`
+  : `${ip.port_forwarding_rules.length} forwarded ${ip.port_forwarding_rules.length === 1 ? 'port' : 'ports'} · ${ip.load_balancers.length} load ${ip.load_balancers.length === 1 ? 'balancer' : 'balancers'}`)
+// A source NAT address is managed with its network; the others have their own page.
+const linkOf = (ip: PublicIp) => (ip.source_nat ? { name: 'networks.show', params: { network: ip.network.id } } : { name: 'public-ips.show', params: { publicIp: ip.id } })
 </script>
 
 <template>
@@ -75,8 +77,9 @@ const use = (ip: PublicIp) => (ip.extra
           <thead><tr><th>Address</th><th>Type</th><th>Network</th><th>Used for</th><th>Status</th><th>Acquired</th></tr></thead>
           <tbody>
             <tr v-for="ip in shown" :key="ip.id">
-              <td><RouterLink :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }" class="font-mono font-semibold hover:underline">{{ ip.address ?? '—' }}</RouterLink></td>
-              <td>{{ ip.extra ? 'Extra IP' : 'Machine IP' }}<span class="sub">{{ ip.extra ? 'billed per hour' : 'billed with the machine' }}</span></td>
+              <td><RouterLink :to="linkOf(ip)" class="font-mono font-semibold hover:underline">{{ ip.address ?? '—' }}</RouterLink></td>
+              <td><span class="rounded-full px-2 py-0.5 text-[12px] font-semibold" :class="ip.nat === 'source' ? 'bg-muted text-muted-foreground' : ip.nat === 'static' ? 'bg-secondary text-secondary-foreground' : 'bg-primary/10 text-primary'">{{ ipKind(ip).label }}</span>
+                <span class="sub">{{ ipKind(ip).hint }}</span></td>
               <td><RouterLink :to="{ name: 'networks.show', params: { network: ip.network.id } }" class="font-mono hover:underline">{{ ip.network.name }}</RouterLink>
                 <span class="sub flex items-center gap-1"><CountryFlag :code="ip.network.region.country_code" size="sm" />{{ ip.network.region.name }}</span></td>
               <td class="text-muted-foreground">{{ use(ip) }}</td>

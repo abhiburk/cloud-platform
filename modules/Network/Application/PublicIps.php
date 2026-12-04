@@ -104,6 +104,73 @@ final class PublicIps
     }
 
     /**
+     * Points an extra IP at one machine of its network (static NAT, as CloudStack): all its ports go to that machine,
+     * so the IP then takes firewall rules only. Not while it has port forwarding or load balancers, nor for a machine
+     * that already has a public IP.
+     */
+    public function enableStaticNat(PublicIp $ip, string $machineId): PublicIp
+    {
+        $ip = $this->settle($ip);
+        if (! $ip->isExtra()) {
+            throw ValidationException::withMessages(['virtual_machine_id' => 'A machine\'s own IP already points at its machine.']);
+        }
+        if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
+            throw new ConflictHttpException('The public IP is not ready yet. Try again in a moment.');
+        }
+        if ($ip->machine_id !== null) {
+            throw ValidationException::withMessages(['virtual_machine_id' => 'Static NAT is already on for this IP. Turn it off first.']);
+        }
+        if (PortForwardingRule::query()->where('public_ip_id', $ip->id)->whereIn('status', ['adding', 'active'])->exists()
+            || LoadBalancer::query()->where('public_ip_id', $ip->id)->whereIn('status', ['adding', 'active'])->exists()) {
+            throw ValidationException::withMessages(['virtual_machine_id' => 'Remove its port forwarding and load balancers first: with static NAT the machine gets every port.']);
+        }
+        $machine = Machine::query()->where('organization_id', $ip->organization_id)->where('network_id', $ip->network_id)->whereIn('status', ['running', 'stopped'])
+            ->find($machineId) ?? throw ValidationException::withMessages(['virtual_machine_id' => 'Choose a machine on this IP\'s network.']);
+        if ($this->ofMachine($machine->id) !== null) {
+            throw ValidationException::withMessages(['virtual_machine_id' => "{$machine->name} already has a public IP."]);
+        }
+        try {
+            $this->cloud($ip->network)->enableStaticNat((string) $ip->provider_ip_id, (string) $machine->provider_vm_id, (string) $ip->network->provider_network_id);
+        } catch (ProviderError $error) {
+            throw ValidationException::withMessages(['virtual_machine_id' => $error->getMessage()]);
+        }
+        $ip->forceFill(['machine_id' => $machine->id, 'provider_vm_id' => $machine->provider_vm_id, 'failure_message' => null])->save();
+        if ($ip->address !== null) {
+            PublicIpReady::dispatch($machine->id, $ip->address);
+        }
+
+        return $ip;
+    }
+
+    /** Stops an extra IP's static NAT: the IP stays, ready for port forwarding and load balancing again. */
+    public function disableStaticNat(PublicIp $ip): PublicIp
+    {
+        $ip = $this->settle($ip);
+        if (! $ip->isExtra() || $ip->machine_id === null) {
+            throw new ConflictHttpException('Static NAT is not on for this IP.');
+        }
+        if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
+            throw new ConflictHttpException('The public IP is busy. Try again in a moment.');
+        }
+        try {
+            $job = $this->cloud($ip->network)->disableStaticNat((string) $ip->provider_ip_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $ip->forceFill(['pending_operation' => 'disable_nat', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+
+        return $ip;
+    }
+
+    /** The machine shows no public IP once its static NAT IP is gone. */
+    private function forgetMachineAddress(PublicIp $ip): void
+    {
+        if ($ip->machine_id !== null && $ip->address !== null) {
+            Machine::query()->whereKey($ip->machine_id)->where('public_ip', $ip->address)->update(['public_ip' => null]);
+        }
+    }
+
+    /**
      * Public ports of an extra IP → the same number of ports on a machine of its network.
      *
      * @param  array{protocol: 'tcp'|'udp', public_start: int, public_end: int|null, private_start: int, private_end?: int|null, virtual_machine_id: string}  $input
@@ -111,8 +178,8 @@ final class PublicIps
     public function addForward(PublicIp $ip, array $input, ?string $userId): PortForwardingRule
     {
         $ip = $this->settle($ip);
-        if (! $ip->isExtra()) {
-            throw ValidationException::withMessages(['public_start' => 'A machine\'s own IP sends it all ports: add firewall rules instead.']);
+        if (! $ip->isExtra() || $ip->machine_id !== null) {
+            throw ValidationException::withMessages(['public_start' => 'A static NAT IP sends its machine all ports: add firewall rules instead.']);
         }
         if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
             throw new ConflictHttpException('The public IP is not ready for rules yet. Try again in a moment.');
@@ -181,6 +248,12 @@ final class PublicIps
     public function releaseForMachine(string $machineId): void
     {
         foreach (PublicIp::query()->where('machine_id', $machineId)->whereIn('status', ['acquiring', 'ready'])->get() as $ip) {
+            if ($ip->isExtra()) {
+                // An extra IP with static NAT outlives the machine (CloudStack drops the NAT with it); it stays billed until released.
+                $ip->forceFill(['machine_id' => null, 'provider_vm_id' => null])->save();
+
+                continue;
+            }
             $ip = $this->settle($ip);
             if ($ip->status !== 'ready' || $ip->provider_ip_id === null) {
                 continue;   // still acquiring: settle releases it once acquired (machine gone)
@@ -201,11 +274,23 @@ final class PublicIps
                         return $locked;
                     }
                     $ok = $job->status === 'succeeded';
+                    if ($locked->pending_operation === 'disable_nat') {
+                        if ($ok) {
+                            $this->forgetMachineAddress($locked);
+                        }
+                        $locked->forceFill($ok ? ['machine_id' => null, 'provider_vm_id' => null, 'pending_operation' => null, 'provider_job_id' => null]
+                            : ['pending_operation' => null, 'provider_job_id' => null, 'failure_message' => mb_substr((string) $job->error, 0, 500)])->save();
+
+                        return $locked;
+                    }
                     $locked->forceFill(match ($locked->pending_operation) {
                         'acquire' => $ok ? ['pending_operation' => null, 'provider_job_id' => null] : ['status' => 'failed', 'pending_operation' => null, 'failure_message' => mb_substr((string) $job->error, 0, 500)],
                         default => $ok ? ['status' => 'released', 'pending_operation' => null, 'provider_job_id' => null] : ['status' => 'ready', 'pending_operation' => null, 'failure_message' => mb_substr((string) $job->error, 0, 500)],
                     })->save();
                     if ($ok && $locked->status === 'released') {
+                        if ($locked->isExtra()) {
+                            $this->forgetMachineAddress($locked);
+                        }
                         $locked->forceFill(['released_at' => now()])->save();
                         FirewallRule::query()->where('public_ip_id', $locked->id)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);
                         PortForwardingRule::query()->where('public_ip_id', $locked->id)->where('status', '!=', 'deleted')->update(['status' => 'deleted', 'provider_job_id' => null]);

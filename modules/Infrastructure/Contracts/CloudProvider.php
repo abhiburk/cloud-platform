@@ -67,6 +67,9 @@ interface CloudProvider
     /** Static NAT: the IP sends everything to the machine, which must be on the IP's network (answers at once). */
     public function enableStaticNat(string $publicIpId, string $virtualMachineId, string $networkId): void;
 
+    /** Stops sending the IP's traffic to its machine (the IP stays allocated). */
+    public function disableStaticNat(string $publicIpId): AsyncJob;
+
     /** Gives the IP back (its static NAT and firewall rules go with it). */
     public function releasePublicIp(string $publicIpId): AsyncJob;
 

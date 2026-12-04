@@ -10,7 +10,7 @@ import AcquireIpDialog from '@/components/network/AcquireIpDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/api'
-import { computeApi, publicIpApi, unitShort, type Network, type PublicIp } from '@/lib/compute'
+import { computeApi, ipKind, publicIpApi, unitShort, type Network, type PublicIp } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 
 /** A network's public IPs (docs/NETWORKING.md, N2/N3): machines' own, and extra ones acquired for port forwarding. */
@@ -24,7 +24,6 @@ const { data: ips } = useQuery({
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org) })
 const hourly = computed(() => catalog.value?.extras.find((e) => e.code === 'public_ipv4')?.prices.hourly ?? null)
 const priceText = computed(() => (hourly.value ? `${formatMoney(hourly.value.amount.amount, hourly.value.amount.currency)}/${unitShort(hourly.value.unit) ?? hourly.value.unit}` : null))
-const machineName = (id: string | null) => props.network.machines?.find((m) => m.id === id)?.name ?? 'a machine'
 const usable = computed(() => props.network.kind === 'isolated' && ['allocated', 'implemented'].includes(props.network.status))
 
 const acquireOpen = ref(false)
@@ -57,14 +56,12 @@ const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiring�
       <p v-else-if="ips && !ips.length" class="flex items-center gap-2 text-sm text-muted-foreground"><Globe class="size-4" aria-hidden="true" />No public IPs yet. Machines ordered with a public IPv4 get their own; acquire one to forward ports.</p>
       <ul v-else class="divide-y">
         <li v-for="ip in ips ?? []" :key="ip.id" class="flex flex-wrap items-center gap-3 py-3 text-sm">
-          <RouterLink :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }" class="w-36 font-mono font-semibold hover:underline">{{ ip.address ?? '—' }}</RouterLink>
-          <span class="min-w-48 flex-1 text-muted-foreground">
-            <template v-if="ip.extra">Extra IP · {{ ip.port_forwarding_rules.length }} forwarded {{ ip.port_forwarding_rules.length === 1 ? 'port' : 'ports' }} · {{ ip.load_balancers.length }} load {{ ip.load_balancers.length === 1 ? 'balancer' : 'balancers' }}</template>
-            <template v-else>Points at <RouterLink v-if="ip.virtual_machine_id" :to="{ name: 'virtual-machines.show', params: { virtualMachine: ip.virtual_machine_id, tab: 'networking' } }" class="text-primary hover:underline">{{ machineName(ip.virtual_machine_id) }}</RouterLink> (all ports)</template>
-          </span>
+          <RouterLink v-if="!ip.source_nat" :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }" class="w-36 font-mono font-semibold hover:underline">{{ ip.address ?? '—' }}</RouterLink>
+          <span v-else class="w-36 font-mono font-semibold">{{ ip.address }}</span>
+          <span class="min-w-48 flex-1 text-muted-foreground"><span class="mr-1.5 rounded-full bg-muted px-2 py-0.5 text-[12px] font-semibold text-foreground">{{ ipKind(ip).label }}</span>{{ ipKind(ip).hint }}</span>
           <span :class="ip.status === 'failed' ? 'text-destructive' : ip.busy ? 'text-muted-foreground' : ''" :title="ip.failure_message ?? undefined">{{ statusText[ip.status] }}</span>
-          <Button size="sm" variant="outline" class="bg-card shadow-none" as-child><RouterLink :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }">Manage</RouterLink></Button>
-          <Button v-if="canManage && ip.extra && ip.status === 'ready'" size="sm" variant="ghost" class="text-destructive hover:text-destructive" @click="releasing = ip">Release</Button>
+          <Button v-if="!ip.source_nat" size="sm" variant="outline" class="bg-card shadow-none" as-child><RouterLink :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }">Manage</RouterLink></Button>
+          <Button v-if="canManage && ip.extra && !ip.source_nat && ip.status === 'ready'" size="sm" variant="ghost" class="text-destructive hover:text-destructive" @click="releasing = ip">Release</Button>
         </li>
       </ul>
     </section>

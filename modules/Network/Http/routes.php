@@ -31,6 +31,8 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/networks/{network}/public-ips', [PublicIpController::class, 'index'])->whereUuid('network')->name('api.v1.networks.public-ips.index');
     Route::post('/networks/{network}/public-ips', [PublicIpController::class, 'store'])->whereUuid('network')->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.networks.public-ips.store');
     Route::get('/public-ips', [PublicIpController::class, 'all'])->name('api.v1.public-ips.index');
+    Route::post('/public-ips/{public_ip}/static-nat', [PublicIpController::class, 'enableStaticNat'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.static-nat.store');
+    Route::delete('/public-ips/{public_ip}/static-nat', [PublicIpController::class, 'disableStaticNat'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.static-nat.destroy');
     Route::get('/public-ips/{public_ip}', [PublicIpController::class, 'show'])->whereUuid('public_ip')->name('api.v1.public-ips.show');
     Route::delete('/public-ips/{public_ip}', [PublicIpController::class, 'destroy'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.destroy');
     Route::post('/public-ips/{public_ip}/port-forwarding-rules', [PublicIpController::class, 'storeForward'])->whereUuid('public_ip')->middleware('throttle:30,1')->name('api.v1.public-ips.port-forwarding-rules.store');

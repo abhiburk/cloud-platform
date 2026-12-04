@@ -220,3 +220,10 @@ their group as they ship. **Public IP addresses** (`GET /public-ips`, the member
 every IP in use with its network and region; each IP has its own page with tabs Overview, Firewall, and for extra IPs
 Port forwarding and Load balancing (a table of load balancers with their machines, a dialog to add one; no charge).
 A network's Public IPs tab lists its IPs and links to those pages.
+
+**NAT types (2026-12-04).** Each IP says what it is, as CloudStack does: **Source NAT** (a network's outbound address,
+listed read-only, managed with the network), **Static NAT** (every port to one machine: a machine's own IP, or an extra
+IP pointed at a machine with `POST|DELETE /public-ips/{id}/static-nat`; firewall rules only), or an **extra IP** without
+NAT (firewall, port forwarding, load balancing). Static NAT needs the IP free of forwarding and balancers and a machine
+without a public IP; an extra IP outlives a destroyed machine's static NAT. Load balancers can be sticky
+(`PUT /load-balancers/{id}/stickiness`: balancer cookie, application cookie or client address).

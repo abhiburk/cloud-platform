@@ -117,6 +117,7 @@ final readonly class TasksController
             $what = match (true) {
                 $ip->status === 'acquiring' => 'Acquiring a public IP',
                 $ip->pending_operation === 'release' => 'Releasing '.($ip->address ?? 'a public IP'),
+                $ip->pending_operation === 'disable_nat' => 'Turning off static NAT on '.($ip->address ?? 'a public IP'),
                 default => 'Updating '.($ip->address ?? 'a public IP'),
             };
             $add('public_ip', $ip->id, $what, "/public-ips/{$ip->id}", $ip->updated_at);

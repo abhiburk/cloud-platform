@@ -542,10 +542,12 @@ it('acquires extra public IPs on a network, billed per IP, forwards their ports 
     $shown = $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.status', 'ready')->json('data');
     expect($shown['address'])->toStartWith('103.21.58.')
         ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.ip_address' && $r['external_resource_id'] === $ip))->toHaveCount(1);
-    $this->getJson("{$this->base}/networks/{$network}/public-ips")->assertJsonCount(1, 'data');
+    // The network's source NAT address comes first (read-only), then its IPs.
+    $this->getJson("{$this->base}/networks/{$network}/public-ips")->assertJsonCount(2, 'data')->assertJsonPath('data.0.nat', 'source')->assertJsonPath('data.0.source_nat', true)
+        ->assertJsonPath('data.1.id', $ip)->assertJsonPath('data.1.nat', null);
     // The Public IPs page: every network's, with where each is.
-    $this->getJson("{$this->base}/public-ips")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.network.id', $network)
-        ->assertJsonPath('data.0.network.region.name', 'Mumbai 1')->assertJsonPath('data.0.virtual_machine', null);
+    $this->getJson("{$this->base}/public-ips")->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.1.network.id', $network)
+        ->assertJsonPath('data.1.network.region.name', 'Mumbai 1')->assertJsonPath('data.1.virtual_machine', null);
     $this->getJson("{$this->base}/public-ips?project_id=".Str::uuid7())->assertJsonCount(0, 'data');
 
     // Port forwarding: public 8080 → the machine's 80; overlapping public ports and machines elsewhere refused.
@@ -569,6 +571,29 @@ it('acquires extra public IPs on a network, billed per IP, forwards their ports 
     expect(DB::table('public_ips')->where('id', $ip)->value('status'))->toBe('released')
         ->and(DB::table('public_ips')->where('id', $ip)->value('billing_ended_at'))->not->toBeNull()
         ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_id'] === $ip))->toHaveCount(1);
+});
+
+it('points an extra IP at a machine by static NAT, then only firewall rules, and turns it off again', function (): void {
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
+    $ip = $this->postJson("{$this->base}/networks/{$machine['network']['id']}/public-ips")->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $address = $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.status', 'ready')->json('data.address');
+
+    $this->postJson("{$this->base}/public-ips/{$ip}/static-nat", ['virtual_machine_id' => $machine['id']])->assertOk()->assertJsonPath('data.nat', 'static')
+        ->assertJsonPath('data.virtual_machine.id', $machine['id']);
+    expect(Machine::query()->findOrFail($machine['id'])->public_ip)->toBe($address)
+        ->and(DB::table('sim_public_ips')->where('address', $address)->value('virtual_machine_id'))->toBe(Machine::query()->findOrFail($machine['id'])->provider_vm_id);
+    $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 22, 'private_start' => 22, 'virtual_machine_id' => $machine['id']])
+        ->assertUnprocessable()->assertJsonValidationErrors(['public_start' => 'static NAT']);
+    $this->postJson("{$this->base}/public-ips/{$ip}/firewall-rules", ['protocol' => 'tcp', 'start_port' => 22])->assertCreated();
+
+    $this->deleteJson("{$this->base}/public-ips/{$ip}/static-nat")->assertOk()->assertJsonPath('data.busy', true);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.nat', null)->assertJsonPath('data.virtual_machine', null);
+    expect(Machine::query()->findOrFail($machine['id'])->public_ip)->toBeNull();
+    $this->deleteJson("{$this->base}/public-ips/{$ip}/static-nat")->assertConflict();
 });
 
 it('load balances a public port of an extra IP between machines of the network, which join and leave by jobs', function (): void {

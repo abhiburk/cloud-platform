@@ -7,6 +7,7 @@ namespace Modules\Network\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Modules\Network\Application\LoadBalancers;
 use Modules\Network\Application\PublicIps;
@@ -38,7 +39,26 @@ final class PublicIpController
         $ips = PublicIp::query()->with('network.region')->where('network_id', $found->id)->where(fn ($q) => $q->whereIn('status', ['acquiring', 'ready', 'releasing'])
             ->orWhere(fn ($r) => $r->where('status', 'failed')->where('updated_at', '>', now()->subDay())))->orderBy('created_at')->get();
 
-        return new JsonResponse(['data' => array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all())]);
+        $rows = array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all());
+
+        return new JsonResponse(['data' => [...self::sourceNat(collect([$found->loadMissing('region')])), ...$rows]]);
+    }
+
+    /**
+     * A network's source NAT address: its router's outbound IP (CloudStack's "Source NAT"), shown with the IPs; it comes
+     * with the network and is managed there.
+     *
+     * @param  Collection<int, Network>  $networks
+     * @return list<array<string, mixed>>
+     */
+    private static function sourceNat(Collection $networks): array
+    {
+        return array_values($networks->filter(fn (Network $n): bool => $n->kind === 'isolated' && $n->source_nat_ip !== null && $n->status->value !== 'deleted')
+            ->map(fn (Network $n): array => ['object' => 'public_ip', 'id' => "source-nat:{$n->id}", 'address' => $n->source_nat_ip, 'status' => 'ready', 'busy' => false, 'source_nat' => true,
+                'failure_message' => null, 'virtual_machine_id' => null, 'network_id' => $n->id,
+                'network' => ['id' => $n->id, 'name' => $n->name, 'region' => ['name' => $n->region->name, 'country_code' => $n->region->country_code]],
+                'virtual_machine' => null, 'created_at' => ($n->implemented_at ?? $n->created_at)->toIso8601ZuluString(), 'nat' => 'source', 'extra' => false, 'price' => null,
+                'firewall_rules' => [], 'port_forwarding_rules' => [], 'load_balancers' => []])->all());
     }
 
     /** The organization's public IPs in use, across its networks (the Public IPs page); `project_id` narrows to one project. */
@@ -52,8 +72,29 @@ final class PublicIpController
                 ->when($request->filled('project_id'), fn ($n) => $n->where('project_id', $request->string('project_id')->toString())))
             ->where(fn ($q) => $q->whereIn('status', ['acquiring', 'ready', 'releasing'])->orWhere(fn ($r) => $r->where('status', 'failed')->where('updated_at', '>', now()->subDay())))
             ->orderBy('created_at')->get();
+        $networks = Network::query()->with('region')->where('organization_id', $organization->id)->where('kind', 'isolated')->whereNotNull('source_nat_ip')->where('status', '!=', 'deleted')
+            ->when($allowed !== null, fn ($n) => $n->whereIn('project_id', $allowed ?? []))
+            ->when($request->filled('project_id'), fn ($n) => $n->where('project_id', $request->string('project_id')->toString()))->orderBy('created_at')->get();
 
-        return new JsonResponse(['data' => array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all())]);
+        return new JsonResponse(['data' => [...self::sourceNat($networks),
+            ...array_values($ips->map(fn (PublicIp $ip): array => self::json($ip->status === 'acquiring' || $ip->pending_operation !== null ? $this->ips->settle($ip) : $ip))->all())]]);
+    }
+
+    /** Turn on static NAT: every port of this extra IP goes to one machine of its network (firewall rules only after). */
+    public function enableStaticNat(Request $request, Organization $organization, string $publicIp): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['virtual_machine_id' => ['required', 'uuid']]);
+
+        return new JsonResponse(['data' => self::json($this->ips->enableStaticNat($this->find($request, $organization, $publicIp), $request->string('virtual_machine_id')->toString()))]);
+    }
+
+    /** Turn off static NAT: the IP stays, for port forwarding and load balancing. */
+    public function disableStaticNat(Request $request, Organization $organization, string $publicIp): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+
+        return new JsonResponse(['data' => self::json($this->ips->disableStaticNat($this->find($request, $organization, $publicIp)))]);
     }
 
     /** Acquire an extra public IP on the network: billed per IP from now until released, used for port forwarding. */
@@ -166,12 +207,14 @@ final class PublicIpController
     {
         $ip->loadMissing('network.region');
 
-        return ['object' => 'public_ip', 'id' => $ip->id, 'address' => $ip->address, 'status' => $ip->status, 'busy' => $ip->pending_operation !== null || $ip->status === 'acquiring',
+        return ['object' => 'public_ip', 'id' => $ip->id, 'address' => $ip->address, 'status' => $ip->status, 'busy' => $ip->pending_operation !== null || $ip->status === 'acquiring', 'source_nat' => false,
             'failure_message' => $ip->failure_message, 'virtual_machine_id' => $ip->machine_id, 'network_id' => $ip->network_id,
             'network' => ['id' => $ip->network->id, 'name' => $ip->network->name, 'region' => ['name' => $ip->network->region->name, 'country_code' => $ip->network->region->country_code]],
             'virtual_machine' => $ip->machine_id === null ? null : ['id' => $ip->machine_id, 'name' => DB::table('machines')->where('id', $ip->machine_id)->value('name')],
             'created_at' => $ip->created_at->toIso8601ZuluString(),
             /** extra: acquired by hand, billed per IP; otherwise a machine's own (static NAT), billed with it */
+            /** static: all its ports go to virtual_machine (firewall rules only); null: an extra IP for port forwarding and load balancing */
+            'nat' => $ip->machine_id !== null ? 'static' : null,
             'extra' => $ip->isExtra(), 'price' => $ip->price_reference === null ? null : ['offering' => $ip->price_reference['offering'], 'billing_cycle' => $ip->price_reference['billing_cycle']],
             'firewall_rules' => array_values($ip->firewallRules()->where('status', '!=', 'deleted')->orderBy('created_at')->get()->map(self::rule(...))->all()),
             'port_forwarding_rules' => array_values($ip->portForwardingRules()->where('status', '!=', 'deleted')->orderBy('public_start')->get()->map(self::forward(...))->all()),

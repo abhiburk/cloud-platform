@@ -199,6 +199,12 @@ it('sets load balancer stickiness with its parameters, and removes it', function
         && str_contains(urldecode($r->url()), 'param[0].name=cookie-name') && str_contains(urldecode($r->url()), 'param[0].value=JSESSIONID') && str_contains(urldecode($r->url()), 'param[1].name=holdtime'));
 });
 
+it('turns off an IP\'s static NAT by a job', function (): void {
+    Http::fake(['cs.test/*command=disableStaticNat*' => Http::response(answer('disableStaticNat', ['jobid' => 'job-n']))]);
+    expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->disableStaticNat('ip-1')->id)->toBe('job-n');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=disableStaticNat') && str_contains($r->url(), 'ipaddressid=ip-1'));
+});
+
 it('creates a VPC without starting its router', function (): void {
     Http::fake(['cs.test/*command=createVPC*' => Http::response(answer('createVPC', ['jobid' => 'job-v', 'id' => 'vpc-1']))]);
     expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->createVpc('web', 'zone-1', 'vo-1', '10.10.0.0/16')->resourceId)->toBe('vpc-1');

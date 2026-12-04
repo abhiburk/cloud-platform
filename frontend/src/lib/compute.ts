@@ -391,6 +391,9 @@ export interface PublicIp {
   virtual_machine_id: string | null
   /** Acquired by hand: billed per IP, used for port forwarding. */
   extra: boolean
+  /** source: a network's outbound address (read-only, id "source-nat:{network}"); static: all ports to virtual_machine (firewall only); null: port forwarding and load balancing */
+  nat: 'source' | 'static' | null
+  source_nat: boolean
   network_id: string
   network: { id: string; name: string; region: { name: string; country_code: string | null } }
   virtual_machine: { id: string; name: string | null } | null
@@ -458,6 +461,8 @@ export const publicIpApi = {
   addRule: async (org: string, id: string, body: { protocol: string; start_port?: number | null; end_port?: number | null; cidrs?: string[] }) =>
     (await api.post<{ data: FirewallRule }>(`${base(org)}/public-ips/${id}/firewall-rules`, body)).data.data,
   deleteRule: async (org: string, id: string) => (await api.delete<{ data: FirewallRule }>(`${base(org)}/firewall-rules/${id}`)).data.data,
+  enableStaticNat: async (org: string, id: string, machine: string) => (await api.post<{ data: PublicIp }>(`${base(org)}/public-ips/${id}/static-nat`, { virtual_machine_id: machine })).data.data,
+  disableStaticNat: async (org: string, id: string) => (await api.delete<{ data: PublicIp }>(`${base(org)}/public-ips/${id}/static-nat`)).data.data,
   all: async (org: string, query: { project_id?: string } = {}) => (await api.get<{ data: PublicIp[] }>(`${base(org)}/public-ips`, { params: query })).data.data,
   ofNetwork: async (org: string, network: string) => (await api.get<{ data: PublicIp[] }>(`${base(org)}/networks/${network}/public-ips`)).data.data,
   acquire: async (org: string, network: string) => (await api.post<{ data: PublicIp }>(`${base(org)}/networks/${network}/public-ips`)).data.data,
@@ -529,4 +534,11 @@ export function monthlyEstimate(price: Price, quantity = 1): string | null {
 export function usageChargedText(model: 'prepaid' | 'postpaid' | undefined): string {
   if (!model) return 'For the hours used, with your other usage'
   return model === 'prepaid' ? 'From your wallet as it is used' : 'On your monthly invoice, for what you used'
+}
+
+/** What a public IP is, CloudStack's way: Source NAT, Static NAT (to a machine), or an extra IP for rules. */
+export function ipKind(ip: PublicIp): { label: string; hint: string } {
+  if (ip.nat === 'source') return { label: 'Source NAT', hint: 'the network\'s outbound address' }
+  if (ip.nat === 'static') return { label: 'Static NAT', hint: `all ports to ${ip.virtual_machine?.name ?? 'its machine'}${ip.extra ? ' · billed per hour' : ' · with the machine'}` }
+  return { label: 'Extra IP', hint: 'port forwarding and load balancing · billed per hour' }
 }

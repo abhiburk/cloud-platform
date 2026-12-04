@@ -413,12 +413,22 @@ final readonly class SimulatedCloudStack implements CloudProvider
             if ($ip->virtual_machine_id !== null || $vm->public_ip !== null) {
                 throw new ProviderError('Static NAT is already enabled for this IP or machine.');
             }
-            if ($this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $publicIpId)->whereIn('state', ['Add', 'Active'])->exists()) {
-                throw new ProviderError('The IP has port forwarding rules: no static NAT.');
+            if ($this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $publicIpId)->whereIn('state', ['Add', 'Active'])->exists()
+                || $this->db->table('sim_load_balancers')->where('public_ip_id', $publicIpId)->whereIn('state', ['Add', 'Active'])->exists()) {
+                throw new ProviderError('The IP has port forwarding or load balancing rules: no static NAT.');
             }
             $this->db->table('sim_public_ips')->where('id', $publicIpId)->update(['virtual_machine_id' => $virtualMachineId, 'updated_at' => $this->now()]);
             $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->update(['public_ip' => $ip->address, 'updated_at' => $this->now()]);
         });
+    }
+
+    public function disableStaticNat(string $publicIpId): AsyncJob
+    {
+        if ($this->db->table('sim_public_ips')->where('id', $publicIpId)->value('virtual_machine_id') === null) {
+            throw new ProviderError('Static NAT is not enabled for this IP.');
+        }
+
+        return $this->startJob('disable_nat_ip', null, $publicIpId);
     }
 
     public function releasePublicIp(string $publicIpId): AsyncJob
@@ -1026,6 +1036,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
             $ip = $this->db->table('sim_public_ips')->where('id', $job->resource_id)->first();
             if ($job->operation === 'acquire_ip') {
                 $this->db->table('sim_public_ips')->where('id', $job->resource_id)->update(['state' => $failed ? 'Released' : 'Allocated', 'updated_at' => $now]);
+            } elseif ($job->operation === 'disable_nat_ip') {
+                if (! $failed && $ip !== null) {
+                    $this->db->table('sim_public_ips')->where('id', $ip->id)->update(['virtual_machine_id' => null, 'updated_at' => $now]);
+                    $this->db->table('sim_virtual_machines')->where('public_ip', $ip->address)->update(['public_ip' => null, 'updated_at' => $now]);
+                }
             } elseif (! $failed && $ip !== null) {
                 // Released: its static NAT and firewall rules go with it.
                 $this->db->table('sim_public_ips')->where('id', $ip->id)->update(['state' => 'Released', 'virtual_machine_id' => null, 'updated_at' => $now]);

@@ -297,6 +297,13 @@ final readonly class CloudStackCloud implements CloudProvider
         $this->api->call('enableStaticNat', ['ipaddressid' => $publicIpId, 'virtualmachineid' => $virtualMachineId, 'networkid' => $networkId]);
     }
 
+    public function disableStaticNat(string $publicIpId): AsyncJob
+    {
+        $r = $this->api->call('disableStaticNat', ['ipaddressid' => $publicIpId]);
+
+        return new AsyncJob((string) $r['jobid'], 'disable_nat_ip', 'pending', null, null, $publicIpId);
+    }
+
     public function releasePublicIp(string $publicIpId): AsyncJob
     {
         $r = $this->api->call('disassociateIpAddress', ['id' => $publicIpId]);

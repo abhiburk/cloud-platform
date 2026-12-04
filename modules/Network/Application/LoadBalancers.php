@@ -34,8 +34,8 @@ final class LoadBalancers
     public function create(PublicIp $ip, array $input, ?string $userId): LoadBalancer
     {
         $ip = $this->ips->settle($ip);
-        if (! $ip->isExtra()) {
-            throw ValidationException::withMessages(['public_port' => 'Load balancers go on an extra IP: a machine\'s own IP sends it all ports.']);
+        if (! $ip->isExtra() || $ip->machine_id !== null) {
+            throw ValidationException::withMessages(['public_port' => 'Load balancers go on an extra IP without static NAT: a static NAT IP sends its machine all ports.']);
         }
         if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
             throw new ConflictHttpException('The public IP is not ready for rules yet. Try again in a moment.');
