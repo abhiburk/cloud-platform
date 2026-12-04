@@ -85,17 +85,17 @@ const statusText: Record<FirewallRule['status'], string> = { adding: 'Adding…'
     <p v-if="ip?.status === 'acquiring'" class="text-sm text-muted-foreground">Its public IP is being set up. Rules can be added once it's ready.</p>
     <p v-else-if="ip?.status === 'failed'" class="text-sm text-destructive">The public IP couldn't be set up: {{ ip.failure_message }}</p>
 
-    <div v-if="rules.length" class="overflow-x-auto">
-      <table class="w-full min-w-[520px] text-sm">
-        <thead><tr class="text-left text-[12px] text-muted-foreground"><th class="py-2 font-semibold">Protocol</th><th class="font-semibold">Ports</th><th class="font-semibold">From</th><th class="font-semibold">Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+    <div v-if="rules.length" class="table-bleed">
+      <table class="list-table min-w-[520px]">
+        <thead><tr><th>Protocol</th><th>Ports</th><th>From</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
-          <tr v-for="r in rules" :key="r.id" class="border-t">
-            <td class="py-2.5 font-mono uppercase">{{ r.protocol }}</td>
+          <tr v-for="r in rules" :key="r.id">
+            <td class="font-mono uppercase">{{ r.protocol }}</td>
             <td class="font-mono">{{ ports(r) }}</td>
             <td class="font-mono">{{ from(r) }}</td>
             <td :class="r.status === 'failed' ? 'text-destructive' : r.busy ? 'text-muted-foreground' : ''" :title="r.failure_message ?? undefined">{{ statusText[r.status] }}</td>
             <td class="text-right">
-              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Remove rule ${r.protocol} ${ports(r)}`" @click="removing = r">
+              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Remove rule ${r.protocol} ${ports(r)}`" @click="removing = r">
                 <Trash2 class="size-4" aria-hidden="true" />
               </Button>
             </td>

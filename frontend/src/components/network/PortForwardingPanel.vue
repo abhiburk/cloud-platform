@@ -65,20 +65,20 @@ const statusText: Record<PortForwardingRule['status'], string> = { adding: 'Addi
       <h4 class="flex-1 text-sm font-semibold">Port forwarding</h4>
       <Button v-if="canManage && ip.status === 'ready' && !adding" size="sm" variant="outline" class="bg-card shadow-none" @click="adding = true"><Plus class="size-4" aria-hidden="true" />Forward ports</Button>
     </div>
-    <div v-if="ip.port_forwarding_rules.length" class="overflow-x-auto rounded-2xl border">
-      <table class="w-full min-w-[620px] text-sm">
-        <thead class="bg-muted/50"><tr class="text-left text-[12px] text-muted-foreground">
-          <th class="px-4 py-2 font-semibold">Private port</th><th class="font-semibold">Public port</th><th class="font-semibold">Protocol</th><th class="font-semibold">Machine</th><th class="font-semibold">Status</th><th><span class="sr-only">Actions</span></th>
+    <div v-if="ip.port_forwarding_rules.length" class="table-bleed">
+      <table class="list-table min-w-[620px]">
+        <thead><tr>
+          <th>Private port</th><th>Public port</th><th>Protocol</th><th>Machine</th><th>Status</th><th><span class="sr-only">Actions</span></th>
         </tr></thead>
         <tbody>
-          <tr v-for="r in ip.port_forwarding_rules" :key="r.id" class="border-t">
-            <td class="px-4 py-2.5 font-mono">{{ range(r.private_start, r.private_end) }}</td>
+          <tr v-for="r in ip.port_forwarding_rules" :key="r.id">
+            <td class="font-mono">{{ range(r.private_start, r.private_end) }}</td>
             <td class="font-mono">{{ range(r.public_start, r.public_end) }}</td>
             <td><span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12px] uppercase">{{ r.protocol }}</span></td>
             <td class="font-mono">{{ r.virtual_machine.name }}<span class="block text-[12px] text-muted-foreground">{{ r.virtual_machine.private_ip }}</span></td>
             <td :class="r.status === 'failed' ? 'text-destructive' : r.busy ? 'text-muted-foreground' : ''" :title="r.failure_message ?? undefined">{{ statusText[r.status] }}</td>
-            <td class="w-12 pr-2 text-right">
-              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Remove forwarding of port ${r.public_start}`" @click="removing = r">
+            <td class="w-12 text-right">
+              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Remove forwarding of port ${r.public_start}`" @click="removing = r">
                 <Trash2 class="size-4" aria-hidden="true" />
               </Button>
             </td>

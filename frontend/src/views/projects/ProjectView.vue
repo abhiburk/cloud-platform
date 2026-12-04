@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { HardDrive, Image as ImageIcon, Network as NetworkIcon, Server } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -127,11 +128,8 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
         </div>
       </section>
 
-      <nav aria-label="Project sections" class="flex gap-1 border-b">
-        <RouterLink v-for="t in ([['overview', 'Overview'], ['limits', 'Limits'], ['settings', 'Settings']] as const)" :key="t[0]" :to="{ name: 'projects.show', params: { project: project.id, tab: t[0] === 'overview' ? undefined : t[0] } }"
-          :aria-current="tab === t[0] ? 'page' : undefined" class="border-b-2 px-3.5 py-3 text-sm font-semibold"
-          :class="tab === t[0] ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'">{{ t[1] }}</RouterLink>
-      </nav>
+      <SectionTabs :model-value="tab" label="Project sections"
+        :options="([['overview', 'Overview'], ['limits', 'Limits'], ['settings', 'Settings']] as const).map((t) => ({ value: t[0], label: t[1], to: { name: 'projects.show', params: { project: project!.id, tab: t[0] === 'overview' ? undefined : t[0] } } }))" />
 
       <template v-if="tab === 'overview'">
 

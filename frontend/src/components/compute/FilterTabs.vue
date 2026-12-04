@@ -15,6 +15,6 @@ defineProps<{ options: { value: T; label: string; count?: number }[]; label: str
       class="shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap"
       :class="model === o.value ? 'border-primary bg-accent text-accent-foreground' : 'bg-card text-muted-foreground hover:bg-muted'"
       @click="model = o.value"
-    >{{ o.label }}<span v-if="o.count !== undefined" class="ml-1.5 font-mono text-[12px] opacity-70">{{ o.count }}</span></button>
+    >{{ o.label }}<span v-if="o.count !== undefined" class="ml-2 rounded-full px-2 py-0.5 text-[11.5px] leading-none font-semibold tabular-nums" :class="model === o.value ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'">{{ o.count }}</span></button>
   </div>
 </template>

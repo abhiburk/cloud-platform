@@ -111,7 +111,7 @@ const expired = (t: ApiToken) => !!t.expires_at && new Date(t.expires_at) < new 
             <p>Last used {{ t.last_used_at ? agoText(t.last_used_at) : 'never' }}</p>
             <p>{{ t.expires_at ? (expired(t) ? 'Expired' : 'Expires') + ' ' + dateTimeText(t.expires_at) : 'Never expires' }}</p>
           </div>
-          <Button variant="outline" size="sm" class="text-destructive hover:text-destructive" @click="askRevoke(t)">Revoke</Button>
+          <Button variant="outline" size="sm" class="text-destructive hover:bg-destructive/10 hover:text-destructive" @click="askRevoke(t)">Revoke</Button>
         </li>
       </ul>
     </section>

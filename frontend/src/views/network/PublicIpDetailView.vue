@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Copy, Globe } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -124,12 +125,7 @@ async function copy(text: string) {
         <Button v-if="canManage && ip.extra && ip.status === 'ready'" variant="outline" class="bg-card text-destructive shadow-none hover:text-destructive" @click="releasing = true">Release IP</Button>
       </section>
 
-      <div role="tablist" aria-label="Public IP sections" class="flex flex-wrap gap-1 border-b">
-        <button v-for="t in tabs" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]"
-          class="border-b-2 px-3.5 py-3 text-sm font-semibold" :class="tab === t[0] ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'" @click="tab = t[0]">
-          {{ t[1] }} <span v-if="t[2]" class="font-mono text-[12px] text-muted-foreground">{{ t[2] }}</span>
-        </button>
-      </div>
+      <SectionTabs v-model="tab" :options="tabs.map((t) => ({ value: t[0], label: t[1], count: t[2] }))" label="Public IP sections" />
 
       <section v-if="tab === 'overview'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
         <SectionHeader title="Details" />

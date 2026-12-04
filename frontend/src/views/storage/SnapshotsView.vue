@@ -149,7 +149,7 @@ async function confirmed(): Promise<void> {
             <td class="text-right whitespace-nowrap">
               <template v-if="canManage">
                 <Button v-if="s.status === 'ready' && s.of" variant="outline" size="sm" class="bg-card shadow-none" @click="ask('revert', s)"><RotateCcw class="size-4" aria-hidden="true" />Revert</Button>
-                <Button v-if="s.status === 'ready' || s.status === 'failed'" variant="ghost" size="icon" class="ml-1 text-destructive hover:text-destructive" :aria-label="`Delete ${s.name}`" @click="ask('delete', s)"><Trash2 class="size-4" aria-hidden="true" /></Button>
+                <Button v-if="s.status === 'ready' || s.status === 'failed'" variant="ghost" size="icon" class="ml-1 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete ${s.name}`" @click="ask('delete', s)"><Trash2 class="size-4" aria-hidden="true" /></Button>
               </template>
             </td>
           </tr>

@@ -133,7 +133,7 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
         </div>
         <StatusBadge v-if="vpn.gateway" :status="vpn.gateway.status" :busy="vpn.gateway.busy" />
         <template v-if="canManage && vpc.status === 'ready'">
-          <Button v-if="!vpn.gateway" @click="act(() => vpnApi.enableGateway(org, vpc.id), 'Turning on the VPN gateway.')">Turn on</Button>
+          <Button v-if="!vpn.gateway" variant="outline" class="bg-card shadow-none" @click="act(() => vpnApi.enableGateway(org, vpc.id), 'Turning on the VPN gateway.')">Turn on</Button>
           <Button v-else-if="['ready', 'failed'].includes(vpn.gateway.status)" variant="outline" class="bg-card text-destructive shadow-none hover:text-destructive" :disabled="vpn.connections.length > 0"
             :title="vpn.connections.length ? 'Delete its connections first' : undefined"
             @click="confirming = { title: 'Turn off the VPN gateway?', description: 'The VPC can no longer reach your networks over VPN.', confirm: 'Turn off', go: () => vpnApi.deleteGateway(org, vpn!.gateway!.id), done: 'Turning off the VPN gateway.' }">Turn off</Button>
@@ -143,24 +143,24 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
       <!-- Connections -->
       <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
         <SectionHeader title="VPN connections" :hint="vpn.connections_billed && vpn.connection_price ? `Each connection costs ${rateText(vpn.connection_price)}.` : 'Tunnels from the VPC to your customer gateways.'">
-          <Button v-if="canManage" size="sm" :disabled="!ready || !usableCustomers.length" :title="!ready ? 'Turn on the VPN gateway first' : !usableCustomers.length ? 'Add a customer gateway first' : undefined"
+          <Button variant="outline" class="bg-card shadow-none" v-if="canManage" size="sm" :disabled="!ready || !usableCustomers.length" :title="!ready ? 'Turn on the VPN gateway first' : !usableCustomers.length ? 'Add a customer gateway first' : undefined"
             @click="connectError = ''; connectTo = usableCustomers[0]?.id ?? ''; passive = false; connectOpen = true"><Plus class="size-4" aria-hidden="true" />New connection</Button>
         </SectionHeader>
         <p v-if="!vpn.connections.length" class="text-sm text-muted-foreground">No connections yet.</p>
-        <div v-else class="overflow-x-auto rounded-2xl border">
-          <table class="w-full min-w-[620px] text-sm">
-            <thead class="bg-muted/50"><tr class="text-left text-[12px] text-muted-foreground"><th class="px-3 py-2 font-semibold">Customer gateway</th><th class="font-semibold">Their networks</th><th class="font-semibold">Mode</th><th class="font-semibold">State</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <div v-else class="table-bleed">
+          <table class="list-table min-w-[620px]">
+            <thead><tr><th>Customer gateway</th><th>Their networks</th><th>Mode</th><th>State</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>
-              <tr v-for="c in vpn.connections" :key="c.id" class="border-t">
-                <td class="px-3 py-2"><span class="font-mono font-semibold">{{ c.customer_gateway.name }}</span><span class="block font-mono text-[12px] text-muted-foreground">{{ c.customer_gateway.gateway }}</span></td>
+              <tr v-for="c in vpn.connections" :key="c.id">
+                <td><span class="font-mono font-semibold">{{ c.customer_gateway.name }}</span><span class="block font-mono text-[12px] text-muted-foreground">{{ c.customer_gateway.gateway }}</span></td>
                 <td class="font-mono text-[13px]">{{ c.customer_gateway.cidrs.join(', ') }}</td>
                 <td>{{ c.passive ? 'Passive' : 'Initiates' }}</td>
                 <td :title="c.failure_message ?? undefined"><span class="inline-flex items-center gap-2"><StatusBadge :status="statusOf(c)" :busy="c.busy" /><span v-if="['pending', 'disconnected', 'error'].includes(c.status)" class="text-[12px] text-muted-foreground">{{ c.status === 'pending' ? 'Waiting for the other side' : c.status }}</span></span></td>
-                <td class="w-24 pr-2 text-right whitespace-nowrap">
+                <td class="w-24 text-right whitespace-nowrap">
                   <template v-if="canManage && ['pending', 'connected', 'disconnected', 'error'].includes(c.status)">
                     <Button variant="ghost" size="icon" class="size-8" :aria-label="`Reset the connection to ${c.customer_gateway.name}`"
                       @click="confirming = { title: `Reset the connection to ${c.customer_gateway.name}?`, description: 'The tunnel drops and is set up again.', confirm: 'Reset', go: () => vpnApi.reset(org, c.id), done: 'Resetting the connection.' }"><RotateCw class="size-4" aria-hidden="true" /></Button>
-                    <Button variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Delete the connection to ${c.customer_gateway.name}`" @click="askDelete(c)"><Trash2 class="size-4" aria-hidden="true" /></Button>
+                    <Button variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete the connection to ${c.customer_gateway.name}`" @click="askDelete(c)"><Trash2 class="size-4" aria-hidden="true" /></Button>
                   </template>
                 </td>
               </tr>
@@ -182,7 +182,7 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
             <span class="font-mono text-muted-foreground">{{ g.gateway }} · {{ g.cidrs.join(', ') }}</span>
             <span class="flex-1 text-[12px] text-muted-foreground">{{ g.ike_version.toUpperCase() }} · IKE {{ g.ike_policy }} · ESP {{ g.esp_policy }}{{ g.dead_peer_detection ? ' · DPD' : '' }}</span>
             <StatusBadge :status="g.status" :busy="g.busy" :title="g.failure_message ?? undefined" />
-            <Button v-if="canManage && ['ready', 'failed'].includes(g.status)" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Delete customer gateway ${g.name}`"
+            <Button v-if="canManage && ['ready', 'failed'].includes(g.status)" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete customer gateway ${g.name}`"
               @click="confirming = { title: `Delete customer gateway ${g.name}?`, description: 'Only if no connection uses it.', confirm: 'Delete', go: () => vpnApi.deleteCustomerGateway(org, g.id), done: 'Deleting the customer gateway.' }"><Trash2 class="size-4" aria-hidden="true" /></Button>
           </li>
         </ul>

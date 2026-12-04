@@ -35,10 +35,10 @@ const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiringâ€
 <template>
   <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
     <SectionHeader title="Public IP addresses" hint="The VPC's outbound address, and IPs you acquire for a tier: forward ports, balance load or point one at a machine. The tier's network ACL decides what gets in.">
-      <Button v-if="canManage && vpc.status === 'ready'" size="sm" :disabled="!tiers.length" :title="tiers.length ? undefined : 'Add a tier first'" @click="acquireOpen = true"><Plus class="size-4" aria-hidden="true" />Acquire IP</Button>
+      <Button variant="outline" class="bg-card shadow-none" v-if="canManage && vpc.status === 'ready'" size="sm" :disabled="!tiers.length" :title="tiers.length ? undefined : 'Add a tier first'" @click="acquireOpen = true"><Plus class="size-4" aria-hidden="true" />Acquire IP</Button>
     </SectionHeader>
     <p v-if="ips && !ips.length" class="flex items-center gap-2 text-sm text-muted-foreground"><Globe class="size-4" aria-hidden="true" />No public IPs yet.</p>
-    <div v-else class="overflow-x-auto">
+    <div v-else class="table-bleed">
       <table class="list-table min-w-[640px]">
         <thead><tr><th>Address</th><th>Type</th><th>Tier</th><th>Status</th><th><span class="sr-only">Manage</span></th></tr></thead>
         <tbody>

@@ -59,22 +59,22 @@ const where = (r: NetworkAclRule) => (r.cidrs.length === 1 && r.cidrs[0] === '0.
 
 <template>
   <div class="flex flex-col gap-3">
-    <div v-if="rules.length" class="overflow-x-auto rounded-2xl border">
-      <table class="w-full min-w-[680px] text-sm">
-        <thead class="bg-muted/50"><tr class="text-left text-[12px] text-muted-foreground">
-          <th class="px-3 py-2 font-semibold">#</th><th class="font-semibold">Direction</th><th class="font-semibold">Action</th><th class="font-semibold">Protocol</th><th class="font-semibold">Ports</th><th class="font-semibold">From / to</th><th class="font-semibold">Status</th><th><span class="sr-only">Actions</span></th>
+    <div v-if="rules.length" class="table-bleed">
+      <table class="list-table min-w-[680px]">
+        <thead><tr>
+          <th>#</th><th>Direction</th><th>Action</th><th>Protocol</th><th>Ports</th><th>From / to</th><th>Status</th><th><span class="sr-only">Actions</span></th>
         </tr></thead>
         <tbody>
-          <tr v-for="r in rules" :key="r.id" class="border-t">
-            <td class="px-3 py-2 font-mono">{{ r.number }}</td>
+          <tr v-for="r in rules" :key="r.id">
+            <td class="font-mono">{{ r.number }}</td>
             <td>{{ r.direction === 'ingress' ? 'Inbound' : 'Outbound' }}</td>
             <td><span class="rounded-full px-2 py-0.5 text-[12px] font-semibold" :class="r.action === 'deny' ? 'bg-destructive/10 text-destructive' : 'bg-success text-success-foreground'">{{ r.action === 'allow' ? 'Allow' : 'Deny' }}</span></td>
             <td><span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12px] uppercase">{{ r.protocol }}</span></td>
             <td class="font-mono">{{ ports(r) }}</td>
             <td class="font-mono">{{ where(r) }}</td>
             <td :title="r.failure_message ?? undefined"><StatusBadge :status="r.status === 'waiting' ? 'pending' : r.status" :busy="['waiting', 'adding', 'deleting'].includes(r.status)" /></td>
-            <td class="w-10 pr-2 text-right">
-              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Remove rule ${r.number}`" @click="removing = r"><Trash2 class="size-4" aria-hidden="true" /></Button>
+            <td class="w-10 text-right">
+              <Button v-if="canManage && r.status === 'active'" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Remove rule ${r.number}`" @click="removing = r"><Trash2 class="size-4" aria-hidden="true" /></Button>
             </td>
           </tr>
         </tbody>

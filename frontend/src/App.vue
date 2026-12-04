@@ -7,5 +7,5 @@ import 'vue-sonner/style.css'
 
 <template>
   <RouterView />
-  <Toaster position="top-right" close-button close-button-position="top-right" />
+  <Toaster position="top-right" close-button close-button-position="top-right" :duration="4000" />
 </template>

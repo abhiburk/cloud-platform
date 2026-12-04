@@ -107,17 +107,17 @@ const statusText: Record<MachineBackups['status'], string> = { off: 'Off', enabl
       <span class="flex-1 text-muted-foreground">{{ statusText[data.status] }}</span>
       <template v-if="canManage && data.status === 'on'">
         <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="busy || !usable" @click="buyError = ''; buying = plan ? { plan, now: true } : null">Back up now</Button>
-        <Button size="sm" variant="ghost" class="text-destructive hover:text-destructive" :disabled="busy || !usable"
+        <Button size="sm" variant="ghost" class="text-destructive hover:bg-destructive/10 hover:text-destructive" :disabled="busy || !usable"
           @click="confirming = { title: 'Turn backups off?', description: `Its ${data.backups.length} ${data.backups.length === 1 ? 'backup is' : 'backups are'} deleted and their charges stop. This can't be undone.`, confirm: 'Turn off and delete backups', destructive: true, go: () => backupApi.disable(org, machine.id), done: 'Turning backups off.' }">Turn off</Button>
       </template>
     </div>
 
-    <div v-if="data.backups.length" class="overflow-x-auto">
-      <table class="w-full min-w-[480px] text-sm">
-        <thead><tr class="text-left text-[12px] text-muted-foreground"><th class="py-2 font-semibold">Taken</th><th class="font-semibold">Size</th><th class="font-semibold">Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+    <div v-if="data.backups.length" class="table-bleed">
+      <table class="list-table min-w-[480px]">
+        <thead><tr><th>Taken</th><th>Size</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
-          <tr v-for="b in data.backups" :key="b.id" class="border-t">
-            <td class="py-2.5">{{ dateTimeText(b.taken_at) }}</td>
+          <tr v-for="b in data.backups" :key="b.id">
+            <td>{{ dateTimeText(b.taken_at) }}</td>
             <td class="font-mono">{{ b.size_gb }} GB</td>
             <td :class="b.status === 'ready' ? '' : 'text-muted-foreground'" :title="b.failure_message ?? undefined">{{ b.status === 'ready' ? 'Ready' : b.status === 'restoring' ? 'Restoring…' : 'Deleting…' }}</td>
             <td class="whitespace-nowrap text-right">
@@ -125,7 +125,7 @@ const statusText: Record<MachineBackups['status'], string> = { off: 'Off', enabl
                 <Button variant="ghost" size="sm" :disabled="busy" :title="machine.status === 'stopped' ? undefined : 'Stop the machine to restore'"
                   @click="confirming = { title: 'Restore this backup?', description: `The machine's disks go back to how they were on ${dateTimeText(b.taken_at)}. Changes since then are lost. The machine must be stopped.`, confirm: 'Restore', go: () => backupApi.restore(org, b.id), done: 'Restoring the backup.' }">
                   <ArchiveRestore class="size-4" aria-hidden="true" />Restore</Button>
-                <Button variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Delete backup of ${dateTimeText(b.taken_at)}`" :disabled="busy"
+                <Button variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete backup of ${dateTimeText(b.taken_at)}`" :disabled="busy"
                   @click="confirming = { title: 'Delete this backup?', description: 'It is gone for good and its charges stop.', confirm: 'Delete backup', destructive: true, go: () => backupApi.remove(org, b.id), done: 'Deleting the backup.' }">
                   <Trash2 class="size-4" aria-hidden="true" /></Button>
               </template>

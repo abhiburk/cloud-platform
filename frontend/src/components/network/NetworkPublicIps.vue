@@ -61,7 +61,7 @@ const statusText: Record<PublicIp['status'], string> = { acquiring: 'Acquiringâ€
           <span class="min-w-48 flex-1 text-muted-foreground"><span class="mr-1.5 rounded-full bg-muted px-2 py-0.5 text-[12px] font-semibold text-foreground">{{ ipKind(ip).label }}</span>{{ ipKind(ip).hint }}</span>
           <span :class="ip.status === 'failed' ? 'text-destructive' : ip.busy ? 'text-muted-foreground' : ''" :title="ip.failure_message ?? undefined">{{ statusText[ip.status] }}</span>
           <Button v-if="!ip.source_nat" size="sm" variant="outline" class="bg-card shadow-none" as-child><RouterLink :to="{ name: 'public-ips.show', params: { publicIp: ip.id } }">Manage</RouterLink></Button>
-          <Button v-if="canManage && ip.extra && !ip.source_nat && ip.status === 'ready'" size="sm" variant="ghost" class="text-destructive hover:text-destructive" @click="releasing = ip">Release</Button>
+          <Button v-if="canManage && ip.extra && !ip.source_nat && ip.status === 'ready'" size="sm" variant="ghost" class="text-destructive hover:bg-destructive/10 hover:text-destructive" @click="releasing = ip">Release</Button>
         </li>
       </ul>
     </section>

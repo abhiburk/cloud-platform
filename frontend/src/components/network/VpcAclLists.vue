@@ -64,7 +64,7 @@ async function removeList() {
 <template>
   <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
     <SectionHeader title="Network ACL lists" hint="Rules for what may enter and leave the VPC's tiers. Each tier uses one list; a list can serve several tiers.">
-      <Button v-if="canManage && vpc.status === 'ready'" size="sm" @click="errors = {}; failure = ''; creating = true"><Plus class="size-4" aria-hidden="true" />New ACL list</Button>
+      <Button variant="outline" class="bg-card shadow-none" v-if="canManage && vpc.status === 'ready'" size="sm" @click="errors = {}; failure = ''; creating = true"><Plus class="size-4" aria-hidden="true" />New ACL list</Button>
     </SectionHeader>
 
     <article v-for="l in lists ?? []" :key="l.id" class="overflow-hidden rounded-2xl border">
@@ -78,10 +78,10 @@ async function removeList() {
         </div>
         <StatusBadge v-if="!l.built_in" :status="l.status === 'creating' ? 'creating' : l.status" :busy="l.busy" :title="l.failure_message ?? undefined" />
         <Button v-if="!l.built_in" size="sm" variant="ghost" :aria-expanded="!!open[l.id]" @click="open[l.id] = !open[l.id]">Rules<ChevronDown class="size-4 transition-transform" :class="open[l.id] ? 'rotate-180' : ''" aria-hidden="true" /></Button>
-        <Button v-if="canManage && !l.built_in && l.status === 'ready'" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :disabled="l.tiers.length > 0"
+        <Button v-if="canManage && !l.built_in && l.status === 'ready'" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :disabled="l.tiers.length > 0"
           :title="l.tiers.length ? 'Switch its tiers to another list first' : undefined" :aria-label="`Delete ACL list ${l.name}`" @click="removing = l"><Trash2 class="size-4" aria-hidden="true" /></Button>
       </header>
-      <div v-if="open[l.id] && !l.built_in" class="border-t p-4">
+      <div v-if="open[l.id] && !l.built_in" class="border-t p-4 [--card-pad:1rem]">
         <AclRulesEditor :rules="l.rules" :can-manage="canManage && ['creating', 'ready'].includes(l.status)" :add="(body) => aclApi.addToList(org, l.id, body)" :remove="(r) => aclApi.remove(org, r.id)" @changed="refresh" />
       </div>
     </article>

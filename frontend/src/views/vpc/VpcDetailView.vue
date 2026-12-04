@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Boxes, Plus, Trash2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -133,12 +134,7 @@ async function deleteVpc(): Promise<void> {
       </section>
 
       <!-- Sections as CloudStack's VPC page: tiers, public IPs, and the VPC's network features. -->
-      <div role="tablist" aria-label="VPC sections" class="flex flex-wrap gap-1 border-b">
-        <button v-for="t in tabs" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]"
-          class="border-b-2 px-3.5 py-3 text-sm font-semibold" :class="tab === t[0] ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'" @click="tab = t[0]">
-          {{ t[1] }} <span v-if="t[2]" class="font-mono text-[12px] text-muted-foreground">{{ t[2] }}</span>
-        </button>
-      </div>
+      <SectionTabs v-model="tab" :options="tabs.map((t) => ({ value: t[0], label: t[1], count: t[2] }))" label="VPC sections" />
 
       <VpcPublicIps v-if="tab === 'public-ips'" :org="org" :vpc="vpc" :can-manage="canManage" />
       <VpcAclLists v-if="tab === 'acl-lists'" :org="org" :vpc="vpc" :can-manage="canManage" />
@@ -148,10 +144,10 @@ async function deleteVpc(): Promise<void> {
       <section v-if="tab === 'tiers'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
         <div class="flex flex-wrap items-center gap-3">
           <div class="min-w-0 flex-1"><h2 class="text-[17px] font-bold">Tiers</h2><p class="text-[13px] text-muted-foreground">Networks inside the VPC. Choose a tier as the network when you create a machine.</p></div>
-          <Button v-if="canManage" :disabled="vpc.status !== 'ready'" @click="tierOpen = true"><Plus class="size-4" aria-hidden="true" />Add tier</Button>
+          <Button v-if="canManage" size="sm" variant="outline" class="bg-card shadow-none" :disabled="vpc.status !== 'ready'" @click="tierOpen = true"><Plus class="size-4" aria-hidden="true" />Add tier</Button>
         </div>
         <p v-if="!vpc.tiers.length" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">No tiers yet. Add one for each part of your application, like web, app and db.</p>
-        <div v-else class="overflow-x-auto">
+        <div v-else class="table-bleed">
           <table class="list-table min-w-[640px]">
             <thead><tr><th>Tier</th><th>Range</th><th>Gateway</th><th>Machines</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>

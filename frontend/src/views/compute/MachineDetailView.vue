@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Camera, Copy, HardDrive, KeyRound, Maximize2, Receipt, RefreshCw } from 'lucide-vue-next'
@@ -369,11 +370,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
         </aside>
 
         <main class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
-          <nav aria-label="Machine sections" class="flex gap-1 overflow-x-auto rounded-2xl border bg-card p-1">
-            <RouterLink v-for="t in tabs" :key="t.key" :to="{ name: 'virtual-machines.show', params: { virtualMachine: machine.id, tab: t.key === tabs[0]!.key ? undefined : t.key } }"
-              :aria-current="tab === t.key ? 'page' : undefined" class="rounded-xl px-3.5 py-2 text-sm font-semibold whitespace-nowrap"
-              :class="tab === t.key ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'">{{ t.key === 'addons' && machineApp ? 'App & add-ons' : t.label }}</RouterLink>
-          </nav>
+          <SectionTabs :model-value="tab" label="Machine sections"
+            :options="tabs.map((t) => ({ value: t.key, label: t.key === 'addons' && machineApp ? 'App & add-ons' : t.label, to: { name: 'virtual-machines.show', params: { virtualMachine: machine!.id, tab: t.key === tabs[0]!.key ? undefined : t.key } } }))" />
 
           <MachineMetricsTab v-if="tab === 'metrics'" :org="org" :machine="machine" />
 
@@ -399,11 +397,11 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
           <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Networking" hint="The machine's interface on its network, and its public address." />
             <p v-if="['destroyed', 'failed'].includes(machine.status)" class="text-sm text-muted-foreground">{{ machine.status === 'failed' ? 'No addresses: the machine was never created.' : 'Released when the machine was destroyed.' }}</p>
-            <div v-else class="overflow-x-auto">
-              <table class="w-full min-w-[480px] text-sm">
-                <thead><tr class="text-left text-[12px] text-muted-foreground"><th class="py-2 font-semibold">Network</th><th class="font-semibold">Range</th><th class="font-semibold">Private IP</th><th class="font-semibold">Public IPv4</th></tr></thead>
+            <div v-else class="table-bleed">
+              <table class="list-table min-w-[480px]">
+                <thead><tr><th>Network</th><th>Range</th><th>Private IP</th><th>Public IPv4</th></tr></thead>
                 <tbody><tr class="border-t">
-                  <td class="py-2.5"><RouterLink v-if="machine.network" :to="{ name: 'networks.show', params: { network: machine.network.id } }" class="font-mono text-primary hover:underline">{{ machine.network.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
+                  <td><RouterLink v-if="machine.network" :to="{ name: 'networks.show', params: { network: machine.network.id } }" class="font-mono text-primary hover:underline">{{ machine.network.name }}</RouterLink><span v-else class="text-muted-foreground">—</span></td>
                   <td class="font-mono">{{ machine.network?.cidr ?? '—' }}</td>
                   <td class="font-mono">{{ machine.private_ip ?? '—' }}</td>
                   <td class="font-mono" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</td>
@@ -455,16 +453,16 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
                 <p class="text-[12px] text-muted-foreground">plus tax</p></div>
             </div>
             <p v-if="!machine.price && ['destroyed', 'failed'].includes(machine.status)" class="text-sm text-muted-foreground">No longer charged.</p>
-            <div class="overflow-x-auto">
-              <table class="w-full min-w-[480px] text-sm">
-                <thead><tr class="text-left text-[12px] text-muted-foreground"><th class="py-2 font-semibold">Part</th><th class="font-semibold">Price</th><th class="text-right font-semibold">Since last invoice</th></tr></thead>
+            <div class="table-bleed">
+              <table class="list-table min-w-[480px]">
+                <thead><tr><th>Part</th><th>Price</th><th class="text-right font-semibold">Since last invoice</th></tr></thead>
                 <tbody>
-                  <tr v-for="r in costRows" :key="r.key" class="border-t">
-                    <td class="py-2.5"><span class="font-medium">{{ r.item }}</span><span v-if="r.note" class="block text-[12px] text-muted-foreground">{{ r.note }}</span></td>
+                  <tr v-for="r in costRows" :key="r.key">
+                    <td><span class="font-medium">{{ r.item }}</span><span v-if="r.note" class="block text-[12px] text-muted-foreground">{{ r.note }}</span></td>
                     <td class="font-mono">{{ r.rate }}</td>
                     <td class="text-right font-mono">{{ r.spent ?? '—' }}</td>
                   </tr>
-                  <tr v-if="spend" class="border-t-2 font-semibold"><td class="py-2.5">Total</td><td /><td class="text-right font-mono">{{ grandTotal }}</td></tr>
+                  <tr v-if="spend" class="border-t-2 font-semibold"><td>Total</td><td /><td class="text-right font-mono">{{ grandTotal }}</td></tr>
                 </tbody>
               </table>
             </div>

@@ -85,7 +85,7 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
 <template>
   <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
     <SectionHeader title="Load balancers" :hint="`Share a public port of ${ip.address} between machines of ${ip.network.name}. ${ip.vpc ? 'Allow the port in the tier\'s network ACL.' : 'Allow the port in the Firewall tab.'}`">
-      <Button v-if="canManage && ip.status === 'ready'" size="sm" @click="openNew"><Plus class="size-4" aria-hidden="true" />New load balancer</Button>
+      <Button variant="outline" class="bg-card shadow-none" v-if="canManage && ip.status === 'ready'" size="sm" @click="openNew"><Plus class="size-4" aria-hidden="true" />New load balancer</Button>
     </SectionHeader>
 
     <div v-if="!ip.load_balancers.length" class="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-8 text-center">
@@ -103,13 +103,13 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
         <StatusBadge :status="lb.status" :busy="lb.busy" :title="lb.failure_message ?? undefined" />
         <template v-if="canManage && lb.status === 'active'">
           <Button size="sm" variant="outline" class="bg-card shadow-none" :disabled="lb.busy" @click="sticky = lb"><Magnet class="size-4" aria-hidden="true" />Stickiness</Button>
-          <Button variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :disabled="lb.busy" :aria-label="`Delete load balancer ${lb.name}`" @click="removing = lb">
+          <Button variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :disabled="lb.busy" :aria-label="`Delete load balancer ${lb.name}`" @click="removing = lb">
             <Trash2 class="size-4" aria-hidden="true" />
           </Button>
         </template>
       </header>
 
-      <div class="flex flex-col gap-4 p-4">
+      <div class="flex flex-col gap-4 p-4 [--card-pad:1rem]">
         <!-- The rule: where traffic comes in, how it is shared, where it lands. -->
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <span class="rounded-lg border bg-card px-2.5 py-1.5"><span class="block text-[11px] text-muted-foreground">Public</span><span class="font-mono font-semibold">{{ ip.address }}:{{ lb.public_port }}</span></span>
@@ -124,16 +124,16 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
         </div>
         <p v-if="lb.stickiness_failure" class="text-[13px] text-destructive">Stickiness: {{ lb.stickiness_failure }}</p>
 
-        <div class="overflow-x-auto rounded-xl border">
-          <table class="w-full min-w-[420px] text-sm">
-            <thead class="bg-muted/50"><tr class="text-left text-[12px] text-muted-foreground"><th class="px-3 py-2 font-semibold">Machine</th><th class="font-semibold">Private IP</th><th class="font-semibold">Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <div class="table-bleed">
+          <table class="list-table min-w-[420px]">
+            <thead><tr><th>Machine</th><th>Private IP</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>
-              <tr v-for="m in lb.machines" :key="m.id" class="border-t">
-                <td class="px-3 py-2 font-mono">{{ m.name }}</td>
+              <tr v-for="m in lb.machines" :key="m.id">
+                <td class="font-mono">{{ m.name }}</td>
                 <td class="font-mono text-muted-foreground">{{ m.private_ip ?? '—' }}</td>
                 <td :title="m.failure_message ?? undefined"><StatusBadge :status="m.status" :busy="['waiting', 'adding', 'removing'].includes(m.status)" /></td>
-                <td class="w-10 pr-2 text-right">
-                  <Button v-if="canManage && m.status === 'active' && inRotation(lb) > 1" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :aria-label="`Take ${m.name} out of ${lb.name}`"
+                <td class="w-10 text-right">
+                  <Button v-if="canManage && m.status === 'active' && inRotation(lb) > 1" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Take ${m.name} out of ${lb.name}`"
                     @click="leaving = { lb, machine: m }"><X class="size-4" aria-hidden="true" /></Button>
                 </td>
               </tr>

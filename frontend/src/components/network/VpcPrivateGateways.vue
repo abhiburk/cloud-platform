@@ -88,7 +88,7 @@ async function run(c: Confirm) {
 <template>
   <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
     <SectionHeader title="Private gateways" hint="Connect the VPC to another of your networks in this region, and route chosen ranges (an office, another site) through it.">
-      <Button v-if="canManage && vpc.status === 'ready'" size="sm" @click="errors = {}; failure = ''; creating = true"><Plus class="size-4" aria-hidden="true" />Add private gateway</Button>
+      <Button variant="outline" class="bg-card shadow-none" v-if="canManage && vpc.status === 'ready'" size="sm" @click="errors = {}; failure = ''; creating = true"><Plus class="size-4" aria-hidden="true" />Add private gateway</Button>
     </SectionHeader>
     <p v-if="gateways && !gateways.length" class="text-sm text-muted-foreground">No private gateways yet.</p>
 
@@ -100,7 +100,7 @@ async function run(c: Confirm) {
           <p class="text-[12.5px] text-muted-foreground">Gateway {{ g.gateway }} · netmask {{ g.netmask }}{{ g.source_nat ? ' · source NAT' : '' }} · ACL {{ g.acl_list?.name ?? 'default_allow' }}</p>
         </div>
         <StatusBadge :status="g.status" :busy="g.busy" :title="g.failure_message ?? undefined" />
-        <Button v-if="canManage && ['ready', 'failed'].includes(g.status)" variant="ghost" size="icon" class="size-8 text-destructive hover:text-destructive" :disabled="g.routes.length > 0"
+        <Button v-if="canManage && ['ready', 'failed'].includes(g.status)" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :disabled="g.routes.length > 0"
           :title="g.routes.length ? 'Delete its static routes first' : undefined" :aria-label="`Delete the private gateway on ${g.network.name}`"
           @click="confirming = { title: `Delete the private gateway on ${g.network.name}?`, description: 'The VPC can no longer reach that network.', confirm: 'Delete gateway', go: () => privateGatewayApi.remove(org, g.id), done: 'Deleting the private gateway.' }">
           <Trash2 class="size-4" aria-hidden="true" /></Button>
