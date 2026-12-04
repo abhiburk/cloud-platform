@@ -54,6 +54,17 @@ final readonly class PriceReference
             is_numeric($stored['quantity'] ?? null) ? (string) $stored['quantity'] : '1');
     }
 
+    /**
+     * The billing cycle to tell CloudBill when a resource's billing changes: a usage price is "hourly" (billed by use),
+     * since one offering has both its hourly and its fixed-term prices (CloudBill ADR-0064).
+     *
+     * @param  array{charge_type?: string, billing_cycle?: string|null}|null  $stored
+     */
+    public static function cycleOf(?array $stored): ?string
+    {
+        return $stored === null ? null : ($stored['billing_cycle'] ?? (($stored['charge_type'] ?? null) === 'usage' ? 'hourly' : null));
+    }
+
     public function key(): string
     {
         return implode('|', [$this->offering, $this->chargeType, $this->meter ?? '', $this->billingCycle ?? '', $this->unit, $this->quantity]);

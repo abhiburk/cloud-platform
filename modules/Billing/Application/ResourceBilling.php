@@ -54,7 +54,7 @@ final readonly class ResourceBilling
             $cycleChanged = $to->billingCycle !== ($old['billing_cycle'] ?? null);
             try {
                 $this->billing->change($type, (string) $resource->getKey(), "billing:{$type}:{$resource->getKey()}:{$version}", now(),
-                    $to->offering !== $old['offering'] ? $to->offering : null, $to->billingCycle, null,
+                    $to->offering !== $old['offering'] ? $to->offering : null, PriceReference::cycleOf($to->toArray()), null,
                     $wasCommitted === ($committed !== null) && ($committed === null || ! $cycleChanged) ? null : ($committed ?? ''));
             } catch (CloudBillException $exception) {
                 if ($exception->isTransient()) {

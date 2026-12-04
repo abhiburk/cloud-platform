@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog\Pages;
 
 use App\Filament\Resources\Catalog\NetworkOfferingResource;
-use App\Filament\Resources\Catalog\SizeResource;
 use App\Filament\Resources\Concerns\DescribedList;
 use App\Filament\Support\FromCloud;
 use App\Filament\Support\PublishCatalog;
@@ -42,7 +41,7 @@ class ManageNetworkOfferings extends ManageRecords
                     }
                 }),
             PublishCatalog::action(),
-            CreateAction::make()->after(fn () => PublishCatalog::soon())->label('New network type')->mutateDataUsing(fn (array $data): array => [...SizeResource::fromForm($data), 'services' => array_values((array) ($data['services'] ?? [])), 'kind' => $data['kind'] ?? 'isolated'])
+            CreateAction::make()->after(fn () => PublishCatalog::soon())->label('New network type')->mutateDataUsing(fn (array $data): array => [...$data, 'services' => array_values((array) ($data['services'] ?? [])), 'kind' => $data['kind'] ?? 'isolated'])
                 ->using(fn (array $data, string $model): Model => FromCloud::create($model, $data)),
         ];
     }

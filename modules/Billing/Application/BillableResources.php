@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Application\CatalogPublisher;
 
 /**
  * Tells CloudBill what the organization runs (integration contract §2–4). A resource is registered when it exists and
@@ -18,44 +19,56 @@ use Modules\Billing\Domain\BillingProfile;
  */
 final readonly class BillableResources
 {
-    /** Resource types the platform reports, and the CloudBill catalog service each maps to. */
+    /**
+     * Resource types the platform reports, and the CloudBill catalog service each maps to: the platform's own services
+     * (CloudBill ADR-0064), where its published offerings are; a resource's offering is matched within that service.
+     */
     public const array TYPES = [
-        'compute.instance' => ['Virtual machine', 'compute'],
-        'network.ip_address' => ['Public IP address', 'networking'],
-        'license.os' => ['Operating system licence', 'software'],
-        'storage.volume' => ['Block storage volume', 'storage'],
-        'network.network' => ['Guest network', 'networking'],
-        'network.vpc' => ['VPC', 'networking'],
-        'network.vpc_tier' => ['VPC tier', 'networking'],
-        'storage.snapshot' => ['Volume snapshot', 'storage'],
-        'storage.backup' => ['Machine backup', 'storage'],
-        'storage.image' => ['Template or ISO', 'storage'],
-        'network.bandwidth' => ['Machine bandwidth', 'networking'],
-        'network.vpn_connection' => ['Site-to-site VPN connection', 'networking'],
-        'network.load_balancer' => ['Load balancer', 'networking'],
-        'network.remote_access_vpn' => ['Remote access VPN', 'networking'],
-        // Staff create the `addons` service in CloudBill (docs/ADDONS.md); the portal's key can't change the catalog.
-        'service.addon' => ['Machine add-on', 'addons'],
-        'service.account' => ['Account service', 'addons'],
+        'compute.instance' => ['Virtual machine', 'cloud.compute'],
+        'network.ip_address' => ['Public IP address', 'cloud.networking'],
+        'license.os' => ['Operating system licence', 'cloud.licences'],
+        'storage.volume' => ['Block storage volume', 'cloud.storage'],
+        'network.network' => ['Guest network', 'cloud.networking'],
+        'network.vpc' => ['VPC', 'cloud.networking'],
+        'network.vpc_tier' => ['VPC tier', 'cloud.networking'],
+        'storage.snapshot' => ['Volume snapshot', 'cloud.storage'],
+        'storage.backup' => ['Machine backup', 'cloud.storage'],
+        'storage.image' => ['Template or ISO', 'cloud.storage'],
+        'network.bandwidth' => ['Machine bandwidth', 'cloud.networking'],
+        'network.vpn_connection' => ['Site-to-site VPN connection', 'cloud.networking'],
+        'network.load_balancer' => ['Load balancer', 'cloud.networking'],
+        'network.remote_access_vpn' => ['Remote access VPN', 'cloud.networking'],
+        'service.addon' => ['Machine add-on', 'cloud.addons'],
+        'service.account' => ['Account service', 'cloud.addons'],
     ];
 
     public function __construct(private CloudBillClient $cloudBill) {}
 
-    /** Declares the resource types and maps them to catalog services (idempotent; once per deploy, then cached). */
+    /**
+     * Declares the resource types, the platform's services and meters (CatalogPublisher) and maps each type to its
+     * service, moving a mapping that points elsewhere (idempotent; once per deploy, then cached).
+     */
     public function setUp(): void
     {
-        foreach (self::TYPES as $code => [$name, $service]) {
-            $this->cloudBill->put("resource-types/{$code}", ['name' => $name]);
-            try {
-                $this->cloudBill->post('catalog/mappings', ['external_resource_type' => $code, 'service' => $service], "mapping-{$code}");
-            } catch (CloudBillException $exception) {
-                if ($exception->status !== 409 && ! $exception->isValidation()) {
-                    throw $exception;   // already mapped: a conflict or "already exists" validation answer
-                }
+        app(CatalogPublisher::class)->ensureServicesAndMeters();
+        $mapped = [];
+        foreach ($this->cloudBill->get('catalog/mappings', ['limit' => 200])['data'] ?? [] as $m) {
+            if (is_array($m) && ($m['external_offering_reference'] ?? null) === null && is_string($m['external_resource_type'] ?? null)) {
+                $mapped[$m['external_resource_type']] = $m;
             }
         }
-        Cache::forever('cloudbill.resource-setup.v13', true);
+        foreach (self::TYPES as $code => [, $service]) {
+            $current = $mapped[$code] ?? null;
+            if ($current === null) {
+                $this->cloudBill->post('catalog/mappings', ['external_resource_type' => $code, 'service' => $service], "mapping-{$code}-{$service}");
+            } elseif (($current['service'] ?? null) !== $service) {
+                $this->cloudBill->patch("catalog/mappings/{$current['id']}", ['service' => $service]);
+            }
+        }
+        Cache::forever(self::SET_UP, true);
     }
+
+    private const string SET_UP = 'cloudbill.resource-setup.v14';
 
     /**
      * @param  array<string, string>  $metadata
@@ -63,7 +76,7 @@ final readonly class BillableResources
      */
     public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = [], ?string $billingCycle = null, string $quantity = '1', ?string $commitment = null): void
     {
-        if (! Cache::get('cloudbill.resource-setup.v13')) {
+        if (! Cache::get(self::SET_UP)) {
             $this->setUp();
         }
         $this->subscription($profile);

@@ -6,6 +6,7 @@ namespace Modules\Catalog\Domain;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\PriceReference;
 
@@ -15,16 +16,11 @@ use Modules\Billing\Application\PriceReference;
  * @property string $id
  * @property string $code
  * @property string $kind
- * @property string|null $term_offering
  * @property string $quantity_basis
  * @property string $name
  * @property string|null $description
  * @property bool $is_enabled
- * @property string|null $cloudbill_offering
- * @property string|null $cloudbill_charge_type
  * @property string|null $cloudbill_meter
- * @property string|null $cloudbill_billing_cycle
- * @property string|null $price_unit
  * @property 'automatic'|'staff' $delivery an add-on: works at once, or staff set it up first (docs/ADDONS.md)
  * @property 'linux'|'windows'|null $os_family an add-on only for machines of this OS family
  * @property string|null $details
@@ -34,6 +30,7 @@ use Modules\Billing\Application\PriceReference;
 class Extra extends Model
 {
     use HasUuids;
+    use SoldInCloudBill;
 
     public const string PUBLIC_IPV4 = 'public_ipv4';
 
@@ -79,7 +76,7 @@ class Extra extends Model
     {
         // $units: the machine's vCPUs for a per-vCPU option, the volume's GB for a per-GB one; a per-machine option is 1.
         $quantity = in_array($this->quantity_basis, ['vcpu', 'gb'], true) ? max(1, $units) : 1;
-        $term = fn (BillingCycle $c): ?PriceReference => $this->term_offering === null ? null : new PriceReference($this->term_offering, 'recurring', null, $c->cloudBillCycle(), $c->unit());
+        $term = fn (BillingCycle $c): ?PriceReference => $this->termReference($c);
         // Hourly: the hourly price, else monthly. Monthly: monthly, else hourly. A longer term (yearly, 6 months…): its
         // own rate, else monthly (e.g. an IPv4 without a yearly price stays monthly on a yearly machine).
         $order = match (true) {
@@ -91,10 +88,35 @@ class Extra extends Model
         return array_values(array_map(static fn (PriceReference $r): PriceReference => $r->times($quantity), array_filter($order)));
     }
 
-    public function priceReference(): ?PriceReference
+    /**
+     * Its offering in CloudBill. A cloud unit's meter is what the platform measures for it (`cloudbill_meter`); the known
+     * ones keep their own code. An add-on is billed hourly on `service.addon.hours` (the add-on resource's hours).
+     */
+    public function published(): ?array
     {
-        return $this->cloudbill_offering === null || $this->cloudbill_charge_type === null || $this->price_unit === null ? null
-            : new PriceReference($this->cloudbill_offering, $this->cloudbill_charge_type, $this->cloudbill_meter, $this->cloudbill_billing_cycle, $this->price_unit);
+        $per = match ($this->quantity_basis) {
+            'gb' => 'GB', 'vcpu' => 'vCPU', default => 'machine'
+        };
+        $spec = static fn (string $code, string $service, string $unit, ?string $meter): array => ['code' => $code, 'service' => $service, 'unit' => $unit, 'meter' => $meter];
+
+        return match ($this->kind) {
+            self::VOLUME => $spec("cloud.storage.class.{$this->code}", 'cloud.storage', 'GB', 'storage.volume.hours'),
+            'snapshot' => $spec('cloud.storage.snapshot', 'cloud.storage', 'GB', 'storage.snapshot.hours'),
+            self::BACKUP_PLAN => $spec("cloud.storage.backup.{$this->code}", 'cloud.storage', 'GB', 'storage.backup.hours'),
+            'image_storage' => $spec('cloud.storage.image', 'cloud.storage', 'GB', 'storage.image.hours'),
+            self::PUBLIC_IPV4 => $spec('cloud.network.ipv4', 'cloud.networking', 'address', 'network.ip_address.hours'),
+            'licence' => $spec('cloud.licence.'.Str::after($this->code, 'licence_'), 'cloud.licences', $per, 'license.os.hours'),
+            self::ADDON => $spec("cloud.addon.{$this->code}", 'cloud.addons', $per, 'service.addon.hours'),
+            self::SERVICE, self::ONE_TIME => $spec("cloud.service.{$this->code}", 'cloud.addons', $this->kind === self::ONE_TIME ? 'order' : 'account', null),
+            self::CLOUD_UNIT => match ($this->cloudbill_meter) {
+                null => null,
+                'network.load_balancer.hours' => $spec('cloud.network.load_balancer', 'cloud.networking', 'load balancer', $this->cloudbill_meter),
+                'network.vpn_connection.hours' => $spec('cloud.network.vpn', 'cloud.networking', 'connection', $this->cloudbill_meter),
+                'network.bandwidth.gb' => $spec('cloud.network.bandwidth', 'cloud.networking', 'GB', $this->cloudbill_meter),
+                default => $spec("cloud.unit.{$this->code}", 'cloud.networking', 'unit', $this->cloudbill_meter),
+            },
+            default => null,
+        };
     }
 
     /** A storage class's disk offering in a region (null: the class is not available there). */

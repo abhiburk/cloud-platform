@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\Billing\Application\BillableResources;
 use Modules\Billing\Application\Enforcement;
 use Modules\Billing\Application\Spend;
 use Modules\Billing\CloudBill\CloudBillClient;
@@ -59,30 +60,30 @@ beforeEach(function (): void {
     importCatalog();
     Region::query()->update(['is_enabled' => true]);
     Image::query()->where('os_family', 'linux')->update(['is_enabled' => true]);
-    foreach (['starter' => 'compute.vm.starter', 'standard' => 'compute.vm.standard', 'performance' => 'compute.vm.performance'] as $code => $offering) {
+    foreach (['starter' => 'cloud.compute.plan.starter', 'standard' => 'cloud.compute.plan.standard', 'performance' => 'cloud.compute.plan.performance'] as $code => $offering) {
         Size::query()->where('code', $code)->update(['cloudbill_offering' => $offering, 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true]);
     }
-    Extra::query()->where('code', 'public_ipv4')->update(['cloudbill_offering' => 'network.ipv4.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.ip_address.hours',
-        'price_unit' => 'hour', 'term_offering' => 'network.public_ip.v4', 'is_enabled' => true]);
-    Size::query()->where('code', 'starter')->update(['term_offering' => 'compute.vm.starter.term']);
+    Extra::query()->where('code', 'public_ipv4')->update(['cloudbill_offering' => 'cloud.network.ipv4', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.ip_address.hours',
+        'price_unit' => 'hour', 'term_offering' => 'cloud.network.ipv4', 'is_enabled' => true]);
+    Size::query()->where('code', 'starter')->update(['term_offering' => 'cloud.compute.plan.starter']);
     $licence = Extra::query()->where('code', 'licence_windows_server')->sole();
-    $licence->update(['cloudbill_offering' => 'license.windows-server.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'license.os.hours', 'price_unit' => 'hour',
-        'term_offering' => 'license.windows-server.term', 'quantity_basis' => 'vcpu', 'is_enabled' => true]);
+    $licence->update(['cloudbill_offering' => 'cloud.licence.windows_server', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'license.os.hours', 'price_unit' => 'hour',
+        'term_offering' => 'cloud.licence.windows_server', 'quantity_basis' => 'vcpu', 'is_enabled' => true]);
     Image::query()->where('os_family', 'windows')->update(['licence_extra_id' => $licence->id, 'is_enabled' => true]);
-    NetworkOffering::query()->where('code', 'isolated-standard')->update(['cloudbill_offering' => 'network.isolated.hourly', 'cloudbill_charge_type' => 'usage',
-        'cloudbill_meter' => 'network.network.hours', 'price_unit' => 'hour', 'term_offering' => 'network.isolated.term', 'is_enabled' => true]);
-    Extra::query()->where('code', 'block_storage_ssd')->update(['cloudbill_offering' => 'storage.volume.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.volume.hours',
-        'price_unit' => 'hour', 'term_offering' => 'storage.block.ssd.term', 'is_enabled' => true]);
-    Extra::query()->where('code', 'volume_snapshot')->update(['cloudbill_offering' => 'storage.snapshot.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.snapshot.hours',
+    NetworkOffering::query()->where('code', 'isolated-standard')->update(['cloudbill_offering' => 'cloud.network.type.isolated-standard', 'cloudbill_charge_type' => 'usage',
+        'cloudbill_meter' => 'network.network.hours', 'price_unit' => 'hour', 'term_offering' => 'cloud.network.type.isolated-standard', 'is_enabled' => true]);
+    Extra::query()->where('code', 'block_storage_ssd')->update(['cloudbill_offering' => 'cloud.storage.class.block_storage_ssd', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.volume.hours',
+        'price_unit' => 'hour', 'term_offering' => 'cloud.storage.class.block_storage_ssd', 'is_enabled' => true]);
+    Extra::query()->where('code', 'volume_snapshot')->update(['cloudbill_offering' => 'cloud.storage.snapshot', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.snapshot.hours',
         'price_unit' => 'hour', 'is_enabled' => true]);
 
     // CloudBill's rates by offering and cycle ('' = hourly usage). The IPv4 has no annual price. Lines are rate × quantity.
-    $this->rates = ['compute.vm.starter|' => '1.50', 'compute.vm.standard|' => '6.00', 'compute.vm.performance|' => '12.00',
-        'compute.vm.starter.term|monthly' => '999.00', 'compute.vm.starter.term|annual' => '10990.00',
-        'network.ipv4.hourly|' => '0.41', 'network.public_ip.v4|monthly' => '300.00',
-        'network.isolated.hourly|' => '0.80', 'network.isolated.term|monthly' => '499.00', 'network.isolated.term|annual' => '4990.00',
-        'storage.volume.hourly|' => '0.011', 'storage.snapshot.hourly|' => '0.002', 'storage.block.ssd.term|monthly' => '8.00', 'storage.block.ssd.term|annual' => '80.00',
-        'license.windows-server.hourly|' => '0.40', 'license.windows-server.term|monthly' => '250.00', 'license.windows-server.term|annual' => '2500.00'];
+    $this->rates = ['cloud.compute.plan.starter|' => '1.50', 'cloud.compute.plan.standard|' => '6.00', 'cloud.compute.plan.performance|' => '12.00',
+        'cloud.compute.plan.starter|monthly' => '999.00', 'cloud.compute.plan.starter|annual' => '10990.00',
+        'cloud.network.ipv4|' => '0.41', 'cloud.network.ipv4|monthly' => '300.00',
+        'cloud.network.type.isolated-standard|' => '0.80', 'cloud.network.type.isolated-standard|monthly' => '499.00', 'cloud.network.type.isolated-standard|annual' => '4990.00',
+        'cloud.storage.class.block_storage_ssd|' => '0.011', 'cloud.storage.snapshot|' => '0.002', 'cloud.storage.class.block_storage_ssd|monthly' => '8.00', 'cloud.storage.class.block_storage_ssd|annual' => '80.00',
+        'cloud.licence.windows_server|' => '0.40', 'cloud.licence.windows_server|monthly' => '250.00', 'cloud.licence.windows_server|annual' => '2500.00'];
     $this->wallet = '20000.00';
 
     $this->ready = true;
@@ -140,13 +141,16 @@ beforeEach(function (): void {
             str_ends_with($path, '/pricing/commitment-definitions') => Http::response(['data' => array_map(fn (string $offering) => ['code' => "{$offering}.monthly", 'status' => 'active',
                 'commitment_type' => 'fixed_term', 'offering' => $offering, 'entitlement_cycle' => 'annual', 'term' => ['unit' => 'year', 'count' => 1],
                 'collection' => ['mode' => 'installments', 'installment_template' => 'monthly-12'], 'downgrade' => 'keep_commitment', 'early_termination' => 'remaining_installments',
-                'early_termination_percent' => null], ['compute.vm.starter.term', 'network.isolated.term', 'compute.std.basic.term', 'compute.std.standard.term'])
-                + ($this->cycles === [] ? [] : [99 => ['code' => 'compute.vm.starter.term.3y', 'status' => 'active', 'commitment_type' => 'fixed_term', 'offering' => 'compute.vm.starter.term',
+                'early_termination_percent' => null], ['cloud.compute.plan.starter', 'cloud.network.type.isolated-standard', 'cloud.compute.plan.c2-4', 'cloud.compute.plan.c4-8'])
+                + ($this->cycles === [] ? [] : [99 => ['code' => 'cloud.compute.plan.starter.3y', 'status' => 'active', 'commitment_type' => 'fixed_term', 'offering' => 'cloud.compute.plan.starter',
                     'entitlement_cycle' => 'triennial', 'term' => ['unit' => 'year', 'count' => 3], 'collection' => ['mode' => 'installments'], 'downgrade' => 'keep_commitment',
                     'early_termination' => 'remaining_installments', 'early_termination_percent' => null]])]),
             // CloudBill's billing cycles (empty: the standard monthly and annual).
             str_ends_with($path, '/pricing/billing-cycles') => Http::response(['data' => $this->cycles]),
             str_contains($path, '/resource-types/') => Http::response(['data' => ['object' => 'resource_type']]),
+            // The platform's services and meters exist (CatalogPublisher); no mapping yet, so each type is mapped.
+            (bool) preg_match('#/catalog/(services|meters)/[^/]+$#', $path) => Http::response(['data' => ['object' => 'catalog_item']]),
+            $request->method() === 'GET' && str_ends_with($path, '/catalog/mappings') => Http::response(['data' => [], 'meta' => ['has_more' => false]]),
             str_ends_with($path, '/catalog/mappings') => Http::response(['data' => ['object' => 'catalog_mapping']], 201),
             str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
             str_ends_with($path, '/resource-events') => Http::response(['data' => ['object' => 'billable_resource', 'status' => 'terminated']]),
@@ -210,17 +214,15 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     OperatingSystem::query()->where('name', 'Ubuntu')->update(['icon_path' => 'image-icons/ubuntu.png']);
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.region.country_code', 'IN')
         ->assertJsonPath('data.image.icon_url', Storage::disk('public')->url('image-icons/ubuntu.png'));
-    expect(billingCalls())->toBe([
-        'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.image', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpn_connection', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.load_balancer', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.remote_access_vpn', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/service.account', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
+    $setUp = [...array_map(fn (string $t) => "PUT /api/v1/resource-types/{$t}", array_keys(BillableResources::TYPES)), ...array_fill(0, count(BillableResources::TYPES), 'POST /api/v1/catalog/mappings')];
+    expect(billingCalls())->toBe([...$setUp, 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
-    expect($registered['compute.instance']['offering_reference'])->toBe('compute.vm.starter')
+    expect($registered['compute.instance']['offering_reference'])->toBe('cloud.compute.plan.starter')
         ->and($registered['compute.instance']['customer_reference'])->toBe($this->org)->and($registered['compute.instance']['event_id'])->toBe("registered:compute.instance:{$machine['id']}")
-        ->and($registered['network.ip_address']['offering_reference'])->toBe('network.ipv4.hourly')
+        ->and($registered['network.ip_address']['offering_reference'])->toBe('cloud.network.ipv4')
         ->and($registered['network.ip_address']->data())->not->toHaveKey('billing_cycle')   // an hourly machine's address is hourly too
-        ->and($registered['network.network']['offering_reference'])->toBe('network.isolated.hourly');   // its default network, implemented by it
+        ->and($registered['network.network']['offering_reference'])->toBe('cloud.network.type.isolated-standard');   // its default network, implemented by it
     $subscription = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/subscriptions'));
     expect($subscription['auto_attach_resources'])->toBeTrue()->and($subscription['billing_account_id'])->toBe('ba_1');
 
@@ -327,7 +329,7 @@ it('estimates a month with CloudBill\'s own total', function (): void {
     $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'public_ipv4' => true])
         ->assertOk()->assertJsonPath('data.total.amount', '1394.30')->assertJsonPath('data.hours', 730)->assertJsonPath('data.wallet_covers', null);
     $quote = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/pricing/quotes'));
-    expect(collect($quote['items'])->map(fn ($i) => "{$i['offering']}×{$i['quantity']}")->all())->toBe(['compute.vm.starter×730', 'network.ipv4.hourly×730']);
+    expect(collect($quote['items'])->map(fn ($i) => "{$i['offering']}×{$i['quantity']}")->all())->toBe(['cloud.compute.plan.starter×730', 'cloud.network.ipv4×730']);
 
     // A year upfront: the machine's year and the IPv4's month (it has no annual price, so it stays monthly).
     $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => Size::query()->where('code', 'starter')->value('id'), 'public_ipv4' => true, 'billing_cycle' => 'annual'])
@@ -356,8 +358,8 @@ it('sells a fixed term upfront from the wallet, with the options following the t
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
-    expect($registered['compute.instance']['offering_reference'])->toBe('compute.vm.starter.term')->and($registered['compute.instance']['billing_cycle'])->toBe('annual')
-        ->and($registered['network.ip_address']['offering_reference'])->toBe('network.public_ip.v4')->and($registered['network.ip_address']['billing_cycle'])->toBe('monthly');
+    expect($registered['compute.instance']['offering_reference'])->toBe('cloud.compute.plan.starter')->and($registered['compute.instance']['billing_cycle'])->toBe('annual')
+        ->and($registered['network.ip_address']['offering_reference'])->toBe('cloud.network.ipv4')->and($registered['network.ip_address']['billing_cycle'])->toBe('monthly');
 });
 
 it('creates a Windows machine with its licence and a one-time Administrator password', function (): void {
@@ -376,7 +378,7 @@ it('creates a Windows machine with its licence and a one-time Administrator pass
     $shown = $this->getJson("{$this->base}/virtual-machines/{$created['id']}")->json('data');
     expect($shown)->not->toHaveKey('initial_password')->and(json_encode(Machine::query()->find($created['id'])->toArray()))->not->toContain($created['initial_password']);
     $licence = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'license.os');
-    expect($licence['offering_reference'])->toBe('license.windows-server.hourly')->and($licence['quantity'])->toBe('4')   // per vCPU on a 4-vCPU machine
+    expect($licence['offering_reference'])->toBe('cloud.licence.windows_server')->and($licence['quantity'])->toBe('4')   // per vCPU on a 4-vCPU machine
         ->and($licence->data())->not->toHaveKey('billing_cycle');
     $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => Size::query()->where('code', 'standard')->value('id'), 'image_id' => $windows->id, 'public_ipv4' => false])
         ->assertJsonPath('data.total.amount', '5548.00');   // 6.00 × 730 + 0.40 × 4 × 730, as CloudBill quotes it
@@ -391,9 +393,9 @@ it('switches billing between hourly and fixed terms in CloudBill, finishing afte
         ->assertJsonPath('data.price.amount.amount', '999.00');
     $events = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events'))->values();
     expect($events)->toHaveCount(2)   // the machine and its IPv4 both move from hourly to the monthly term
-        ->and($events[0]['changes'])->toBe(['offering_reference' => 'compute.vm.starter.term'])->and($events[0]['billing_cycle'])->toBe('monthly')
+        ->and($events[0]->data())->not->toHaveKey('changes')->and($events[0]['billing_cycle'])->toBe('monthly')   // same offering, its monthly price
         ->and($events[0]['event_id'])->toBe("billing:compute.instance:{$id}:1")
-        ->and($events[1]['changes'])->toBe(['offering_reference' => 'network.public_ip.v4'])->and($events[1]['billing_cycle'])->toBe('monthly');
+        ->and($events[1]->data())->not->toHaveKey('changes')->and($events[1]['billing_cycle'])->toBe('monthly');
 
     // CloudBill fails while recording the next switch: saved, then finished by the sync with the same event and time.
     $this->eventsDown = true;
@@ -408,7 +410,8 @@ it('switches billing between hourly and fixed terms in CloudBill, finishing afte
 
     $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'hourly'])->assertOk()->assertJsonPath('data.billing_cycle', 'hourly');
     $back = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events'))->slice(-2)->values();
-    expect($back[0]['changes'])->toBe(['offering_reference' => 'compute.vm.starter'])->and($back[1]['changes'])->toBe(['offering_reference' => 'network.ipv4.hourly']);
+    // Same offerings, their hourly prices: CloudBill is told the cycle ("hourly"), not a new offering.
+    expect($back[0]['billing_cycle'])->toBe('hourly')->and($back[1]['billing_cycle'])->toBe('hourly')->and($back[0]->data())->not->toHaveKey('changes');
     expect(collect($this->getJson("{$this->base}/virtual-machines/{$id}")->json('data.events'))->where('action', 'billing')->pluck('outcome')->all())->toContain('succeeded');
 
     // CloudBill completely down: a clear 503, nothing changed.
@@ -441,7 +444,7 @@ it('creates a volume, attaches it when it exists, bills it per GB from then on, 
     $this->getJson("{$this->base}/volumes/{$volume['id']}")->assertJsonPath('data.status', 'attached')->assertJsonPath('data.device', '/dev/vdb')
         ->assertJsonPath('data.virtual_machine.id', $machine)->assertJsonPath('data.price.amount.amount', '1.10');   // 100 GB × 0.011 per hour
     $registered = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.volume');
-    expect($registered['offering_reference'])->toBe('storage.volume.hourly')->and($registered['quantity'])->toBe('100')->and($registered['external_resource_id'])->toBe($volume['id']);
+    expect($registered['offering_reference'])->toBe('cloud.storage.class.block_storage_ssd')->and($registered['quantity'])->toBe('100')->and($registered['external_resource_id'])->toBe($volume['id']);
     $this->getJson("{$this->base}/volumes?virtual_machine_id={$machine}")->assertJsonCount(1, 'data');
 
     $this->deleteJson("{$this->base}/volumes/{$volume['id']}")->assertStatus(409)->assertJsonPath('message', 'Detach the volume first.');
@@ -459,9 +462,9 @@ it('sells volumes by storage class: each priced on its own and offered only in r
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $pune = Region::query()->where('code', 'in-pnq-1')->value('id');
     $hdd = Extra::query()->create(['code' => 'block_storage_hdd', 'kind' => Extra::VOLUME, 'name' => 'HDD', 'quantity_basis' => 'gb', 'sort' => 5, 'is_enabled' => true,
-        'cloudbill_offering' => 'storage.block.hdd.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.volume.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.storage.class.block_storage_hdd', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.volume.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::STORAGE_CLASS, 'product_id' => $hdd->id, 'region_id' => $mumbai, 'offering_id' => 'do-hdd', 'details' => ['name' => 'HDD (custom size)']]);
-    $this->rates['storage.block.hdd.hourly|'] = '0.004';
+    $this->rates['cloud.storage.class.block_storage_hdd|'] = '0.004';
 
     $classes = collect($this->getJson("{$this->base}/catalog")->json('data.storage_classes'));
     expect($classes->pluck('name')->all())->toBe(['SSD block storage', 'HDD'])
@@ -474,7 +477,7 @@ it('sells volumes by storage class: each priced on its own and offered only in r
         ->assertCreated()->assertJsonPath('data.storage_class.name', 'HDD')->json('data.id');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available');
-    expect(collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_id'] === $volume)['offering_reference'])->toBe('storage.block.hdd.hourly');
+    expect(collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_id'] === $volume)['offering_reference'])->toBe('cloud.storage.class.block_storage_hdd');
 
     // Without a class: the region's first (SSD), as before.
     $this->postJson("{$this->base}/volumes", ['name' => 'fast-1', 'region_id' => $pune, 'size_gb' => 20])->assertCreated()->assertJsonPath('data.storage_class.name', 'SSD block storage');
@@ -532,7 +535,7 @@ it('takes recurring snapshots on a schedule, billed like manual ones, keeping th
     $taken = DB::table('snapshots')->where('schedule_id', $schedule)->orderBy('ready_at')->get();
     expect($taken)->toHaveCount(3)->and($taken[0]->status)->toBe('deleted')->and($taken[1]->status)->toBe('ready');
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.snapshot');
-    expect($registered)->toHaveCount(3)->and($registered->first()['offering_reference'])->toBe('storage.snapshot.hourly');
+    expect($registered)->toHaveCount(3)->and($registered->first()['offering_reference'])->toBe('cloud.storage.snapshot');
     expect(collect($this->sent)->contains(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $taken[0]->id && $r['type'] === 'terminated'))->toBeTrue();
 
     $this->deleteJson("{$this->base}/snapshot-schedules/{$schedule}")->assertNoContent();
@@ -542,9 +545,9 @@ it('takes recurring snapshots on a schedule, billed like manual ones, keeping th
 
 it('registers an organization\'s own templates and ISOs, from a URL or by upload, bills their storage and makes machines from them', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
-    Extra::query()->where('code', 'image_storage')->update(['cloudbill_offering' => 'storage.image.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.image.hours',
+    Extra::query()->where('code', 'image_storage')->update(['cloudbill_offering' => 'cloud.storage.image', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.image.hours',
         'price_unit' => 'hour', 'is_enabled' => true]);
-    $this->rates['storage.image.hourly|'] = '0.003';
+    $this->rates['cloud.storage.image|'] = '0.003';
     $this->getJson("{$this->base}/os-types?region_id={$mumbai}")->assertOk()->assertJsonPath('data.0.name', 'Ubuntu 24.04 LTS');
     // Their storage price, shown before one is added: CloudBill's per-GB rate for the account.
     $this->getJson("{$this->base}/images")->assertJsonPath('meta.billed', true)->assertJsonPath('meta.per_gb.unit', 'hour')->assertJsonPath('meta.per_gb.monthly.amount', '2.19');   // 0.003 × 730 hours
@@ -576,8 +579,8 @@ it('registers an organization\'s own templates and ISOs, from a URL or by upload
     $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running');
 
     // A machine from the ISO: onto an empty boot disk (a size without a disk of its own).
-    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true]);
-    $this->rates['compute.std.basic|'] = '2.56';
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'cloud.compute.plan.c2-4', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true]);
+    $this->rates['cloud.compute.plan.c2-4|'] = '2.56';
     $this->postJson("{$this->base}/virtual-machines", order(['name' => 'from-iso', 'image_id' => $upload['id']]))->assertUnprocessable()->assertJsonValidationErrors('size_id');
     $fromIso = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'from-iso', 'image_id' => $upload['id'], 'size_id' => Size::query()->where('code', 'c2-4')->value('id'), 'boot_disk_gb' => 30, 'ssh_key_id' => null]))
         ->assertCreated()->json('data.id');
@@ -593,8 +596,8 @@ it('registers an organization\'s own templates and ISOs, from a URL or by upload
 });
 
 it('makes templates of a boot disk, from its snapshot or the stopped machine\'s disk, and machines from them', function (): void {
-    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true]);
-    $this->rates['compute.std.basic|'] = '2.56';
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'cloud.compute.plan.c2-4', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true]);
+    $this->rates['cloud.compute.plan.c2-4|'] = '2.56';
     $basic = Size::query()->where('code', 'c2-4')->value('id');
     $machine = $this->postJson("{$this->base}/virtual-machines", order(['size_id' => $basic, 'boot_disk_gb' => 30, 'volumes' => [20]]))->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
@@ -1002,9 +1005,9 @@ it('load balances a public port of an extra IP between machines of the network, 
     $this->postJson("{$this->base}/public-ips/{$ip}/load-balancers", ['name' => 'web', 'public_port' => 80, 'virtual_machine_ids' => [$a['id'], $b['id']]])->assertConflict();   // service off
     DB::table('cloud_services')->where('key', 'load_balancers')->update(['is_enabled' => true]);
     $hour = Extra::query()->create(['code' => 'lb_hour', 'kind' => Extra::CLOUD_UNIT, 'name' => 'Load balancer', 'quantity_basis' => 'machine', 'is_enabled' => true,
-        'cloudbill_offering' => 'network.lb.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.lb.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.unit.lb_hour', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.lb.hours', 'price_unit' => 'hour']);
     DB::table('cloud_service_charges')->where('service_key', 'load_balancers')->where('unit', 'lb_hour')->update(['extra_id' => $hour->id]);
-    $this->rates['network.lb.hourly|'] = '0.90';
+    $this->rates['cloud.unit.lb_hour|'] = '0.90';
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers_billed', true)->assertJsonPath('data.load_balancer_price.amount.amount', '0.90');
     $lb = $this->postJson("{$this->base}/public-ips/{$ip}/load-balancers", ['name' => 'web', 'public_port' => 80, 'virtual_machine_ids' => [$a['id'], $b['id']]])
         ->assertCreated()->assertJsonPath('data.algorithm', 'roundrobin')->assertJsonPath('data.private_port', 80)->assertJsonPath('data.machines.0.status', 'waiting')->json('data.id');
@@ -1080,9 +1083,9 @@ it('runs remote access VPN on a network of the organization\'s own account, for 
 
     DB::table('cloud_services')->where('key', 'vpn_remote_access')->update(['is_enabled' => true]);
     $hour = Extra::query()->create(['code' => 'vpn_hour', 'kind' => Extra::CLOUD_UNIT, 'name' => 'Remote access VPN', 'quantity_basis' => 'machine', 'is_enabled' => true,
-        'cloudbill_offering' => 'network.ravpn.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.ravpn.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.unit.vpn_hour', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.ravpn.hours', 'price_unit' => 'hour']);
     DB::table('cloud_service_charges')->where('service_key', 'vpn_remote_access')->where('unit', 'vpn_hour')->update(['extra_id' => $hour->id]);
-    $this->rates['network.ravpn.hourly|'] = '1.10';
+    $this->rates['cloud.unit.vpn_hour|'] = '1.10';
     $this->postJson("{$this->base}/networks/{$network}/remote-access-vpn", ['ip_range' => 'bad'])->assertUnprocessable()->assertJsonValidationErrors('ip_range');
     $vpn = $this->postJson("{$this->base}/networks/{$network}/remote-access-vpn", ['ip_range' => '10.9.9.1-10.9.9.20'])->assertCreated()->assertJsonPath('data.status', 'creating')->json('data.id');
     $this->travel(9)->seconds();
@@ -1151,9 +1154,9 @@ it('attaches one of the region\'s offered ISOs to a machine and detaches it, by 
 it('backs a machine up on a plan, finds and bills each backup per GB, restores one when stopped, and deletes them when backups go off', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $daily = Extra::query()->create(['code' => 'backup_daily', 'kind' => Extra::BACKUP_PLAN, 'name' => 'Daily, kept 7 days', 'quantity_basis' => 'gb', 'sort' => 1, 'is_enabled' => true,
-        'cloudbill_offering' => 'storage.backup.daily', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.backup.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.storage.backup.backup_daily', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.backup.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::BACKUP_PLAN, 'product_id' => $daily->id, 'region_id' => $mumbai, 'offering_id' => 'bo-daily', 'details' => ['name' => 'Daily backup (7 kept)']]);
-    $this->rates['storage.backup.daily|'] = '0.002';
+    $this->rates['cloud.storage.backup.backup_daily|'] = '0.002';
     $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
@@ -1212,7 +1215,7 @@ it('meters bandwidth from the counters each hour, bills outbound past the plan\'
     expect(MachineBandwidth::gb(1048576))->toBe('1.000000')->and(MachineBandwidth::gb(1572864))->toBe('1.500000')->and(MachineBandwidth::gb(1))->toBe('0.000000');
     Size::query()->where('code', 'starter')->update(['included_traffic_gb' => 1]);
     $out = Extra::query()->create(['code' => 'bandwidth_out', 'kind' => Extra::CLOUD_UNIT, 'name' => 'Outbound traffic', 'quantity_basis' => 'gb', 'is_enabled' => true,
-        'cloudbill_offering' => 'network.bandwidth.out', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.bandwidth.out.gb', 'price_unit' => 'GB']);
+        'cloudbill_offering' => 'cloud.unit.bandwidth_out', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.bandwidth.out.gb', 'price_unit' => 'GB']);
     DB::table('cloud_service_charges')->where('service_key', 'outbound_traffic')->where('unit', 'gb_out')->update(['extra_id' => $out->id]);   // inbound stays free
     DB::table('cloud_services')->where('key', 'outbound_traffic')->update(['is_enabled' => true]);
     $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
@@ -1249,7 +1252,8 @@ it('creates L2 networks without a range, joins shared networks for free, and giv
     $mumbai = Region::query()->where('code', 'in-mum-1')->sole();
     $l2Offering = DB::table('sim_network_offerings')->where('code', 'l2-standard')->value('id');
     $l2 = NetworkOffering::query()->create(['kind' => NetworkOffering::L2, 'code' => 'l2', 'name' => 'L2 network', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.isolated.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.network.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.isolated-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.network.hours', 'price_unit' => 'hour']);
+    $this->rates['cloud.network.type.l2|'] = '0.80';
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $l2->id, 'region_id' => $mumbai->id, 'offering_id' => $l2Offering, 'details' => ['name' => 'L2 network']]);
     $sharedNetwork = DB::table('sim_networks')->where('guest_type', 'Shared')->where('zone_id', $mumbai->provider_zone_id)->value('id');
     $shared = NetworkOffering::query()->create(['kind' => NetworkOffering::SHARED, 'code' => 'shared-public', 'name' => 'Shared public', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true]);
@@ -1279,9 +1283,9 @@ it('creates L2 networks without a range, joins shared networks for free, and giv
 it('gives a VPC tier its own network ACL on its first rule, keeping outbound open, and adds and deletes rules in number order', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.vpc-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
-    $this->rates['network.vpc.hourly|'] = '1.20';
+    $this->rates['cloud.network.type.vpc-standard|'] = '1.20';
     DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'vpc',
         'settings' => json_encode(['tier_network_offering' => DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id')]), 'created_at' => now(), 'updated_at' => now()]);
     $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
@@ -1318,9 +1322,9 @@ it('gives a VPC tier its own network ACL on its first rule, keeping outbound ope
 it('keeps ACL lists on the VPC, switches tiers between them and the built-in defaults, and deletes a list no tier uses', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.vpc-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
-    $this->rates['network.vpc.hourly|'] = '1.20';
+    $this->rates['cloud.network.type.vpc-standard|'] = '1.20';
     DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'vpc',
         'settings' => json_encode(['tier_network_offering' => DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id')]), 'created_at' => now(), 'updated_at' => now()]);
     $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
@@ -1369,9 +1373,9 @@ it('keeps ACL lists on the VPC, switches tiers between them and the built-in def
 it('runs a site-to-site VPN: the VPC\'s gateway, a customer gateway, and a connection billed per hour until deleted', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.vpc-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
-    $this->rates['network.vpc.hourly|'] = '1.20';
+    $this->rates['cloud.network.type.vpc-standard|'] = '1.20';
     $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'ready');
@@ -1379,9 +1383,9 @@ it('runs a site-to-site VPN: the VPC\'s gateway, a customer gateway, and a conne
     $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-gateway")->assertConflict();   // the service is off
     DB::table('cloud_services')->where('key', 'vpn_site_to_site')->update(['is_enabled' => true]);
     $hour = Extra::query()->create(['code' => 'vpn_connection_hour', 'kind' => Extra::CLOUD_UNIT, 'name' => 'Site-to-site VPN connection', 'quantity_basis' => 'machine', 'is_enabled' => true,
-        'cloudbill_offering' => 'network.vpn.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpn.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.unit.vpn_connection_hour', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpn.hours', 'price_unit' => 'hour']);
     DB::table('cloud_service_charges')->where('service_key', 'vpn_site_to_site')->where('unit', 'connection_hour')->update(['extra_id' => $hour->id]);
-    $this->rates['network.vpn.hourly|'] = '3.50';
+    $this->rates['cloud.unit.vpn_connection_hour|'] = '3.50';
 
     $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-gateway")->assertCreated()->assertJsonPath('data.status', 'creating');
     $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-gateway")->assertConflict();
@@ -1410,7 +1414,7 @@ it('runs a site-to-site VPN: the VPC\'s gateway, a customer gateway, and a conne
     $this->getJson("{$this->base}/vpcs/{$vpc}/vpn")->assertJsonPath('data.connections.0.status', 'connected')->assertJsonPath('data.connections.0.customer_gateway.name', 'office');
     $this->getJson("{$this->base}/site-to-site-vpn")->assertOk()->assertJsonPath('data.0.vpc.name', 'prod')->assertJsonPath('data.0.gateway.status', 'ready')
         ->assertJsonPath('data.0.connections.0.status', 'connected')->assertJsonPath('meta.offered', true);
-    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.vpn_connection' && $r['offering_reference'] === 'network.vpn.hourly'))->toHaveCount(1);
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.vpn_connection' && $r['offering_reference'] === 'cloud.unit.vpn_connection_hour'))->toHaveCount(1);
 
     $this->deleteJson("{$this->base}/vpn-customer-gateways/{$office}")->assertConflict();   // connected
     $this->deleteJson("{$this->base}/vpn-gateways/{$vpn['gateway']['id']}")->assertConflict();
@@ -1430,11 +1434,12 @@ it('runs a site-to-site VPN: the VPC\'s gateway, a customer gateway, and a conne
 it('gives a VPC a private gateway on an L2 network and routes ranges through it', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.vpc-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
-    $this->rates['network.vpc.hourly|'] = '1.20';
+    $this->rates['cloud.network.type.vpc-standard|'] = '1.20';
     $l2 = NetworkOffering::query()->create(['kind' => NetworkOffering::L2, 'code' => 'l2', 'name' => 'L2 network', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.isolated.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.network.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.isolated-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.network.hours', 'price_unit' => 'hour']);
+    $this->rates['cloud.network.type.l2|'] = '0.80';
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $l2->id, 'region_id' => $mumbai, 'offering_id' => DB::table('sim_network_offerings')->where('code', 'l2-standard')->value('id'), 'details' => ['name' => 'L2 network']]);
     $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id, 'cidr' => '10.10.0.0/16'])->assertCreated()->json('data.id');
     $lan = $this->postJson("{$this->base}/networks", ['name' => 'office-link', 'region_id' => $mumbai, 'offering_id' => $l2->id])->assertCreated()->json('data.id');
@@ -1470,9 +1475,9 @@ it('gives a VPC a private gateway on an L2 network and routes ranges through it'
 it('adds a tier CloudStack\'s way: gateway, netmask and its ACL list', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.vpc-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
-    $this->rates['network.vpc.hourly|'] = '1.20';
+    $this->rates['cloud.network.type.vpc-standard|'] = '1.20';
     DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'vpc',
         'settings' => json_encode(['tier_network_offering' => DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id')]), 'created_at' => now(), 'updated_at' => now()]);
     $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id, 'cidr' => '10.10.0.0/16'])->assertCreated()->json('data.id');
@@ -1489,9 +1494,9 @@ it('adds a tier CloudStack\'s way: gateway, netmask and its ACL list', function 
 it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, forwards ports to the tier\'s machines and leaves inbound rules to the ACL', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.vpc-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
-    $this->rates['network.vpc.hourly|'] = '1.20';
+    $this->rates['cloud.network.type.vpc-standard|'] = '1.20';
     DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'vpc',
         'settings' => json_encode(['tier_network_offering' => DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id')]), 'created_at' => now(), 'updated_at' => now()]);
     $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
@@ -1598,9 +1603,9 @@ it('renames and restarts a network and a VPC in the cloud', function (): void {
     $this->getJson("{$this->base}/networks/{$net}")->assertJsonPath('data.busy', false)->assertJsonPath('data.failure_message', null);
 
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.vpc-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
-    $this->rates['network.vpc.hourly|'] = '1.20';
+    $this->rates['cloud.network.type.vpc-standard|'] = '1.20';
     $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'ready');
@@ -1616,9 +1621,9 @@ it('renames and restarts a network and a VPC in the cloud', function (): void {
 it('creates a VPC billed once ready, adds tiers inside it, runs machines in a tier, and deletes it only without tiers', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
-        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+        'cloudbill_offering' => 'cloud.network.type.vpc-standard', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
     ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
-    $this->rates['network.vpc.hourly|'] = '1.20';
+    $this->rates['cloud.network.type.vpc-standard|'] = '1.20';
     $tierOffering = DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id');
 
     $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => standardOffering()])->assertUnprocessable()->assertJsonValidationErrors('type_id');   // not a VPC type
@@ -1628,7 +1633,7 @@ it('creates a VPC billed once ready, adds tiers inside it, runs machines in a ti
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'ready')->assertJsonPath('data.source_nat_ip', fn ($ip) => is_string($ip));
     $registered = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.vpc');
-    expect($registered['offering_reference'])->toBe('network.vpc.hourly')->and($registered['external_resource_id'])->toBe($vpc);
+    expect($registered['offering_reference'])->toBe('cloud.network.type.vpc-standard')->and($registered['external_resource_id'])->toBe($vpc);
 
     // Tiers need the region's tier offering (staff set it in the region's VPCs service).
     $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'web'])->assertStatus(409)->assertJsonPath('message', fn (string $m) => str_contains($m, 'not available in this region'));
@@ -1692,7 +1697,7 @@ it('creates networks with a private range of their own, and bills one only once 
     $implemented = $this->getJson("{$this->base}/networks/{$network['id']}")->assertJsonPath('data.status', 'implemented')->assertJsonPath('data.machine_count', 1)->json('data');
     expect($implemented['source_nat_ip'])->toStartWith('103.21.58.')->and($implemented['machines'])->toHaveCount(1);
     $billed = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.network');
-    expect($billed)->toHaveCount(1)->and($billed->first()['offering_reference'])->toBe('network.isolated.hourly')->and($billed->first()['external_resource_id'])->toBe($network['id']);
+    expect($billed)->toHaveCount(1)->and($billed->first()['offering_reference'])->toBe('cloud.network.type.isolated-standard')->and($billed->first()['external_resource_id'])->toBe($network['id']);
 
     // A second machine on it: same network, the next address, no second network charge.
     $second = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02', 'network_id' => $network['id'], 'public_ipv4' => false]))->json('data.id');
@@ -1756,9 +1761,9 @@ it('pages resource lists with a status filter and counts for every filter', func
 });
 
 it('sells CPU and memory apart from disks: a boot disk of the customer\'s size and volumes ordered with the machine', function (): void {
-    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'cloud.compute.plan.c2-4', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
         'price_unit' => 'hour', 'is_enabled' => true]);
-    $this->rates['compute.std.basic|'] = '2.56';
+    $this->rates['cloud.compute.plan.c2-4|'] = '2.56';
     $basic = Size::query()->where('code', 'c2-4')->value('id');
 
     // The boot disk is required for such a size, within the image's and the platform's minimum (20 GB).
@@ -1785,7 +1790,7 @@ it('sells CPU and memory apart from disks: a boot disk of the customer\'s size a
     $this->getJson("{$this->base}/volumes/{$volumes['data']['id']}")->assertJsonPath('data.status', 'attached')->assertJsonPath('data.device', '/dev/vdb');
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.volume');
     expect($registered->pluck('quantity')->sort()->values()->all())->toBe(['20', '40'])
-        ->and($registered->firstWhere('external_resource_id', $volumes['boot']['id'])['offering_reference'])->toBe('storage.volume.hourly');
+        ->and($registered->firstWhere('external_resource_id', $volumes['boot']['id'])['offering_reference'])->toBe('cloud.storage.class.block_storage_ssd');
 
     // The boot disk stays with its machine…
     $this->postJson("{$this->base}/volumes/{$volumes['boot']['id']}/detach")->assertConflict();
@@ -1801,9 +1806,9 @@ it('sells CPU and memory apart from disks: a boot disk of the customer\'s size a
 });
 
 it('counts boot disks and ordered volumes in the storage limit', function (): void {
-    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'cloud.compute.plan.c2-4', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
         'price_unit' => 'hour', 'is_enabled' => true]);
-    $this->rates['compute.std.basic|'] = '2.56';
+    $this->rates['cloud.compute.plan.c2-4|'] = '2.56';
     limits(['storage.disk_gb' => 100]);
     $this->postJson("{$this->base}/virtual-machines", order(['size_id' => Size::query()->where('code', 'c2-4')->value('id'), 'boot_disk_gb' => 80, 'volumes' => [30]]))
         ->assertUnprocessable()->assertJsonValidationErrors(['boot_disk_gb' => "110 of your organization's 100 GB"]);
@@ -1815,7 +1820,7 @@ function diskSeparateSizes(object $test): void
     foreach (['c1-2' => ['starter', '1.06'], 'c2-4' => ['basic', '2.56'], 'c4-8' => ['standard', '5.12']] as $code => [$name, $rate]) {
         Size::query()->where('code', $code)->update(['cloudbill_offering' => "compute.std.{$name}", 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
             'price_unit' => 'hour', 'is_enabled' => true]);
-        $test->rates = [...$test->rates, "compute.std.{$name}|" => $rate];
+        $test->rates = [...$test->rates, "cloud.compute.plan.{$code}|" => $rate];
     }
 }
 
@@ -1854,7 +1859,7 @@ it('resizes a stopped machine up or down, its disks untouched, and moves it to t
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'stopped')->assertJsonPath('data.size.code', 'c1-2')->assertJsonPath('data.boot_disk_gb', 40);
     $moved = collect($this->sent)->first(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $machine['id'] && $r['type'] === 'updated');
-    expect($moved['changes'])->toBe(['offering_reference' => 'compute.std.starter'])->and($moved['external_resource_type'])->toBe('compute.instance');
+    expect($moved['changes'])->toBe(['offering_reference' => 'cloud.compute.plan.c1-2'])->and($moved['external_resource_type'])->toBe('compute.instance');
 
     // Up again, within the vCPU limit only.
     limits(['compute.vcpus' => 3]);
@@ -1993,7 +1998,7 @@ it('offers any of CloudBill\'s billing cycles: every 6 months, and 3 years paid 
         ['code' => 'semiannual', 'name' => 'Every 6 months', 'interval_unit' => 'month', 'interval_count' => 6, 'status' => 'active'],
         ['code' => 'hourly', 'name' => 'Hourly', 'interval_unit' => 'hour', 'interval_count' => 1, 'status' => 'active']];   // hourly is the portal's own
     Cache::flush();
-    $this->rates += ['compute.vm.starter.term|semiannual' => '5500.00', 'compute.vm.starter.term|triennial' => '29990.00'];
+    $this->rates += ['cloud.compute.plan.starter|semiannual' => '5500.00', 'cloud.compute.plan.starter|triennial' => '29990.00'];
 
     $catalog = $this->getJson("{$this->base}/catalog")->assertOk()->json('data');
     expect(collect($catalog['billing_cycles'])->map(fn (array $c) => "{$c['code']}:{$c['label']}:{$c['unit']}")->all())
@@ -2018,7 +2023,7 @@ it('offers any of CloudBill\'s billing cycles: every 6 months, and 3 years paid 
     $this->getJson("{$this->base}/virtual-machines/{$three}")->assertJsonPath('data.status', 'running');
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'compute.instance')->keyBy(fn (Request $r) => $r['external_resource_id']);
     expect($registered[$six]['billing_cycle'])->toBe('semiannual')->and($registered[$six]->data())->not->toHaveKey('commitment')
-        ->and($registered[$three]['billing_cycle'])->toBe('triennial')->and($registered[$three]['commitment'])->toBe('compute.vm.starter.term.3y');
+        ->and($registered[$three]['billing_cycle'])->toBe('triennial')->and($registered[$three]['commitment'])->toBe('cloud.compute.plan.starter.3y');
 });
 
 it('bills a year paid monthly: each yearly part committed, the first instalment checked, left only when the year ends', function (): void {
@@ -2036,8 +2041,8 @@ it('bills a year paid monthly: each yearly part committed, the first instalment 
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
-    expect($registered['compute.instance']['commitment'])->toBe('compute.vm.starter.term.monthly')
-        ->and($registered['network.network']['commitment'])->toBe('network.isolated.term.monthly')
+    expect($registered['compute.instance']['commitment'])->toBe('cloud.compute.plan.starter.monthly')
+        ->and($registered['network.network']['commitment'])->toBe('cloud.network.type.isolated-standard.monthly')
         ->and($registered['network.ip_address']->data())->not->toHaveKey('commitment');   // monthly: no yearly IPv4 price
     $sizes = collect($this->getJson("{$this->base}/catalog")->json('data.sizes'))->keyBy('code');
     expect($sizes['starter']['paid_monthly']['annual']['early_termination'])->toBe('remaining_installments')->and($sizes['standard']['paid_monthly'])->toBeNull();
@@ -2055,14 +2060,14 @@ it('bills a year paid monthly: each yearly part committed, the first instalment 
     $this->travelTo(now()->addYear()->subMinutes(10));
     $this->artisan('platform:machines:billing-switches')->assertSuccessful();
     $switched = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_type'] === 'compute.instance')->last();
-    expect($switched->data())->toHaveKey('commitment')->and($switched['commitment'])->toBeNull()->and($switched['changes'])->toBe(['offering_reference' => 'compute.vm.starter']);
+    expect($switched->data())->toHaveKey('commitment')->and($switched['commitment'])->toBeNull()->and($switched->data())->not->toHaveKey('changes')->and($switched['billing_cycle'])->toBe('hourly');
     expect(Machine::query()->find($id))->billing_cycle->toBe('hourly')->paid_monthly->toBeFalse();
 });
 
 it('changes a volume\'s and a network\'s billing now or when the term ends; a boot disk follows its machine', function (): void {
-    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'compute.std.basic', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
-        'price_unit' => 'hour', 'term_offering' => 'compute.std.basic.term', 'is_enabled' => true]);
-    $this->rates += ['compute.std.basic|' => '2.56', 'compute.std.basic.term|monthly' => '1499.00'];
+    Size::query()->where('code', 'c2-4')->update(['cloudbill_offering' => 'cloud.compute.plan.c2-4', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
+        'price_unit' => 'hour', 'term_offering' => 'cloud.compute.plan.c2-4', 'is_enabled' => true]);
+    $this->rates += ['cloud.compute.plan.c2-4|' => '2.56', 'cloud.compute.plan.c2-4|monthly' => '1499.00'];
     $events = fn (string $id) => collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $id)->values();
 
     // A machine with a boot disk: its billing change moves the boot disk too, which can't be changed on its own.
@@ -2072,7 +2077,7 @@ it('changes a volume\'s and a network\'s billing now or when the term ends; a bo
     $boot = Volume::query()->where('machine_id', $machine)->where('kind', 'boot')->sole();
     $this->postJson("{$this->base}/volumes/{$boot->id}/billing", ['billing_cycle' => 'monthly'])->assertStatus(409);
     $this->postJson("{$this->base}/virtual-machines/{$machine}/billing", ['billing_cycle' => 'monthly'])->assertOk();
-    expect($boot->refresh()->billing_cycle)->toBe('monthly')->and($events($boot->id)->last()['changes'])->toBe(['offering_reference' => 'storage.block.ssd.term']);
+    expect($boot->refresh()->billing_cycle)->toBe('monthly')->and($events($boot->id)->last()->data())->not->toHaveKey('changes')->and($events($boot->id)->last()['billing_cycle'])->toBe('monthly');
 
     // A data volume: monthly now, then back to hourly when its term ends (made by the volumes' sync).
     $volume = $this->postJson("{$this->base}/volumes", ['name' => 'data-01', 'region_id' => Region::query()->where('code', 'in-mum-1')->value('id'), 'size_gb' => 100])->assertCreated()->json('data.id');
@@ -2091,7 +2096,7 @@ it('changes a volume\'s and a network\'s billing now or when the term ends; a bo
     $this->travelTo(now()->addMonth()->subMinutes(10));
     $this->artisan('platform:volumes:sync')->assertSuccessful();
     expect(Volume::query()->find($volume))->billing_cycle->toBe('hourly')->billing_switch_to->toBeNull();
-    expect($events($volume)->last()['changes'])->toBe(['offering_reference' => 'storage.volume.hourly']);
+    expect($events($volume)->last()->data())->not->toHaveKey('changes')->and($events($volume)->last()['billing_cycle'])->toBe('hourly');   // back to its hourly price
 
     // The machine's network: yearly now.
     $network = Machine::query()->find($machine)->network_id;
@@ -2103,7 +2108,7 @@ it('previews a resize\'s new instalment and schedules a smaller size for the yea
     foreach (['c2-4' => ['basic', '2.56', '9990.00'], 'c4-8' => ['standard', '5.12', '19990.00']] as $code => [$name, $rate, $year]) {
         Size::query()->where('code', $code)->update(['cloudbill_offering' => "compute.std.{$name}", 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours',
             'price_unit' => 'hour', 'term_offering' => "compute.std.{$name}.term", 'is_enabled' => true]);
-        $this->rates += ["compute.std.{$name}|" => $rate, "compute.std.{$name}.term|annual" => $year];
+        $this->rates += ["cloud.compute.plan.{$code}|" => $rate, "cloud.compute.plan.{$code}|annual" => $year];
     }
     [$basic, $standard] = [Size::query()->where('code', 'c2-4')->value('id'), Size::query()->where('code', 'c4-8')->value('id')];
     $id = $this->postJson("{$this->base}/virtual-machines", order(['size_id' => $standard, 'boot_disk_gb' => 40, 'public_ipv4' => false, 'billing_cycle' => 'annual', 'paid_monthly' => true]))->assertCreated()->json('data.id');
@@ -2605,11 +2610,11 @@ it('refuses an app on a machine that does not meet it, and sends the SSH key and
 /** A machine add-on priced in CloudBill (docs/ADDONS.md): hourly, with a monthly term. */
 function addon(string $code, string $delivery = 'automatic', string $per = 'machine', ?string $os = null): Extra
 {
-    test()->rates += ["addon.{$code}.hourly|" => '2.00', "addon.{$code}.term|monthly" => '1200.00'];
+    test()->rates += ["cloud.addon.{$code}|" => '2.00', "cloud.addon.{$code}|monthly" => '1200.00'];
 
     return Extra::query()->create(['code' => $code, 'kind' => 'addon', 'name' => ucfirst(str_replace('_', ' ', $code)), 'quantity_basis' => $per, 'delivery' => $delivery, 'os_family' => $os,
-        'cloudbill_offering' => "addon.{$code}.hourly", 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'addon.hours', 'price_unit' => 'hour',
-        'term_offering' => "addon.{$code}.term", 'is_enabled' => true]);
+        'cloudbill_offering' => "cloud.addon.{$code}", 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'addon.hours', 'price_unit' => 'hour',
+        'term_offering' => "cloud.addon.{$code}", 'is_enabled' => true]);
 }
 
 /** @return list<Request> the CloudBill calls about add-ons */
@@ -2647,7 +2652,7 @@ it('sells add-ons with a machine, lists them in the catalog, and bills each from
     $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
     $registered = collect(addonCalls())->keyBy(fn (Request $r) => $r['metadata']['addon']);
     expect($registered)->toHaveCount(2)
-        ->and($registered['monitoring']['offering_reference'])->toBe('addon.monitoring.hourly')->and($registered['monitoring']['quantity'])->toBe('1')
+        ->and($registered['monitoring']['offering_reference'])->toBe('cloud.addon.monitoring')->and($registered['monitoring']['quantity'])->toBe('1')
         ->and($registered['managed_backup']['quantity'])->toBe('40')   // per GB of the starter's 40 GB disk
         ->and($registered['monitoring']['display_name'])->toBe('web-prod-01 Monitoring');
 
@@ -2707,15 +2712,15 @@ it('moves add-ons along when the machine changes billing cycle or size', functio
 
     $this->postJson("{$this->base}/virtual-machines/{$id}/billing", ['billing_cycle' => 'monthly'])->assertOk();
     $change = collect(addonCalls())->last();
-    expect($change['type'])->toBe('updated')->and($change['changes']['offering_reference'])->toBe('addon.cpanel_licence.term')->and($change['billing_cycle'])->toBe('monthly')
+    expect($change['type'])->toBe('updated')->and($change->data())->not->toHaveKey('changes')->and($change['billing_cycle'])->toBe('monthly')
         ->and($change['event_id'])->toStartWith('billing:addon:');
-    expect(MachineAddon::query()->where('machine_id', $id)->sole()->price_reference['offering'])->toBe('addon.cpanel_licence.term');
+    expect(MachineAddon::query()->where('machine_id', $id)->sole()->price_reference['offering'])->toBe('cloud.addon.cpanel_licence');
 });
 
 /** An account service priced in CloudBill (docs/ADDONS.md §2): monthly and yearly. */
 function accountService(string $code, string $monthly, string $delivery = 'automatic', ?string $group = null): Extra
 {
-    test()->rates += ["service.{$code}|monthly" => $monthly, "service.{$code}|annual" => bcmul($monthly, '10', 2)];
+    test()->rates += ["cloud.service.{$code}|monthly" => $monthly, "cloud.service.{$code}|annual" => bcmul($monthly, '10', 2)];
 
     return Extra::query()->create(['code' => $code, 'kind' => 'service', 'name' => ucfirst(str_replace('_', ' ', $code)), 'quantity_basis' => 'machine', 'delivery' => $delivery,
         'service_group' => $group, 'term_offering' => "service.{$code}", 'is_enabled' => true]);
@@ -2741,7 +2746,7 @@ it('sells account services monthly or yearly, one support plan at a time, billed
     $business = $this->postJson("{$this->base}/marketplace/services", ['code' => 'business_support', 'billing_cycle' => 'monthly'])->assertCreated()
         ->assertJsonPath('data.status', 'active')->json('data');
     $registered = serviceCalls();
-    expect($registered)->toHaveCount(1)->and($registered[0]['offering_reference'])->toBe('service.business_support')->and($registered[0]['billing_cycle'])->toBe('monthly')
+    expect($registered)->toHaveCount(1)->and($registered[0]['offering_reference'])->toBe('cloud.service.business_support')->and($registered[0]['billing_cycle'])->toBe('monthly')
         ->and($registered[0]['external_resource_id'])->toBe($business['id']);
     $this->postJson("{$this->base}/marketplace/services", ['code' => 'business_support', 'billing_cycle' => 'annual'])->assertUnprocessable()
         ->assertJsonPath('errors.code.0', 'You already have Business support.');
@@ -2786,9 +2791,9 @@ it('charges an account service upfront from a prepaid wallet, and keeps it to th
 });
 
 it('takes one-time orders, charges them once when staff mark them done, and never when cancelled', function (): void {
-    $this->rates['service.migration|'] = '4999.00';
+    $this->rates['cloud.service.migration|'] = '4999.00';
     Extra::query()->create(['code' => 'migration', 'kind' => 'one_time', 'name' => 'Server migration', 'quantity_basis' => 'machine', 'delivery' => 'staff',
-        'cloudbill_offering' => 'service.migration', 'cloudbill_charge_type' => 'one_time', 'price_unit' => 'once', 'is_enabled' => true]);
+        'cloudbill_offering' => 'cloud.service.migration', 'cloudbill_charge_type' => 'one_time', 'price_unit' => 'once', 'is_enabled' => true]);
     expect($this->getJson("{$this->base}/catalog")->json('data.one_time.0'))->toMatchArray(['code' => 'migration', 'name' => 'Server migration'])
         ->and($this->getJson("{$this->base}/catalog")->json('data.one_time.0.price.amount.amount'))->toBe('4999.00');
     $charges = fn () => array_values(array_filter($this->sent, fn (Request $r) => str_ends_with($r->url(), '/charges')));
@@ -2802,7 +2807,7 @@ it('takes one-time orders, charges them once when staff mark them done, and neve
 
     // Done by staff: charged once, with the order as its reference; a retry by the sync changes nothing.
     $done = app(OneTimeServices::class)->done(ServiceOrder::query()->findOrFail($order['id']), 'Asha (support)', 'Both sites are live on web-01.');
-    expect($charges())->toHaveCount(1)->and($charges()[0]['offering'])->toBe('service.migration')->and($charges()[0]['quantity'])->toBe('1')
+    expect($charges())->toHaveCount(1)->and($charges()[0]['offering'])->toBe('cloud.service.migration')->and($charges()[0]['quantity'])->toBe('1')
         ->and($charges()[0]['external_reference'])->toBe("service-order:{$order['id']}")->and($charges()[0]->header('Idempotency-Key')[0])->toBe("charge:service-order:{$order['id']}")
         ->and($done->charged_at)->not->toBeNull()->and($this->owner->notifications()->get()->pluck('data.title')->all())->toContain('Server migration is done');
     $this->artisan('platform:services:sync')->assertSuccessful();

@@ -5,16 +5,15 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog;
 
 use App\Filament\Concerns\GatedByRole;
+use App\Filament\Support\CloudBillPrice;
 use App\Filament\Support\FromCloud;
 use App\Filament\Support\ProductBulkActions;
 use App\Filament\Support\PublishCatalog;
 use BackedEnum;
 use Filament\Actions\EditAction;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -22,6 +21,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Infrastructure\Contracts\InventoryItem;
@@ -77,12 +77,8 @@ class StorageClassResource extends Resource
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
             TextInput::make('description')->label('Summary customers see')->maxLength(255)->columnSpanFull()->placeholder(static::EXAMPLES['summary']),
             TextInput::make('sort')->integer()->default(0)->helperText(static::EXAMPLES['sort']),
-            Select::make('price')->columnSpanFull()->label('Hourly price (pay as you go), per GB')->searchable()->live()
-                ->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
-                ->helperText('A usage price on the GB-hours meter, from CloudBill\'s default price book.'),
-            Select::make('term_offering')->columnSpanFull()->label('Monthly / yearly price (fixed term), per GB')->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
-                ->helperText('A separate offering from the hourly one, or CloudBill would charge both. Leave empty for hourly only.'),
-            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering')))->helperText('Needs a CloudBill price.'),
+            CloudBillPrice::entry()->columnSpanFull(),
+            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (?Model $record): bool => $record === null || ! CloudBillPrice::priced($record))->helperText('Needs a price in CloudBill.'),
         ]);
     }
 
@@ -90,16 +86,13 @@ class StorageClassResource extends Resource
     {
         return $table->defaultSort('sort')->paginated(false)->recordUrl(fn (Extra $record): string => static::getUrl('view', ['record' => $record]))->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (Extra $e): ?string => $e->description),
-            TextColumn::make('cloudbill_offering')->label('Hourly price')->placeholder('No price yet')->fontFamily('mono'),
-            TextColumn::make('term_offering')->label('Fixed term')->placeholder('Hourly only')->fontFamily('mono'),
-            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Extra $e) => $e->priceReference() === null && $e->term_offering === null),
+            CloudBillPrice::column(),
+            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Extra $e) => ! CloudBillPrice::priced($e)),
             TextColumn::make('regions')->label('Regions')->badge()
                 ->state(fn (Extra $e): string => ($n = ProductOffering::query()->where('product_type', static::PRODUCT_TYPE)->where('product_id', $e->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
                 ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
         ])->toolbarActions([ProductBulkActions::group()])->recordActions([
-            EditAction::make()->after(fn () => PublishCatalog::soon())
-                ->mutateRecordDataUsing(fn (array $data, Extra $record): array => [...$data, 'price' => $record->priceReference()?->key()])
-                ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),
+            EditAction::make()->after(fn () => PublishCatalog::soon()),
         ]);
     }
 

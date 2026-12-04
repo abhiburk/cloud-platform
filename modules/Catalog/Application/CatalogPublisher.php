@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Modules\Catalog\Application;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Billing\Application\BillableResources;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Catalog\Domain\Extra;
@@ -43,7 +45,10 @@ final readonly class CatalogPublisher
         'network.load_balancer.hours' => ['Load balancer hours', 'hour', 'duration', 'network.load_balancer'],
         'network.vpn_connection.hours' => ['VPN connection hours', 'hour', 'duration', 'network.vpn_connection'],
         'network.bandwidth.gb' => ['Outbound traffic', 'gb', 'sum', null],
+        'service.addon.hours' => ['Add-on hours', 'hour', 'duration', 'service.addon'],
     ];
+
+    private const string ENSURED = 'catalog.publisher.ensured.v1';
 
     public function __construct(private CloudBillClient $cloudBill) {}
 
@@ -57,40 +62,16 @@ final readonly class CatalogPublisher
     public function specs(): array
     {
         $specs = [];
-        foreach (Size::query()->orderBy('code')->get() as $size) {
-            $specs[] = self::spec('size', $size->id, "cloud.compute.plan.{$size->code}", $size->name, 'cloud.compute', 'machine', 'compute.instance.hours');
-        }
-        foreach (Extra::query()->orderBy('code')->get() as $e) {
-            $per = match ($e->quantity_basis) {
-                'gb' => 'GB', 'vcpu' => 'vCPU', default => 'machine'
-            };
-            $spec = match ($e->kind) {
-                Extra::VOLUME => self::spec('extra', $e->id, "cloud.storage.class.{$e->code}", $e->name, 'cloud.storage', 'GB', 'storage.volume.hours'),
-                'snapshot' => self::spec('extra', $e->id, 'cloud.storage.snapshot', $e->name, 'cloud.storage', 'GB', 'storage.snapshot.hours'),
-                Extra::BACKUP_PLAN => self::spec('extra', $e->id, "cloud.storage.backup.{$e->code}", $e->name, 'cloud.storage', 'GB', 'storage.backup.hours'),
-                'image_storage' => self::spec('extra', $e->id, 'cloud.storage.image', $e->name, 'cloud.storage', 'GB', 'storage.image.hours'),
-                Extra::PUBLIC_IPV4 => self::spec('extra', $e->id, 'cloud.network.ipv4', $e->name, 'cloud.networking', 'address', 'network.ip_address.hours'),
-                'licence' => self::spec('extra', $e->id, 'cloud.licence.'.Str::after($e->code, 'licence_'), $e->name, 'cloud.licences', $per, 'license.os.hours'),
-                Extra::ADDON => self::spec('extra', $e->id, "cloud.addon.{$e->code}", $e->name, 'cloud.addons', $per, null),
-                Extra::SERVICE, Extra::ONE_TIME => self::spec('extra', $e->id, "cloud.service.{$e->code}", $e->name, 'cloud.addons', 'account', null),
-                Extra::CLOUD_UNIT => match ($e->cloudbill_meter) {
-                    'network.load_balancer.hours' => self::spec('extra', $e->id, 'cloud.network.load_balancer', $e->name, 'cloud.networking', 'load balancer', 'network.load_balancer.hours'),
-                    'network.vpn_connection.hours' => self::spec('extra', $e->id, 'cloud.network.vpn', $e->name, 'cloud.networking', 'connection', 'network.vpn_connection.hours'),
-                    'network.bandwidth.gb' => self::spec('extra', $e->id, 'cloud.network.bandwidth', $e->name, 'cloud.networking', 'GB', 'network.bandwidth.gb'),
-                    default => null,
-                },
-                default => null,
-            };
-            if ($spec !== null) {
-                $specs[] = $spec;
+        foreach ([['size', Size::query()], ['extra', Extra::query()], ['network_type', NetworkOffering::query()]] as [$type, $query]) {
+            foreach ($query->orderBy('code')->get() as $product) {
+                $p = $product->published();
+                if ($p !== null && ! isset($specs[$p['code']])) {   // two traffic directions may share one offering
+                    $specs[$p['code']] = ['product_type' => $type, 'product_id' => (string) $product->id, 'name' => (string) $product->name, ...$p];
+                }
             }
         }
-        foreach (NetworkOffering::query()->where('kind', '!=', NetworkOffering::SHARED)->orderBy('code')->get() as $type) {
-            $specs[] = self::spec('network_type', $type->id, "cloud.network.type.{$type->code}", $type->name, 'cloud.networking', $type->kind === NetworkOffering::VPC ? 'VPC' : 'network',
-                $type->kind === NetworkOffering::VPC ? 'network.vpc.hours' : 'network.network.hours');
-        }
 
-        return $specs;
+        return array_values($specs);
     }
 
     /**
@@ -102,6 +83,9 @@ final readonly class CatalogPublisher
     public function publishAll(bool $force = false): array
     {
         $result = ['published' => 0, 'unchanged' => 0, 'retired' => 0, 'failed' => 0];
+        if (! $this->cloudBill->isConfigured()) {
+            return $result;   // no CloudBill (a test, a fresh install): nothing to publish to
+        }
         try {
             $this->ensureServicesAndMeters();
         } catch (Throwable $exception) {
@@ -175,8 +159,15 @@ final readonly class CatalogPublisher
         }
     }
 
-    private function ensureServicesAndMeters(): void
+    /** The platform's resource types, services and meters in CloudBill (created when missing; checked once a day). */
+    public function ensureServicesAndMeters(): void
     {
+        if (Cache::get(self::ENSURED) === true) {
+            return;
+        }
+        foreach (BillableResources::TYPES as $type => [$name]) {
+            $this->cloudBill->put("resource-types/{$type}", ['name' => $name]);   // meters name them
+        }
         foreach (self::SERVICES as $code => $name) {
             if ($this->exists("catalog/services/{$code}") === false) {
                 $this->cloudBill->post('catalog/services', ['code' => $code, 'name' => $name], "service-{$code}");
@@ -189,6 +180,7 @@ final readonly class CatalogPublisher
                     'allow_corrections' => $aggregation !== 'duration'], static fn (mixed $v): bool => $v !== null), "meter-{$code}");
             }
         }
+        Cache::put(self::ENSURED, true, now()->addDay());
     }
 
     /** @return array<string, mixed>|null the offering CloudBill has (null: none) */
@@ -218,11 +210,5 @@ final readonly class CatalogPublisher
             }
             throw $exception;
         }
-    }
-
-    /** @return array{product_type: string, product_id: string, code: string, name: string, service: string, unit: string, meter: ?string} */
-    private static function spec(string $type, string $id, string $code, string $name, string $service, string $unit, ?string $meter): array
-    {
-        return ['product_type' => $type, 'product_id' => $id, 'code' => $code, 'name' => $name, 'service' => $service, 'unit' => $unit, 'meter' => $meter];
     }
 }

@@ -19,7 +19,7 @@ final class OpenCloudBillController
     public function __invoke(Request $request, StaffAccess $access): RedirectResponse
     {
         $to = $request->string('to')->toString();
-        $path = preg_match('#^[A-Za-z0-9/_-]{0,300}$#', $to) === 1 && ! str_contains($to, '//') ? trim($to, '/') : '';
+        $path = preg_match('#^[A-Za-z0-9/_-]{0,300}(\?tableSearch=[A-Za-z0-9._-]{1,120})?$#D', $to) === 1 && ! str_contains($to, '//') ? trim($to, '/') : '';
         $staff = $request->user('staff');
         $link = $staff instanceof Staff ? $access->signInLink($staff->email, $path) : null;
 

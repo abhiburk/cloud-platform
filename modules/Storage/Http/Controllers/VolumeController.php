@@ -171,7 +171,7 @@ final readonly class VolumeController
             'unit_price' => $price === null ? null : ($this->prices->quote($profile, ['u' => $price->times(1)])['u'] ?? null),
             'total' => $total, 'wallet_covers' => $total === null || $cycle->isHourly() || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
             // Yearly, paid monthly (when offered): the first instalment, the year's total and how many.
-            'paid_monthly' => app(Commitments::class)->rulesByCycle($class?->term_offering),
+            'paid_monthly' => app(Commitments::class)->rulesByCycle($class?->offeringCode()),
             'instalments' => $instalments,
             'excludes_tax' => true]]);
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog;
 
 use App\Filament\Concerns\GatedByRole;
+use App\Filament\Support\CloudBillPrice;
 use App\Filament\Support\PublishCatalog;
 use BackedEnum;
 use Filament\Actions\EditAction;
@@ -20,6 +21,8 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Modules\Catalog\Application\CatalogPublisher;
 use Modules\Catalog\Domain\Extra;
 
 /** Options billed on their own next to a machine (public IPv4, licences, machine add-ons). Offered only with a CloudBill price, like sizes. */
@@ -76,12 +79,11 @@ class ExtraResource extends Resource
             TextInput::make('service_group')->label('Group')->maxLength(40)->visible($service)
                 ->helperText('Services in one group replace each other, e.g. "support" for support plans. Leave empty otherwise.'),
             TextInput::make('sort')->integer()->default(0)->visible($sold),
-            Select::make('price')->columnSpanFull()->label(fn (?Extra $record, Get $get): string => $once($record, $get) ? 'One-time price' : 'Hourly price (pay as you go)')->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
-                ->searchable()->live()->helperText(fn (?Extra $record, Get $get): string => $once($record, $get) ? 'A one_time price in CloudBill; customers choose how many (hours, machines…).' : 'A usage price on an hours meter, for hourly machines.'),
-            Select::make('term_offering')->columnSpanFull()->label('Monthly / yearly price (fixed term)')->hidden($once)->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
-                ->helperText('For monthly and yearly machines. A separate offering from the hourly one, or CloudBill would charge both.'),
             Select::make('quantity_basis')->label('Priced per')->default('machine')->visible(fn (?Extra $record, Get $get): bool => ! $service($record, $get) && ! $once($record, $get))->options(['machine' => 'Machine', 'vcpu' => 'vCPU (quantity = the machine\'s vCPUs)', 'gb' => 'GB (quantity = the volume\'s or the boot disk\'s size)'])->required()->native(false),
-            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering')))->helperText('Needs a CloudBill price.'),
+            Select::make('cloudbill_meter')->label('Measured as')->visible(fn (?Extra $record, Get $get): bool => $kind($record, $get) === Extra::CLOUD_UNIT)->required()->native(false)
+                ->options(fn (): array => array_map(static fn (array $m): string => $m[0], CatalogPublisher::METERS))->helperText('What the platform reports for it; CloudBill prices it per this unit.'),
+            CloudBillPrice::entry()->columnSpanFull(),
+            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (?Model $record): bool => $record === null || ! CloudBillPrice::priced($record))->helperText('Needs a price in CloudBill.'),
         ]);
     }
 
@@ -90,15 +92,11 @@ class ExtraResource extends Resource
         return $table->columns([
             TextColumn::make('name')->weight('semibold')->description(fn (Extra $e) => $e->description),
             TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => ['licence' => 'Licence', 'volume' => 'Block storage', 'snapshot' => 'Snapshots', 'addon' => 'Add-on', 'service' => 'Account service', 'one_time' => 'One-time service', 'cloud_unit' => 'Cloud service price', 'image_storage' => 'Template and ISO storage'][$state] ?? 'Public IPv4'),
-            TextColumn::make('cloudbill_offering')->label('CloudBill price')->placeholder('No price yet')->fontFamily('mono')
-                ->description(fn (Extra $e) => $e->price_unit === null ? null : 'per '.$e->price_unit),
-            TextColumn::make('term_offering')->label('Fixed term')->placeholder('—')->fontFamily('mono'),
             TextColumn::make('quantity_basis')->label('Per')->formatStateUsing(fn (string $state): string => ['vcpu' => 'vCPU', 'gb' => 'GB'][$state] ?? 'machine'),
-            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Extra $e) => $e->priceReference() === null && $e->term_offering === null),
+            CloudBillPrice::column(),
+            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Extra $e) => ! CloudBillPrice::priced($e)),
         ])->recordActions([
-            EditAction::make()->after(fn () => PublishCatalog::soon())
-                ->mutateRecordDataUsing(fn (array $data, Extra $record): array => [...$data, 'price' => $record->priceReference()?->key()])
-                ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),
+            EditAction::make()->after(fn () => PublishCatalog::soon()),
         ]);
     }
 

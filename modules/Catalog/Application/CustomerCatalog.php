@@ -117,7 +117,7 @@ final readonly class CustomerCatalog
                 continue;
             }
             $sizeList[] = ['id' => $s->id, 'code' => $s->code, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb, 'region_ids' => $regionIds,
-                'prices' => $prices, 'price' => array_values(array_filter($prices))[0], 'paid_monthly' => $paidMonthly($s->term_offering, $prices)];
+                'prices' => $prices, 'price' => array_values(array_filter($prices))[0], 'paid_monthly' => $paidMonthly($s->offeringCode(), $prices)];
         }
 
         return [
@@ -138,11 +138,11 @@ final readonly class CustomerCatalog
 
                 // A shared network is free to join; any other type needs a price.
                 return ($o->kind !== NetworkOffering::SHARED && array_filter($prices) === []) || $regionIds === [] ? null : ['id' => $o->id, 'code' => $o->code, 'name' => $o->name, 'description' => $o->description,
-                    'kind' => $o->kind, 'services' => $o->services, 'egress_default_allow' => $o->egress_default_allow, 'prices' => $prices, 'paid_monthly' => $paidMonthly($o->term_offering, $prices), 'region_ids' => $regionIds];
+                    'kind' => $o->kind, 'services' => $o->services, 'egress_default_allow' => $o->egress_default_allow, 'prices' => $prices, 'paid_monthly' => $paidMonthly($o->offeringCode(), $prices), 'region_ids' => $regionIds];
             }, $networkOfferings->all()))),
             // Disks (boot disks of sizes without one, and volumes): price per GB for each cycle, and the bounds.
             'disk' => ($storage = $extras->where('kind', Extra::VOLUME)->sortBy('sort')->first()) === null ? null : ['name' => $storage->name, 'prices' => $option($storage),
-                'paid_monthly' => $paidMonthly($storage->term_offering, $option($storage)),
+                'paid_monthly' => $paidMonthly($storage->offeringCode(), $option($storage)),
                 'min_boot_gb' => config()->integer('platform.compute.min_boot_disk_gb'), 'min_gb' => 10, 'max_gb' => 2000,
                 'max_volumes_with_machine' => config()->integer('platform.compute.max_volumes_with_machine')],
             // Storage classes for volumes (docs/ADMIN_PLAN.md S3b): per GB, in the regions with a disk offering for them.
@@ -152,7 +152,7 @@ final readonly class CustomerCatalog
 
                 // Unpriced on a set-up account: not sold; before billing is set up, shown without prices.
                 return $regionIds === [] || ($profile?->isSetUp() === true && array_filter($prices) === []) ? null
-                    : ['id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'description' => $c->description, 'prices' => $prices, 'paid_monthly' => $paidMonthly($c->term_offering, $prices), 'region_ids' => $regionIds,
+                    : ['id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'description' => $c->description, 'prices' => $prices, 'paid_monthly' => $paidMonthly($c->offeringCode(), $prices), 'region_ids' => $regionIds,
                         // Its plans (fixed sizes), each in the regions with a fixed-size offering for it; priced as the class per GB.
                         'plans' => array_values(VolumePlan::query()->where('storage_class_id', $c->id)->where('is_enabled', true)->orderBy('sort')->orderBy('size_gb')->get()
                             ->map(fn (VolumePlan $p): array => ['id' => $p->id, 'name' => $p->name, 'size_gb' => $p->size_gb,

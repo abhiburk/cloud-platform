@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog;
 
 use App\Filament\Concerns\GatedByRole;
+use App\Filament\Support\CloudBillPrice;
 use App\Filament\Support\FromCloud;
 use App\Filament\Support\ProductBulkActions;
 use App\Filament\Support\PublishCatalog;
@@ -22,15 +23,12 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
-use Illuminate\Support\Str;
-use Modules\Billing\Application\PriceReference;
-use Modules\Billing\Application\Prices;
+use Illuminate\Database\Eloquent\Model;
 use Modules\Catalog\Domain\PlanTier;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Contracts\InventoryItem;
 use Modules\Infrastructure\Contracts\InventoryKind;
-use Throwable;
 
 /**
  * Machine sizes and the CloudBill price each is sold at. A size can be offered only once it has a price; customers see
@@ -84,60 +82,9 @@ class SizeResource extends Resource
             TextInput::make('disk_gb')->label('Boot disk (GB, 0: chosen by the customer)')->required()->integer()->minValue(0)->default(0)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
             TextInput::make('included_traffic_gb')->label('Included outbound traffic per month (GB)')->integer()->minValue(0)->placeholder('None'),
             TextInput::make('sort')->numeric()->default(0)->helperText('Smaller first.'),
-            Select::make('price')->columnSpanFull()->label('Hourly price (pay as you go)')->options(fn (): array => array_map(fn (array $o): string => $o['label'], self::priceOptions()))
-                ->searchable()->live()->helperText('From CloudBill\'s default price book. Customers on another price book get their own price for the same offering.'),
-            Select::make('term_offering')->columnSpanFull()->label('Monthly / yearly price (fixed term)')->options(fn (): array => self::termOfferings())->searchable()->nullable()
-                ->helperText('A separate CloudBill offering whose recurring price has monthly and/or annual rates. Leave empty to sell this plan hourly only.'),
-            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (Get $get): bool => blank($get('price')) && blank($get('term_offering')))
-                ->helperText('Needs a CloudBill price.'),
+            CloudBillPrice::entry()->columnSpanFull(),
+            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (?Model $record): bool => $record === null || ! CloudBillPrice::priced($record))->helperText('Needs a price in CloudBill.'),
         ]);
-    }
-
-    /** @return array<string, array{label: string, reference: PriceReference}> */
-    public static function priceOptions(): array
-    {
-        try {
-            return once(fn (): array => app(Prices::class)->options());
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return [];
-        }
-    }
-
-    /** @return array<string, string> offerings with recurring prices (any of CloudBill's cycles) → label */
-    public static function termOfferings(): array
-    {
-        $terms = [];
-        foreach (self::priceOptions() as $option) {
-            $r = $option['reference'];
-            if ($r->chargeType === 'recurring' && $r->billingCycle !== null) {
-                // one entry per offering: its name once, then each rate ("per month · INR 999 …")
-                $terms[$r->offering] = isset($terms[$r->offering]) ? $terms[$r->offering].'  |  '.Str::after($option['label'], $r->offering.' · ') : $option['label'];
-            }
-        }
-        ksort($terms);
-
-        return $terms;
-    }
-
-    /**
-     * The form's "price" choice ⇄ the size's CloudBill columns.
-     *
-     * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
-     */
-    public static function fromForm(array $data): array
-    {
-        $reference = isset($data['price']) ? (self::priceOptions()[$data['price']]['reference'] ?? null) : null;
-        unset($data['price']);
-        $data = [...$data, 'cloudbill_offering' => $reference?->offering, 'cloudbill_charge_type' => $reference?->chargeType,
-            'cloudbill_meter' => $reference?->meter, 'cloudbill_billing_cycle' => $reference?->billingCycle, 'price_unit' => $reference?->unit];
-        if ($reference === null && blank($data['term_offering'] ?? null)) {
-            $data['is_enabled'] = false;
-        }
-
-        return $data;
     }
 
     public static function table(Table $table): Table
@@ -150,17 +97,13 @@ class SizeResource extends Resource
                 TextColumn::make('cpu')->label('vCPU'),
                 TextColumn::make('memory_mb')->label('Memory')->formatStateUsing(fn (int $state) => rtrim(rtrim(number_format($state / 1024, 1), '0'), '.').' GB'),
                 TextColumn::make('disk_gb')->label('Disk')->suffix(' GB'),
-                TextColumn::make('cloudbill_offering')->label('CloudBill price')->placeholder('No price yet')->fontFamily('mono')
-                    ->description(fn (Size $s) => $s->price_unit === null ? null : 'per '.$s->price_unit),
-                TextColumn::make('term_offering')->label('Fixed term')->placeholder('Hourly only')->fontFamily('mono'),
-                ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Size $s) => $s->missing_at !== null || ($s->priceReference() === null && $s->term_offering === null)),
+                CloudBillPrice::column(),
+                ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Size $s) => $s->missing_at !== null || ! CloudBillPrice::priced($s)),
                 TextColumn::make('regions')->label('Regions')->badge()
                     ->state(fn (Size $s): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::PLAN)->where('product_id', $s->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
                     ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
             ])->toolbarActions([ProductBulkActions::group()])->recordActions([
-                EditAction::make()->after(fn () => PublishCatalog::soon())
-                    ->mutateRecordDataUsing(fn (array $data, Size $record): array => [...$data, 'price' => $record->priceReference()?->key()])
-                    ->mutateDataUsing(fn (array $data): array => self::fromForm($data)),
+                EditAction::make()->after(fn () => PublishCatalog::soon()),
             ]);
     }
 

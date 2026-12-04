@@ -23,7 +23,7 @@ no migration).
 | 2 ✓ | CloudBill | Admin → Catalog & pricing → **Offering prices**: every offering with its prices and status (Waiting for prices / Priced); **Set prices** in one form (hourly on the offering's meter, monthly, yearly, per enabled currency); link by code: `/admin/{tenant}/offering-prices?tableSearch=<code>`. Offerings take a `meter` from the catalog API; no integration marker (the catalog stays integration-independent; the audit log says who published). |
 | 3 | CloudBill | Grant the CP integration `catalog:write`. **Done in dev (2026-12-05):** the integration permits it and CP's key `cloud-platform-20261204` holds it (`local-dev` revoked). Every other environment needs the same: add `catalog:write` to CP's integration in CloudBill, issue CP a key with it, put it in `CLOUDBILL_API_KEY`. |
 | 4 ✓ | CP | `CatalogPublisher`: ensure services and meters; upsert one offering per product on save (code, name, service, meter, unit), publish its version; archive on retire; "Sync all" in the admin; retried until it succeeds. |
-| 5 | CP | Products drop their price columns (no billing options either); the billing options shown come from CloudBill's prices; `PriceReference` is built from the product's code and the chosen option; quotes and registrations use the one offering; product pages show priced / not priced with the link; "Offered" needs a price. |
+| 5 ✓ | Both | Products' prices follow from their published code (`SoldInCloudBill`: `<offering>` usage on its meter, recurring per cycle, one-time); the old price columns are read by nothing (kept, not dropped) and their "offered needs a price" checks are gone from the database. The admin shows each product's prices from CloudBill ("Hourly · Monthly" / "Not priced", linking to Offering prices, signed in) and offers a product only once it has a price. Ordering refuses an option CloudBill doesn't price ("… is not offered Yearly"). Resource types map to the `cloud.*` services. A switch back to hourly tells CloudBill `billing_cycle: hourly` (same offering). Add-ons are billed hourly on `service.addon.hours`; CloudBill's form gained One-time prices and "By usage" for meters that aren't hours (traffic). |
 | 6 | Both | Start fresh: archive the old offerings in CloudBill, republish from CP, price in CloudBill, check a machine, a volume, an IP and a licence end to end (hourly and monthly). |
 
 ## Codes
@@ -38,7 +38,7 @@ Offerings: `cloud.compute.plan.<plan>`, `cloud.storage.class.<code>`, `cloud.sto
 `cloud.network.load_balancer`, `cloud.network.vpn`, `cloud.network.bandwidth`, `cloud.licence.<code>`,
 `cloud.addon.<code>`, `cloud.service.<code>`. Never reused for another product.
 
-Meters (created when missing): `compute.instance.hours`, `storage.volume.hours`, `storage.snapshot.hours`,
+Meters (created when missing): `compute.instance.hours`, `service.addon.hours`, `storage.volume.hours`, `storage.snapshot.hours`,
 `storage.backup.hours`, `storage.image.hours`, `license.os.hours`, `network.ip_address.hours`, `network.network.hours`,
 `network.vpc.hours`, `network.load_balancer.hours`, `network.vpn_connection.hours` (duration, by resource type) and
 `network.bandwidth.gb` (sum).
@@ -47,8 +47,8 @@ Meters (created when missing): `compute.instance.hours`, `storage.volume.hours`,
 failures; `--all` sends everything) and from **Publish to CloudBill** on the product lists. What was sent is kept in
 `catalog_publications` (an unchanged product isn't sent again; a removed one's offering is made inactive).
 
-**Resource types stay on CloudBill's old services until step 5**: CloudBill matches a resource's offering within the
-service its resource type maps to, so they move to the `cloud.*` services together with CP billing by these codes.
+**Resource types map to the `cloud.*` services** (since step 5; CloudBill matches a resource's offering within the
+service its type maps to). Resources registered before keep their old offerings until they end (step 6 starts fresh).
 
 ## What staff stop doing
 

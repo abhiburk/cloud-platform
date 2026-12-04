@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Filament\Support\ProductAvailability;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Modules\Catalog\Application\CatalogSync;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\PlanTier;
@@ -37,4 +38,19 @@ function importCatalog(): array
     }
 
     return ['regions' => $added, 'regions_sync' => $synced['regions'], 'images' => $images, 'sizes' => $plans, 'network_offerings' => $networkTypes, 'missing' => $synced['missing']];
+}
+
+/**
+ * CloudBill has prices for these offerings (Offering prices, CloudBill ADR-0064): what the admin reads to show a product
+ * as priced and let it be offered. `[code => options]`, or a list of codes priced hourly.
+ *
+ * @param  array<int|string, string|list<string>>  $offerings
+ */
+function pricedInCloudBill(array $offerings): void
+{
+    $priced = [];
+    foreach ($offerings as $code => $options) {
+        is_int($code) ? $priced[(string) $options] = ['Hourly'] : $priced[$code] = (array) $options;
+    }
+    Cache::put('prices.priced-offerings', $priced, 60);
 }

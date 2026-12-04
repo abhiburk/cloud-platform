@@ -130,7 +130,7 @@ final class MachineBandwidth
         }
         $out = [];
         foreach (CloudServiceCharge::query()->with('extra')->where('service_key', 'outbound_traffic')->whereIn('unit', ['gb_out', 'gb_in'])->get() as $c) {
-            if ($c->extra?->cloudbill_offering !== null && $c->extra->cloudbill_meter !== null) {
+            if ($c->extra?->priceReference()?->meter !== null) {
                 $out[$c->unit === 'gb_out' ? 'out' : 'in'] = $c->extra;
             }
         }
@@ -145,9 +145,9 @@ final class MachineBandwidth
             return;
         }
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
-        $this->billing->register($profile, 'network.bandwidth', "{$machine->id}:{$direction}", (string) $charge->cloudbill_offering,
+        $this->billing->register($profile, 'network.bandwidth', "{$machine->id}:{$direction}", (string) $charge->offeringCode(),
             "{$machine->name} ".($direction === 'out' ? 'outbound' : 'inbound').' traffic', $machine->running_since ?? $machine->created_at, ['machine_id' => $machine->id, 'machine' => $machine->name]);
-        $billing[$direction] = ['offering' => (string) $charge->cloudbill_offering, 'meter' => (string) $charge->cloudbill_meter, 'billed_at' => now()->toIso8601ZuluString()];
+        $billing[$direction] = ['offering' => (string) $charge->offeringCode(), 'meter' => (string) $charge->priceReference()?->meter, 'billed_at' => now()->toIso8601ZuluString()];
         $machine->forceFill(['bandwidth_billing' => $billing])->save();
     }
 

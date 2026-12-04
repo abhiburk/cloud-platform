@@ -3,15 +3,14 @@
 declare(strict_types=1);
 
 use App\Filament\Resources\Catalog\Pages\ManageSizes;
-use App\Filament\Resources\Catalog\SizeResource;
 use App\Models\Staff;
 use App\Models\User;
-use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Modules\Billing\Application\Prices;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Application\CatalogSync;
@@ -33,7 +32,7 @@ beforeEach(function (): void {
     app()->forgetInstance(CloudBillClient::class);
     app(SimulatedCatalog::class)->seed();
     // CloudBill's rates per offering; a quote line is rate × quantity (the fake's arithmetic, not the platform's).
-    $this->rates = ['compute.gp.small' => '3.5', 'compute.gp.large' => '7'];
+    $this->rates = ['cloud.compute.plan.starter' => '3.5', 'cloud.compute.plan.standard' => '7'];
     $this->quotes = [];
     Http::fake(function (Request $request) {
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
@@ -51,12 +50,13 @@ beforeEach(function (): void {
         }
 
         return match (true) {
-            str_ends_with($path, '/pricing/price-books') => Http::response(['data' => [['code' => 'list', 'is_default' => true]]]),
+            str_ends_with($path, '/pricing/price-books') => Http::response(['data' => [['code' => 'list', 'is_default' => true, 'status' => 'active']]]),
             str_ends_with($path, '/pricing/price-books/list/prices') => Http::response(['data' => [
                 ['code' => 'small-hour', 'offering' => 'compute.gp.small', 'charge_type' => 'usage', 'meter' => 'compute.instance.hours', 'billing_cycles' => [], 'status' => 'active', 'rates' => [['currency' => 'INR', 'unit_amount' => '3.5']]],
                 ['code' => 'ip-month', 'offering' => 'network.public_ip.v4', 'charge_type' => 'recurring', 'meter' => null, 'billing_cycles' => ['monthly'], 'status' => 'active', 'rates' => [['currency' => 'INR', 'billing_cycle' => 'monthly', 'unit_amount' => '300']]],
                 ['code' => 'old', 'offering' => 'compute.gp.large', 'charge_type' => 'usage', 'meter' => 'compute.instance.hours', 'billing_cycles' => [], 'status' => 'archived', 'rates' => []],
             ]]),
+            str_ends_with($path, '/pricing/commitment-definitions') => Http::response(['data' => []]),   // nothing paid monthly
             str_ends_with($path, '/catalog/meters/compute.instance.hours') => Http::response(['data' => ['code' => 'compute.instance.hours', 'unit' => 'hour']]),
             default => Http::response(['code' => 'not_found'], 404),
         };
@@ -67,9 +67,10 @@ beforeEach(function (): void {
         'cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1', 'ready_for_service' => true]);
 });
 
-function price(Size $size, string $offering): void
+/** Offered; CloudBill quotes its published offering when the fake has a rate for it. */
+function offer(Size $size): void
 {
-    $size->forceFill(['cloudbill_offering' => $offering, 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true])->save();
+    $size->forceFill(['is_enabled' => true])->save();
 }
 
 it('imports the cloud\'s places as hidden regions once, imports plans and images hidden (one image per name, its template in each region), keeps staff names, and marks what the cloud dropped', function (): void {
@@ -88,9 +89,8 @@ it('imports the cloud\'s places as hidden regions once, imports plans and images
         ->and(Size::query()->where('code', 'memory')->sole()->offeringIn(Region::query()->value('id')))->not->toBeNull();
 });
 
-it('never lets a size be offered without a CloudBill price', function (): void {
-    importCatalog();
-    expect(fn () => Size::query()->first()->update(['is_enabled' => true]))->toThrow(QueryException::class);
+it('knows what CloudBill has priced: the default book\'s active prices, by billing option', function (): void {
+    expect(app(Prices::class)->pricedOfferings())->toBe(['compute.gp.small' => ['Hourly'], 'network.public_ip.v4' => ['Monthly']]);   // archived: not priced
 });
 
 it('shows members only what staff enabled, with CloudBill\'s price for their account', function (): void {
@@ -102,9 +102,9 @@ it('shows members only what staff enabled, with CloudBill\'s price for their acc
     $debian = Image::query()->where('name', 'Debian 12')->sole();
     $debian->update(['is_enabled' => true]);
     ProductOffering::query()->where('product_id', $debian->id)->where('region_id', '!=', $mumbai->id)->delete();   // Debian: Mumbai only
-    price(Size::query()->where('code', 'starter')->sole(), 'compute.gp.small');
-    price(Size::query()->where('code', 'standard')->sole(), 'compute.gp.large');
-    price(Size::query()->where('code', 'memory')->sole(), 'compute.hm.large');   // CloudBill has no price for it
+    offer(Size::query()->where('code', 'starter')->sole());
+    offer(Size::query()->where('code', 'standard')->sole());
+    offer(Size::query()->where('code', 'memory')->sole());   // CloudBill has no price for it
 
     $member = User::factory()->create()->fresh();
     Member::query()->create(['organization_id' => $this->org, 'user_id' => $member->id, 'role' => 'member']);
@@ -129,19 +129,21 @@ it('shows members only what staff enabled, with CloudBill\'s price for their acc
     $this->actingAs(User::factory()->create()->fresh())->getJson("/api/v1/organizations/{$this->org}/catalog")->assertNotFound();
 });
 
-it('lets staff price a size from CloudBill\'s price book and then offer it', function (): void {
+it('shows a plan\'s prices from CloudBill and lets staff offer it only once it has one', function (): void {
     importCatalog();
     $this->actingAs(Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
     $size = Size::query()->where('code', 'basic')->sole();
+    pricedInCloudBill([]);
 
-    $this->get('/admin/catalog/sizes')->assertOk()->assertSee('No price yet');
-    Livewire::test(ManageSizes::class)
-        ->callTableAction('edit', $size, data: ['name' => 'Basic', 'price' => 'compute.gp.small|usage|compute.instance.hours||hour|1', 'is_enabled' => true])
-        ->assertHasNoTableActionErrors();
-    expect($size->refresh()->is_enabled)->toBeTrue()->and($size->cloudbill_offering)->toBe('compute.gp.small')->and($size->price_unit)->toBe('hour');
+    // Not priced in CloudBill: "Offered" stays off, whatever the form sends.
+    $this->get('/admin/catalog/sizes')->assertOk()->assertSee('Not priced');
+    Livewire::test(ManageSizes::class)->callTableAction('edit', $size, data: ['name' => 'Basic', 'is_enabled' => true])->assertHasNoTableActionErrors();
+    expect($size->refresh()->name)->toBe('Basic')->and($size->is_enabled)->toBeFalse();
 
-    // Archived prices are not offered; a monthly recurring one is "per month".
-    expect(array_keys(SizeResource::priceOptions()))->toBe(['compute.gp.small|usage|compute.instance.hours||hour|1', 'network.public_ip.v4|recurring||monthly|month|1']);
+    pricedInCloudBill(['cloud.compute.plan.basic' => ['Hourly', 'Monthly']]);
+    $this->get('/admin/catalog/sizes')->assertOk()->assertSee('Hourly · Monthly')->assertSee('offering-prices');
+    Livewire::test(ManageSizes::class)->callTableAction('edit', $size, data: ['name' => 'Basic', 'is_enabled' => true])->assertHasNoTableActionErrors();
+    expect($size->refresh()->is_enabled)->toBeTrue();
 
     $this->get('/admin/catalog/regions')->assertOk();
     $this->get('/admin/catalog/images')->assertOk();

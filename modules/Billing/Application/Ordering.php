@@ -117,6 +117,17 @@ final readonly class Ordering
     }
 
     /**
+     * The price, when CloudBill quotes it for this account; otherwise "<what> is not offered <cycle>" on `$field`
+     * (staff haven't priced that billing option in CloudBill).
+     *
+     * @throws ValidationException
+     */
+    public function offered(BillingProfile $profile, ?PriceReference $price, string $field, string $message): PriceReference
+    {
+        return ($price === null ? null : $this->first($profile, [$price])) ?? throw ValidationException::withMessages([$field => $message]);
+    }
+
+    /**
      * The first of several prices CloudBill can quote for this account (an option's candidates, best first).
      *
      * @param  list<PriceReference>  $candidates

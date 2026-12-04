@@ -571,7 +571,7 @@ final readonly class Machines
      */
     private function references(Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, BillingProfile $profile): array
     {
-        $price = $size->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "{$size->name} is not offered {$cycle->label()}. Choose another billing option."]);
+        $price = $this->ordering->offered($profile, $size->reference($cycle), 'billing_cycle', "{$size->name} is not offered {$cycle->label()}. Choose another billing option.");
         $ipPrice = null;
         if ($publicIpv4) {
             $ipPrice = $this->option(Extra::offered(Extra::PUBLIC_IPV4), $cycle, $size->cpu, $profile) ?? throw ValidationException::withMessages(['public_ipv4' => 'Public IPv4 addresses are not offered right now.']);
@@ -832,7 +832,7 @@ final readonly class Machines
                     continue;
                 }
                 $offering = $reference['offering'] !== $old[$type]['offering'] ? $reference['offering'] : null;
-                $cycle = $reference['billing_cycle'] !== $old[$type]['billing_cycle'] ? $reference['billing_cycle'] : null;
+                $cycle = PriceReference::cycleOf($reference) !== PriceReference::cycleOf($old[$type]) ? PriceReference::cycleOf($reference) : null;
                 // A resize changes quantities too (a licence per vCPU).
                 $quantity = ($reference['quantity'] ?? '1') !== ($old[$type]['quantity'] ?? '1') ? ($reference['quantity'] ?? '1') : null;
                 // Paying monthly starts or ends (a code, or ''); a resize leaves it (null): the commitment carries on in CloudBill.

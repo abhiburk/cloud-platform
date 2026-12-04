@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Catalog\Pages;
 
-use App\Filament\Resources\Catalog\SizeResource;
 use App\Filament\Resources\Catalog\StorageClassResource;
 use App\Filament\Resources\DetailRecordPage;
+use App\Filament\Support\CloudBillPrice;
 use App\Filament\Support\ProductAvailability;
 use App\Filament\Support\PublishCatalog;
 use Filament\Actions\Action;
@@ -41,8 +41,7 @@ class ViewStorageClass extends DetailRecordPage
             'stats' => [[(clone $volumes)->count(), 'Volumes'], [number_format((int) (clone $volumes)->sum('size_gb')).' GB', 'Sold'], [$regions, 'Regions']],
             'details' => [
                 ['Code', $c->code],
-                ['Hourly price', $c->cloudbill_offering === null ? 'No price yet' : $c->cloudbill_offering.' per '.$c->price_unit],
-                ['Fixed term', (string) ($c->term_offering ?? 'Hourly only')],
+                ['Price (set in CloudBill)', CloudBillPrice::summary($c)],
             ],
         ];
     }
@@ -62,9 +61,7 @@ class ViewStorageClass extends DetailRecordPage
                     $n = ProductAvailability::storageClass($this->storageClass())->suggest();
                     Notification::make()->success()->title($n === 0 ? 'No new matches' : "Matched in {$n} region(s)")->send();
                 }),
-            EditAction::make()->after(fn () => PublishCatalog::soon())->icon('heroicon-o-pencil-square')
-                ->mutateRecordDataUsing(fn (array $data, Extra $record): array => [...$data, 'price' => $record->priceReference()?->key()])
-                ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),
+            EditAction::make()->after(fn () => PublishCatalog::soon())->icon('heroicon-o-pencil-square'),
         ];
     }
 

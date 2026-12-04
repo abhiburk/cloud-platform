@@ -22,7 +22,7 @@ beforeEach(function (): void {
 
 it('offers only sellable products, hides many, and matches many in a region', function (): void {
     $starter = Size::query()->where('code', 'starter')->sole();
-    $starter->update(['cloudbill_offering' => 'compute.vm.starter', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour']);
+    pricedInCloudBill(['cloud.compute.plan.starter']);
     $basic = Size::query()->where('code', 'basic')->sole();   // no price
     Livewire::test(ManageSizes::class)->callTableBulkAction('offer', [$starter, $basic])->assertNotified();
     expect($starter->refresh()->is_enabled)->toBeTrue()->and($basic->refresh()->is_enabled)->toBeFalse();

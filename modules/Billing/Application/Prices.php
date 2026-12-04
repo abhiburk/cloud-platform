@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Cache;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\CloudBill\CloudBillException;
 use Modules\Billing\Domain\BillingProfile;
-use Throwable;
+use Modules\Catalog\Domain\BillingCycle;
 
 /**
  * Prices as CloudBill quotes them for one billing account (its price book, currency and discounts). The platform never
@@ -115,47 +115,50 @@ final readonly class Prices
     }
 
     /**
-     * Active prices in the default price book, for staff to choose what a catalog item is sold at.
+     * What each offering is priced on in CloudBill's default price book now (CloudBill ADR-0064): offering code → the
+     * billing options with a price ("Hourly", "By usage", "Monthly", "Yearly", "One-time"…). Cached a minute.
      *
-     * @return array<string, array{label: string, reference: PriceReference}> option value → label and reference
+     * @return array<string, list<string>>
      */
-    public function options(): array
+    public function pricedOfferings(): array
     {
-        $book = null;
-        foreach ($this->cloudBill->get('pricing/price-books', ['per_page' => 100])['data'] ?? [] as $candidate) {
-            if (is_array($candidate) && ($candidate['is_default'] ?? false) === true) {
-                $book = (string) $candidate['code'];
-            }
+        if (! $this->cloudBill->isConfigured()) {
+            return Cache::get('prices.priced-offerings', []);
         }
-        if ($book === null) {
-            return [];
-        }
-        $units = [];
-        $options = [];
-        foreach ($this->cloudBill->get("pricing/price-books/{$book}/prices", ['per_page' => 100])['data'] ?? [] as $price) {
-            if (! is_array($price) || ($price['status'] ?? null) !== 'active' || ! is_string($price['offering'] ?? null)) {
-                continue;
-            }
-            $charge = (string) ($price['charge_type'] ?? 'recurring');
-            $meter = is_string($price['meter'] ?? null) ? $price['meter'] : null;
-            $cycles = $charge === 'usage' ? [null] : (is_array($price['billing_cycles'] ?? null) && $price['billing_cycles'] !== [] ? $price['billing_cycles'] : [null]);
-            foreach ($cycles as $cycle) {
-                $cycle = is_string($cycle) ? $cycle : (is_array($cycle) && is_string($cycle['code'] ?? null) ? $cycle['code'] : null);
-                $unit = $meter !== null ? ($units[$meter] ??= $this->meterUnit($meter)) : match ($cycle) {
-                    'hourly' => 'hour', 'daily' => 'day', 'monthly' => 'month', 'annual' => 'year', default => $charge === 'one_time' ? 'once' : (string) $cycle
-                };
-                $reference = new PriceReference($price['offering'], $charge, $meter, $cycle, $unit);
-                $rates = array_map(static fn (array $r): string => ($r['currency'] ?? '').' '.($r['unit_amount'] ?? $r['flat_amount'] ?? '?'),
-                    array_values(array_filter(is_array($price['rates'] ?? null) ? $price['rates'] : [], static fn (mixed $r): bool => is_array($r) && (($r['billing_cycle'] ?? null) === $cycle || $cycle === null))));
-                $options[$reference->key()] = [
-                    'label' => "{$price['offering']} · per {$unit} · ".implode(', ', array_unique($rates)).' ('.($price['code'] ?? '').')',
-                    'reference' => $reference,
-                ];
-            }
-        }
-        ksort($options);
 
-        return $options;
+        return Cache::remember('prices.priced-offerings', 60, function (): array {
+            $book = null;
+            foreach ($this->cloudBill->get('pricing/price-books', ['limit' => 200])['data'] ?? [] as $candidate) {
+                if (is_array($candidate) && ($candidate['is_default'] ?? false) === true && ($candidate['status'] ?? 'active') === 'active') {
+                    $book = (string) $candidate['code'];
+                }
+            }
+            $priced = [];
+            $cursor = null;
+            while ($book !== null) {
+                $page = $this->cloudBill->get("pricing/price-books/{$book}/prices", array_filter(['limit' => 200, 'filter' => ['status' => 'active'], 'cursor' => $cursor]));
+                foreach ($page['data'] ?? [] as $price) {
+                    $from = is_array($price) ? ($price['effective_from'] ?? null) : null;
+                    $to = is_array($price) ? ($price['effective_to'] ?? null) : null;
+                    if (! is_array($price) || ($price['status'] ?? 'active') !== 'active' || ! is_string($price['offering'] ?? null) || (is_string($from) && $from > now()->toIso8601ZuluString()) || (is_string($to) && $to <= now()->toIso8601ZuluString())) {
+                        continue;
+                    }
+                    $meter = is_string($price['meter'] ?? null) ? $price['meter'] : '';
+                    $options = match ($price['charge_type'] ?? null) {
+                        'usage' => [str_ends_with($meter, '.hours') ? 'Hourly' : 'By usage'],
+                        'one_time' => ['One-time'],
+                        default => array_map(static fn (mixed $c): string => BillingCycle::tryFrom((string) $c)?->label() ?? (string) $c, is_array($price['billing_cycles'] ?? null) ? $price['billing_cycles'] : []),
+                    };
+                    $priced[$price['offering']] = array_values(array_unique([...($priced[$price['offering']] ?? []), ...$options]));
+                }
+                $cursor = ($page['meta']['has_more'] ?? false) === true && is_string($page['meta']['next_cursor'] ?? null) ? $page['meta']['next_cursor'] : null;
+                if ($cursor === null) {
+                    break;
+                }
+            }
+
+            return $priced;
+        });
     }
 
     /**
@@ -189,17 +192,6 @@ final readonly class Prices
         }
 
         return $priced;
-    }
-
-    private function meterUnit(string $meter): string
-    {
-        try {
-            $unit = $this->cloudBill->get("catalog/meters/{$meter}")['data']['unit'] ?? null;
-        } catch (Throwable) {
-            $unit = null;
-        }
-
-        return is_string($unit) && $unit !== '' ? $unit : 'unit';
     }
 
     /** "0.0110" → "0.011", "2.5000" → "2.50": at least two decimals, no trailing zeros beyond them. */

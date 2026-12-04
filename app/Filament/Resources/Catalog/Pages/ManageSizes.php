@@ -47,7 +47,7 @@ class ManageSizes extends ManageRecords
                     }
                 }),
             PublishCatalog::action(),
-            CreateAction::make()->after(fn () => PublishCatalog::soon())->label('New plan')->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data))
+            CreateAction::make()->after(fn () => PublishCatalog::soon())->label('New plan')
                 ->using(fn (array $data, string $model): Model => FromCloud::create($model, $data)),
         ];
     }

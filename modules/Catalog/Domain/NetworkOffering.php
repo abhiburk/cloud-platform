@@ -24,17 +24,13 @@ use Modules\Billing\Application\PriceReference;
  * @property bool $egress_default_allow
  * @property bool $is_enabled
  * @property int $sort
- * @property string|null $cloudbill_offering
- * @property string|null $cloudbill_charge_type
  * @property string|null $cloudbill_meter
- * @property string|null $cloudbill_billing_cycle
- * @property string|null $price_unit
- * @property string|null $term_offering
  * @property CarbonImmutable|null $missing_at
  */
 class NetworkOffering extends Model
 {
     use HasUuids;
+    use SoldInCloudBill;
 
     public const string ISOLATED = 'isolated';
 
@@ -66,11 +62,14 @@ class NetworkOffering extends Model
 
     public function reference(BillingCycle $cycle): ?PriceReference
     {
-        if ($cycle->isHourly()) {
-            return $this->priceReference();
-        }
+        return $cycle->isHourly() ? $this->priceReference() : $this->termReference($cycle);
+    }
 
-        return $this->term_offering === null ? null : new PriceReference($this->term_offering, 'recurring', null, $cycle->cloudBillCycle(), $cycle->unit());
+    /** A shared network is free (the cloud's own); every other type is an offering. */
+    public function published(): ?array
+    {
+        return $this->kind === self::SHARED ? null : ['code' => "cloud.network.type.{$this->code}", 'service' => 'cloud.networking',
+            'unit' => $this->kind === self::VPC ? 'VPC' : 'network', 'meter' => $this->kind === self::VPC ? 'network.vpc.hours' : 'network.network.hours'];
     }
 
     /**
@@ -82,12 +81,6 @@ class NetworkOffering extends Model
     public function candidates(BillingCycle $cycle): array
     {
         return array_values(array_filter($cycle->isHourly() || $cycle->is(BillingCycle::MONTHLY) ? [$this->reference($cycle)] : [$this->reference($cycle), $this->reference(BillingCycle::monthly())]));
-    }
-
-    public function priceReference(): ?PriceReference
-    {
-        return $this->cloudbill_offering === null || $this->cloudbill_charge_type === null || $this->price_unit === null ? null
-            : new PriceReference($this->cloudbill_offering, $this->cloudbill_charge_type, $this->cloudbill_meter, $this->cloudbill_billing_cycle, $this->price_unit);
     }
 
     /** The network offering this type uses in a region (null: not available there; docs/ADMIN_PLAN.md S3e). */

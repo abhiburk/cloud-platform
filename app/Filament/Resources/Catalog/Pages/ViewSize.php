@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Catalog\Pages;
 
 use App\Filament\Resources\Catalog\SizeResource;
 use App\Filament\Resources\DetailRecordPage;
+use App\Filament\Support\CloudBillPrice;
 use App\Filament\Support\ProductAvailability;
 use App\Filament\Support\PublishCatalog;
 use Filament\Actions\Action;
@@ -42,8 +43,7 @@ class ViewSize extends DetailRecordPage
             ],
             'details' => [
                 ['Code', $p->code],
-                ['CloudBill price', $p->cloudbill_offering === null ? 'No price yet' : $p->cloudbill_offering.' per '.$p->price_unit],
-                ['Fixed term', (string) ($p->term_offering ?? 'Hourly only')],
+                ['Price (set in CloudBill)', CloudBillPrice::summary($p)],
                 ['Included traffic', $p->included_traffic_gb === null ? 'None' : $p->included_traffic_gb.' GB a month'],
             ],
         ];
@@ -64,9 +64,7 @@ class ViewSize extends DetailRecordPage
                     $n = ProductAvailability::plan($this->plan())->suggest();
                     Notification::make()->success()->title($n === 0 ? 'No new matches' : "Matched in {$n} region(s)")->send();
                 }),
-            EditAction::make()->after(fn () => PublishCatalog::soon())->icon('heroicon-o-pencil-square')
-                ->mutateRecordDataUsing(fn (array $data, Size $record): array => [...$data, 'price' => $record->priceReference()?->key()])
-                ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),
+            EditAction::make()->after(fn () => PublishCatalog::soon())->icon('heroicon-o-pencil-square'),
         ];
     }
 

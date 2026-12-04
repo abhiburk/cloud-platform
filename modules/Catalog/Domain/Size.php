@@ -25,17 +25,13 @@ use Modules\Billing\Application\PriceReference;
  * @property int $disk_gb
  * @property bool $is_enabled
  * @property int $sort
- * @property string|null $cloudbill_offering
- * @property string|null $cloudbill_charge_type
  * @property string|null $cloudbill_meter
- * @property string|null $cloudbill_billing_cycle
- * @property string|null $price_unit
- * @property string|null $term_offering
  * @property CarbonImmutable|null $missing_at
  */
 class Size extends Model
 {
     use HasUuids;
+    use SoldInCloudBill;
 
     protected $table = 'catalog_sizes';
 
@@ -53,20 +49,15 @@ class Size extends Model
         $query->where('is_enabled', true)->whereNull('missing_at');
     }
 
-    /** The price this size is sold at for a billing cycle: its hourly usage price, or its fixed-term offering per period. */
+    /** The price this size is sold at for a billing cycle: its hourly usage price, or its fixed-term price per period. */
     public function reference(BillingCycle $cycle): ?PriceReference
     {
-        if ($cycle->isHourly()) {
-            return $this->priceReference();
-        }
-
-        return $this->term_offering === null ? null : new PriceReference($this->term_offering, 'recurring', null, $cycle->cloudBillCycle(), $cycle->unit());
+        return $cycle->isHourly() ? $this->priceReference() : $this->termReference($cycle);
     }
 
-    public function priceReference(): ?PriceReference
+    public function published(): ?array
     {
-        return $this->cloudbill_offering === null || $this->cloudbill_charge_type === null || $this->price_unit === null ? null
-            : new PriceReference($this->cloudbill_offering, $this->cloudbill_charge_type, $this->cloudbill_meter, $this->cloudbill_billing_cycle, $this->price_unit);
+        return ['code' => "cloud.compute.plan.{$this->code}", 'service' => 'cloud.compute', 'unit' => 'machine', 'meter' => 'compute.instance.hours'];
     }
 
     /** @return BelongsTo<PlanTier, $this> */

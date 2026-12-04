@@ -39,7 +39,8 @@ it('alerts admins and operations when a connection goes down, comes back, or an 
 
     // An offered plan's compute offering disappears: one alert, not one every 5 minutes.
     $plan = Size::query()->where('code', 'starter')->sole();
-    $plan->update(['cloudbill_offering' => 'compute.vm.starter', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour', 'is_enabled' => true]);
+    pricedInCloudBill([(string) $plan->offeringCode()]);
+    $plan->update(['is_enabled' => true]);
     ProductOffering::query()->where('product_id', $plan->id)->update(['offering_id' => 'gone']);
     $this->artisan('platform:cloud:health')->assertSuccessful();
     $this->artisan('platform:cloud:health')->assertSuccessful();

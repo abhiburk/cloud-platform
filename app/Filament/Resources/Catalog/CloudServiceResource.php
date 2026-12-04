@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog;
 
 use App\Filament\Concerns\GatedByRole;
+use App\Filament\Support\CloudBillPrice;
+use App\Filament\Support\PublishCatalog;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
@@ -23,6 +25,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Support\Str;
+use Modules\Catalog\Application\CatalogPublisher;
 use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\CloudServiceCharge;
 use Modules\Catalog\Domain\Extra;
@@ -64,7 +67,7 @@ class CloudServiceResource extends Resource
             Textarea::make('description')->label('Description customers see')->maxLength(500)->rows(2)->placeholder(fn (CloudService $record): string => $record->definition()->description),
             Repeater::make('charges')->relationship()->label('Billing')->addable(false)->deletable(false)->reorderable(false)->columns(2)->columnSpanFull()
                 ->visible(fn (CloudService $record): bool => $record->definition()->billing === 'units')
-                ->helperText('Billed: pick a price, or + to make one from CloudBill\'s price list (kept in Options and licences, so one price can serve several services).')
+                ->helperText('Billed: pick what it is billed as, or + to make one (kept in Options and licences, so one can serve several services). Its price is set in CloudBill.')
                 ->itemLabel(fn (array $state, CloudService $record): string => $record->definition()->units[$state['unit'] ?? ''] ?? (string) ($state['unit'] ?? ''))
                 ->schema([
                     ToggleButtons::make('billing')->hiddenLabel()->inline()->live()->options(['free' => 'Free', 'billed' => 'Billed'])
@@ -77,9 +80,9 @@ class CloudServiceResource extends Resource
                         // A price made here: a "Cloud service price" item with a CloudBill price (kept in Options and licences).
                         ->createOptionForm([
                             TextInput::make('name')->label('Name')->required()->maxLength(100)->placeholder('Load balancer, per hour'),
-                            Select::make('price')->label('CloudBill price')->required()->searchable()->native(false)
-                                ->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
-                                ->helperText('From CloudBill\'s default price book.'),
+                            Select::make('meter')->label('Measured as')->required()->native(false)
+                                ->options(fn (): array => array_map(static fn (array $m): string => $m[0], CatalogPublisher::METERS))
+                                ->helperText('It is published to CloudBill as an offering; set its price there (Offering prices).'),
                         ])
                         ->createOptionUsing(fn (array $data): string => self::newPrice($data))
                         ->createOptionModalHeading('New price'),
@@ -111,17 +114,21 @@ class CloudServiceResource extends Resource
     private static function prices(): array
     {
         // Usage prices only (not add-ons, account or one-time services, or licences).
-        return Extra::query()->whereIn('kind', [Extra::CLOUD_UNIT, Extra::PUBLIC_IPV4, 'snapshot', 'volume'])->whereNotNull('cloudbill_offering')->orderBy('name')->get()
-            ->mapWithKeys(fn (Extra $e): array => [$e->id => $e->name.' · '.$e->cloudbill_offering.($e->price_unit ? ' per '.$e->price_unit : '')])->all();
+        return Extra::query()->whereIn('kind', [Extra::CLOUD_UNIT, Extra::PUBLIC_IPV4, 'snapshot', 'volume'])->orderBy('name')->get()
+            ->filter(fn (Extra $e): bool => $e->priceReference()?->meter !== null)
+            ->mapWithKeys(fn (Extra $e): array => [$e->id => $e->name.' · '.$e->offeringCode().' · '.CloudBillPrice::summary($e)])->all();
     }
 
     /** @param  array<string, mixed>  $data */
     private static function newPrice(array $data): string
     {
-        $reference = SizeResource::priceOptions()[(string) $data['price']]['reference'] ?? throw new \InvalidArgumentException('Unknown CloudBill price.');
+        $meter = (string) $data['meter'];
+        if (! array_key_exists($meter, CatalogPublisher::METERS)) {
+            throw new \InvalidArgumentException('Unknown meter.');
+        }
         $extra = Extra::query()->create(['kind' => Extra::CLOUD_UNIT, 'code' => Str::slug((string) $data['name']).'-'.Str::lower(Str::random(4)), 'name' => (string) $data['name'],
-            'is_enabled' => true, 'cloudbill_offering' => $reference->offering, 'cloudbill_charge_type' => $reference->chargeType,
-            'cloudbill_meter' => $reference->meter, 'cloudbill_billing_cycle' => $reference->billingCycle, 'price_unit' => $reference->unit]);
+            'is_enabled' => true, 'cloudbill_meter' => $meter]);
+        PublishCatalog::soon();
 
         return (string) $extra->id;
     }

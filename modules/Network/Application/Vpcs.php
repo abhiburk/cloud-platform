@@ -54,8 +54,8 @@ final readonly class Vpcs
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $type = NetworkOffering::query()->offered()->where('kind', NetworkOffering::VPC)->find($input['type_id']) ?? throw ValidationException::withMessages(['type_id' => 'Choose one of the offered VPC types.']);
         $mapped = $type->offeringIn($region->id) ?? throw ValidationException::withMessages(['type_id' => "{$type->name} is not offered in {$region->name}."]);
-        $price = $type->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "{$type->name} is not offered {$cycle->label()}."]);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
+        $price = $this->ordering->offered($profile, $type->reference($cycle), 'billing_cycle', "{$type->name} is not offered {$cycle->label()}.");
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle->isHourly() ? null : $cycle->unit());
 
         $vpc = DB::transaction(function () use ($organization, $user, $input, $region, $type, $price, $cycle, $paidMonthly): Vpc {

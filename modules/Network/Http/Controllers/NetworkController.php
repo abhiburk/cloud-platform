@@ -207,7 +207,7 @@ final readonly class NetworkController
             'period' => $cycle->isHourly() ? 'month' : $cycle->unit(), 'hours' => $cycle->isHourly() ? (int) Prices::HOURS_PER_MONTH : null,
             'total' => $total, 'wallet_covers' => $total === null || $cycle->isHourly() || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
             // Yearly, paid monthly (when offered): the first instalment, the year's total and how many.
-            'paid_monthly' => app(Commitments::class)->rulesByCycle($offering->term_offering),
+            'paid_monthly' => app(Commitments::class)->rulesByCycle($offering->offeringCode()),
             'instalments' => $instalments,
             'suggested_cidr' => Networks::suggestCidr(array_values(array_map(strval(...), $taken))), 'excludes_tax' => true]]);
     }

@@ -298,7 +298,7 @@ final readonly class MachineController
         return new JsonResponse(['data' => ['object' => 'machine_estimate', 'coupon' => $estimate['coupon'] ?? null, 'total_after_coupon' => $estimate['total_after_coupon'] ?? null, 'billing_cycle' => $cycle->value, 'period' => $cycle->isHourly() ? 'month' : $cycle->unit(),
             'hours' => $cycle->isHourly() ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true,
             // Yearly, paid monthly: the first instalment (charged now), the year's total and the number of instalments.
-            'instalments' => $estimate['instalments'] ?? null, 'paid_monthly' => app(Commitments::class)->rulesByCycle($size->term_offering)]]);
+            'instalments' => $estimate['instalments'] ?? null, 'paid_monthly' => app(Commitments::class)->rulesByCycle($size->offeringCode())]]);
     }
 
     /** Moves the machine to hourly, monthly or yearly billing (prorated in CloudBill; unused prepaid time credited). */

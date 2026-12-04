@@ -230,7 +230,7 @@ final readonly class MachineAddons
                 $old = $addon->price_reference;
                 $new = $change['price_reference'];
                 $this->billing->change(self::TYPE, $addon->id, $change['event_id'], new \DateTimeImmutable($change['at']),
-                    $new['offering'] !== $old['offering'] ? $new['offering'] : null, $new['billing_cycle'], ($new['quantity'] ?? '1') !== ($old['quantity'] ?? '1') ? ($new['quantity'] ?? '1') : null);
+                    $new['offering'] !== $old['offering'] ? $new['offering'] : null, PriceReference::cycleOf($new), ($new['quantity'] ?? '1') !== ($old['quantity'] ?? '1') ? ($new['quantity'] ?? '1') : null);
                 $addon->forceFill(['price_reference' => $new, 'pending_change' => null])->save();
             } elseif ($addon->pending_change !== null) {
                 $addon->forceFill(['pending_change' => null])->save();

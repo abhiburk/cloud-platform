@@ -79,7 +79,7 @@ final class ProductBulkActions
     private static function sellable(Model $p): bool
     {
         $mapped = ProductOffering::query()->where('product_id', $p->getKey())->exists();
-        $priced = $p instanceof Image || ($p instanceof NetworkOffering && $p->kind === NetworkOffering::SHARED) || $p->getAttribute('cloudbill_offering') !== null || $p->getAttribute('term_offering') !== null;
+        $priced = $p instanceof Image || ($p instanceof NetworkOffering && $p->kind === NetworkOffering::SHARED) || (method_exists($p, 'pricedOptions') && $p->pricedOptions() !== []);
 
         return $mapped && $priced;
     }

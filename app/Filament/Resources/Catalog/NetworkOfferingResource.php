@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog;
 
 use App\Filament\Concerns\GatedByRole;
+use App\Filament\Support\CloudBillPrice;
 use App\Filament\Support\FromCloud;
 use App\Filament\Support\ProductBulkActions;
 use App\Filament\Support\PublishCatalog;
@@ -81,11 +82,9 @@ class NetworkOfferingResource extends Resource
                 ->helperText('As its network offering in the cloud: customers add egress rules to limit (allowed) or open (denied) outbound traffic.'),
             Textarea::make('description')->maxLength(500)->rows(2),
             TextInput::make('sort')->numeric()->default(0),
-            Select::make('price')->columnSpanFull()->hidden(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) === 'shared')->label('Hourly price (pay as you go)')->options(fn (): array => array_map(fn (array $o): string => $o['label'], SizeResource::priceOptions()))
-                ->searchable()->live()->helperText('A usage price on a network-hours meter.'),
-            Select::make('term_offering')->columnSpanFull()->hidden(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) === 'shared')->label('Monthly / yearly price (fixed term)')->options(fn (): array => SizeResource::termOfferings())->searchable()->nullable()->live()
-                ->helperText('A separate offering from the hourly one, or CloudBill would charge both.'),
-            Toggle::make('is_enabled')->label('Offered to customers')->disabled(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) !== 'shared' && blank($get('price')) && blank($get('term_offering'))),
+            CloudBillPrice::entry()->columnSpanFull()->hidden(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) === NetworkOffering::SHARED),
+            Toggle::make('is_enabled')->label('Offered to customers')
+                ->disabled(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) !== NetworkOffering::SHARED && ($record === null || ! CloudBillPrice::priced($record))),
         ]);
     }
 
@@ -96,16 +95,13 @@ class NetworkOfferingResource extends Resource
             TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => NetworkOffering::KINDS[$state] ?? $state)->color(fn (string $state): string => $state === 'vpc' ? 'info' : 'gray'),
             TextColumn::make('services')->badge()->separator(',')->limitList(4),
             IconColumn::make('egress_default_allow')->label('Outbound allowed')->boolean(),
-            TextColumn::make('cloudbill_offering')->label('Hourly price')->placeholder('—')->fontFamily('mono'),
-            TextColumn::make('term_offering')->label('Fixed term')->placeholder('—')->fontFamily('mono'),
-            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (NetworkOffering $o) => $o->kind !== NetworkOffering::SHARED && $o->priceReference() === null && $o->term_offering === null),
+            CloudBillPrice::column()->state(fn (NetworkOffering $o): string => $o->kind === NetworkOffering::SHARED ? 'Free' : CloudBillPrice::summary($o)),
+            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (NetworkOffering $o) => $o->kind !== NetworkOffering::SHARED && ! CloudBillPrice::priced($o)),
             TextColumn::make('regions')->label('Regions')->badge()
                 ->state(fn (NetworkOffering $o): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::NETWORK_TYPE)->where('product_id', $o->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
                 ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
         ])->filters([SelectFilter::make('kind')->options(NetworkOffering::KINDS)])->toolbarActions([ProductBulkActions::group()])->recordActions([
-            EditAction::make()->after(fn () => PublishCatalog::soon())
-                ->mutateRecordDataUsing(fn (array $data, NetworkOffering $record): array => [...$data, 'price' => $record->priceReference()?->key()])
-                ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),
+            EditAction::make()->after(fn () => PublishCatalog::soon()),
         ]);
     }
 

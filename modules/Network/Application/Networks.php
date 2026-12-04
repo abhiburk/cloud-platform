@@ -57,8 +57,8 @@ final readonly class Networks
         $offering = NetworkOffering::query()->offered()->whereIn('kind', [NetworkOffering::ISOLATED, NetworkOffering::L2])->find($input['offering_id']) ?? throw ValidationException::withMessages(['offering_id' => 'Choose one of the offered network types.']);
         $l2 = $offering->kind === NetworkOffering::L2;
         $mapped = $offering->offeringIn($region->id) ?? throw ValidationException::withMessages(['offering_id' => "{$offering->name} is not offered in {$region->name}."]);
-        $price = $offering->reference($cycle) ?? throw ValidationException::withMessages(['billing_cycle' => "{$offering->name} is not offered {$cycle->label()}."]);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
+        $price = $this->ordering->offered($profile, $offering->reference($cycle), 'billing_cycle', "{$offering->name} is not offered {$cycle->label()}.");
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle->isHourly() ? null : $cycle->unit());
 
         return DB::transaction(function () use ($organization, $user, $input, $region, $offering, $price, $cycle, $paidMonthly, $l2): Network {

@@ -31,7 +31,7 @@ function readiness(): array
 
 it('counts products offered in no region, without a price, gone from the cloud, or ready but hidden', function (): void {
     $starter = Size::query()->where('code', 'starter')->sole();
-    $starter->update(['cloudbill_offering' => 'compute.vm.starter', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'compute.instance.hours', 'price_unit' => 'hour']);
+    pricedInCloudBill(['cloud.compute.plan.starter']);
     expect(readiness())->toMatchArray(['plan.no_price' => 9, 'plan.hidden_ready' => 1]);   // the 10 imported plans: one priced
 
     $starter->update(['is_enabled' => true]);

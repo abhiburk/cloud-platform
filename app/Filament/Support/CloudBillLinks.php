@@ -26,6 +26,12 @@ final class CloudBillLinks
         return self::open($invoiceId === null ? 'invoices' : "invoices/{$invoiceId}");
     }
 
+    /** An offering on CloudBill's Offering prices page (CloudBill ADR-0064), where staff set what it costs. */
+    public static function offeringPrices(string $offeringCode): string
+    {
+        return self::open("offering-prices?tableSearch={$offeringCode}");
+    }
+
     /** The page itself, without signing in (CloudBill asks for a password). */
     public static function direct(string $path): string
     {
