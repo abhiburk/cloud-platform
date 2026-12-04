@@ -251,3 +251,7 @@ gateway, netmask, optional source NAT and ACL list), and static routes send rang
 **Tiers CloudStack's way (2026-12-04).** `POST /vpcs/{id}/tiers` takes gateway + netmask (the range is worked out; the
 gateway must be a host address) and an ACL list (`acl_list_id`: a VPC list, default_allow when left out, or
 default_deny), or the older `cidr` alone. The dialog prefills the next free /24.
+
+**Load balancer billing (2026-12-04).** Load balancers need the Load balancers cloud service on, and are billed per hour
+(CloudBill `network.load_balancer`) from active to deleted when Cloud services → Load balancers → lb_hour is priced;
+the New load balancer dialog shows the price (`GET /public-ips/{id}` carries `load_balancer_price`).

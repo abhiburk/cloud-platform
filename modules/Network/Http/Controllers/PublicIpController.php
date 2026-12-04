@@ -9,6 +9,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Modules\Billing\Application\Prices;
+use Modules\Billing\Domain\BillingProfile;
 use Modules\Network\Application\LoadBalancers;
 use Modules\Network\Application\PublicIps;
 use Modules\Network\Domain\FirewallRule;
@@ -216,8 +218,19 @@ final class PublicIpController
         foreach ($ip->loadBalancers()->with('publicIp.network')->whereNotIn('status', ['deleted', 'failed'])->get() as $lb) {
             $this->balancers->settle($lb);
         }
+        // What a new load balancer costs this customer (the New load balancer summary); null with billed false: free.
+        $price = LoadBalancers::price();
+        $profile = $price === null ? null : BillingProfile::query()->where('organization_id', $organization->id)->first();
+        $quote = null;
+        if ($price !== null && $profile !== null) {
+            try {
+                $quote = app(Prices::class)->quote($profile, ['lb' => $price])['lb'] ?? null;
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
 
-        return new JsonResponse(['data' => self::json($ip)]);
+        return new JsonResponse(['data' => [...self::json($ip), 'load_balancers_offered' => LoadBalancers::offered(), 'load_balancers_billed' => $price !== null, 'load_balancer_price' => $quote]]);
     }
 
     /** Let inbound traffic through: TCP/UDP ports or ICMP, from some ranges (anywhere when left out). */

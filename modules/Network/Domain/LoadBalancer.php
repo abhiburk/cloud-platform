@@ -28,6 +28,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $provider_job_id
  * @property string|null $failure_message
  * @property string|null $created_by
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $price_reference
+ * @property CarbonImmutable|null $active_at
+ * @property CarbonImmutable|null $removed_at
+ * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $billing_ended_at
  * @property array{method: string, params: array<string, string>}|null $stickiness
  * @property array{method: string, params: array<string, string>}|null $stickiness_wanted
  * @property string|null $provider_stickiness_id
@@ -45,7 +50,8 @@ final class LoadBalancer extends Model
 
     protected function casts(): array
     {
-        return ['public_port' => 'integer', 'private_port' => 'integer', 'stickiness' => 'array', 'stickiness_wanted' => 'array', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+        return ['public_port' => 'integer', 'private_port' => 'integer', 'stickiness' => 'array', 'stickiness_wanted' => 'array', 'price_reference' => 'array', 'active_at' => 'immutable_datetime', 'removed_at' => 'immutable_datetime',
+            'billed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<PublicIp, $this> */

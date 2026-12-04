@@ -208,7 +208,7 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
         ->assertJsonPath('data.image.icon_url', Storage::disk('public')->url('image-icons/ubuntu.png'));
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpn_connection', 'POST /api/v1/catalog/mappings',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpn_connection', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.load_balancer', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/service.account', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
@@ -228,13 +228,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(30);
+    expect(billingCalls())->toHaveCount(32);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 30))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 32))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -609,6 +609,13 @@ it('load balances a public port of an extra IP between machines of the network, 
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.status', 'ready');
 
+    $this->postJson("{$this->base}/public-ips/{$ip}/load-balancers", ['name' => 'web', 'public_port' => 80, 'virtual_machine_ids' => [$a['id'], $b['id']]])->assertConflict();   // service off
+    DB::table('cloud_services')->where('key', 'load_balancers')->update(['is_enabled' => true]);
+    $hour = Extra::query()->create(['code' => 'lb_hour', 'kind' => Extra::CLOUD_UNIT, 'name' => 'Load balancer', 'quantity_basis' => 'machine', 'is_enabled' => true,
+        'cloudbill_offering' => 'network.lb.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.lb.hours', 'price_unit' => 'hour']);
+    DB::table('cloud_service_charges')->where('service_key', 'load_balancers')->where('unit', 'lb_hour')->update(['extra_id' => $hour->id]);
+    $this->rates['network.lb.hourly|'] = '0.90';
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers_billed', true)->assertJsonPath('data.load_balancer_price.amount.amount', '0.90');
     $lb = $this->postJson("{$this->base}/public-ips/{$ip}/load-balancers", ['name' => 'web', 'public_port' => 80, 'virtual_machine_ids' => [$a['id'], $b['id']]])
         ->assertCreated()->assertJsonPath('data.algorithm', 'roundrobin')->assertJsonPath('data.private_port', 80)->assertJsonPath('data.machines.0.status', 'waiting')->json('data.id');
     $this->postJson("{$this->base}/public-ips/{$ip}/port-forwarding-rules", ['protocol' => 'tcp', 'public_start' => 80, 'private_start' => 80, 'virtual_machine_id' => $c['id']])
@@ -647,9 +654,12 @@ it('load balances a public port of an extra IP between machines of the network, 
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers.0.stickiness', null);
     expect(DB::table('sim_lb_stickiness_policies')->where('state', 'Active')->count())->toBe(0);
 
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.load_balancer' && $r['external_resource_id'] === $lb))->toHaveCount(1);
     $this->deleteJson("{$this->base}/load-balancers/{$lb}")->assertOk()->assertJsonPath('data.status', 'deleting');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonCount(0, 'data.load_balancers');
+    $this->artisan('platform:networks:sync')->assertSuccessful();
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_id'] === $lb))->toHaveCount(1);
 });
 
 it('lists work in progress as tasks and says how a watched one ended', function (): void {

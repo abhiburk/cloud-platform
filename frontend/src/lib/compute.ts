@@ -395,6 +395,10 @@ export interface PublicIp {
   nat: 'source' | 'static' | null
   source_nat: boolean
   network_id: string | null
+  /** On its own page: whether load balancers are offered, billed, and what one costs. */
+  load_balancers_offered?: boolean
+  load_balancers_billed?: boolean
+  load_balancer_price?: Price | null
   /** Its network (for a VPC's source NAT address: the VPC). */
   network: { id: string; name: string; region: { name: string; country_code: string | null } }
   /** The VPC whose tier it serves: inbound traffic is the tier's network ACL's, no firewall. */

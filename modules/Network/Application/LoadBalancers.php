@@ -6,6 +6,13 @@ namespace Modules\Network\Application;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\BillableResources;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\CloudService;
+use Modules\Catalog\Domain\CloudServiceCharge;
+use Modules\Catalog\Domain\Extra;
 use Modules\Compute\Domain\Machine;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\CloudProvider;
@@ -26,7 +33,23 @@ final class LoadBalancers
 {
     public const int MAX_PER_IP = 10;
 
-    public function __construct(private Connections $connections, private PublicIps $ips) {}
+    public const string SERVICE = 'load_balancers';
+
+    public function __construct(private Connections $connections, private PublicIps $ips, private Ordering $ordering, private BillableResources $billing) {}
+
+    /** What a load balancer costs per hour (Cloud services → Load balancers); null: free. */
+    public static function price(): ?PriceReference
+    {
+        $extraId = CloudServiceCharge::query()->where('service_key', self::SERVICE)->where('unit', 'lb_hour')->value('extra_id');
+        $extra = $extraId === null ? null : Extra::query()->whereKey($extraId)->where('is_enabled', true)->first();
+
+        return $extra?->priceReference();
+    }
+
+    public static function offered(): bool
+    {
+        return CloudService::query()->where('key', self::SERVICE)->where('is_enabled', true)->exists();
+    }
 
     /**
      * @param  array{name: string, algorithm: 'roundrobin'|'leastconn'|'source', protocol: 'tcp'|'udp', public_port: int, private_port: int, virtual_machine_ids: list<string>}  $input
@@ -40,9 +63,18 @@ final class LoadBalancers
         if ($ip->status !== 'ready' || $ip->pending_operation !== null) {
             throw new ConflictHttpException('The public IP is not ready for rules yet. Try again in a moment.');
         }
+        if (! self::offered()) {
+            throw new ConflictHttpException('Load balancers are not offered yet.');
+        }
         $machines = $this->machines($ip, $input['virtual_machine_ids']);
+        $price = self::price();
+        if ($price !== null) {
+            $profile = BillingProfile::query()->where('organization_id', $ip->organization_id)->firstOrFail();
+            $price = $this->ordering->first($profile, [$price]) ?? throw ValidationException::withMessages(['public_port' => 'Load balancers are not offered right now.']);
+            $this->ordering->check($profile, [$price], null);
+        }
 
-        return DB::transaction(function () use ($ip, $input, $userId, $machines): LoadBalancer {
+        return DB::transaction(function () use ($ip, $input, $userId, $machines, $price): LoadBalancer {
             PublicIp::query()->whereKey($ip->id)->lockForUpdate()->first();
             $live = LoadBalancer::query()->where('public_ip_id', $ip->id)->whereIn('status', ['adding', 'active'])->get();
             if ($live->count() >= self::MAX_PER_IP) {
@@ -62,7 +94,7 @@ final class LoadBalancers
             }
             $lb = LoadBalancer::query()->create(['organization_id' => $ip->organization_id, 'public_ip_id' => $ip->id, 'name' => $input['name'], 'algorithm' => $input['algorithm'],
                 'protocol' => $input['protocol'], 'public_port' => $input['public_port'], 'private_port' => $input['private_port'], 'status' => 'adding',
-                'provider_lb_id' => $job->resourceId, 'provider_job_id' => $job->id, 'created_by' => $userId]);
+                'provider_lb_id' => $job->resourceId, 'provider_job_id' => $job->id, 'created_by' => $userId, 'price_reference' => $price?->toArray()]);
             foreach ($machines as $machine) {
                 LoadBalancerMember::query()->create(['load_balancer_id' => $lb->id, 'machine_id' => $machine->id, 'status' => 'waiting']);
             }
@@ -196,8 +228,10 @@ final class LoadBalancers
         $cloud = $this->cloud($lb->publicIp);
         if ($lb->provider_job_id !== null && ($job = $cloud->job($lb->provider_job_id))->isFinished()) {
             $ok = $job->status === 'succeeded';
+            $was = $lb->status;
             $lb->forceFill(['provider_job_id' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
-                'status' => $lb->status === 'adding' ? ($ok ? 'active' : 'failed') : ($ok ? 'deleted' : 'active')])->save();
+                'status' => $was === 'adding' ? ($ok ? 'active' : 'failed') : ($ok ? 'deleted' : 'active'),
+                ...($ok && $was === 'adding' ? ['active_at' => now()] : []), ...($ok && $was === 'deleting' ? ['removed_at' => now()] : [])])->save();
             if (in_array($lb->status, ['deleted', 'failed'], true)) {
                 $lb->members()->whereNotIn('status', ['removed', 'failed'])->update(['status' => 'removed', 'provider_job_id' => null]);
             }
@@ -213,6 +247,7 @@ final class LoadBalancers
                     'status' => $member->status === 'adding' ? ($ok ? 'active' : 'failed') : ($ok ? 'removed' : 'active')])->save();
             }
         }
+        $this->syncBilling($lb);
         // Active: assign the machines chosen with it, in one job.
         $waiting = $lb->status === 'active' ? $lb->members()->where('status', 'waiting')->get() : collect();
         if ($waiting->isNotEmpty()) {
@@ -231,6 +266,8 @@ final class LoadBalancers
     public function settleAll(): int
     {
         $open = LoadBalancer::query()->with('publicIp.network')->where(fn ($q) => $q->whereNotNull('provider_job_id')->orWhereNotNull('stickiness_job_id')
+            ->orWhere(fn ($b) => $b->whereNotNull('price_reference')->where(fn ($x) => $x->where(fn ($y) => $y->where('status', 'active')->whereNull('billed_at'))
+                ->orWhere(fn ($y) => $y->where('status', 'deleted')->whereNotNull('billed_at')->whereNull('billing_ended_at'))))
             ->orWhereHas('members', fn ($m) => $m->whereIn('status', ['waiting', 'adding', 'removing'])))->limit(500)->get();
         foreach ($open as $lb) {
             try {
@@ -241,6 +278,31 @@ final class LoadBalancers
         }
 
         return $open->count();
+    }
+
+    /** Billed per hour from when it is active until it is deleted (when priced at creation). */
+    private function syncBilling(LoadBalancer $lb): void
+    {
+        $reference = $lb->price_reference;
+        if ($reference === null) {
+            return;
+        }
+        try {
+            $activeAt = $lb->active_at;
+            if ($lb->billed_at === null && $activeAt !== null) {
+                $lb->loadMissing('publicIp.network');
+                $profile = BillingProfile::query()->where('organization_id', $lb->organization_id)->firstOrFail();
+                $this->billing->register($profile, 'network.load_balancer', $lb->id, $reference['offering'], "Load balancer {$lb->name} ({$lb->publicIp->address}:{$lb->public_port})", $activeAt,
+                    ['public_ip' => (string) $lb->publicIp->address, 'network' => $lb->publicIp->network->name, 'project_id' => $lb->publicIp->network->project_id], $reference['billing_cycle'], $reference['quantity'] ?? '1');
+                $lb->forceFill(['billed_at' => now()])->save();
+            }
+            if ($lb->status === 'deleted' && $lb->billed_at !== null && $lb->billing_ended_at === null) {
+                $this->billing->terminate('network.load_balancer', $lb->id, $lb->removed_at ?? now());
+                $lb->forceFill(['billing_ended_at' => now()])->save();
+            }
+        } catch (Throwable $exception) {
+            report($exception);   // platform:networks:sync tries again
+        }
     }
 
     private function ready(LoadBalancer $lb): void

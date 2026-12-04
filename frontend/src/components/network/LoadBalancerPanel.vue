@@ -16,7 +16,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import { publicIpApi, type LoadBalancer, type PublicIp } from '@/lib/compute'
+import { usePaymentModel } from '@/lib/billing'
+import { monthlyEstimate, publicIpApi, rateText, usageChargedText, type ChargeRow, type LoadBalancer, type PublicIp } from '@/lib/compute'
 
 /**
  * An extra IP's load balancers (docs/NETWORKING.md, N3), managed on the IP's own page: each shares one public port
@@ -27,6 +28,19 @@ const queryClient = useQueryClient()
 const usable = computed(() => props.machines.filter((m) => ['running', 'stopped'].includes(m.status)))
 const algorithms = { roundrobin: 'Round robin', leastconn: 'Least connections', source: 'Same client, same machine' } as const
 const refresh = () => queryClient.invalidateQueries({ queryKey: props.queryKey })
+// What a load balancer costs before it is added: its hourly rate (or no charge), as every purchase shows.
+const model = usePaymentModel()
+const priceRows = computed((): ChargeRow[] => {
+  const p = props.ip.load_balancer_price
+  if (!props.ip.load_balancers_billed) return [{ label: 'Price', value: 'No charge', strong: true }]
+  return [
+    { label: 'Price', value: p ? rateText(p) : 'Not priced yet', strong: true },
+    ...(p?.monthly ? [{ label: 'About a month', value: monthlyEstimate(p) ?? '', strong: true }] : []),
+    { label: 'Billed', value: 'Hourly, from when it is active until you delete it' },
+    { label: 'Tax', value: 'Added on the invoice' },
+    { label: 'Charged', value: usageChargedText(model.value) },
+  ]
+})
 
 const creating = ref(false)
 const blank = () => ({ name: '', algorithm: 'roundrobin' as LoadBalancer['algorithm'], protocol: 'tcp' as 'tcp' | 'udp', publicPort: '', privatePort: '', machines: [] as string[] })
@@ -85,7 +99,7 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
 <template>
   <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
     <SectionHeader title="Load balancers" :hint="`Share a public port of ${ip.address} between machines of ${ip.network.name}. ${ip.vpc ? 'Allow the port in the tier\'s network ACL.' : 'Allow the port in the Firewall tab.'}`">
-      <Button variant="outline" class="bg-card shadow-none" v-if="canManage && ip.status === 'ready'" size="sm" @click="openNew"><Plus class="size-4" aria-hidden="true" />New load balancer</Button>
+      <Button variant="outline" class="bg-card shadow-none" v-if="canManage && ip.status === 'ready' && ip.load_balancers_offered !== false" size="sm" @click="openNew"><Plus class="size-4" aria-hidden="true" />New load balancer</Button>
     </SectionHeader>
 
     <div v-if="!ip.load_balancers.length" class="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-8 text-center">
@@ -179,7 +193,7 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
             <p v-if="!usable.length" class="text-sm text-muted-foreground">No machines on {{ ip.network.name }} yet.</p>
             <p v-if="errors.virtual_machine_ids" class="text-sm text-destructive">{{ errors.virtual_machine_ids }}</p>
           </fieldset>
-          <ChargeRows :rows="[{ label: 'Price', value: 'No charge', strong: true }, { label: 'Billed', value: 'Load balancers are included with the public IP' }]" />
+          <ChargeRows :rows="priceRows" />
           <DialogFooter>
             <Button type="button" variant="outline" @click="creating = false">Cancel</Button>
             <Button type="submit" :disabled="saving || !form.name || !form.publicPort || !form.machines.length">{{ saving ? 'Adding…' : 'Add load balancer' }}</Button>
