@@ -13,6 +13,7 @@ use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\Extra;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\AsyncJob;
@@ -101,6 +102,8 @@ final class Snapshots
                 throw new ConflictHttpException($error->getMessage());
             }
 
+            MachineEvent::record($machine->id, 'snapshot', 'requested', $name.($withMemory ? ' (with memory)' : ''), $user->id);
+
             return Snapshot::query()->create(['organization_id' => $organization->id, 'project_id' => $machine->project_id, 'kind' => 'machine', 'machine_id' => $machine->id,
                 'name' => $name, 'size_gb' => $sizeGb, 'with_memory' => $withMemory, 'status' => 'creating', 'pending_operation' => 'create', 'provider_snapshot_id' => $job->resourceId,
                 'provider_job_id' => $job->id, 'price_reference' => $price->toArray(), 'created_by' => $user->id]);
@@ -126,6 +129,8 @@ final class Snapshots
                 throw new ConflictHttpException('This machine is already being reverted.');
             }
 
+            MachineEvent::record($machine->id, 'snapshot_revert', 'requested', $snapshot->name);
+
             return $this->start($snapshot, 'revert', fn () => $this->cloudOf($snapshot)->revertToVmSnapshot((string) $snapshot->provider_snapshot_id), 'reverting');
         }
         $volume = app(Volumes::class)->refresh($snapshot->volume ?? throw new ConflictHttpException('Its volume is gone.'));
@@ -149,6 +154,10 @@ final class Snapshots
         $snapshot = $this->refresh($snapshot);
         if (! in_array($snapshot->status, ['ready', 'failed'], true) || $snapshot->provider_snapshot_id === null) {
             throw new ConflictHttpException("This snapshot is {$snapshot->status}; it can't be deleted now.");
+        }
+
+        if ($snapshot->kind === 'machine' && $snapshot->machine_id !== null) {
+            MachineEvent::record($snapshot->machine_id, 'snapshot_delete', 'requested', $snapshot->name);
         }
 
         return $this->start($snapshot, 'delete', fn () => $snapshot->kind === 'machine' ? $this->cloudOf($snapshot)->deleteVmSnapshot((string) $snapshot->provider_snapshot_id)
@@ -213,6 +222,11 @@ final class Snapshots
     {
         $ok = $job->status === 'succeeded';
         $operation = (string) $snapshot->pending_operation;
+        if ($snapshot->kind === 'machine' && $snapshot->machine_id !== null) {
+            MachineEvent::record($snapshot->machine_id, match ($operation) {
+                'revert' => 'snapshot_revert', 'delete' => 'snapshot_delete', default => 'snapshot'
+            }, $ok ? 'succeeded' : 'failed', $ok ? $snapshot->name : $job->error, '');
+        }
         $snapshot->forceFill(['pending_operation' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500), ...match ($operation) {
             'create' => $ok ? ['status' => 'ready', 'ready_at' => now()] : ['status' => 'failed'],
             'delete' => $ok ? ['status' => 'deleted', 'removed_at' => now()] : ['status' => 'ready'],

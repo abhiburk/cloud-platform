@@ -18,6 +18,7 @@ use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
+use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
@@ -104,6 +105,7 @@ final readonly class MachineAddons
             return $this->record($machine, $extra, $reference, $user);
         });
         $this->sync($addon);
+        MachineEvent::record($machine->id, 'addon_add', $addon->status === 'pending' ? 'requested' : 'succeeded', $extra->name, $user->id);
 
         return $addon;
     }
@@ -116,6 +118,7 @@ final readonly class MachineAddons
         }
         $addon->forceFill($addon->status === 'pending' ? ['status' => 'cancelled', 'removed_at' => now()] : ['status' => 'removed', 'removed_at' => now()])->save();
         $this->sync($addon);
+        MachineEvent::record($addon->machine_id, 'addon_remove', 'succeeded', $addon->loadMissing('extra')->extra->name ?? null);
 
         return $addon;
     }

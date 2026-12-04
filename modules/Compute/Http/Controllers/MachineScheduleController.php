@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Modules\Compute\Application\MachineSchedules;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineSchedule;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -52,7 +53,9 @@ final readonly class MachineScheduleController
     public function destroy(Request $request, Organization $organization, string $virtualMachine, string $schedule): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $this->find($request, $organization, $virtualMachine, $schedule)->delete();
+        $found = $this->find($request, $organization, $virtualMachine, $schedule);
+        $found->delete();
+        MachineEvent::record($found->machine_id, 'schedule_remove', 'succeeded', MachineSchedule::ACTIONS[$found->action]." · {$found->cron}");
 
         return new JsonResponse(null, 204);
     }

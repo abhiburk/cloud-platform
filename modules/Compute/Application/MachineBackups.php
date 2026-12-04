@@ -16,6 +16,7 @@ use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Compute\Domain\Backup;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\CloudProvider;
@@ -85,6 +86,7 @@ final class MachineBackups
             throw ValidationException::withMessages(['backup_plan_id' => $error->getMessage()]);
         }
         $machine->forceFill(['backup_plan_id' => $plan->id, 'backup_status' => 'enabling', 'backup_job_id' => $job->id, 'backup_price_reference' => $price->toArray(), 'backup_failure' => null])->save();
+        MachineEvent::record($machine->id, 'backups_on', 'requested', $plan->name);
 
         return $machine;
     }
@@ -102,6 +104,7 @@ final class MachineBackups
             throw new ConflictHttpException($error->getMessage());
         }
         $machine->forceFill(['backup_status' => 'disabling', 'backup_job_id' => $job->id, 'backup_failure' => null])->save();
+        MachineEvent::record($machine->id, 'backups_off', 'requested');
 
         return $machine;
     }
@@ -119,6 +122,7 @@ final class MachineBackups
             throw new ConflictHttpException($error->getMessage());
         }
         $machine->forceFill(['backup_status' => 'backing_up', 'backup_job_id' => $job->id, 'backup_failure' => null])->save();
+        MachineEvent::record($machine->id, 'backup', 'requested');
 
         return $machine;
     }
@@ -139,6 +143,7 @@ final class MachineBackups
             throw new ConflictHttpException($error->getMessage());
         }
         $backup->forceFill(['status' => 'restoring', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+        MachineEvent::record($machine->id, 'backup_restore', 'requested', $backup->created_at->toDayDateTimeString());
 
         return $backup;
     }
@@ -156,6 +161,7 @@ final class MachineBackups
             throw new ConflictHttpException($error->getMessage());
         }
         $backup->forceFill(['status' => 'deleting', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+        MachineEvent::record($backup->machine_id, 'backup_delete', 'requested', $backup->created_at->toDayDateTimeString());
 
         return $backup;
     }
@@ -173,6 +179,9 @@ final class MachineBackups
                 default => ['backup_status' => 'on'],
             };
             $machine->forceFill([...$changes, 'backup_job_id' => null, 'backup_failure' => $failure])->save();
+            MachineEvent::record($machine->id, match ($was) {
+                'enabling' => 'backups_on', 'disabling' => 'backups_off', default => 'backup'
+            }, $ok ? 'succeeded' : 'failed', $failure, '');
             if ($ok && $was === 'enabling') {
                 $this->schedule($machine);
             }
@@ -182,6 +191,7 @@ final class MachineBackups
             $job = $this->cloud($machine)->job((string) $backup->provider_job_id);
             if ($job->isFinished()) {
                 $ok = $job->status === 'succeeded';
+                MachineEvent::record($machine->id, $backup->status === 'deleting' ? 'backup_delete' : 'backup_restore', $ok ? 'succeeded' : 'failed', $ok ? null : $job->error, '');
                 $backup->forceFill(['provider_job_id' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
                     ...($backup->status === 'deleting' && $ok ? ['status' => 'deleted', 'removed_at' => now()] : ['status' => 'ready'])])->save();
             }

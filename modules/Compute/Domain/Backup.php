@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * A backup of a machine, billed per GB until deleted.
  *
+ * @property \Carbon\CarbonImmutable $created_at
  * @property string $id
  * @property string $organization_id
  * @property string $machine_id

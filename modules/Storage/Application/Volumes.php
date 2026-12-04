@@ -17,6 +17,7 @@ use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Region;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Application\Background;
 use Modules\Infrastructure\Application\Connections;
@@ -124,6 +125,8 @@ final readonly class Volumes
             throw ValidationException::withMessages(['virtual_machine_id' => "{$volume->name} and {$machine->name} are in different cloud projects, so they can't be attached."]);
         }
 
+        MachineEvent::record($machine->id, 'volume_attach', 'requested', $volume->name);
+
         return $this->start($volume, 'attach', fn () => $this->connections->forRegion($volume->region_id, 'volumes')->attachVolume((string) $volume->provider_volume_id, (string) $machine->provider_vm_id), VolumeStatus::Attaching, ['attach_to_machine_id' => $machine->id]);
     }
 
@@ -133,6 +136,10 @@ final readonly class Volumes
         $volume = $this->refresh($volume);
         if ($volume->status !== VolumeStatus::Attached) {
             throw new ConflictHttpException('This volume is not attached.');
+        }
+
+        if ($volume->machine_id !== null) {
+            MachineEvent::record($volume->machine_id, 'volume_detach', 'requested', $volume->name);
         }
 
         return $this->start($volume, 'detach', fn () => $this->connections->forRegion($volume->region_id, 'volumes')->detachVolume((string) $volume->provider_volume_id), VolumeStatus::Detaching);

@@ -99,11 +99,11 @@ async function remove(): Promise<void> {
             <td class="font-mono">{{ n.ip_address ?? '—' }}</td>
             <td class="font-mono" :class="n.is_default && machine.public_ip ? '' : 'text-muted-foreground'">{{ n.is_default ? (machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None')) : '—' }}</td>
             <td class="font-mono text-[13px] text-muted-foreground">{{ n.mac_address ?? '—' }}</td>
-            <td class="w-px whitespace-nowrap text-right">
-              <template v-if="canManage && !n.is_default">
-                <Button variant="ghost" size="sm" :disabled="machine.busy" @click="makeDefault(n)">Make default</Button>
+            <td class="w-px whitespace-nowrap">
+              <div v-if="canManage && !n.is_default" class="flex items-center justify-end gap-2">
+                <Button variant="outline" size="sm" class="h-8 bg-card shadow-none" :disabled="machine.busy" @click="makeDefault(n)">Make default</Button>
                 <Button variant="danger-ghost" size="icon-sm" :disabled="machine.busy" :aria-label="`Remove ${n.network?.name ?? 'this network'}`" @click="removing = n"><Trash2 class="size-4" aria-hidden="true" /></Button>
-              </template>
+              </div>
             </td>
           </tr>
         </tbody>

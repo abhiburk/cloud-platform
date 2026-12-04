@@ -37,9 +37,10 @@ final readonly class MachineSchedules
         if (MachineSchedule::query()->where('machine_id', $machine->id)->count() >= self::MAX_PER_MACHINE) {
             throw ValidationException::withMessages(['action' => 'A machine has at most '.self::MAX_PER_MACHINE.' schedules.']);
         }
-        $schedule = new MachineSchedule(['machine_id' => $machine->id, 'created_by' => $user->id]);
+        $schedule = $this->save(new MachineSchedule(['machine_id' => $machine->id, 'created_by' => $user->id]), $data);
+        MachineEvent::record($machine->id, 'schedule_add', 'succeeded', MachineSchedule::ACTIONS[$schedule->action]." · {$schedule->cron} ({$schedule->timezone})", $user->id);
 
-        return $this->save($schedule, $data);
+        return $schedule;
     }
 
     /** @param  array{action: string, cron: string, timezone: string, starts_at: ?CarbonImmutable, ends_at: ?CarbonImmutable, enabled: bool, description: ?string}  $data */

@@ -8,6 +8,7 @@ use Illuminate\Validation\ValidationException;
 use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\Region;
 use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\InventoryKind;
@@ -49,6 +50,7 @@ final class MachineIsos
             throw ValidationException::withMessages(['iso_id' => $error->getMessage()]);
         }
         $machine->forceFill(['iso_id' => $isoId, 'iso_name' => $iso['name'], 'iso_status' => 'attaching', 'iso_job_id' => $job->id, 'iso_failure' => null])->save();
+        MachineEvent::record($machine->id, 'iso_attach', 'requested', $iso['name']);
 
         return $machine;
     }
@@ -66,6 +68,7 @@ final class MachineIsos
             throw new ConflictHttpException($error->getMessage());
         }
         $machine->forceFill(['iso_status' => 'detaching', 'iso_job_id' => $job->id, 'iso_failure' => null])->save();
+        MachineEvent::record($machine->id, 'iso_detach', 'requested', $machine->iso_name);
 
         return $machine;
     }
@@ -81,6 +84,7 @@ final class MachineIsos
         }
         $ok = $job->status === 'succeeded';
         $attaching = $machine->iso_status === 'attaching';
+        MachineEvent::record($machine->id, $attaching ? 'iso_attach' : 'iso_detach', $ok ? 'succeeded' : 'failed', $ok ? $machine->iso_name : $job->error, '');
         $machine->forceFill(['iso_job_id' => null, 'iso_failure' => $ok ? null : mb_substr((string) $job->error, 0, 500),
             ...($attaching === $ok ? ['iso_status' => 'attached'] : ['iso_status' => null, 'iso_id' => null, 'iso_name' => null])])->save();
 

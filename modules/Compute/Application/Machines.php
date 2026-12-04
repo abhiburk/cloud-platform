@@ -600,12 +600,10 @@ final readonly class Machines
                 $machine->affinityGroups()->sync($machine->pending_affinity ?? []);
             }
             $machine->forceFill(['pending_affinity' => null])->save();
-            $this->log($machine, 'set_affinity', $ok ? 'succeeded' : 'failed', $ok ? null : $job->error);
         }
         if (in_array($operation, ['add_nic', 'remove_nic', 'default_nic'], true)) {
             $pending = $machine->pending_nic;
             $machine->forceFill(['pending_nic' => null, ...($ok && $operation === 'default_nic' && ($pending['network_id'] ?? null) !== null ? ['network_id' => $pending['network_id']] : [])])->save();
-            $this->log($machine, $operation, $ok ? 'succeeded' : 'failed', $ok ? null : $job->error);
             // A network's first machine implements it (its router and billing start).
             $joined = $ok && $operation === 'add_nic' && ($pending['network_id'] ?? null) !== null ? Network::query()->find($pending['network_id']) : null;
             if ($joined !== null) {
@@ -621,7 +619,9 @@ final readonly class Machines
         if ($network !== null && $machine->public_ipv4 && $network->kind === 'isolated' && $machine->provider_vm_id !== null) {
             $this->publicIps->forMachine($machine->organization_id, $network, $machine->id, $machine->provider_vm_id, $machine->image->os_family === 'windows' ? 3389 : 22);
         }
-        $this->log($machine, $operation === 'deploy' ? 'create' : $operation, $ok ? 'succeeded' : 'failed', $ok ? null : $job->error);
+        if ($operation !== 'reinstall' || ! $ok) {   // a finished reinstall says which image it is now (finishReinstall)
+            $this->log($machine, $operation === 'deploy' ? 'create' : $operation, $ok ? 'succeeded' : 'failed', $ok ? null : $job->error);
+        }
 
         if ($operation === 'deploy' && ! $ok && $machine->provider_vm_id !== null) {
             // Free what the failed machine holds (its address); it was never billed.
