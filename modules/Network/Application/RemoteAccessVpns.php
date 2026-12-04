@@ -73,6 +73,9 @@ final class RemoteAccessVpns
         if (! $usable) {
             throw ValidationException::withMessages(['ip_range' => 'Remote access VPN runs on an isolated network or a VPC that is ready.']);
         }
+        if ($owner->provider_project !== null) {
+            throw ValidationException::withMessages(['ip_range' => 'This is in its project\'s own cloud project, and VPN users belong to your organization\'s account: remote access VPN isn\'t available on it.']);
+        }
         if ($owner->provider_account === null) {
             throw ValidationException::withMessages(['ip_range' => 'This was made before your organization had its own cloud account: VPN users can\'t reach it. Use a network or VPC made since.']);
         }

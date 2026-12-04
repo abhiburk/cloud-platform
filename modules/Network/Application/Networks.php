@@ -67,7 +67,7 @@ final readonly class Networks
             if ($l2) {
                 // An L2 network has no range or router: the customer addresses its machines (docs/NETWORKING.md).
                 try {
-                    $created = $this->connections->forOrganization($region->id, 'l2_networks', $organization->id)->createL2Network($input['name'], $region->provider_zone_id, $mapped->offering_id);
+                    $created = $this->connections->forOrganization($region->id, 'l2_networks', $organization->id, $input['project_id'])->createL2Network($input['name'], $region->provider_zone_id, $mapped->offering_id);
                 } catch (ProviderError $error) {
                     throw ValidationException::withMessages(['offering_id' => $error->getMessage()]);
                 }
@@ -77,6 +77,7 @@ final readonly class Networks
                     'cidr' => null, 'gateway' => null, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(),
                     'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
                     'provider_account' => $this->connections->accountOf($region->id, 'l2_networks', $organization->id),
+                    'provider_project' => $this->connections->projectOf($region->id, 'l2_networks', $input['project_id']),
                 ]);
             }
             $cidr = $input['cidr'] ?? self::suggestCidr(array_values(array_map(strval(...), $mine->where('region_id', $region->id)->pluck('cidr')->all())));
@@ -87,7 +88,7 @@ final readonly class Networks
                 }
             }
             try {
-                $created = $this->connections->forOrganization($region->id, 'isolated_networks', $organization->id)->createNetwork($input['name'], $region->provider_zone_id, $mapped->offering_id, long2ip($range[0]).'/'.$range[1]);
+                $created = $this->connections->forOrganization($region->id, 'isolated_networks', $organization->id, $input['project_id'])->createNetwork($input['name'], $region->provider_zone_id, $mapped->offering_id, long2ip($range[0]).'/'.$range[1]);
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
             }
@@ -97,6 +98,7 @@ final readonly class Networks
                 'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(),
                 'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
                 'provider_account' => $this->connections->accountOf($region->id, 'isolated_networks', $organization->id),
+                'provider_project' => $this->connections->projectOf($region->id, 'isolated_networks', $input['project_id']),
             ]);
         });
     }
@@ -213,6 +215,9 @@ final readonly class Networks
         }
         if ($network->vpc_id !== null) {
             throw new ConflictHttpException('A VPC tier stays in its VPC\'s project.');
+        }
+        if ($network->provider_project !== null) {
+            throw new ConflictHttpException('This network is in its project\'s own cloud project, so it stays in this project.');
         }
         if (! in_array($network->status, [NetworkStatus::Allocated, NetworkStatus::Implemented], true)) {
             throw new ConflictHttpException("This network is {$network->status->value}; it can't move now.");

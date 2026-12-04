@@ -59,12 +59,12 @@ final class Connections
 
     /**
      * The connector serving a service in a region, acting for an organization: what it creates belongs to the
-     * organization's own account in that cloud (made on first use; docs/NETWORKING.md, accounts).
+     * organization's own account in that cloud (made on first use; docs/NETWORKING.md, accounts). Given a portal
+     * project, on a connection set to map projects, it creates in that project's own cloud project (made on first use).
      */
-    public function forOrganization(string $regionId, string $service, string $organizationId): CloudProvider
+    public function forOrganization(string $regionId, string $service, string $organizationId, ?string $projectId = null): CloudProvider
     {
-        $own = DB::table('region_services')->where('region_id', $regionId)->where('service_key', $service)->value('connection_id');
-        $connectionId = is_string($own) ? $own : (string) DB::table('catalog_regions')->where('id', $regionId)->value('connection_id');
+        $connectionId = $this->connectionId($regionId, $service);
         $cloud = $this->forRegion($regionId, $service);
         $account = DB::table('cloud_accounts')->where('organization_id', $organizationId)->where('connection_id', $connectionId)->value('provider_account');
         if (! is_string($account)) {
@@ -73,27 +73,61 @@ final class Connections
             DB::table('cloud_accounts')->insertOrIgnore(['id' => (string) Str::uuid7(), 'organization_id' => $organizationId, 'connection_id' => $connectionId,
                 'provider_account' => $account, 'created_at' => now(), 'updated_at' => now()]);
         }
+        $cloud = $cloud->forAccount($account);
+        if ($projectId === null || ! $this->mapsProjects($connectionId)) {
+            return $cloud;
+        }
+        $mapped = DB::table('cloud_projects')->where('project_id', $projectId)->where('connection_id', $connectionId)->value('provider_project_id');
+        if (! is_string($mapped)) {
+            // Named after the portal project's id (names change); its name is only the display text.
+            $mapped = $cloud->ensureProject('p-'.str_replace('-', '', substr($projectId, -12)), (string) DB::table('projects')->where('id', $projectId)->value('name'));
+            DB::table('cloud_projects')->insertOrIgnore(['id' => (string) Str::uuid7(), 'project_id' => $projectId, 'connection_id' => $connectionId,
+                'provider_project_id' => $mapped, 'created_at' => now(), 'updated_at' => now()]);
+        }
 
-        return $cloud->forAccount($account);
+        return $cloud->forProject($mapped);
     }
 
     /**
-     * The cloud acting for the account that owns a parent resource: the organization's own, or (null: a parent made
-     * before per-organization accounts) the connection's, so the child lands where CloudStack allows it.
+     * The cloud acting for the owner of a parent resource: its cloud project, else the organization's account, else
+     * (both null: made before per-organization accounts) the connection's, so the child lands where CloudStack allows it.
      */
-    public function forOwner(string $regionId, string $service, string $organizationId, ?string $account): CloudProvider
+    public function forOwner(string $regionId, string $service, string $organizationId, ?string $account, ?string $project = null): CloudProvider
     {
-        return $account === null ? $this->forRegion($regionId, $service) : $this->forOrganization($regionId, $service, $organizationId);
+        return match (true) {
+            $project !== null => $this->forOrganization($regionId, $service, $organizationId)->forProject($project),
+            $account !== null => $this->forOrganization($regionId, $service, $organizationId),
+            default => $this->forRegion($regionId, $service),
+        };
     }
 
     /** The organization's account name in the cloud serving a service in a region (null before its first resource there). */
     public function accountOf(string $regionId, string $service, string $organizationId): ?string
     {
-        $own = DB::table('region_services')->where('region_id', $regionId)->where('service_key', $service)->value('connection_id');
-        $connectionId = is_string($own) ? $own : (string) DB::table('catalog_regions')->where('id', $regionId)->value('connection_id');
-        $account = DB::table('cloud_accounts')->where('organization_id', $organizationId)->where('connection_id', $connectionId)->value('provider_account');
+        $account = DB::table('cloud_accounts')->where('organization_id', $organizationId)->where('connection_id', $this->connectionId($regionId, $service))->value('provider_account');
 
         return is_string($account) ? $account : null;
+    }
+
+    /** The cloud project a portal project's new resources go in there (null: the connection doesn't map projects, or none yet). */
+    public function projectOf(string $regionId, string $service, string $projectId): ?string
+    {
+        $connectionId = $this->connectionId($regionId, $service);
+        $mapped = $this->mapsProjects($connectionId) ? DB::table('cloud_projects')->where('project_id', $projectId)->where('connection_id', $connectionId)->value('provider_project_id') : null;
+
+        return is_string($mapped) ? $mapped : null;
+    }
+
+    private function connectionId(string $regionId, string $service): string
+    {
+        $own = DB::table('region_services')->where('region_id', $regionId)->where('service_key', $service)->value('connection_id');
+
+        return is_string($own) ? $own : (string) DB::table('catalog_regions')->where('id', $regionId)->value('connection_id');
+    }
+
+    private function mapsProjects(string $connectionId): bool
+    {
+        return Connection::query()->with('provider')->find($connectionId)?->setting('project_mapping') === 'per_project';
     }
 
     /** A service's choice in a region (e.g. the disk offering for volumes), or null. */

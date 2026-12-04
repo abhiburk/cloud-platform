@@ -91,11 +91,12 @@ final readonly class Volumes
 
         try {
             // Made for a machine: in the machine's account (CloudStack attaches only within one account); otherwise the organization's.
-            $cloud = $machine !== null ? $this->connections->forOwner($region->id, 'volumes', $volume->organization_id, $machine->provider_account)
-                : $this->connections->forOrganization($region->id, 'volumes', $volume->organization_id);
+            $cloud = $machine !== null ? $this->connections->forOwner($region->id, 'volumes', $volume->organization_id, $machine->provider_account, $machine->provider_project)
+                : $this->connections->forOrganization($region->id, 'volumes', $volume->organization_id, $volume->project_id);
             $job = $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $class->offeringIn($region->id)?->offering_id);
             $volume->forceFill(['provider_volume_id' => $job->resourceId, 'provider_job_id' => $job->id,
-                'provider_account' => $machine !== null ? $machine->provider_account : $this->connections->accountOf($region->id, 'volumes', $volume->organization_id)])->save();
+                'provider_account' => $machine !== null ? $machine->provider_account : $this->connections->accountOf($region->id, 'volumes', $volume->organization_id),
+                'provider_project' => $machine !== null ? $machine->provider_project : $this->connections->projectOf($region->id, 'volumes', $volume->project_id)])->save();
         } catch (ProviderError $error) {
             $volume->forceFill(['status' => VolumeStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
         }
@@ -113,6 +114,9 @@ final readonly class Volumes
         $machine = $this->attachable($volume->organization_id, $machineId, $volume->region_id, $volume->project_id);
         if ($machine->provider_account !== $volume->provider_account) {
             throw ValidationException::withMessages(['virtual_machine_id' => "{$volume->name} and {$machine->name} belong to different cloud accounts (one was made before your organization had its own), so they can't be attached."]);
+        }
+        if ($machine->provider_project !== $volume->provider_project) {
+            throw ValidationException::withMessages(['virtual_machine_id' => "{$volume->name} and {$machine->name} are in different cloud projects, so they can't be attached."]);
         }
 
         return $this->start($volume, 'attach', fn () => $this->connections->forRegion($volume->region_id, 'volumes')->attachVolume((string) $volume->provider_volume_id, (string) $machine->provider_vm_id), VolumeStatus::Attaching, ['attach_to_machine_id' => $machine->id]);
@@ -210,6 +214,9 @@ final readonly class Volumes
             ?? throw ValidationException::withMessages(['project_id' => 'Choose one of your projects.']);
         if ($volume->project_id === $target->id) {
             return $volume;
+        }
+        if ($volume->provider_project !== null) {
+            throw new ConflictHttpException('This volume is in its project\'s own cloud project, so it stays in this project.');
         }
         if ($volume->status !== VolumeStatus::Available) {
             throw new ConflictHttpException($volume->status === VolumeStatus::Attached ? 'Detach it first: an attached volume moves with its machine\'s network.' : "This volume is {$volume->status->value}; it can't move now.");

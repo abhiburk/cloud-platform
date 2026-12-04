@@ -52,6 +52,34 @@ final readonly class CloudStackCloud implements CloudProvider
         return $name;
     }
 
+    public function ensureProject(string $name, string $displayText): string
+    {
+        $found = $this->api->list('listProjects', 'project', ['name' => $name, 'domainid' => $this->domainId, 'listall' => true])[0] ?? null;
+        if (is_array($found) && isset($found['id'])) {
+            return (string) $found['id'];
+        }
+        // The account (forAccount) owns it; createProject is a job, waited for here: it runs once per portal project.
+        $r = $this->api->call('createProject', ['name' => $name, 'displaytext' => $displayText]);
+        for ($try = 0; $try < 60 && isset($r['jobid']); $try++) {
+            $job = $this->job((string) $r['jobid']);
+            if ($job->status === 'failed') {
+                throw new ProviderError('CloudStack could not create the project: '.$job->error);
+            }
+            if ($job->isFinished()) {
+                break;
+            }
+            usleep(500_000);
+        }
+        $made = $this->api->list('listProjects', 'project', ['name' => $name, 'domainid' => $this->domainId, 'listall' => true])[0] ?? null;
+
+        return is_array($made) && isset($made['id']) ? (string) $made['id'] : throw new ProviderError("CloudStack has not finished creating the project {$name} yet. Try again.");
+    }
+
+    public function forProject(string $projectId): CloudProvider
+    {
+        return new self($this->api->inProject($projectId), $this->domainId, $this->settings);
+    }
+
     public function forAccount(string $account): CloudProvider
     {
         return new self($this->api->withOwner($account, $this->domainId), $this->domainId, $this->settings);

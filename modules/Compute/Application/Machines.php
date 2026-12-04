@@ -164,13 +164,14 @@ final readonly class Machines
                 'username' => $image->defaultUsername(), 'organization' => $organization->name])]);
         try {
             // The machine goes in its network's account (CloudStack keeps them together); shared networks take any account.
-            $cloud = $network->kind === 'shared' ? $this->connections->forOrganization($region->id, 'virtual_machines', $machine->organization_id)
-                : $this->connections->forOwner($region->id, 'virtual_machines', $machine->organization_id, $network->provider_account);
+            $cloud = $network->kind === 'shared' ? $this->connections->forOrganization($region->id, 'virtual_machines', $machine->organization_id, $machine->project_id)
+                : $this->connections->forOwner($region->id, 'virtual_machines', $machine->organization_id, $network->provider_account, $network->provider_project);
             $job = $cloud->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $template->offering_id,
                 $offering->offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData,
                 $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null));
             $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id,
-                'provider_account' => $network->kind === 'shared' ? $this->connections->accountOf($region->id, 'virtual_machines', $machine->organization_id) : $network->provider_account])->save();
+                'provider_account' => $network->kind === 'shared' ? $this->connections->accountOf($region->id, 'virtual_machines', $machine->organization_id) : $network->provider_account,
+                'provider_project' => $network->kind === 'shared' ? $this->connections->projectOf($region->id, 'virtual_machines', $machine->project_id) : $network->provider_project])->save();
         } catch (ProviderError $error) {
             $machine->forceFill(['status' => MachineStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
             $this->log($machine, 'create', 'failed', $error->getMessage());

@@ -635,7 +635,7 @@ export function nextTierAddress(vpcCidr: string, taken: string[]): { gateway: st
 
 /** Remote access VPN (L2TP/IPsec) on a network's or VPC's outbound address, for the organization's VPN users. */
 export interface RemoteAccessVpn { id: string; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; public_ip: string | null; ip_range: string | null; preshared_key: string | null; failure_message: string | null; billed: boolean }
-export interface RemoteAccessVpnState { offered: boolean; available: boolean; vpn: RemoteAccessVpn | null; billed: boolean; price: Price | null }
+export interface RemoteAccessVpnState { offered: boolean; available: boolean; unavailable_reason: string | null; vpn: RemoteAccessVpn | null; billed: boolean; price: Price | null }
 export interface VpnUser { id: string; region_id: string; username: string; status: 'adding' | 'active' | 'removing' | 'removed' | 'failed'; busy: boolean; failure_message: string | null; created_at: string }
 export const remoteVpnApi = {
   state: async (org: string, kind: 'networks' | 'vpcs', id: string) => (await api.get<{ data: RemoteAccessVpnState }>(`${base(org)}/${kind}/${id}/remote-access-vpn`)).data.data,

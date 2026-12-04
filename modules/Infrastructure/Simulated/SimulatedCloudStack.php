@@ -46,7 +46,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
 
     private const string FAIL_KEY = 'simulated-cloudstack.fail-next.';
 
-    public function __construct(private ConnectionInterface $db, private Cache $cache, private int $jobSeconds, private ?string $account = null) {}
+    public function __construct(private ConnectionInterface $db, private Cache $cache, private int $jobSeconds, private ?string $account = null, private ?string $project = null) {}
 
     public function ensureAccount(string $name): string
     {
@@ -118,6 +118,30 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
 
         return $this->db->table('sim_networks')->where('id', $id)->value('source_nat_ip') ?? $this->db->table('sim_vpcs')->where('id', $id)->value('source_nat_ip');
+    }
+
+    public function ensureProject(string $name, string $displayText): string
+    {
+        if ($this->account === null) {
+            throw new ProviderError('A project belongs to an account: act for one first.');
+        }
+        $found = $this->db->table('sim_projects')->where('account', $this->account)->where('name', $name)->value('id');
+        if (is_string($found)) {
+            return $found;
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_projects')->insert(['id' => $id, 'name' => $name, 'account' => $this->account, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $id;
+    }
+
+    public function forProject(string $projectId): CloudProvider
+    {
+        if (! $this->db->table('sim_projects')->where('id', $projectId)->exists()) {
+            throw new ProviderError("Unknown project {$projectId}.");
+        }
+
+        return new self($this->db, $this->cache, $this->jobSeconds, $this->account, $projectId);
     }
 
     public function forAccount(string $account): CloudProvider
@@ -228,7 +252,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 $privateIp = $network->guest_type === 'L2' ? null : $this->freeAddressIn($network->id, $network->cidr, $network->gateway);
             }
             $id = (string) Str::uuid7();
-            $this->db->table('sim_virtual_machines')->insert(['account' => $this->account,
+            $this->db->table('sim_virtual_machines')->insert(['account' => $this->account, 'project_id' => $this->project,
                 'id' => $id, 'name' => $request->name, 'state' => 'Starting', 'zone_id' => $request->zoneId, 'template_id' => $request->templateId,
                 'compute_offering_id' => $request->computeOfferingId, 'ssh_public_key' => $request->sshPublicKey, 'network_id' => $request->networkId, 'user_data' => $request->userData,
                 // A public IPv4 comes later: an IP acquired on the network, pointed at the machine by static NAT (as CloudStack).
@@ -236,7 +260,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 'created_at' => $this->now(), 'updated_at' => $this->now(),
             ]);
             if ($rootGb !== null) {
-                $this->db->table('sim_volumes')->insert(['account' => $this->account, 'id' => (string) Str::uuid7(), 'name' => "ROOT-{$request->name}", 'type' => 'ROOT', 'state' => 'Ready', 'zone_id' => $request->zoneId,
+                $this->db->table('sim_volumes')->insert(['account' => $this->account, 'project_id' => $this->project, 'id' => (string) Str::uuid7(), 'name' => "ROOT-{$request->name}", 'type' => 'ROOT', 'state' => 'Ready', 'zone_id' => $request->zoneId,
                     'size_gb' => $rootGb, 'virtual_machine_id' => $id, 'device_id' => 0, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
             }
 
@@ -326,7 +350,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
             throw new ProviderError('Unknown zone or L2 network offering.');
         }
         $id = (string) Str::uuid7();
-        $this->db->table('sim_networks')->insert(['account' => $this->account, 'id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'guest_type' => 'L2', 'name' => $name, 'cidr' => '', 'gateway' => '',
+        $this->db->table('sim_networks')->insert(['account' => $this->account, 'project_id' => $this->project, 'id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'guest_type' => 'L2', 'name' => $name, 'cidr' => '', 'gateway' => '',
             'state' => 'Allocated', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
         return $this->network($id) ?? throw new ProviderError('The network could not be created.');
@@ -339,7 +363,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
         [$base, $bits] = Cidr::parse($cidr) ?? throw new ProviderError('The range must be a private network (10/8, 172.16/12 or 192.168/16) from /16 to /28.');
         $id = (string) Str::uuid7();
-        $this->db->table('sim_networks')->insert(['account' => $this->account, 'id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'name' => $name, 'cidr' => long2ip($base).'/'.$bits,
+        $this->db->table('sim_networks')->insert(['account' => $this->account, 'project_id' => $this->project, 'id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'name' => $name, 'cidr' => long2ip($base).'/'.$bits,
             'gateway' => long2ip($base + 1), 'state' => 'Allocated', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
         return $this->network($id) ?? throw new ProviderError('The network could not be created.');
@@ -360,7 +384,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
         [$base, $bits] = Cidr::parse($cidr) ?? throw new ProviderError('The range must be a private network (10/8, 172.16/12 or 192.168/16) from /16 to /28.');
         $id = (string) Str::uuid7();
-        $this->db->table('sim_vpcs')->insert(['account' => $this->account, 'id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'name' => $name, 'cidr' => long2ip($base).'/'.$bits,
+        $this->db->table('sim_vpcs')->insert(['account' => $this->account, 'project_id' => $this->project, 'id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'name' => $name, 'cidr' => long2ip($base).'/'.$bits,
             'state' => 'Creating', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
         return $this->startJob('create_vpc', null, $id);
@@ -468,7 +492,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 throw new ProviderError('Public IPs are acquired on an isolated network that exists.');
             }
             $id = (string) Str::uuid7();
-            $this->db->table('sim_public_ips')->insert(['account' => $this->account, 'id' => $id, 'network_id' => $networkId, 'address' => $this->freePublicIp($network->zone_id), 'state' => 'Allocating',
+            $this->db->table('sim_public_ips')->insert(['account' => $this->account, 'project_id' => $this->project, 'id' => $id, 'network_id' => $networkId, 'address' => $this->freePublicIp($network->zone_id), 'state' => 'Allocating',
                 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
             return $this->startJob('acquire_ip', null, $id);
@@ -483,7 +507,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 throw new ProviderError('Public IPs are acquired on a VPC that is enabled.');
             }
             $id = (string) Str::uuid7();
-            $this->db->table('sim_public_ips')->insert(['account' => $this->account, 'id' => $id, 'network_id' => null, 'vpc_id' => $vpcId, 'address' => $this->freePublicIp($vpc->zone_id), 'state' => 'Allocating',
+            $this->db->table('sim_public_ips')->insert(['account' => $this->account, 'project_id' => $this->project, 'id' => $id, 'network_id' => null, 'vpc_id' => $vpcId, 'address' => $this->freePublicIp($vpc->zone_id), 'state' => 'Allocating',
                 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
             return $this->startJob('acquire_ip', null, $id);
@@ -977,7 +1001,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
             throw new ProviderError("The tier range must be inside the VPC's {$vpc->cidr}.");
         }
         $id = (string) Str::uuid7();
-        $this->db->table('sim_networks')->insert(['account' => $this->account, 'id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'vpc_id' => $vpcId, 'name' => $name, 'cidr' => long2ip($range[0]).'/'.$range[1],
+        $this->db->table('sim_networks')->insert(['account' => $this->account, 'project_id' => $this->project, 'id' => $id, 'zone_id' => $zoneId, 'offering_id' => $offeringId, 'vpc_id' => $vpcId, 'name' => $name, 'cidr' => long2ip($range[0]).'/'.$range[1],
             'gateway' => $gateway ?? long2ip($range[0] + 1), 'state' => 'Implemented', 'source_nat_ip' => $vpc->source_nat_ip,
             'acl_list_id' => $aclListId === null || $aclListId === 'default_allow' ? null : $aclListId, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
@@ -1009,7 +1033,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 throw new ProviderError('Unknown zone.');
             }
             $id = (string) Str::uuid7();
-            $this->db->table('sim_volumes')->insert(['account' => $this->account, 'id' => $id, 'name' => $name, 'state' => 'Allocated', 'zone_id' => $zoneId, 'size_gb' => $sizeGb,
+            $this->db->table('sim_volumes')->insert(['account' => $this->account, 'project_id' => $this->project, 'id' => $id, 'name' => $name, 'state' => 'Allocated', 'zone_id' => $zoneId, 'size_gb' => $sizeGb,
                 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
             return $this->startJob('create_volume', null, $id);

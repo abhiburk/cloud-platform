@@ -281,3 +281,20 @@ connection's own account, made before per-organization accounts). Machines go in
 networks: the organization's), volumes ordered for a machine in the machine's, and IPs, tiers and private gateways in
 their network's or VPC's. CloudStack can't cross accounts, so the portal refuses attaching a volume to a machine of
 another account, and site-to-site VPN connections on older VPCs.
+
+## Projects
+
+Portal projects are the source of truth: every cloud portal has them, not every provider does. A CloudStack
+connection's **Projects** setting (admin → Connections) decides where new resources go:
+
+- **No projects** (default): under the organization's account (CloudStack's "Default view").
+- **One CloudStack project per portal project**: the account's project `p-<12 hex of the portal project id>` (its
+  display text is the portal project's name), created on first use and recorded in `cloud_projects`. Creates send
+  `projectid` instead of `account` + `domainid`. Lists by a resource id that find nothing retry with
+  `projectid=-1`, so project resources are found wherever they are read.
+
+Providers without projects never map them. Resources record `provider_project` (null: the account itself); children
+follow their parent's project (machines their network's, volumes for a machine the machine's, IPs and tiers their
+network's or VPC's). The setting applies to new resources only. **Resources in a cloud project never move to another
+portal project**, a volume and a machine in different cloud projects can't be attached, and remote access VPN and
+site-to-site connections stay off them (VPN users and customer gateways belong to the account).

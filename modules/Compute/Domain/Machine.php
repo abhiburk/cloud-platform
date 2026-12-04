@@ -18,6 +18,7 @@ use Modules\Organizations\Domain\Project;
 /**
  * A virtual machine an organization runs, and where it stands with the provider and with CloudBill.
  *
+ * @property string|null $provider_project the cloud project it was made in (null: the account itself)
  * @property string|null $provider_account the cloud account that owns it (its network's; null: the connection's own)
  * @property string $id
  * @property string $organization_id

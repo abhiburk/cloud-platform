@@ -20,6 +20,15 @@ interface CloudProvider
     /** The same cloud acting for that account: what it creates belongs to the account. */
     public function forAccount(string $account): CloudProvider;
 
+    /**
+     * A project of the account the cloud acts for (forAccount), for connections mapping portal projects to the cloud's
+     * (created when missing); returns its id. Providers without projects never get asked.
+     */
+    public function ensureProject(string $name, string $displayText): string;
+
+    /** The same cloud creating in that project: what it creates belongs to the project, not the account itself. */
+    public function forProject(string $projectId): CloudProvider;
+
     /** The provider id of a network's (or a VPC's) source NAT address, where remote access VPN runs; null when none. */
     public function sourceNatIpId(?string $networkId, ?string $vpcId = null): ?string;
 

@@ -286,6 +286,31 @@ it('makes an organization\'s account without personal details, and names it as t
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=startVirtualMachine') && ! str_contains($r->url(), 'account='));
 });
 
+it('makes a project for the account, creates in it with projectid, and finds project resources by id', function (): void {
+    $projects = 0;
+    Http::fake(function (Request $r) use (&$projects) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $query);
+        $q = [...$query, ...$r->data()];
+        $command = $q['command'] ?? '';
+
+        return Http::response(answer($command, match ($command) {
+            'listProjects' => $projects++ === 0 ? ['count' => 0] : ['count' => 1, 'project' => [['id' => 'proj-1', 'name' => 'p-abc']]],
+            'createProject' => ['jobid' => 'job-p', 'id' => 'proj-1'],
+            'queryAsyncJobResult' => ['jobstatus' => 1, 'cmd' => 'org.apache.cloudstack.api.command.user.project.CreateProjectCmd', 'jobresult' => []],
+            'listVirtualMachines' => ($q['projectid'] ?? null) === '-1' ? ['count' => 1, 'virtualmachine' => [['id' => 'vm-1', 'name' => 'web', 'state' => 'Running', 'zoneid' => 'z1']]] : ['count' => 0],
+            default => ['jobid' => 'job-1', 'id' => 'vm-1'],
+        }));
+    });
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'))->forAccount('org-abc');
+    expect($cloud->ensureProject('p-abc', 'Staging'))->toBe('proj-1');
+    $cloud->forProject('proj-1')->deployVirtualMachine(new DeployVirtualMachine('Web 1', 'z1', 't1', 'so1', networkId: 'n1'));
+    expect(app(Connections::class)->for($this->connection)->virtualMachine('vm-1')?->id)->toBe('vm-1');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createProject') && str_contains($r->url(), 'account=org-abc') && str_contains($r->url(), 'displaytext=Staging'));
+    Http::assertSent(fn (Request $r): bool => ($r['command'] ?? null) === 'deployVirtualMachine' || str_contains($r->url(), 'command=deployVirtualMachine')
+        ? str_contains($r->url().json_encode($r->data()), 'proj-1') && ! str_contains($r->url().json_encode($r->data()), 'org-abc') : false);
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listVirtualMachines') && str_contains($r->url(), 'projectid=-1'));
+});
+
 it('turns on remote access VPN on the source NAT address and adds VPN users for the account, password in the body', function (): void {
     Http::fake(function (Request $r) {
         parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $query);

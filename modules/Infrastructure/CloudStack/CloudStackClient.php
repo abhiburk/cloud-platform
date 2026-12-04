@@ -22,16 +22,30 @@ final readonly class CloudStackClient
         private int $timeoutSeconds = 30,
         /** @var array{account: string, domainid: string}|null who what this client creates belongs to (a domain admin acting for an account) */
         private ?array $owner = null,
+        /** the account's project what this client creates goes in (null: the account itself) */
+        private ?string $projectId = null,
     ) {}
+
+    /** Commands creating what a project can own: given the project instead of the account when the client acts in one. */
+    private const array PROJECT_OWNED = ['deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress'];
+
+    /** Parameters naming one resource: a list by them that finds nothing looks in the domain's projects too. */
+    private const array REFERENCES = ['id', 'virtualmachineid', 'networkid', 'associatednetworkid', 'vpcid', 'ipaddressid', 'publicipid', 'volumeid'];
 
     /** Commands that create something owned by an account: given the owner when the client acts for one. */
     private const array OWNED = ['deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress', 'createVpnCustomerGateway',
-        'addVpnUser', 'removeVpnUser', 'listVpnUsers', 'registerSSHKeyPair'];
+        'addVpnUser', 'removeVpnUser', 'listVpnUsers', 'registerSSHKeyPair', 'createProject'];
 
     /** The same client creating resources for an account of the domain (CloudStack's account + domainid). */
     public function withOwner(string $account, string $domainId): self
     {
         return new self($this->http, $this->endpoint, $this->apiKey, $this->secretKey, $this->timeoutSeconds, ['account' => $account, 'domainid' => $domainId]);
+    }
+
+    /** The same client creating in a project of its account (CloudStack's projectid, in place of account + domainid). */
+    public function inProject(string $projectId): self
+    {
+        return new self($this->http, $this->endpoint, $this->apiKey, $this->secretKey, $this->timeoutSeconds, $this->owner, $projectId);
     }
 
     /**
@@ -42,7 +56,9 @@ final readonly class CloudStackClient
      */
     public function call(string $command, array $params = [], bool $post = false): array
     {
-        if ($this->owner !== null && in_array($command, self::OWNED, true)) {
+        if ($this->projectId !== null && in_array($command, self::PROJECT_OWNED, true)) {
+            $params = ['projectid' => $this->projectId, ...$params];
+        } elseif ($this->owner !== null && in_array($command, self::OWNED, true)) {
             $params = [...$this->owner, ...$params];
         }
         $params = array_filter(['command' => $command, 'response' => 'json', 'apikey' => $this->apiKey, ...$params], static fn (mixed $v): bool => $v !== null && $v !== '');
@@ -95,6 +111,11 @@ final readonly class CloudStackClient
             if (count($chunk) < 500) {
                 break;
             }
+        }
+
+        // CloudStack lists a project's resources only when asked for projects (projectid=-1: all of them).
+        if ($items === [] && ! isset($params['projectid']) && array_intersect(self::REFERENCES, array_keys(array_filter($params, static fn (mixed $v): bool => $v !== null && $v !== ''))) !== []) {
+            return $this->list($command, $key, [...$params, 'projectid' => '-1']);
         }
 
         /** @var list<array<string, mixed>> $items */

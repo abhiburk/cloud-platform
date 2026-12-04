@@ -85,7 +85,7 @@ async function copy(text: string) {
         <Button v-else-if="data.vpn.status === 'ready'" size="sm" variant="danger-outline" @click="disabling = true"><Trash2 class="size-4" aria-hidden="true" />Turn off</Button>
       </template>
     </SectionHeader>
-    <p v-if="!data.available" class="text-sm text-muted-foreground">Made before your organization had its own cloud account, so your VPN users can't reach it. Use a network or VPC made since.</p>
+    <p v-if="!data.available" class="text-sm text-muted-foreground">{{ data.unavailable_reason }}</p>
     <p v-else-if="!data.vpn" class="text-sm text-muted-foreground">Off.</p>
     <p v-else-if="data.vpn.status === 'failed'" class="text-sm text-destructive">Couldn't be turned on: {{ data.vpn.failure_message }}</p>
     <div v-else class="flex flex-col gap-3">

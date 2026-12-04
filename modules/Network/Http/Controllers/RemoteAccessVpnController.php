@@ -141,7 +141,13 @@ final class RemoteAccessVpnController
 
         return new JsonResponse(['data' => ['object' => 'remote_access_vpn_state', 'offered' => RemoteAccessVpns::offered(),
             /** false: made before the organization had its own cloud account; its VPN users can't reach it */
-            'available' => $owner->provider_account !== null,
+            'available' => $owner->provider_account !== null && $owner->provider_project === null,
+            /** why not, when not available */
+            'unavailable_reason' => match (true) {
+                $owner->provider_project !== null => 'It is in its project\'s own cloud project, and VPN users belong to your organization\'s account, so they can\'t reach it.',
+                $owner->provider_account === null => 'Made before your organization had its own cloud account, so your VPN users can\'t reach it. Use a network or VPC made since.',
+                default => null,
+            },
             'vpn' => $vpn === null || $vpn->status === 'deleted' ? null : self::vpn($vpn, Membership::of($request, $organization)->can(Permission::ManageResources)),
             'billed' => $price !== null, 'price' => $quote]]);
     }

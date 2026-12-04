@@ -194,6 +194,6 @@ final class PrivateGateways
 
     private function cloud(Vpc $vpc): CloudProvider
     {
-        return $this->connections->forOwner($vpc->region_id, 'vpc', $vpc->organization_id, $vpc->provider_account);   // the gateway joins the VPC's account
+        return $this->connections->forOwner($vpc->region_id, 'vpc', $vpc->organization_id, $vpc->provider_account, $vpc->provider_project);   // the gateway joins the VPC's account
     }
 }

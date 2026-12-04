@@ -1647,6 +1647,46 @@ it('keeps SSH keys to a project or the whole organization', function (): void {
     $this->postJson("{$this->base}/ssh-keys", ['name' => 'x', 'project_id' => (string) Str::uuid(), 'public_key' => ED25519])->assertUnprocessable()->assertJsonValidationErrors('project_id');
 });
 
+it('makes resources in each portal project\'s own CloudStack project when the connection maps projects', function (): void {
+    DB::table('connections')->update(['settings' => json_encode(['project_mapping' => 'per_project'])]);
+    $staging = $this->postJson("{$this->base}/projects", ['name' => 'Staging'])->assertCreated()->json('data.id');
+    $machine = runningMachine();
+    $row = Machine::query()->findOrFail($machine);
+    $network = Network::query()->findOrFail($row->network_id);
+    $cloudProject = DB::table('cloud_projects')->where('project_id', $row->project_id)->value('provider_project_id');
+    expect($cloudProject)->not->toBeNull()
+        ->and(DB::table('sim_projects')->where('id', $cloudProject)->value('account'))->toBe(DB::table('cloud_accounts')->value('provider_account'))
+        ->and($network->provider_project)->toBe($cloudProject)->and($row->provider_project)->toBe($cloudProject)
+        ->and(DB::table('sim_networks')->where('id', $network->provider_network_id)->value('project_id'))->toBe($cloudProject)
+        ->and(DB::table('sim_virtual_machines')->where('id', $row->provider_vm_id)->value('project_id'))->toBe($cloudProject);
+
+    // Another portal project gets its own cloud project; a volume for the machine follows the machine's.
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $spare = $this->postJson("{$this->base}/volumes", ['name' => 'spare', 'region_id' => $mumbai, 'size_gb' => 20, 'project_id' => $staging])->assertCreated()->json('data.id');
+    $data = $this->postJson("{$this->base}/volumes", ['name' => 'data-1', 'region_id' => $mumbai, 'size_gb' => 20, 'virtual_machine_id' => $machine])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$spare}")->assertJsonPath('data.status', 'available');
+    $stagingProject = DB::table('cloud_projects')->where('project_id', $staging)->value('provider_project_id');
+    expect($stagingProject)->not->toBeNull()->not->toBe($cloudProject)
+        ->and(DB::table('volumes')->where('id', $spare)->value('provider_project'))->toBe($stagingProject)
+        ->and(DB::table('volumes')->where('id', $data)->value('provider_project'))->toBe($cloudProject)
+        ->and(DB::table('sim_projects')->count())->toBe(2);
+
+    // Nothing moves between cloud projects; account-level VPN can't reach them.
+    $this->postJson("{$this->base}/networks/{$network->id}/move", ['project_id' => $staging])->assertStatus(409);
+    $this->postJson("{$this->base}/volumes/{$spare}/move", ['project_id' => $row->project_id])->assertStatus(409);
+    $this->getJson("{$this->base}/networks/{$network->id}/remote-access-vpn")->assertJsonPath('data.available', false)->assertJsonPath('data.unavailable_reason', fn (string $r) => str_contains($r, 'cloud project'));
+
+    // Switched off, new resources go back under the account; existing ones stay where they were made.
+    DB::table('connections')->update(['settings' => json_encode(['project_mapping' => 'none'])]);
+    $plain = $this->postJson("{$this->base}/volumes", ['name' => 'plain', 'region_id' => $mumbai, 'size_gb' => 20])->assertCreated()->json('data.id');
+    expect(DB::table('volumes')->where('id', $plain)->value('provider_project'))->toBeNull()
+        ->and(Network::query()->findOrFail($network->id)->provider_project)->toBe($cloudProject);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$plain}")->assertJsonPath('data.status', 'available');
+    $this->postJson("{$this->base}/volumes/{$plain}/attach", ['virtual_machine_id' => $machine])->assertUnprocessable()->assertJsonValidationErrors(['virtual_machine_id' => 'different cloud projects']);
+});
+
 it('moves a network to another project with its machines and their disks, and a detached volume on its own', function (): void {
     $staging = $this->postJson("{$this->base}/projects", ['name' => 'Staging'])->assertCreated()->json('data.id');
     $machine = runningMachine();

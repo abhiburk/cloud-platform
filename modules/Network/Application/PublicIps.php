@@ -46,7 +46,7 @@ final class PublicIps
         $ip = PublicIp::query()->create(['organization_id' => $organizationId, 'network_id' => $network->id, 'machine_id' => $machineId, 'status' => 'acquiring',
             'pending_operation' => 'acquire', 'provider_vm_id' => $providerVmId, 'open_port' => $signInPort]);
         try {
-            $job = $this->connections->forOwner($network->region_id, 'public_ips', $organizationId, $network->provider_account)->acquirePublicIp((string) $network->provider_network_id);
+            $job = $this->connections->forOwner($network->region_id, 'public_ips', $organizationId, $network->provider_account, $network->provider_project)->acquirePublicIp((string) $network->provider_network_id);
             $ip->forceFill(['provider_ip_id' => $job->resourceId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
             $ip->forceFill(['status' => 'failed', 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
@@ -80,7 +80,8 @@ final class PublicIps
             try {
                 // A VPC's IP is acquired on the VPC and serves this tier (its rules name the tier).
                 // The IP joins its network's (or VPC's) account.
-                $owned = $this->connections->forOwner($network->region_id, 'public_ips', $organization->id, $vpc !== null ? $vpc->provider_account : $network->provider_account);
+                $owned = $this->connections->forOwner($network->region_id, 'public_ips', $organization->id, $vpc !== null ? $vpc->provider_account : $network->provider_account,
+                    $vpc !== null ? $vpc->provider_project : $network->provider_project);
                 $job = $vpc !== null ? $owned->acquireVpcPublicIp($vpc->provider_vpc_id) : $owned->acquirePublicIp((string) $network->provider_network_id);
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['network' => $error->getMessage()]);
