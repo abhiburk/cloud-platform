@@ -798,6 +798,11 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->startJob('deleteVMSnapshot', 'delete_vm_snapshot', ['vmsnapshotid' => $vmSnapshotId], resourceId: $vmSnapshotId);
     }
 
+    public function renameVirtualMachine(string $virtualMachineId, ?string $hostname, ?string $displayName): void
+    {
+        $this->api->call('updateVirtualMachine', array_filter(['id' => $virtualMachineId, 'name' => $hostname, 'displayname' => $displayName], static fn ($v): bool => $v !== null));
+    }
+
     public function consoleUrl(string $virtualMachineId, ?string $clientAddress = null): string
     {
         $r = $this->api->call('createConsoleEndpoint', ['virtualmachineid' => $virtualMachineId, 'clientaddress' => $clientAddress]);

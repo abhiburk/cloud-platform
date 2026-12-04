@@ -43,7 +43,7 @@ final class MachineJson
     public static function of(Machine $m, ?array $price = null, bool $events = false): array
     {
         return [
-            'object' => 'machine', 'id' => $m->id, 'name' => $m->name, 'status' => $m->status->value, 'busy' => $m->status->isBusy(),
+            'object' => 'machine', 'id' => $m->id, 'name' => $m->name, 'display_name' => $m->display_name, 'status' => $m->status->value, 'busy' => $m->status->isBusy(),
             'pending_operation' => $m->pending_operation, 'failure_message' => $m->failure_message,
             'region' => ['id' => $m->region->id, 'code' => $m->region->code, 'name' => $m->region->name, 'location' => $m->region->location, 'country_code' => $m->region->country_code],
             'image' => ['id' => $m->image->id, 'name' => $m->image->name, 'os_family' => $m->image->os_family, 'icon_url' => $m->image->iconUrl(), 'access' => $m->image->access()],

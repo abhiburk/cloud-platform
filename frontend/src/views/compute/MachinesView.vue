@@ -89,7 +89,7 @@ const tabs = computed(() => [
             <ImageIcon :image="m.image" />
             <div class="min-w-0 flex-1">
               <!-- The whole card opens the machine; the menu sits above the link. -->
-              <RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="block truncate font-mono text-base font-semibold after:absolute after:inset-0 after:rounded-[22px]">{{ m.name }}</RouterLink>
+              <RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="block truncate text-base font-semibold after:absolute after:inset-0 after:rounded-[22px]" :class="m.display_name ? '' : 'font-mono'">{{ m.display_name ?? m.name }}</RouterLink>
               <p class="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground"><span class="truncate">{{ m.image.name }} ·</span><CountryFlag :code="m.region.country_code" size="sm" /><span class="truncate">{{ m.region.name }}</span></p>
             </div>
             <StatusBadge :status="m.status" :busy="m.busy" />
@@ -112,7 +112,7 @@ const tabs = computed(() => [
           <thead><tr><th>Machine</th><th>Status</th><th>Specs</th><th>Address</th><th>Created</th><th class="text-right">Cost</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="m in shown" :key="m.id" :class="gone(m) ? 'opacity-60' : ''">
-              <td><RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="font-mono font-semibold hover:underline">{{ m.name }}</RouterLink>
+              <td><RouterLink :to="{ name: 'virtual-machines.show', params: { virtualMachine: m.id } }" class="font-semibold hover:underline" :class="m.display_name ? '' : 'font-mono'">{{ m.display_name ?? m.name }}</RouterLink><span v-if="m.display_name" class="sub font-mono">{{ m.name }}</span>
                 <span class="sub">{{ m.image.name }} · {{ m.size.name }} · {{ m.region.name }}</span></td>
               <td><StatusBadge :status="m.status" :busy="m.busy" /></td>
               <td class="whitespace-nowrap"><span class="font-mono">{{ m.size.cpu }} vCPU · {{ memory(m.size.memory_mb) }}</span><span class="sub">{{ m.boot_disk_gb }} GB disk</span></td>

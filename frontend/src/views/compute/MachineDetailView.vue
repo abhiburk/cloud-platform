@@ -2,7 +2,7 @@
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Camera, Copy, HardDrive, KeyRound, Maximize2, Receipt, RefreshCw } from 'lucide-vue-next'
+import { Camera, Copy, HardDrive, KeyRound, Maximize2, PenLine, Receipt, RefreshCw } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -11,6 +11,7 @@ import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import ImageIcon from '@/components/catalog/ImageIcon.vue'
 import CopyButton from '@/components/compute/CopyButton.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
+import MachineRenameDialog from '@/components/compute/MachineRenameDialog.vue'
 import MachineMetricsTab from '@/components/compute/MachineMetricsTab.vue'
 import UsageNow from '@/components/compute/UsageNow.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
@@ -191,6 +192,7 @@ const grandTotal = computed(() => {
 const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'backups', label: 'Backups' }, { key: 'addons', label: 'Add-ons' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
 const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
+const renameOpen = ref(false)
 // The billing choices: each cycle the size is priced for, and "<cycle>+monthly" for a long term paid monthly (where offered).
 type Choice = string
 const MONTHLY = '+monthly'
@@ -287,6 +289,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
             <Button v-if="resizable" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="blocked" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>
           </template>
           <template #more>
+            <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" @select="renameOpen = true"><PenLine class="size-4" aria-hidden="true" />Edit name…</DropdownMenuItem>
             <DropdownMenuItem v-if="canChangeBilling" @select="billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
             <DropdownMenuItem as-child><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }"><HardDrive class="size-4" aria-hidden="true" />Add a volume</RouterLink></DropdownMenuItem>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" as-child><RouterLink :to="{ name: 'snapshots.index', query: { of: machine.id, name: machine.name } }"><Camera class="size-4" aria-hidden="true" />Snapshots</RouterLink></DropdownMenuItem>
@@ -314,7 +317,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
         <aside class="min-w-0 flex-[1_1_300px] overflow-hidden rounded-[22px] border bg-card lg:max-w-[340px]">
           <div class="flex flex-col items-center gap-2.5 bg-muted px-6 py-6 text-center">
             <ImageIcon :image="machine.image" size="lg" />
-            <h1 class="max-w-full truncate font-mono text-xl font-bold">{{ machine.name }}</h1>
+            <h1 class="max-w-full truncate text-xl font-bold" :class="machine.display_name ? '' : 'font-mono'">{{ machine.display_name ?? machine.name }}</h1>
+            <p v-if="machine.display_name" class="-mt-2 max-w-full truncate font-mono text-[13px] text-muted-foreground" title="Hostname">{{ machine.name }}</p>
             <StatusBadge :status="machine.status" :busy="machine.busy" />
             <!-- In the panel, not above the page, so stopping and starting never move the layout. -->
             <p v-if="machine.status === 'stopped'" class="text-[12px] text-muted-foreground">Still charged while stopped: its disk and address stay reserved. Destroy it to stop the charges.</p>
@@ -588,5 +592,6 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
         </DialogContent>
       </Dialog>
     </template>
+    <MachineRenameDialog v-if="machine" v-model:open="renameOpen" :org="org" :machine="machine" @updated="updated" />
   </div>
 </template>

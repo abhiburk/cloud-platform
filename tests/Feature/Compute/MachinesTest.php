@@ -484,6 +484,20 @@ it('makes a machine\'s things in its account and won\'t attach across accounts',
     $this->postJson("{$this->base}/volumes/{$volume}/attach", ['virtual_machine_id' => $machine])->assertUnprocessable()->assertJsonValidationErrors(['virtual_machine_id' => 'different cloud accounts']);
 });
 
+it('renames a machine: its display name any time, its hostname only while stopped and unique in the project', function (): void {
+    $machine = runningMachine();
+    $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['display_name' => 'Web server (prod)'])->assertOk()->assertJsonPath('data.display_name', 'Web server (prod)');
+    $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['name' => 'web-2'])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'Stop the machine']);
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['name' => 'Web_2'])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'lower-case']);
+    $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['name' => 'web-2'])->assertOk()->assertJsonPath('data.name', 'web-2');
+    expect(DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($machine)->provider_vm_id)->value('name'))->toBe('web-2')
+        ->and(DB::table('machine_events')->where('machine_id', $machine)->where('action', 'rename')->count())->toBe(2);
+    $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['display_name' => null])->assertOk()->assertJsonPath('data.display_name', null);
+});
+
 it('opens a running machine\'s console by a short-lived URL, and records it', function (): void {
     $machine = runningMachine();
     $url = $this->postJson("{$this->base}/virtual-machines/{$machine}/console")->assertOk()->assertJsonPath('data.object', 'machine_console')->json('data.url');

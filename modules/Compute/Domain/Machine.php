@@ -18,6 +18,7 @@ use Modules\Organizations\Domain\Project;
 /**
  * A virtual machine an organization runs, and where it stands with the provider and with CloudBill.
  *
+ * @property string|null $display_name free text shown instead of the hostname (name)
  * @property CarbonImmutable|null $missing_since when the cloud was first seen without it (platform:cloud:reconcile)
  * @property string|null $provider_project the cloud project it was made in (null: the account itself)
  * @property string|null $provider_account the cloud account that owns it (its network's; null: the connection's own)

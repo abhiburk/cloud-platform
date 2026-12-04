@@ -21,6 +21,7 @@ use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\MachineConsole;
 use Modules\Compute\Application\MachineIsos;
 use Modules\Compute\Application\MachineMetrics;
+use Modules\Compute\Application\MachineRename;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
@@ -129,6 +130,22 @@ final readonly class MachineController
         $password = $this->machines->resetPassword($this->find($organization, $virtualMachine), $this->user($request));
 
         return new JsonResponse(['data' => ['password' => $password]]);
+    }
+
+    /** Renames the machine: its hostname (while stopped) and/or its display name (null clears it). */
+    public function update(Request $request, Organization $organization, string $virtualMachine, MachineRename $rename): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate([
+            /** The hostname: lower-case letters, digits and hyphens. Changes only while the machine is stopped. */
+            'name' => ['sometimes', 'string', 'max:63', 'regex:/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/D'],
+            /** Free text shown instead of the hostname; null clears it. */
+            'display_name' => ['sometimes', 'nullable', 'string', 'max:100'],
+        ], ['name.regex' => 'Use lower-case letters, digits and hyphens, not starting or ending with a hyphen.']);
+        $machine = $rename->rename($this->find($organization, $virtualMachine), $request->has('name') ? $request->string('name')->toString() : null,
+            $request->filled('display_name') ? trim($request->string('display_name')->toString()) : null, $request->has('display_name'), $this->user($request));
+
+        return $this->show($request, $organization, $machine->id);
     }
 
     /** A short-lived URL of the running machine's console (open it, or copy it: it soon stops working). */

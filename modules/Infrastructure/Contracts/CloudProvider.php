@@ -88,6 +88,9 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** Renames a machine: its hostname (stopped machines only) and/or its display name; null leaves one as it is. */
+    public function renameVirtualMachine(string $virtualMachineId, ?string $hostname, ?string $displayName): void;
+
     /** A short-lived URL of a running machine's console in the browser (CloudStack 4.18+: createConsoleEndpoint). */
     public function consoleUrl(string $virtualMachineId, ?string $clientAddress = null): string;
 

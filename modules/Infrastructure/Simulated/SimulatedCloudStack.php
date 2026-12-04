@@ -1272,6 +1272,15 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
     }
 
+    public function renameVirtualMachine(string $virtualMachineId, ?string $hostname, ?string $displayName): void
+    {
+        $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first() ?? throw new ProviderError('Unknown machine.');
+        if ($hostname !== null && $vm->state !== 'Stopped') {
+            throw new ProviderError('The hostname can only change while the machine is stopped.');
+        }
+        $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->update(array_filter(['name' => $hostname, 'updated_at' => $this->now()], static fn ($v): bool => $v !== null));
+    }
+
     public function consoleUrl(string $virtualMachineId, ?string $clientAddress = null): string
     {
         $state = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('state');

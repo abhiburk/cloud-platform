@@ -130,7 +130,10 @@ export interface MachineApp {
 
 export interface Machine {
   id: string
+  /** The hostname. */
   name: string
+  /** Free text shown instead of the hostname. */
+  display_name: string | null
   /** The marketplace app it was made from: in full on its own page, only the id in lists. */
   app: MachineApp | { id: string } | null
   /** Its add-ons, on its own page only. */
@@ -216,6 +219,7 @@ export const computeApi = {
   /** A short-lived URL of the running machine's console. */
   console: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${base(org)}/virtual-machines/${id}/console`)).data.data.url,
   resetPassword: async (org: string, id: string) => (await api.post<{ data: { password: string } }>(`${base(org)}/virtual-machines/${id}/reset-password`)).data.data.password,
+  rename: async (org: string, id: string, body: { name?: string; display_name: string | null }) => (await api.patch<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, body)).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
   estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; paid_monthly?: boolean; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string; coupon?: string; addons?: string[] }) =>

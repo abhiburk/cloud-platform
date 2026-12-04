@@ -13,7 +13,7 @@ use Modules\Compute\Http\Controllers\SshKeyController;
 Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {
     // Creating or starting a machine makes it cost money: only while CloudBill says the account is ready.
     Route::post('/virtual-machines/estimate', [MachineController::class, 'estimate'])->middleware('throttle:60,1')->name('api.v1.virtual-machines.estimate');
-    Route::apiResource('virtual-machines', MachineController::class)->only(['index', 'store', 'show', 'destroy'])
+    Route::apiResource('virtual-machines', MachineController::class)->only(['index', 'store', 'show', 'update', 'destroy'])
         ->names('api.v1.virtual-machines')->middlewareFor('store', ['billing.ready', 'throttle:20,1'])->middlewareFor('destroy', 'throttle:30,1')
         ->where(['virtual_machine' => '[0-9a-f-]{36}']);
     Route::prefix('/virtual-machines/{virtual_machine}')->whereUuid('virtual_machine')->name('api.v1.virtual-machines.')->group(function (): void {

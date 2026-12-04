@@ -108,7 +108,7 @@ Viewing needs `resources.view`; everything else `resources.manage` (owner, admin
 
 ## Not yet
 
-Firewalls (N2); a console; volume snapshots and resetting a Windows password (docs/OPEN_ITEMS.md).
+See docs/OPEN_ITEMS.md.
 
 ## Console
 
@@ -117,3 +117,10 @@ console URL from CloudStack's `createConsoleEndpoint` (4.18+), with the caller's
 in the machine's activity. The machine page opens it in a new tab ("Console") or copies it ("Copy console URL"). The
 URL's host is CloudStack's console proxy: in production its public address and SSL come from CloudStack's own settings
 (`consoleproxy.url.domain`, `consoleproxy.sslEnabled`); QA's points at a private address.
+
+## Names
+
+`name` is the hostname (lower-case letters, digits, hyphens; unique among the project's live machines) and
+`display_name` free text shown instead of it. `PATCH /virtual-machines/{id}` with either (CloudStack's
+updateVirtualMachine): the display name any time (null clears it), the hostname only while the machine is stopped, as
+CloudStack asks. Both are in the machine's activity.
