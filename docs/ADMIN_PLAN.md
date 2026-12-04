@@ -136,6 +136,13 @@ schedule from the plan's name: hourly/weekly/monthly, else daily, 02:00 UTC), ba
 delete; turning off deletes the backups. Backups taken on schedule are found by `platform:machines:sync` (each machine
 every 10 minutes) and each is billed per GB at the plan's price (CloudBill `storage.backup`) until deleted. A machine
 with backups on can't be destroyed until they're off.
+S4.5b ✓ **bandwidth**: `platform:machines:bandwidth` (hourly at :07, the last full hour, UTC) sums each machine's
+network counter increases (a counter that went down was reset) into `machine_traffic`. Outbound beyond the plan's
+included GB for the month and inbound are billed when Cloud services → Bandwidth prices them (units gb_out / gb_in,
+the price's CloudBill meter): each machine gets a `network.bandwidth` resource per billed direction
+(`{machine}:out|in`) and an hourly usage event (`bandwidth:{machine}:{direction}:{YYYYMMDDHH}`, GB as a decimal string).
+The resources end once a destroyed machine's last hour is reported. The machine page shows this month's traffic.
+CloudBill side: staff create the offering with a usage price on that meter (sum).
 
 ### 3b. Cloud offerings: what the customer chooses vs. internal defaults (S3)
 

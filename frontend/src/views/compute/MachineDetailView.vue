@@ -411,6 +411,14 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
               </table>
             </div>
           </section>
+          <section v-if="machine.traffic && !['failed'].includes(machine.status)" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+            <SectionHeader title="Traffic this month" :hint="machine.traffic.included_out_gb ? `Its plan includes ${machine.traffic.included_out_gb} GB outbound a month. Counted hourly (UTC).` : 'Counted hourly (UTC).'" />
+            <dl class="grid gap-4 text-sm sm:grid-cols-3">
+              <div><dt class="text-muted-foreground">Outbound</dt><dd class="font-mono text-lg font-semibold">{{ Number(machine.traffic.out_gb).toFixed(2) }} GB</dd></div>
+              <div><dt class="text-muted-foreground">Inbound</dt><dd class="font-mono text-lg font-semibold">{{ Number(machine.traffic.in_gb).toFixed(2) }} GB</dd></div>
+              <div><dt class="text-muted-foreground">Outbound beyond the included</dt><dd class="font-mono text-lg font-semibold">{{ Number(machine.traffic.billed_out_gb).toFixed(2) }} GB</dd></div>
+            </dl>
+          </section>
           <FirewallPanel v-if="machine.public_ip_id && !['destroyed', 'failed'].includes(machine.status)" :org="org" :public-ip-id="machine.public_ip_id" :can-manage="canManage" />
           </div>
 

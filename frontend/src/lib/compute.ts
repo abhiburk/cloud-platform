@@ -160,6 +160,8 @@ export interface Machine {
   public_ip: string | null
   /** Its public IP record (firewall rules), once one is being acquired. */
   public_ip_id?: string | null
+  /** This month's traffic (UTC): GB in and out, the outbound billed, and the plan's included outbound GB. */
+  traffic?: { in_gb: string; out_gb: string; billed_out_gb: string; included_out_gb: number | null } | null
   /** The ISO in its CD drive (ISO library). */
   iso?: { id: string; name: string | null; status: 'attaching' | 'attached' | 'detaching' } | null
   private_ip: string | null

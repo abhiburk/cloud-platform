@@ -13,6 +13,7 @@ Schedule::command('platform:machines:sync')->everyMinute()->withoutOverlapping()
 Schedule::command('platform:services:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:support:targets')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('platform:machines:metrics')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('platform:machines:bandwidth')->hourlyAt(7)->withoutOverlapping();   // the last full hour's traffic → CloudBill usage
 Schedule::command('platform:organizations:close')->hourly()->withoutOverlapping();
 Schedule::command('platform:machines:billing-switches')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('platform:quotas:alerts')->everyFifteenMinutes()->withoutOverlapping();

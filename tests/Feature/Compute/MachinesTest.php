@@ -24,6 +24,7 @@ use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\MachineBackups;
+use Modules\Compute\Application\MachineBandwidth;
 use Modules\Compute\Application\UserData;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
@@ -145,6 +146,7 @@ beforeEach(function (): void {
             str_ends_with($path, '/catalog/mappings') => Http::response(['data' => ['object' => 'catalog_mapping']], 201),
             str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
             str_ends_with($path, '/resource-events') => Http::response(['data' => ['object' => 'billable_resource', 'status' => 'terminated']]),
+            str_ends_with($path, '/usage-events') => Http::response(['data' => ['object' => 'usage_event_receipt', 'status' => 'accepted', 'event_id' => $request['event_id']]], 202),
             str_ends_with($path, '/unbilled-charges') => Http::response(['data' => ['currency' => 'INR', 'total' => ['amount' => '0.00', 'currency' => 'INR'], 'other' => ['amount' => '0.00', 'currency' => 'INR'], 'resources' => []]]),
             str_ends_with($path, '/terms') => Http::response(['data' => ['object' => 'list', 'data' => $this->terms ?? []]]),
             str_ends_with($path, '/acknowledge') => Http::response(['data' => ['object' => 'enforcement_action']]),
@@ -206,7 +208,7 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
         ->assertJsonPath('data.image.icon_url', Storage::disk('public')->url('image-icons/ubuntu.png'));
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/service.account', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
@@ -226,13 +228,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(26);
+    expect(billingCalls())->toHaveCount(28);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 26))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 28))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -664,6 +666,43 @@ it('backs a machine up on a plan, finds and bills each backup per GB, restores o
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertJsonPath('data.status', 'off')->assertJsonCount(0, 'data.backups');
     expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && str_contains((string) $r['external_resource_type'], 'storage.backup')))->toHaveCount(2);
+});
+
+it('meters bandwidth from the counters each hour, bills outbound past the plan\'s included GB as CloudBill usage, and ends with the machine', function (): void {
+    expect(MachineBandwidth::gb(1048576))->toBe('1.000000')->and(MachineBandwidth::gb(1572864))->toBe('1.500000')->and(MachineBandwidth::gb(1))->toBe('0.000000');
+    Size::query()->where('code', 'starter')->update(['included_traffic_gb' => 1]);
+    $out = Extra::query()->create(['code' => 'bandwidth_out', 'kind' => Extra::CLOUD_UNIT, 'name' => 'Outbound traffic', 'quantity_basis' => 'gb', 'is_enabled' => true,
+        'cloudbill_offering' => 'network.bandwidth.out', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.bandwidth.out.gb', 'price_unit' => 'GB']);
+    DB::table('cloud_service_charges')->where('service_key', 'outbound_traffic')->where('unit', 'gb_out')->update(['extra_id' => $out->id]);   // inbound stays free
+    DB::table('cloud_services')->where('key', 'outbound_traffic')->update(['is_enabled' => true]);
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
+
+    // Counters (KB): 1 GB before the hour; +1.5 GB, a reset to 0.25 GB (a restart), +0.25 GB → 2 GB out in the hour, 1 GB of it included.
+    $hour = CarbonImmutable::parse('2026-12-04 10:00:00', 'UTC');
+    $gb = 1048576;
+    foreach ([['09:58', 0, $gb], ['10:10', 100, (int) (2.5 * $gb)], ['10:30', 150, $gb / 4], ['10:50', 300, $gb / 2]] as [$at, $in, $o]) {
+        DB::table('machine_metrics')->insert(['machine_id' => $id, 'sampled_at' => "2026-12-04 {$at}:00+00", 'cpu_percent' => 1, 'memory_used_mb' => 1, 'memory_total_mb' => 2, 'disk_read_kb' => 0, 'disk_write_kb' => 0, 'net_in_kb' => $in, 'net_out_kb' => $o]);
+    }
+    expect(MachineBandwidth::traffic($id, $hour))->toBe([300, 2 * $gb]);
+    $this->artisan('platform:machines:bandwidth', ['--hour' => '2026-12-04T10:00'])->assertSuccessful();
+    $row = DB::table('machine_traffic')->where('machine_id', $id)->sole();
+    expect((int) $row->out_kb)->toBe(2 * $gb)->and((int) $row->billable_out_kb)->toBe($gb)->and($row->reported_at)->not->toBeNull();
+    $usage = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/usage-events'))->values();
+    expect($usage)->toHaveCount(1)->and($usage[0]['quantity'])->toBe('1.000000')->and($usage[0]['meter'])->toBe('network.bandwidth.out.gb')
+        ->and($usage[0]['resource'])->toBe(['type' => 'network.bandwidth', 'external_id' => "{$id}:out"])->and($usage[0]['event_id'])->toBe("bandwidth:{$id}:out:2026120410");
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.bandwidth'))->toHaveCount(1);
+    // Inbound isn't charged here: nothing sent for it. A second run of the same hour changes nothing.
+    $this->artisan('platform:machines:bandwidth', ['--hour' => '2026-12-04T10:00'])->assertSuccessful();
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/usage-events')))->toHaveCount(1);
+
+    // Destroyed: its bandwidth resource ends once its hours are reported.
+    $this->deleteJson("{$this->base}/virtual-machines/{$id}", ['confirm_name' => 'web-prod-01'])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'destroyed');
+    $this->artisan('platform:machines:bandwidth', ['--hour' => '2026-12-04T11:00'])->assertSuccessful();
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_id'] === "{$id}:out"))->toHaveCount(1);
 });
 
 it('creates L2 networks without a range, joins shared networks for free, and gives neither a public IPv4', function (): void {

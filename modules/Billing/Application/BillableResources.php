@@ -29,6 +29,7 @@ final readonly class BillableResources
         'network.vpc_tier' => ['VPC tier', 'networking'],
         'storage.snapshot' => ['Volume snapshot', 'storage'],
         'storage.backup' => ['Machine backup', 'storage'],
+        'network.bandwidth' => ['Machine bandwidth', 'networking'],
         // Staff create the `addons` service in CloudBill (docs/ADDONS.md); the portal's key can't change the catalog.
         'service.addon' => ['Machine add-on', 'addons'],
         'service.account' => ['Account service', 'addons'],
@@ -49,7 +50,7 @@ final readonly class BillableResources
                 }
             }
         }
-        Cache::forever('cloudbill.resource-setup.v9', true);
+        Cache::forever('cloudbill.resource-setup.v10', true);
     }
 
     /**
@@ -58,7 +59,7 @@ final readonly class BillableResources
      */
     public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = [], ?string $billingCycle = null, string $quantity = '1', ?string $commitment = null): void
     {
-        if (! Cache::get('cloudbill.resource-setup.v9')) {
+        if (! Cache::get('cloudbill.resource-setup.v10')) {
             $this->setUp();
         }
         $this->subscription($profile);
@@ -130,6 +131,16 @@ final readonly class BillableResources
      *
      * @param  callable(): array<string, mixed>  $call
      */
+    /**
+     * A measured quantity of a meter on a resource (CloudBill usage event). The event id is deterministic, so a retry is
+     * a duplicate, never a second charge.
+     */
+    public function usage(string $eventId, string $meter, string $quantity, DateTimeInterface $at, string $type, string $id): void
+    {
+        $this->cloudBill->post('usage-events', ['event_id' => $eventId, 'meter' => $meter, 'quantity' => $quantity, 'occurred_at' => $at->format(DATE_RFC3339_EXTENDED),
+            'resource' => ['type' => $type, 'external_id' => $id]], $eventId);
+    }
+
     private function call(callable $call, string $alreadyDone): void
     {
         try {

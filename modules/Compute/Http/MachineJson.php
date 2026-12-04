@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Modules\Compute\Http;
 
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Modules\Compute\Application\MachineAddons;
+use Modules\Compute\Application\MachineBandwidth;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineEvent;
@@ -54,6 +56,9 @@ final class MachineJson
             'billing_switch' => $m->billing_switch_to === null ? null : ['to' => $m->billing_switch_to, 'at' => $m->billing_switch_at?->toIso8601ZuluString()],
             'scheduled_resize' => $m->scheduled_size_id === null ? null : ['size' => ['id' => $m->scheduled_size_id, 'name' => $m->scheduledSize?->name], 'at' => $m->scheduled_resize_at?->toIso8601ZuluString()],
             'public_ipv4' => $m->public_ipv4, 'public_ip' => $m->public_ip,
+            // This month's traffic (UTC), from the hourly bandwidth metering; the plan's included outbound GB.
+            'traffic' => ($t = DB::table('machine_traffic')->where('machine_id', $m->id)->where('hour', '>=', now()->utc()->startOfMonth())->selectRaw('coalesce(sum(in_kb), 0) as i, coalesce(sum(out_kb), 0) as o, coalesce(sum(billable_out_kb), 0) as b')->first()) === null ? null
+                : ['in_gb' => MachineBandwidth::gb((int) $t->i), 'out_gb' => MachineBandwidth::gb((int) $t->o), 'billed_out_gb' => MachineBandwidth::gb((int) $t->b), 'included_out_gb' => $m->size->included_traffic_gb],
             'iso' => $m->iso_status === null ? null : ['id' => (string) $m->iso_id, 'name' => $m->iso_name, 'status' => $m->iso_status],
             'public_ip_id' => $m->public_ipv4 ? PublicIp::query()->where('machine_id', $m->id)->whereIn('status', ['acquiring', 'ready', 'failed'])->latest()->value('id') : null, 'private_ip' => $m->private_ip, 'ssh_key_name' => $m->ssh_key_name,
             'price' => $price,

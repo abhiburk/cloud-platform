@@ -73,6 +73,7 @@ use Modules\Organizations\Domain\Project;
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $backup_price_reference
  * @property string|null $backup_failure
  * @property CarbonImmutable|null $backups_synced_at
+ * @property array{out?: array{offering: string, meter: string, billed_at: string}, in?: array{offering: string, meter: string, billed_at: string}, ended_at?: string}|null $bandwidth_billing
  * @property string|null $iso_id the ISO in its CD drive (the cloud's id)
  * @property string|null $iso_name
  * @property 'attaching'|'attached'|'detaching'|null $iso_status
@@ -89,7 +90,7 @@ class Machine extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['backup_price_reference' => 'array', 'backups_synced_at' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'stopped_for_enforcement' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
+        return ['bandwidth_billing' => 'array', 'backup_price_reference' => 'array', 'backups_synced_at' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'stopped_for_enforcement' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
             'running_since' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
