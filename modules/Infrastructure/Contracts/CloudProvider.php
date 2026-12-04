@@ -99,6 +99,9 @@ interface CloudProvider
 
     public function deleteSecurityGroup(string $groupId): void;
 
+    /** Renames a security group (CloudStack: root admins by default; a provider's role may need the rule). */
+    public function renameSecurityGroup(string $groupId, string $name): void;
+
     /** Adds a rule (direction ingress or egress; protocol tcp, udp, icmp or all; ports for tcp/udp; one CIDR). The job's resource is the rule's id. */
     public function addSecurityGroupRule(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): AsyncJob;
 

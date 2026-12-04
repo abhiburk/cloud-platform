@@ -841,6 +841,11 @@ final readonly class CloudStackCloud implements CloudProvider
         $this->api->call('deleteSecurityGroup', ['id' => $groupId]);
     }
 
+    public function renameSecurityGroup(string $groupId, string $name): void
+    {
+        $this->api->call('updateSecurityGroup', ['id' => $groupId, 'name' => $name]);
+    }
+
     public function addSecurityGroupRule(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): AsyncJob
     {
         $r = $this->api->call($direction === 'egress' ? 'authorizeSecurityGroupEgress' : 'authorizeSecurityGroupIngress', ['securitygroupid' => $groupId, 'protocol' => $protocol, 'cidrlist' => $cidr,

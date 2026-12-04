@@ -350,6 +350,7 @@ export const securityGroupApi = {
   list: async (org: string, query: { region_id?: string; project_id?: string } = {}) => (await api.get<{ data: SecurityGroup[] }>(`${base(org)}/security-groups`, { params: query })).data.data,
   show: async (org: string, id: string) => (await api.get<{ data: SecurityGroup }>(`${base(org)}/security-groups/${id}`)).data.data,
   create: async (org: string, body: { region_id: string; name: string; description: string | null }) => (await api.post<{ data: SecurityGroup }>(`${base(org)}/security-groups`, body)).data.data,
+  rename: async (org: string, id: string, name: string) => (await api.patch<{ data: SecurityGroup }>(`${base(org)}/security-groups/${id}`, { name })).data.data,
   remove: async (org: string, id: string) => { await api.delete(`${base(org)}/security-groups/${id}`) },
   addRule: async (org: string, id: string, body: { direction: string; protocol: string; start_port: number | null; end_port: number | null; cidr: string }) =>
     (await api.post<{ data: SecurityGroupRule }>(`${base(org)}/security-groups/${id}/rules`, body)).data.data,

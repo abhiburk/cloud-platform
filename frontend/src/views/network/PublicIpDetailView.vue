@@ -144,6 +144,10 @@ async function copy(text: string) {
           <div v-if="ip.vpc"><dt class="text-muted-foreground">Inbound rules</dt><dd>The <RouterLink :to="{ name: 'networks.show', params: { network: ip.network.id } }" class="text-primary hover:underline">tier's network ACL</RouterLink></dd></div>
           <div v-else><dt class="text-muted-foreground">Inbound rules</dt><dd>{{ ip.firewall_rules.length }} firewall {{ ip.firewall_rules.length === 1 ? 'rule' : 'rules' }}</dd></div>
         </dl>
+        <p v-if="!ip.extra && ip.nat === 'static'" class="mt-2 rounded-2xl border p-4 text-sm text-muted-foreground">
+          <span class="block font-semibold text-foreground">Static NAT</span>
+          On: this is {{ ip.virtual_machine?.name }}'s own IP, ordered and billed with it, so it stays on until the machine is destroyed. For an IP you can switch between machines or use for port forwarding, acquire an extra IP on the network.
+        </p>
         <div v-if="ip.extra && canManage && ip.status === 'ready'" class="mt-2 flex flex-wrap items-center gap-3 rounded-2xl border p-4 text-sm">
           <div class="min-w-0 flex-1">
             <p class="font-semibold">Static NAT</p>

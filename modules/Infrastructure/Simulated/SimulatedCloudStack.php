@@ -1319,6 +1319,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $this->db->table('sim_security_groups')->where('id', $groupId)->delete();
     }
 
+    public function renameSecurityGroup(string $groupId, string $name): void
+    {
+        $this->db->table('sim_security_groups')->where('id', $groupId)->update(['name' => $name, 'updated_at' => $this->now()]);
+    }
+
     public function addSecurityGroupRule(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): AsyncJob
     {
         $id = (string) Str::uuid7();

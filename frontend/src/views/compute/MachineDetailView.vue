@@ -309,8 +309,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
           <template #more>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" @select="renameOpen = true"><PenLine class="size-4" aria-hidden="true" />Edit name…</DropdownMenuItem>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" @select="reinstallOpen = true"><RotateCcw class="size-4" aria-hidden="true" />Reinstall…</DropdownMenuItem>
-            <DropdownMenuItem v-if="machine.security_groups_enabled && ['running', 'stopped'].includes(machine.status)" :disabled="machine.status !== 'stopped'" @select="securityGroupsOpen = true">
-              <ShieldCheck class="size-4" aria-hidden="true" /><span>Change security groups…<span v-if="machine.status !== 'stopped'" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
+            <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" :disabled="!machine.security_groups_enabled || machine.status !== 'stopped'" @select="securityGroupsOpen = true">
+              <ShieldCheck class="size-4" aria-hidden="true" /><span>Change security groups…<span v-if="!machine.security_groups_enabled" class="block text-xs text-muted-foreground">Its network uses a firewall instead</span><span v-else-if="machine.status !== 'stopped'" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
             </DropdownMenuItem>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" :disabled="machine.status !== 'stopped'" @select="affinityOpen = true">
               <Waypoints class="size-4" aria-hidden="true" /><span>Change affinity…<span v-if="machine.status !== 'stopped'" class="block text-xs text-muted-foreground">Stop the machine first</span></span>

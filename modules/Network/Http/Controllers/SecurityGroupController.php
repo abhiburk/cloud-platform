@@ -66,6 +66,15 @@ final readonly class SecurityGroupController
         return new JsonResponse(['data' => self::json($group)], 201);
     }
 
+    public function update(Request $request, Organization $organization, string $securityGroup): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['name' => ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/']]);
+        $group = $this->groups->rename($this->find($request, $organization, $securityGroup), trim($request->string('name')->toString()));
+
+        return new JsonResponse(['data' => self::json($group->loadCount(['machines' => fn ($q) => $q->whereNotIn('status', ['destroyed', 'failed'])]))]);
+    }
+
     public function destroy(Request $request, Organization $organization, string $securityGroup): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);

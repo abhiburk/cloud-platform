@@ -1315,6 +1315,10 @@ it('runs security groups: rules in and out, chosen for a machine on a security-g
 
     $this->postJson("{$this->base}/security-groups", ['region_id' => $mumbai->id, 'name' => 'default'])->assertUnprocessable()->assertJsonValidationErrors('name');
     $web = $this->postJson("{$this->base}/security-groups", ['region_id' => $mumbai->id, 'name' => 'web', 'description' => 'HTTP in'])->assertCreated()->json('data.id');
+    $this->postJson("{$this->base}/security-groups", ['region_id' => $mumbai->id, 'name' => 'db'])->assertCreated();
+    $this->patchJson("{$this->base}/security-groups/{$web}", ['name' => 'DB'])->assertUnprocessable()->assertJsonValidationErrors('name');
+    $this->patchJson("{$this->base}/security-groups/{$web}", ['name' => 'web-servers'])->assertOk()->assertJsonPath('data.name', 'web-servers');
+    expect(DB::table('sim_security_groups')->where('id', SecurityGroup::query()->findOrFail($web)->provider_group_id)->value('name'))->toBe('web-servers');
     $this->postJson("{$this->base}/security-groups/{$web}/rules", ['direction' => 'ingress', 'protocol' => 'tcp', 'cidr' => '0.0.0.0/0'])->assertUnprocessable()->assertJsonValidationErrors('start_port');
     $this->postJson("{$this->base}/security-groups/{$web}/rules", ['direction' => 'ingress', 'protocol' => 'tcp', 'start_port' => 80, 'end_port' => 443, 'cidr' => '0.0.0.0/0'])->assertCreated()->assertJsonPath('data.status', 'adding');
     $out = $this->postJson("{$this->base}/security-groups/{$web}/rules", ['direction' => 'egress', 'protocol' => 'all', 'cidr' => '10.0.0.0/8'])->assertCreated()->json('data.id');
@@ -1326,7 +1330,7 @@ it('runs security groups: rules in and out, chosen for a machine on a security-g
     $this->postJson("{$this->base}/virtual-machines", order(['security_group_ids' => [$web]]))->assertUnprocessable()->assertJsonValidationErrors(['security_group_ids' => 'no security groups']);
     $machine = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'sg-01', 'shared_network_type_id' => $sg->id, 'public_ipv4' => false, 'security_group_ids' => [$web]]))->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.security_groups.0.name', 'web')->assertJsonPath('data.security_groups_enabled', true);
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.security_groups.0.name', 'web-servers')->assertJsonPath('data.security_groups_enabled', true);
     expect(DB::table('sim_vm_security_groups')->where('virtual_machine_id', Machine::query()->findOrFail($machine)->provider_vm_id)->value('security_group_id'))->toBe(SecurityGroup::query()->findOrFail($web)->provider_group_id);
     $this->deleteJson("{$this->base}/security-groups/{$web}")->assertConflict();   // in use
 
@@ -1339,7 +1343,7 @@ it('runs security groups: rules in and out, chosen for a machine on a security-g
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/security-groups/{$web}")->assertJsonCount(1, 'data.rules');
     $this->deleteJson("{$this->base}/security-groups/{$web}")->assertNoContent();
-    $this->getJson("{$this->base}/security-groups")->assertJsonCount(0, 'data');
+    $this->getJson("{$this->base}/security-groups")->assertJsonCount(1, 'data');
 });
 
 it('treats a network\'s source NAT address as a public IP of its own: rules yes, release and static NAT no', function (): void {

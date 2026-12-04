@@ -352,3 +352,8 @@ is found by matching it afterwards), settled when read and by `platform:networks
 A machine on such a network picks groups when ordered, or changes them while stopped (all at once); in none, it is in the
 cloud's own `default` group (a name customers can't use). A group with machines in it can't be deleted. On other
 networks the choice isn't shown: their firewall, port forwarding or network ACL does this job.
+
+A group can be renamed (`updateSecurityGroup`; CloudStack gives it to root administrators only, so a provider whose
+connection uses a Domain Admin role adds an Allow rule for `updateSecurityGroup` to that role). On a network without
+security groups, CloudStack accepts a machine's security groups but ignores them; the portal shows the option disabled
+there, with the reason.
