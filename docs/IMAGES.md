@@ -43,6 +43,11 @@ Their storage is billed per GB-hour (`storage.image`, quantity = their size) fro
 when staff price **Template and ISO storage** (admin → Catalog → Options, kind `image_storage`). Unpriced, they are free.
 Limit: 20 per organization.
 
+**Shown before adding one** (as every purchase): Register / Upload and Create template show its storage price: the
+per-GB rate for the account (`GET /images` `meta.per_gb`, CloudBill's quote; `meta.billed` false: "No charge"), about a
+month per GB, the size when known (a template from a disk: at most the disk's size; registered or uploaded: once the
+cloud has the file), and when it is billed and charged. My templates / My ISOs say it under the list.
+
 ## API
 
 | | |

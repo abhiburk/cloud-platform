@@ -7,6 +7,8 @@ namespace Modules\Catalog\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Billing\Application\Prices;
+use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Application\PrivateImages;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\OperatingSystem;
@@ -44,8 +46,16 @@ final readonly class PrivateImageController
             $list = $list->filter(fn (Image $i): bool => $regions[$i->id] === $request->string('region_id')->toString());
         }
 
+        // What their storage costs (shown before one is added): CloudBill's per-GB rate for this account, or free.
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        $unit = $profile?->isSetUp() ? $this->images->price($profile, 1) : null;
+
         return new JsonResponse(['data' => array_values($list->map(fn (Image $i): array => self::json($i, (string) $regions[$i->id]))->all()),
-            'meta' => ['formats' => self::FORMATS, 'max' => PrivateImages::MAX_PER_ORGANIZATION]]);
+            'meta' => ['formats' => self::FORMATS, 'max' => PrivateImages::MAX_PER_ORGANIZATION,
+                /** Whether their storage is billed (staff priced it); false: free. */
+                'billed' => PrivateImages::billed(),
+                /** The per-GB rate for this account (null: free, or billing not set up yet). */
+                'per_gb' => $unit === null ? null : (app(Prices::class)->quote($profile, ['s' => $unit])['s'] ?? null)]]);
     }
 
     /** The cloud's OS types in a region (for registering). */

@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
 import FormField from '@/components/forms/FormField.vue'
+import ImageStoragePrice from '@/components/images/ImageStoragePrice.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -107,6 +108,7 @@ async function submit(): Promise<void> {
           <label class="flex items-start gap-2"><Checkbox :model-value="form.sshKey" class="mt-0.5" @update:model-value="(v) => { form.sshKey = v === true }" /><span>Takes an SSH key from the cloud <span class="block text-[12.5px] text-muted-foreground">The image runs cloud-init (or the cloud's key script).</span></span></label>
           <label class="flex items-start gap-2"><Checkbox :model-value="form.password" class="mt-0.5" @update:model-value="(v) => { form.password = v === true }" /><span>Sets a password at creation <span class="block text-[12.5px] text-muted-foreground">The image runs the cloud's password script.</span></span></label>
         </div>
+        <ImageStoragePrice :org="org" />
         <div v-if="progress !== null" class="flex flex-col gap-1" aria-live="polite">
           <div class="h-2 overflow-hidden rounded-full bg-muted"><div class="h-full bg-primary transition-all" :style="{ width: `${progress}%` }" /></div>
           <p class="text-[12.5px] text-muted-foreground">Uploading… {{ progress }}%</p>

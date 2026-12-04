@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import FormField from '@/components/forms/FormField.vue'
+import ImageStoragePrice from '@/components/images/ImageStoragePrice.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -17,7 +18,7 @@ import { startTask } from '@/lib/tasks'
  * Create template (CloudStack's, on a snapshot or a volume): a template of the organization's own from a boot disk, made
  * by the cloud; it then shows in My templates and makes machines.
  */
-const props = defineProps<{ org: string; from: 'snapshot' | 'volume'; source: { id: string; name: string; region_id: string } | null }>()
+const props = defineProps<{ org: string; from: 'snapshot' | 'volume'; source: { id: string; name: string; region_id: string; size_gb?: number } | null }>()
 const open = defineModel<boolean>('open', { required: true })
 const queries = useQueryClient()
 const form = ref({ name: '', description: '', osType: '', os: 'auto', sshKey: true, password: false, username: '' })
@@ -86,6 +87,7 @@ async function create(): Promise<void> {
           <label class="flex items-start gap-2"><Checkbox :model-value="form.sshKey" class="mt-0.5" @update:model-value="(v) => { form.sshKey = v === true }" /><span>Takes an SSH key from the cloud <span class="block text-[12.5px] text-muted-foreground">The system runs cloud-init (or the cloud's key script).</span></span></label>
           <label class="flex items-start gap-2"><Checkbox :model-value="form.password" class="mt-0.5" @update:model-value="(v) => { form.password = v === true }" /><span>Sets a password at creation <span class="block text-[12.5px] text-muted-foreground">The system runs the cloud's password script.</span></span></label>
         </div>
+        <ImageStoragePrice :org="org" :size-gb="source?.size_gb ?? null" />
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">Cancel</Button>
           <Button type="submit" :disabled="busy || !form.name.trim() || !form.osType">{{ busy ? 'Creating…' : 'Create template' }}</Button>

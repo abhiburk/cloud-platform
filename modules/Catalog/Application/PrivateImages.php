@@ -52,6 +52,12 @@ final readonly class PrivateImages
             ->sortByDesc(fn (OperatingSystem $os): int => mb_strlen($os->name))->first();
     }
 
+    /** Whether staff priced template and ISO storage (otherwise it is free). */
+    public static function billed(): bool
+    {
+        return Extra::query()->where('kind', 'image_storage')->where('is_enabled', true)->first()?->priceReference() !== null;
+    }
+
     /** The storage price per GB on this account, when staff priced it (null: free). */
     public function price(BillingProfile $profile, int $sizeGb = 1): ?PriceReference
     {

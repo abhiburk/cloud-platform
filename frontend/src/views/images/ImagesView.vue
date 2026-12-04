@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
-import { computeApi, imagesApi, type PrivateImage } from '@/lib/compute'
+import { computeApi, imagesApi, rateText, type PrivateImage } from '@/lib/compute'
 import { dateText } from '@/lib/dates'
 import { useAuth } from '@/stores/auth'
 
@@ -112,7 +112,8 @@ async function remove(): Promise<void> {
         </tbody>
       </table>
     </section>
-    <p v-if="data?.data.some((i) => i.billed)" class="text-[13px] text-muted-foreground">Their storage is billed per GB-hour while you keep them, plus tax.</p>
+    <p v-if="data?.meta.billed" class="text-[13px] text-muted-foreground">Their storage is billed per GB-hour, from when one is ready until you delete it<template v-if="data.meta.per_gb"> ({{ rateText(data.meta.per_gb, 'GB') }})</template>, plus tax.</p>
+    <p v-else-if="data" class="text-[13px] text-muted-foreground">Keeping templates and ISOs is free.</p>
 
     <RegisterImageDialog v-model:open="registering" :org="org" :kind="kind" :source="source" :formats="data?.meta.formats ?? ['QCOW2']" />
     <Dialog :open="editing !== null" @update:open="(o: boolean) => { if (!o) editing = null }">

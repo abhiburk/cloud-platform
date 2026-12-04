@@ -566,7 +566,7 @@ export interface PrivateImage {
 export interface ImageUploadTarget { url: string; metadata: string; signature: string; expires: string }
 export const imagesApi = {
   list: async (org: string, query: { kind?: 'template' | 'iso'; region_id?: string } = {}) =>
-    (await api.get<{ data: PrivateImage[]; meta: { formats: string[]; max: number } }>(`${base(org)}/images`, { params: query })).data,
+    (await api.get<{ data: PrivateImage[]; meta: { formats: string[]; max: number; billed: boolean; per_gb: Price | null } }>(`${base(org)}/images`, { params: query })).data,
   /** The cloud's OS types, and the portal's operating systems (their icons). */
   osTypes: async (org: string, regionId: string) => (await api.get<{ data: { id: string; name: string }[]; operating_systems: { id: string; name: string; family: string }[] }>(`${base(org)}/os-types`, { params: { region_id: regionId } })).data,
   register: async (org: string, body: Record<string, unknown>) => (await api.post<{ data: PrivateImage & { upload: ImageUploadTarget | null } }>(`${base(org)}/images`, body)).data.data,

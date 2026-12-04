@@ -546,6 +546,8 @@ it('registers an organization\'s own templates and ISOs, from a URL or by upload
         'price_unit' => 'hour', 'is_enabled' => true]);
     $this->rates['storage.image.hourly|'] = '0.003';
     $this->getJson("{$this->base}/os-types?region_id={$mumbai}")->assertOk()->assertJsonPath('data.0.name', 'Ubuntu 24.04 LTS');
+    // Their storage price, shown before one is added: CloudBill's per-GB rate for the account.
+    $this->getJson("{$this->base}/images")->assertJsonPath('meta.billed', true)->assertJsonPath('meta.per_gb.unit', 'hour')->assertJsonPath('meta.per_gb.monthly.amount', '2.19');   // 0.003 × 730 hours
 
     $this->postJson("{$this->base}/images", ['kind' => 'template', 'region_id' => $mumbai, 'name' => 'golden', 'os_type_id' => 'os-ubuntu', 'url' => 'https://images.example.com/g.qcow2'])
         ->assertUnprocessable()->assertJsonValidationErrors('format');

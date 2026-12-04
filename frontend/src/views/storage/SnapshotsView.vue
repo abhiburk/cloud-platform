@@ -75,9 +75,9 @@ const taking = ref(route.query.take === '1')
 const taken = async () => { await refresh(); startTask('Taking the snapshot') }
 
 // Revert and delete ask first: a revert loses what was written since; a delete can't be undone.
-const toTemplate = ref<{ id: string; name: string; region_id: string } | null>(null)
+const toTemplate = ref<{ id: string; name: string; region_id: string; size_gb: number } | null>(null)
 const toTemplateOpen = ref(false)
-const templateFrom = (s: Snapshot) => { toTemplate.value = { id: s.id, name: s.of?.name ?? s.name, region_id: s.of?.region_id ?? '' }; toTemplateOpen.value = true }
+const templateFrom = (s: Snapshot) => { toTemplate.value = { id: s.id, name: s.of?.name ?? s.name, region_id: s.of?.region_id ?? '', size_gb: s.size_gb }; toTemplateOpen.value = true }
 const toVolume = ref<Snapshot | null>(null)
 const toVolumeOpen = ref(false)
 const confirming = ref<{ action: 'revert' | 'delete'; snapshot: Snapshot } | null>(null)
