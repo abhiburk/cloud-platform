@@ -50,9 +50,12 @@ final readonly class CloudStackCloud implements CloudProvider
             $this->api->call('createAccount', ['account' => $name, 'accounttype' => 0, 'domainid' => $this->domainId, 'username' => $name, 'firstname' => 'Organization',
                 'lastname' => $name, 'email' => "{$name}@accounts.invalid", 'password' => bin2hex(random_bytes(24))], post: true);
         } catch (ProviderError $error) {
-            // CloudStack can take longer than the timeout and still make it (seen on QA): look before failing.
-            if (! $this->accountExists($name)) {
-                throw $error;
+            // CloudStack can take longer than the timeout and still make it (seen on QA, over 30 s): look a few times before failing.
+            for ($try = 0; ! $this->accountExists($name); $try++) {
+                if ($try === 5) {
+                    throw $error;
+                }
+                sleep(3);
             }
         }
 
