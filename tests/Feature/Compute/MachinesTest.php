@@ -1152,10 +1152,14 @@ it('creates a VPC billed once ready, adds tiers inside it, runs machines in a ti
     $this->deleteJson("{$this->base}/networks/{$web}")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/networks/{$web}")->assertJsonPath('data.status', 'deleted');
+    $list = $this->postJson("{$this->base}/vpcs/{$vpc}/acl-lists", ['name' => 'left-over'])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->artisan('platform:networks:sync')->assertSuccessful();
     $this->deleteJson("{$this->base}/vpcs/{$vpc}")->assertOk()->assertJsonPath('data.status', 'deleting');
     $this->travel(9)->seconds();
     $this->artisan('platform:networks:sync')->assertSuccessful();
     $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'deleted');
+    expect(DB::table('network_acl_lists')->where('id', $list)->value('status'))->toBe('deleted');   // the cloud deletes a VPC's lists with it
     $ended = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_type'] === 'network.vpc');
     expect($ended['type'])->toBe('terminated')->and($ended['external_resource_id'])->toBe($vpc);
 });

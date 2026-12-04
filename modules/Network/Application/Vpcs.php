@@ -221,6 +221,9 @@ final readonly class Vpcs
                 } else {
                     $vpc->forceFill(['pending_operation' => null, 'status' => $ok ? VpcStatus::Deleted : VpcStatus::Ready, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
                         ...($ok ? ['removed_at' => now(), 'source_nat_ip' => null] : [])])->save();
+                    if ($ok) {
+                        NetworkAclList::query()->where('vpc_id', $vpc->id)->whereNotIn('status', ['deleted', 'failed'])->update(['status' => 'deleted', 'provider_job_id' => null]);   // the cloud deletes them with it
+                    }
                 }
             }
         }
