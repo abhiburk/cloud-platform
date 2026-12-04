@@ -166,3 +166,13 @@ Admin keys operating on a project's affinity group ("does not have permission to
 AffinityGroup"): creating works, deleting (and likely changing a machine's groups) doesn't. Needs a decision: the
 connection's account as a member of each project the portal makes, root admin keys, or no affinity groups in project
 mode.
+
+## Schedules
+
+`GET|POST /virtual-machines/{id}/schedules`, `PUT|DELETE …/schedules/{schedule}` (the machine's Schedules tab): start,
+stop, force stop or reboot when a five-field cron expression matches in a time zone, from an optional `starts_at` to an
+optional `ends_at`; on or off. At most 10 per machine. Run by the portal each minute (`platform:machines:schedules`)
+through the machine's own actions rather than CloudStack's VM schedules, so the portal's state stays right and a start
+waits while the account isn't ready for service (closing, restricted, suspended); one that can't apply (already
+stopped, busy) is recorded as skipped. The page builds the expression from hourly, daily, weekly or monthly choices,
+or takes one as is.

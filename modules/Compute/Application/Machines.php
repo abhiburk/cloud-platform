@@ -419,7 +419,7 @@ final readonly class Machines
         }
         $allowed = match ($action) {
             'start' => [MachineStatus::Stopped],
-            'stop', 'reboot' => [MachineStatus::Running],
+            'stop', 'force_stop', 'reboot' => [MachineStatus::Running],
             'destroy' => [MachineStatus::Running, MachineStatus::Stopped],
             default => [],
         };
@@ -433,6 +433,7 @@ final readonly class Machines
             $job = match ($action) {
                 'start' => $this->connections->forRegion($machine->region_id)->startVirtualMachine($machine->provider_vm_id),
                 'stop' => $this->connections->forRegion($machine->region_id)->stopVirtualMachine($machine->provider_vm_id),
+                'force_stop' => $this->connections->forRegion($machine->region_id)->stopVirtualMachine($machine->provider_vm_id, true),
                 'reboot' => $this->connections->forRegion($machine->region_id)->rebootVirtualMachine($machine->provider_vm_id),
                 default => $this->connections->forRegion($machine->region_id)->destroyVirtualMachine($machine->provider_vm_id),
             };
@@ -441,8 +442,8 @@ final readonly class Machines
             throw new ConflictHttpException($error->getMessage());
         }
         $machine->forceFill(['status' => match ($action) {
-            'start' => MachineStatus::Starting, 'stop' => MachineStatus::Stopping, 'reboot' => MachineStatus::Rebooting, default => MachineStatus::Destroying,
-        }, 'pending_operation' => $action, 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+            'start' => MachineStatus::Starting, 'stop', 'force_stop' => MachineStatus::Stopping, 'reboot' => MachineStatus::Rebooting, default => MachineStatus::Destroying,
+        }, 'pending_operation' => $action === 'force_stop' ? 'stop' : $action, 'provider_job_id' => $job->id, 'failure_message' => null])->save();
         $this->log($machine, $action, 'requested', null, $user);
 
         return $machine;

@@ -518,6 +518,32 @@ it('renames a machine: its display name any time, its hostname only while stoppe
     $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['display_name' => null])->assertOk()->assertJsonPath('data.display_name', null);
 });
 
+it('runs a machine\'s schedules in their time zone, between their start and end, and skips what can\'t apply', function (): void {
+    $machine = runningMachine();
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/schedules", ['action' => 'stop', 'cron' => 'every day', 'timezone' => 'Asia/Kolkata'])->assertUnprocessable()->assertJsonValidationErrors('cron');
+    $this->travelTo(CarbonImmutable::parse('2026-12-07 10:00:00', 'UTC'));   // a Monday, 15:30 in Kolkata
+    $stop = $this->postJson("{$this->base}/virtual-machines/{$machine}/schedules", ['action' => 'stop', 'cron' => '0 20 * * 1-5', 'timezone' => 'Asia/Calcutta', 'description' => 'Evenings off'])
+        ->assertCreated()->assertJsonPath('data.next_run_at', '2026-12-07T14:30:00Z')->json('data.id');   // 20:00 IST = 14:30 UTC
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/schedules", ['action' => 'start', 'cron' => '0 8 * * 1-5', 'timezone' => 'Asia/Kolkata',
+        'starts_at' => '2026-12-09T00:00:00Z', 'ends_at' => '2026-12-31T00:00:00Z'])->assertCreated()->assertJsonPath('data.next_run_at', '2026-12-09T02:30:00Z');
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-07 14:31:00', 'UTC'));
+    $this->artisan('platform:machines:schedules')->assertSuccessful();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopping');
+    $this->getJson("{$this->base}/virtual-machines/{$machine}/schedules")->assertJsonPath('data.0.last_result', 'Done: Stop.')->assertJsonPath('data.0.next_run_at', '2026-12-08T14:30:00Z');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+
+    // Already stopped the next evening: recorded and skipped. Turned off, it waits.
+    $this->travelTo(CarbonImmutable::parse('2026-12-08 14:31:00', 'UTC'));
+    $this->artisan('platform:machines:schedules')->assertSuccessful();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}/schedules")->assertJsonPath('data.0.last_result', 'Skipped: the machine was stopped.');
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/schedules/{$stop}", ['action' => 'stop', 'cron' => '0 20 * * 1-5', 'timezone' => 'Asia/Kolkata', 'enabled' => false])
+        ->assertOk()->assertJsonPath('data.next_run_at', null);
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine}/schedules/{$stop}")->assertNoContent();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}/schedules")->assertJsonCount(1, 'data');
+});
+
 it('keeps machines apart with an affinity group: created, set on a stopped machine, deleted once empty', function (): void {
     $machine = runningMachine();
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');

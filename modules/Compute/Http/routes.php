@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Route;
 use Modules\Compute\Http\Controllers\AffinityGroupController;
 use Modules\Compute\Http\Controllers\BackupController;
 use Modules\Compute\Http\Controllers\MachineController;
+use Modules\Compute\Http\Controllers\MachineScheduleController;
 use Modules\Compute\Http\Controllers\SshKeyController;
 
 // Mounted under /api/v1 with the API middleware (ComputeServiceProvider). Resources follow Laravel's resource routes
@@ -21,6 +22,10 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/start', [MachineController::class, 'act'])->defaults('action', 'start')->middleware(['billing.ready', 'throttle:30,1'])->name('start');
         Route::post('/stop', [MachineController::class, 'act'])->defaults('action', 'stop')->middleware('throttle:30,1')->name('stop');
         Route::post('/reboot', [MachineController::class, 'act'])->defaults('action', 'reboot')->middleware('throttle:30,1')->name('reboot');
+        Route::get('/schedules', [MachineScheduleController::class, 'index'])->name('schedules.index');
+        Route::post('/schedules', [MachineScheduleController::class, 'store'])->middleware('throttle:30,1')->name('schedules.store');
+        Route::put('/schedules/{schedule}', [MachineScheduleController::class, 'update'])->whereUuid('schedule')->middleware('throttle:30,1')->name('schedules.update');
+        Route::delete('/schedules/{schedule}', [MachineScheduleController::class, 'destroy'])->whereUuid('schedule')->middleware('throttle:30,1')->name('schedules.destroy');
         Route::put('/affinity-groups', [MachineController::class, 'setAffinityGroups'])->middleware('throttle:20,1')->name('affinity-groups.update');
         Route::get('/nics', [MachineController::class, 'nics'])->name('nics.index');
         Route::post('/nics', [MachineController::class, 'addNic'])->middleware('throttle:20,1')->name('nics.store');

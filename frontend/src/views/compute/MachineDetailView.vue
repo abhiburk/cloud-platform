@@ -13,6 +13,7 @@ import CopyButton from '@/components/compute/CopyButton.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
 import MachineAffinityDialog from '@/components/compute/MachineAffinityDialog.vue'
 import MachineNicsPanel from '@/components/compute/MachineNicsPanel.vue'
+import MachineSchedulesPanel from '@/components/compute/MachineSchedulesPanel.vue'
 import MachineReinstallDialog from '@/components/compute/MachineReinstallDialog.vue'
 import MachineRenameDialog from '@/components/compute/MachineRenameDialog.vue'
 import MachineSshKeyDialog from '@/components/compute/MachineSshKeyDialog.vue'
@@ -194,7 +195,7 @@ const grandTotal = computed(() => {
   return money(addAmounts(amounts))
 })
 
-const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'backups', label: 'Backups' }, { key: 'addons', label: 'Add-ons' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
+const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'backups', label: 'Backups' }, { key: 'schedules', label: 'Schedules' }, { key: 'addons', label: 'Add-ons' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
 const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
 const renameOpen = ref(false)
@@ -449,6 +450,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
             <MachineAddonsPanel :org="org" :machine="machine" :can-manage="canManage" />
           </div>
           <MachineBackupsPanel v-else-if="tab === 'backups'" :org="org" :machine="machine" :can-manage="canManage" />
+          <MachineSchedulesPanel v-else-if="tab === 'schedules'" :org="org" :machine="machine" :can-manage="canManage" />
           <section v-else-if="tab === 'billing'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Billing" hint="What this machine and its disks cost: CloudBill's prices for your account, before tax.">
               <span class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">{{ billingLabel(machine) }}</span>

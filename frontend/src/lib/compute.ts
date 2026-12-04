@@ -328,6 +328,16 @@ export const storageApi = {
 }
 
 /** An isolated guest network (Network). */
+/** A machine schedule: an action at the times a cron expression gives, in a time zone. */
+export interface MachineSchedule { id: string; action: string; action_label: string; cron: string; timezone: string; starts_at: string | null; ends_at: string | null; enabled: boolean; description: string | null; next_run_at: string | null; last_run_at: string | null; last_result: string | null }
+type ScheduleBody = { action: string; cron: string; timezone: string; starts_at: string | null; ends_at: string | null; enabled: boolean; description: string | null }
+export const scheduleApi = {
+  list: async (org: string, machine: string) => (await api.get<{ data: MachineSchedule[]; meta: { actions: Record<string, string> } }>(`${base(org)}/virtual-machines/${machine}/schedules`)).data,
+  create: async (org: string, machine: string, body: ScheduleBody) => (await api.post<{ data: MachineSchedule }>(`${base(org)}/virtual-machines/${machine}/schedules`, body)).data.data,
+  update: async (org: string, machine: string, id: string, body: ScheduleBody) => (await api.put<{ data: MachineSchedule }>(`${base(org)}/virtual-machines/${machine}/schedules/${id}`, body)).data.data,
+  remove: async (org: string, machine: string, id: string) => { await api.delete(`${base(org)}/virtual-machines/${machine}/schedules/${id}`) },
+}
+
 /** An affinity group: a project's machines in a region kept apart, or together, on hosts. */
 export interface AffinityGroup { id: string; name: string; type: string; type_label: string; description: string | null; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null; region_id: string; project_id: string; machines: number; created_at: string }
 export const affinityApi = {
