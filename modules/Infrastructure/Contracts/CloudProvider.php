@@ -88,6 +88,9 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** Puts a new SSH public key on a stopped machine (CloudStack's resetSSHKeyForVirtualMachine); it applies on the next start. */
+    public function resetSshKey(string $virtualMachineId, string $publicKey): AsyncJob;
+
     /** Renames a machine: its hostname (stopped machines only) and/or its display name; null leaves one as it is. */
     public function renameVirtualMachine(string $virtualMachineId, ?string $hostname, ?string $displayName): void;
 

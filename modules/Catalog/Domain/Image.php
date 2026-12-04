@@ -114,7 +114,7 @@ class Image extends Model
     public function access(): array
     {
         return ['protocol' => $this->loginProtocol(), 'port' => $this->loginPort(), 'username' => $this->defaultUsername(), 'password' => $this->passwordEnabled(),
-            'password_reset' => $this->passwordReset(), 'ssh_key' => $this->sshKeyMethod() !== 'none', 'startup_script' => $this->userDataSupported(), 'os_version' => $this->os_version];
+            'password_reset' => $this->passwordReset(), 'ssh_key' => $this->sshKeyMethod() !== 'none', 'ssh_key_resettable' => $this->sshKeyMethod() === 'provider', 'startup_script' => $this->userDataSupported(), 'os_version' => $this->os_version];
     }
 
     /** @return BelongsTo<Extra, $this> the licence this image needs (Windows), billed with the machine */

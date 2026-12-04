@@ -566,7 +566,7 @@ final readonly class Machines
             $operation === 'destroy' => $ok ? MachineStatus::Destroyed : ($vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running),
             $operation === 'stop' => $ok ? MachineStatus::Stopped : MachineStatus::Running,
             $operation === 'start' => $ok ? MachineStatus::Running : MachineStatus::Stopped,
-            $operation === 'resize', $operation === 'reset_password' => MachineStatus::Stopped,
+            $operation === 'resize', $operation === 'reset_password', $operation === 'reset_ssh_key' => MachineStatus::Stopped,
             default => MachineStatus::Running,
         };
         if ($operation === 'deploy' && $ok) {
@@ -574,6 +574,10 @@ final readonly class Machines
         }
         if ($operation === 'destroy' && $ok) {
             $changes += ['destroyed_at' => now(), 'public_ip' => null];
+        }
+        if ($operation === 'reset_ssh_key') {
+            $key = $ok && $machine->pending_ssh_key_id !== null ? SshKey::query()->find($machine->pending_ssh_key_id) : null;
+            $changes += ['pending_ssh_key_id' => null, ...($key === null ? [] : ['ssh_key_id' => $key->id, 'ssh_key_name' => $key->name])];
         }
         $machine->forceFill($changes)->save();
         if ($operation === 'destroy' && $ok) {

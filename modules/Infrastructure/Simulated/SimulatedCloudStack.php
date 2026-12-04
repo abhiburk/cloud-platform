@@ -1272,6 +1272,20 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
     }
 
+    public function resetSshKey(string $virtualMachineId, string $publicKey): AsyncJob
+    {
+        return $this->db->transaction(function () use ($virtualMachineId, $publicKey): AsyncJob {
+            $this->settle($this->pendingJobIds($virtualMachineId));
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown virtual machine.');
+            if ($vm->state !== 'Stopped') {
+                throw new ProviderError('Stop the machine to reset its SSH key.');
+            }
+            $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->update(['ssh_public_key' => $publicKey, 'updated_at' => $this->now()]);
+
+            return $this->startJob('reset_ssh_key', $virtualMachineId, null, []);
+        });
+    }
+
     public function renameVirtualMachine(string $virtualMachineId, ?string $hostname, ?string $displayName): void
     {
         $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first() ?? throw new ProviderError('Unknown machine.');
@@ -1361,7 +1375,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     'start' => ['Running', 'Stopped'],
                     'stop' => ['Stopped', 'Running'],
                     'reboot' => ['Running', 'Running'],
-                    'scale', 'reset_password' => ['Stopped', 'Stopped'],
+                    'scale', 'reset_password', 'reset_ssh_key' => ['Stopped', 'Stopped'],
                     default => ['Destroyed', null],
                 };
                 if ($job->operation === 'scale' && ! $failed) {

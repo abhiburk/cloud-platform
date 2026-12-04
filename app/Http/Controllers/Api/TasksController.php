@@ -87,10 +87,14 @@ final readonly class TasksController
             $tasks[] = ['key' => "{$kind}:{$id}", 'kind' => $kind, 'id' => $id, 'label' => $label, 'href' => $href, 'since' => CarbonImmutable::parse((string) $since)->toIso8601ZuluString()];
         };
         foreach ($this->machines($org, $allowed)->where(fn ($q) => $q->whereIn('status', ['provisioning', 'starting', 'stopping', 'rebooting', 'destroying', 'resizing'])
+            ->orWhereIn('pending_operation', ['reset_password', 'reset_ssh_key'])
             ->orWhereIn('iso_status', ['attaching', 'detaching'])->orWhereNotNull('backup_job_id'))->get() as $m) {
             $href = "/virtual-machines/{$m->id}";
-            $label = match ($m->status) {
-                'provisioning' => 'Creating', 'starting' => 'Starting', 'stopping' => 'Stopping', 'rebooting' => 'Rebooting', 'destroying' => 'Destroying', 'resizing' => 'Resizing', default => null,
+            $label = match (true) {
+                $m->pending_operation === 'reset_ssh_key' => 'Resetting the SSH key of', $m->pending_operation === 'reset_password' => 'Resetting the password of',
+                default => match ($m->status) {
+                    'provisioning' => 'Creating', 'starting' => 'Starting', 'stopping' => 'Stopping', 'rebooting' => 'Rebooting', 'destroying' => 'Destroying', 'resizing' => 'Resizing', default => null,
+                },
             };
             if ($label !== null) {
                 $add('machine', $m->id, "{$label} {$m->name}", $href, $m->updated_at);
@@ -225,7 +229,7 @@ final readonly class TasksController
             }
         };
         $machineIds = $this->machines($org, $allowed)->where(fn ($q) => $q->whereIn('status', ['provisioning', 'starting', 'stopping', 'rebooting', 'destroying', 'resizing'])
-            ->orWhereIn('iso_status', ['attaching', 'detaching'])->orWhereNotNull('backup_job_id')
+            ->orWhereIn('iso_status', ['attaching', 'detaching'])->orWhereNotNull('backup_job_id')->orWhereNotNull('provider_job_id')
             ->orWhereIn('id', DB::table('backups')->whereNotNull('provider_job_id')->select('machine_id')))->pluck('id');
         $each(Machine::query()->whereIn('id', $machineIds)->get(), function (Machine $m): void {
             $m = app(Machines::class)->refresh($m);

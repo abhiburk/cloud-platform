@@ -518,6 +518,21 @@ it('renames a machine: its display name any time, its hostname only while stoppe
     $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['display_name' => null])->assertOk()->assertJsonPath('data.display_name', null);
 });
 
+it('puts another SSH key on a stopped machine, which becomes its key once the cloud is done', function (): void {
+    $machine = runningMachine();
+    $office = $this->postJson("{$this->base}/ssh-keys", ['name' => 'office', 'public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBV0YfHnuQZzI2bXy4VSDT0e4CyM+38n0b1V3XvLyX8M staging'])->assertCreated()->json('data.id');
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/ssh-key", ['ssh_key_id' => $office])->assertConflict();   // running
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/ssh-key", ['ssh_key_id' => $office])->assertOk()->assertJsonPath('data.busy', true);
+    expect(Machine::query()->findOrFail($machine)->ssh_key_name)->toBe('laptop');   // not yet
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    expect(Machine::query()->findOrFail($machine)->ssh_key_name)->toBe('office')
+        ->and(DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($machine)->provider_vm_id)->value('ssh_public_key'))->toBe(DB::table('ssh_keys')->where('id', $office)->value('public_key'));
+});
+
 it('opens a running machine\'s console by a short-lived URL, and records it', function (): void {
     $machine = runningMachine();
     $url = $this->postJson("{$this->base}/virtual-machines/{$machine}/console")->assertOk()->assertJsonPath('data.object', 'machine_console')->json('data.url');
@@ -2074,7 +2089,7 @@ it('follows the template: the SSH key by startup script, or a password set and r
     $image->forceFill(['ssh_key_method' => 'user_data', 'default_username' => 'ubuntu', 'login_port' => 2222])->save();
 
     $id = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'by-script', 'public_ipv4' => false]))->assertCreated()
-        ->assertJsonPath('data.image.access', ['protocol' => 'ssh', 'port' => 2222, 'username' => 'ubuntu', 'password' => false, 'password_reset' => false, 'ssh_key' => true,
+        ->assertJsonPath('data.image.access', ['protocol' => 'ssh', 'port' => 2222, 'username' => 'ubuntu', 'password' => false, 'password_reset' => false, 'ssh_key' => true, 'ssh_key_resettable' => false,
             'startup_script' => true, 'os_version' => '24.04 LTS'])->json('data.id');
     $vm = DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($id)->provider_vm_id)->first();
     expect($vm->ssh_public_key)->toBeNull()                       // not the cloud's key pair…

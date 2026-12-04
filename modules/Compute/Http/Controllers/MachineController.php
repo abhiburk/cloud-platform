@@ -23,6 +23,7 @@ use Modules\Compute\Application\MachineIsos;
 use Modules\Compute\Application\MachineMetrics;
 use Modules\Compute\Application\MachineRename;
 use Modules\Compute\Application\Machines;
+use Modules\Compute\Application\MachineSshKeys;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Http\MachineJson;
@@ -130,6 +131,16 @@ final readonly class MachineController
         $password = $this->machines->resetPassword($this->find($organization, $virtualMachine), $this->user($request));
 
         return new JsonResponse(['data' => ['password' => $password]]);
+    }
+
+    /** Puts another SSH key on the stopped machine (images taking their key from the cloud); applies on its next start. */
+    public function resetSshKey(Request $request, Organization $organization, string $virtualMachine, MachineSshKeys $keys): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['ssh_key_id' => ['required', 'uuid']]);
+        $keys->reset($this->find($organization, $virtualMachine), $request->string('ssh_key_id')->toString(), $this->user($request));
+
+        return $this->show($request, $organization, $virtualMachine);
     }
 
     /** Renames the machine: its hostname (while stopped) and/or its display name (null clears it). */

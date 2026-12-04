@@ -12,6 +12,7 @@ import ImageIcon from '@/components/catalog/ImageIcon.vue'
 import CopyButton from '@/components/compute/CopyButton.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
 import MachineRenameDialog from '@/components/compute/MachineRenameDialog.vue'
+import MachineSshKeyDialog from '@/components/compute/MachineSshKeyDialog.vue'
 import TakeSnapshotDialog from '@/components/storage/TakeSnapshotDialog.vue'
 import MachineMetricsTab from '@/components/compute/MachineMetricsTab.vue'
 import UsageNow from '@/components/compute/UsageNow.vue'
@@ -194,6 +195,7 @@ const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disk
 const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
 const renameOpen = ref(false)
+const keyOpen = ref(false)
 const snapshotting = ref<'machine' | 'volume' | null>(null)
 // The billing choices: each cycle the size is priced for, and "<cycle>+monthly" for a long term paid monthly (where offered).
 type Choice = string
@@ -292,6 +294,9 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
           </template>
           <template #more>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" @select="renameOpen = true"><PenLine class="size-4" aria-hidden="true" />Edit name…</DropdownMenuItem>
+            <DropdownMenuItem v-if="machine.image.access.ssh_key_resettable && ['running', 'stopped'].includes(machine.status)" :disabled="machine.status !== 'stopped'" @select="keyOpen = true">
+              <KeyRound class="size-4" aria-hidden="true" /><span>Reset SSH key…<span v-if="machine.status !== 'stopped'" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
+            </DropdownMenuItem>
             <DropdownMenuItem v-if="canChangeBilling" @select="billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
             <DropdownMenuItem as-child><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }"><HardDrive class="size-4" aria-hidden="true" />Add a volume</RouterLink></DropdownMenuItem>
             <template v-if="['running', 'stopped'].includes(machine.status)">
@@ -599,6 +604,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
       </Dialog>
     </template>
     <MachineRenameDialog v-if="machine" v-model:open="renameOpen" :org="org" :machine="machine" @updated="updated" />
+    <MachineSshKeyDialog v-if="machine" v-model:open="keyOpen" :org="org" :machine="machine" @updated="updated" />
     <TakeSnapshotDialog v-if="machine" :open="snapshotting !== null" :org="org" :kind="snapshotting ?? 'machine'" :subject="snapshotting === 'machine' ? machine.id : null" :machine-id="machine.id"
       :project-id="machine.project.id" @update:open="(o: boolean) => { if (!o) snapshotting = null }" @taken="startTask('Taking the snapshot')" />
   </div>

@@ -124,3 +124,12 @@ URL's host is CloudStack's console proxy: in production its public address and S
 `display_name` free text shown instead of it. `PATCH /virtual-machines/{id}` with either (CloudStack's
 updateVirtualMachine): the display name any time (null clears it), the hostname only while the machine is stopped, as
 CloudStack asks. Both are in the machine's activity.
+
+## SSH keys
+
+Images signing in by an SSH key from the cloud (`ssh_key_method` provider) get the chosen key as a CloudStack key pair
+of the machine's own account or project, named `portal-<hash of the key>` and reused (also when CloudStack has it
+under another name: found by its MD5 fingerprint), passed as `keypairs` at deploy. `POST /virtual-machines/{id}/ssh-key`
+`{ssh_key_id}` puts another key on a stopped machine (resetSSHKeyForVirtualMachine); it applies on the next start, and
+the machine shows the new key once the cloud's job is done. Images taking their key by startup script can't change it
+from the cloud.

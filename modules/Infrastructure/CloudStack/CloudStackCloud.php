@@ -259,6 +259,7 @@ final readonly class CloudStackCloud implements CloudProvider
             'zoneid' => $request->zoneId, 'templateid' => $request->templateId, 'serviceofferingid' => $request->computeOfferingId,
             'name' => Str::slug($request->name), 'displayname' => $request->name, 'networkids' => $request->networkId,
             'rootdisksize' => $request->rootDiskGb, 'password' => $request->password,
+            'keypairs' => $request->sshPublicKey === null ? null : $this->keyPair($request->sshPublicKey),
             'userdata' => $request->userData === null ? null : base64_encode($request->userData),
             ...$this->customSize($request->computeOfferingId, $request->cpu, $request->memoryMb),
         ], post: true);   // POST: user data can be larger than a URL allows
@@ -801,6 +802,36 @@ final readonly class CloudStackCloud implements CloudProvider
     public function renameVirtualMachine(string $virtualMachineId, ?string $hostname, ?string $displayName): void
     {
         $this->api->call('updateVirtualMachine', array_filter(['id' => $virtualMachineId, 'name' => $hostname, 'displayname' => $displayName], static fn ($v): bool => $v !== null));
+    }
+
+    public function resetSshKey(string $virtualMachineId, string $publicKey): AsyncJob
+    {
+        return $this->vmJob('resetSSHKeyForVirtualMachine', 'reset_ssh_key', $virtualMachineId, ['keypairs' => $this->keyPair($publicKey)]);
+    }
+
+    /**
+     * The key pair holding a public key, in the account (or project) the cloud acts for: registered once, under a name
+     * from the key itself, so the same key is found again (also when it was registered under another name).
+     */
+    private function keyPair(string $publicKey): string
+    {
+        $name = 'portal-'.substr(hash('sha256', trim($publicKey)), 0, 20);
+        if ($this->api->list('listSSHKeyPairs', 'sshkeypair', ['name' => $name, 'listall' => true]) !== []) {
+            return $name;
+        }
+        try {
+            $this->api->call('registerSSHKeyPair', ['name' => $name, 'publickey' => trim($publicKey)], post: true);
+
+            return $name;
+        } catch (ProviderError $error) {
+            // Already there under another name: CloudStack finds it by its MD5 fingerprint.
+            $parts = preg_split('/\s+/', trim($publicKey)) ?: [];
+            $body = base64_decode((string) ($parts[1] ?? ''), true);
+            $fingerprint = $body === false ? null : implode(':', str_split(md5($body), 2));
+            $found = $fingerprint === null ? null : ($this->api->list('listSSHKeyPairs', 'sshkeypair', ['fingerprint' => $fingerprint, 'listall' => true])[0]['name'] ?? null);
+
+            return is_string($found) ? $found : throw $error;
+        }
     }
 
     public function consoleUrl(string $virtualMachineId, ?string $clientAddress = null): string

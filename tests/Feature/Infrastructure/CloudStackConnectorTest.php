@@ -286,6 +286,29 @@ it('makes an organization\'s account without personal details, and names it as t
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=startVirtualMachine') && ! str_contains($r->url(), 'account='));
 });
 
+it('deploys with the SSH key as a key pair of the account, reusing one CloudStack already has, and resets it', function (): void {
+    $registered = false;
+    Http::fake(function (Request $r) use (&$registered) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $query);
+        $q = [...$query, ...$r->data()];
+
+        return Http::response(answer($q['command'] ?? '', match ($q['command'] ?? '') {
+            'listSSHKeyPairs' => isset($q['fingerprint']) ? ['count' => 1, 'sshkeypair' => [['name' => 'laptop-old']]] : ['count' => 0],
+            'registerSSHKeyPair' => $registered ? ['errortext' => 'A key pair with the same public key already exists', 'errorcode' => 431] : (($registered = true) ? ['keypair' => ['name' => $q['name']]] : []),
+            default => ['jobid' => 'job-1', 'id' => 'vm-1'],
+        }), ($q['command'] ?? '') === 'registerSSHKeyPair' && $registered && isset($q['name']) && str_ends_with((string) $q['name'], 'x') ? 431 : 200);
+    });
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'))->forAccount('org-abc');
+    $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIFfv/oHqPFRNCjeMmXpH9L9xcvNk5kHVo7vJHVttbqU me@laptop';
+    $cloud->deployVirtualMachine(new DeployVirtualMachine('Web 1', 'z1', 't1', 'so1', sshPublicKey: $key, networkId: 'n1'));
+    Http::assertSent(fn (Request $r): bool => ($r['command'] ?? null) === 'registerSSHKeyPair' && $r['account'] === 'org-abc' && str_starts_with((string) $r['name'], 'portal-'));
+    Http::assertSent(fn (Request $r): bool => ($r['command'] ?? null) === 'deployVirtualMachine' && str_starts_with((string) $r['keypairs'], 'portal-'));
+    // Registered before under another name: found by its fingerprint.
+    $cloud->resetSshKey('vm-1', $key);
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listSSHKeyPairs') && str_contains($r->url(), 'fingerprint='));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=resetSSHKeyForVirtualMachine') && str_contains($r->url(), 'keypairs=laptop-old') && str_contains($r->url(), 'account=org-abc'));
+});
+
 it('asks CloudStack for a console endpoint and returns its URL, or why not', function (): void {
     Http::fake(function (Request $r) {
         parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
