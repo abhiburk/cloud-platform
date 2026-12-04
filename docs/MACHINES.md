@@ -176,3 +176,11 @@ through the machine's own actions rather than CloudStack's VM schedules, so the 
 waits while the account isn't ready for service (closing, restricted, suspended); one that can't apply (already
 stopped, busy) is recorded as skipped. The page builds the expression from hourly, daily, weekly or monthly choices,
 or takes one as is.
+
+## Settings
+
+Staff choose on each CloudStack connection which VM settings customers may change ("VM settings customers may
+change", a list read from CloudStack's `listDetailOptions`). `GET /virtual-machines/{id}/settings` shows only those, with
+their values and CloudStack's suggested values; `PUT …/settings` `{settings: {key: value|null}}` changes them while the
+machine is stopped (updateVirtualMachine details). CloudStack replaces a machine's details as a whole, so every other
+detail (staff's, or a custom size's cpuNumber/memory) is sent back as it was. None allowed: the tab says so.

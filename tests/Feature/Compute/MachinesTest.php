@@ -518,6 +518,23 @@ it('renames a machine: its display name any time, its hostname only while stoppe
     $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['display_name' => null])->assertOk()->assertJsonPath('data.display_name', null);
 });
 
+it('shows and changes only the machine settings staff allow, while stopped, keeping the others', function (): void {
+    $machine = runningMachine();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}/settings")->assertOk()->assertJsonCount(0, 'data');   // none allowed yet
+    DB::table('connections')->update(['settings' => json_encode(['vm_settings' => ['rootDiskController', 'nicAdapter']])]);
+    $vm = Machine::query()->findOrFail($machine)->provider_vm_id;
+    DB::table('sim_virtual_machines')->where('id', $vm)->update(['details' => json_encode(['hypervisortoolsversion' => 'xenserver61'])]);   // one staff set
+    $this->getJson("{$this->base}/virtual-machines/{$machine}/settings")->assertJsonCount(2, 'data')->assertJsonPath('data.1.key', 'rootDiskController')
+        ->assertJsonPath('data.1.value', null)->assertJsonPath('data.1.options', ['osdefault', 'ide', 'scsi', 'virtio']);
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/settings", ['settings' => ['rootDiskController' => 'virtio']])->assertConflict();   // running
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/settings", ['settings' => ['keyboard' => 'us']])->assertUnprocessable()->assertJsonValidationErrors(['settings' => 'keyboard']);
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/settings", ['settings' => ['rootDiskController' => 'virtio']])->assertOk()->assertJsonPath('data.1.value', 'virtio');
+    expect(json_decode((string) DB::table('sim_virtual_machines')->where('id', $vm)->value('details'), true))->toEqual(['hypervisortoolsversion' => 'xenserver61', 'rootDiskController' => 'virtio']);
+});
+
 it('runs a machine\'s schedules in their time zone, between their start and end, and skips what can\'t apply', function (): void {
     $machine = runningMachine();
     $this->postJson("{$this->base}/virtual-machines/{$machine}/schedules", ['action' => 'stop', 'cron' => 'every day', 'timezone' => 'Asia/Kolkata'])->assertUnprocessable()->assertJsonValidationErrors('cron');

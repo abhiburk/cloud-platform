@@ -100,6 +100,9 @@ class ConnectionResource extends Resource
                 'inventory' => Select::make($name)->label($s->label)->native(false)->searchable()
                     ->options(fn (): array => $s->inventory === null ? [] : app(Connections::class)->options($connection, $s->inventory))
                     ->helperText(trim(($s->help ?: '').' From the cloud\'s '.strtolower($s->inventory?->label() ?? 'inventory').'.')),
+                'inventory_multi' => Select::make($name)->label($s->label)->native(false)->multiple()->searchable()
+                    ->options(fn (): array => $s->inventory === null ? [] : app(Connections::class)->options($connection, $s->inventory))
+                    ->helperText(trim(($s->help ?: '').' From the cloud\'s '.strtolower($s->inventory?->label() ?? 'inventory').'.')),
                 default => TextInput::make($name)->label($s->label)->maxLength(500)->helperText($s->help ?: null),
             };
         }, $connection->provider->definition()->settings);

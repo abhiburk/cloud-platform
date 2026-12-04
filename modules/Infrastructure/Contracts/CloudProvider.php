@@ -100,6 +100,19 @@ interface CloudProvider
      */
     public function setAffinityGroups(string $virtualMachineId, array $groupIds): AsyncJob;
 
+    /** @return array<string, string> a machine's settings (CloudStack's VM details) */
+    public function vmSettings(string $virtualMachineId): array;
+
+    /** @return array<string, list<string>> the settings a machine can take, each with its suggested values (none: free text) */
+    public function vmSettingOptions(string $virtualMachineId): array;
+
+    /**
+     * Saves a stopped machine's settings: all of them (the cloud replaces the whole set).
+     *
+     * @param  array<string, string>  $settings
+     */
+    public function updateVmSettings(string $virtualMachineId, array $settings): void;
+
     /** @return list<VmNic> a machine's network interfaces, the default one first */
     public function nics(string $virtualMachineId): array;
 

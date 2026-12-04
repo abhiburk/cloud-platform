@@ -227,6 +227,8 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 ->get(['sim_templates.id', 'sim_templates.name', 'sim_templates.os_family', 'sim_templates.min_disk_gb', 'sim_zones.name as zone'])
                 ->map(static fn (stdClass $t): InventoryItem => $item($t->id, $t->name, ['Zone' => $t->zone, 'OS' => $t->os_family, 'Min disk' => "{$t->min_disk_gb} GB"]))->all()),
             InventoryKind::Isos => [$item('iso-sysrescue', 'SystemRescue 11', ['OS' => 'linux', 'Bootable' => 'yes'])],
+            InventoryKind::VmSettings => array_map(static fn (string $key, array $values): InventoryItem => $item($key, $key, ['Values' => implode(', ', $values) ?: 'free text']),
+                array_keys(self::DETAIL_OPTIONS), self::DETAIL_OPTIONS),
             InventoryKind::BackupOfferings => [$item('bo-daily', 'Daily backup (7 kept)', ['Provider' => 'dummy'])],
         };
     }
@@ -1308,6 +1310,30 @@ final readonly class SimulatedCloudStack implements CloudProvider
 
             return $this->startJob('set_affinity', $virtualMachineId, null, []);
         });
+    }
+
+    /** CloudStack's usual VM detail options, as the simulator offers them. */
+    private const array DETAIL_OPTIONS = ['cpuOvercommitRatio' => [], 'keyboard' => ['uk', 'us', 'jp', 'fr'], 'nicAdapter' => ['e1000', 'virtio', 'rtl8139', 'vmxnet3'],
+        'rootDiskController' => ['osdefault', 'ide', 'scsi', 'virtio'], 'video.hardware' => ['cirrus', 'vga', 'qxl', 'virtio']];
+
+    public function vmSettings(string $virtualMachineId): array
+    {
+        $details = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('details');
+
+        return is_string($details) ? (array) json_decode($details, true) : [];
+    }
+
+    public function vmSettingOptions(string $virtualMachineId): array
+    {
+        return self::DETAIL_OPTIONS;
+    }
+
+    public function updateVmSettings(string $virtualMachineId, array $settings): void
+    {
+        if ($this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('state') !== 'Stopped') {
+            throw new ProviderError('Stop the machine to change its settings.');
+        }
+        $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->update(['details' => json_encode($settings), 'updated_at' => $this->now()]);
     }
 
     public function nics(string $virtualMachineId): array

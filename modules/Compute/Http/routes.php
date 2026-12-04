@@ -22,6 +22,8 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/start', [MachineController::class, 'act'])->defaults('action', 'start')->middleware(['billing.ready', 'throttle:30,1'])->name('start');
         Route::post('/stop', [MachineController::class, 'act'])->defaults('action', 'stop')->middleware('throttle:30,1')->name('stop');
         Route::post('/reboot', [MachineController::class, 'act'])->defaults('action', 'reboot')->middleware('throttle:30,1')->name('reboot');
+        Route::get('/settings', [MachineController::class, 'settings'])->name('settings.index');
+        Route::put('/settings', [MachineController::class, 'updateSettings'])->middleware('throttle:20,1')->name('settings.update');
         Route::get('/schedules', [MachineScheduleController::class, 'index'])->name('schedules.index');
         Route::post('/schedules', [MachineScheduleController::class, 'store'])->middleware('throttle:30,1')->name('schedules.store');
         Route::put('/schedules/{schedule}', [MachineScheduleController::class, 'update'])->whereUuid('schedule')->middleware('throttle:30,1')->name('schedules.update');

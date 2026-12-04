@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Infrastructure\Providers;
 
 use InvalidArgumentException;
+use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Services\Definitions as ServiceCatalog;
 
 /** The providers this release knows (one definition per connector; adding a provider means adding one here). */
@@ -25,6 +26,7 @@ final class Definitions
                     new Setting('custom_cpu_speed_mhz', 'CPU speed for custom offerings (MHz)', 'number', 2000, 'Used when a custom compute offering leaves the CPU speed to the machine.'),
                     new Setting('project_mapping', 'Projects', 'choice', 'none', 'Where new resources go in CloudStack. Applies to new resources only; existing ones stay where they were made, and resources in a project can\'t move to another.',
                         ['none' => 'No projects: under the organization\'s account', 'per_project' => 'One CloudStack project per portal project']),
+                    new Setting('vm_settings', 'VM settings customers may change', 'inventory_multi', [], 'Shown on a stopped machine\'s Settings tab; none: the tab says there is nothing to change. From CloudStack\'s VM detail options.', inventory: InventoryKind::VmSettings),
                     new Setting('api_timeout', 'API timeout (seconds)', 'number', 30),
                     new Setting('job_poll_seconds', 'Job check interval (seconds)', 'number', 5),
                 ],

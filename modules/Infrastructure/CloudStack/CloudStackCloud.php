@@ -251,6 +251,8 @@ final readonly class CloudStackCloud implements CloudProvider
                 $this->api->list('listNetworks', 'network', ['type' => 'Shared', 'listall' => true])),
             InventoryKind::BackupOfferings => array_map(fn (array $b): InventoryItem => $item($b, ['Zone' => $b['zonename'] ?? '', 'Provider' => $b['provider'] ?? '', 'Description' => $b['description'] ?? '']),
                 $this->api->list('listBackupOfferings', 'backupoffering')),
+            InventoryKind::VmSettings => array_map(static fn (string $key, array $values): InventoryItem => new InventoryItem($key, $key, ['Values' => implode(', ', $values) ?: 'free text']),
+                array_keys($options = $this->detailOptions(null)), array_values($options)),
         };
     }
 
@@ -822,6 +824,37 @@ final readonly class CloudStackCloud implements CloudProvider
     {
         // An empty list clears them: CloudStack takes the parameter given empty.
         return $this->startJob('updateVMAffinityGroup', 'set_affinity', ['id' => $virtualMachineId, 'affinitygroupids' => $groupIds === [] ? ' ' : implode(',', $groupIds)], $virtualMachineId);
+    }
+
+    public function vmSettings(string $virtualMachineId): array
+    {
+        $vm = $this->api->list('listVirtualMachines', 'virtualmachine', ['id' => $virtualMachineId, 'listall' => true])[0] ?? [];
+
+        return array_map('strval', array_filter((array) ($vm['details'] ?? []), 'is_scalar'));
+    }
+
+    public function vmSettingOptions(string $virtualMachineId): array
+    {
+        return $this->detailOptions($virtualMachineId);
+    }
+
+    public function updateVmSettings(string $virtualMachineId, array $settings): void
+    {
+        $params = ['id' => $virtualMachineId];
+        foreach ($settings as $key => $value) {
+            $params["details[0].{$key}"] = $value;
+        }
+        $this->api->call('updateVirtualMachine', $params, post: true);
+    }
+
+    /** @return array<string, list<string>> CloudStack's VM detail keys and their suggested values (none: free text) */
+    private function detailOptions(?string $virtualMachineId): array
+    {
+        $r = $this->api->call('listDetailOptions', array_filter(['resourcetype' => 'UserVm', 'resourceid' => $virtualMachineId]));
+        $details = (array) ($r['detailoptions']['details'] ?? []);
+        ksort($details);
+
+        return array_map(static fn (mixed $values): array => array_values(array_map('strval', array_filter((array) $values, 'is_scalar'))), $details);
     }
 
     public function nics(string $virtualMachineId): array

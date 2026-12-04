@@ -309,6 +309,25 @@ it('deploys with the SSH key as a key pair of the account, reusing one CloudStac
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=resetSSHKeyForVirtualMachine') && str_contains($r->url(), 'keypairs=laptop-old') && str_contains($r->url(), 'account=org-abc'));
 });
 
+it('reads VM detail options and saves a machine\'s details whole', function (): void {
+    Http::fake(function (Request $r) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $query);
+        $q = [...$query, ...$r->data()];
+
+        return Http::response(answer($q['command'] ?? '', match ($q['command'] ?? '') {
+            'listDetailOptions' => ['detailoptions' => ['details' => ['rootDiskController' => ['ide', 'scsi'], 'cpuOvercommitRatio' => []]]],
+            'listVirtualMachines' => ['count' => 1, 'virtualmachine' => [['id' => 'vm-1', 'details' => ['rootDiskController' => 'ide', 'Message.ReservedCapacityFreed.Flag' => 'false']]]],
+            default => ['virtualmachine' => ['id' => 'vm-1']],
+        }));
+    });
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->vmSettingOptions('vm-1'))->toBe(['cpuOvercommitRatio' => [], 'rootDiskController' => ['ide', 'scsi']])
+        ->and($cloud->vmSettings('vm-1'))->toBe(['rootDiskController' => 'ide', 'Message.ReservedCapacityFreed.Flag' => 'false'])
+        ->and(array_map(fn ($i) => $i->id, $cloud->inventory(InventoryKind::VmSettings, null)))->toBe(['cpuOvercommitRatio', 'rootDiskController']);
+    $cloud->updateVmSettings('vm-1', ['rootDiskController' => 'scsi', 'Message.ReservedCapacityFreed.Flag' => 'false']);
+    Http::assertSent(fn (Request $r): bool => ($r['command'] ?? null) === 'updateVirtualMachine' && $r['details[0].rootDiskController'] === 'scsi' && $r['details[0].Message.ReservedCapacityFreed.Flag'] === 'false');
+});
+
 it('reads a machine\'s NICs and adds, removes and switches the default one', function (): void {
     Http::fake(function (Request $r) {
         parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);

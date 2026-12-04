@@ -26,6 +26,7 @@ use Modules\Compute\Application\MachineNics;
 use Modules\Compute\Application\MachineReinstall;
 use Modules\Compute\Application\MachineRename;
 use Modules\Compute\Application\Machines;
+use Modules\Compute\Application\MachineSettings;
 use Modules\Compute\Application\MachineSshKeys;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
@@ -134,6 +135,27 @@ final readonly class MachineController
         $password = $this->machines->resetPassword($this->find($organization, $virtualMachine), $this->user($request));
 
         return new JsonResponse(['data' => ['password' => $password]]);
+    }
+
+    /** The machine's settings staff let customers change, with their values and suggested values. */
+    public function settings(Request $request, Organization $organization, string $virtualMachine, MachineSettings $settings): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+
+        return new JsonResponse(['data' => $settings->of($this->find($organization, $virtualMachine))]);
+    }
+
+    /** Changes settings of the stopped machine (null clears one); only those staff allow. */
+    public function updateSettings(Request $request, Organization $organization, string $virtualMachine, MachineSettings $settings): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['settings' => ['required', 'array', 'min:1', 'max:30'], 'settings.*' => ['nullable', 'string', 'max:255']]);
+        $machine = $this->find($organization, $virtualMachine);
+        /** @var array<string, string|null> $changes */
+        $changes = array_map(static fn (mixed $v): ?string => $v === null ? null : (string) $v, (array) $request->input('settings'));
+        $settings->update($machine, $changes, $this->user($request));
+
+        return new JsonResponse(['data' => $settings->of($machine)]);
     }
 
     /** Sets the stopped machine's affinity groups (all of them; an empty list takes it out of every group). */

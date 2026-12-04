@@ -222,6 +222,8 @@ export const computeApi = {
   /** A short-lived URL of the running machine's console. */
   console: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${base(org)}/virtual-machines/${id}/console`)).data.data.url,
   resetPassword: async (org: string, id: string) => (await api.post<{ data: { password: string } }>(`${base(org)}/virtual-machines/${id}/reset-password`)).data.data.password,
+  settings: async (org: string, id: string) => (await api.get<{ data: { key: string; value: string | null; options: string[] }[] }>(`${base(org)}/virtual-machines/${id}/settings`)).data.data,
+  updateSettings: async (org: string, id: string, settings: Record<string, string | null>) => (await api.put(`${base(org)}/virtual-machines/${id}/settings`, { settings })).data,
   setAffinity: async (org: string, id: string, groupIds: string[]) => (await api.put<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/affinity-groups`, { affinity_group_ids: groupIds })).data.data,
   nics: async (org: string, id: string) => (await api.get<{ data: MachineNic[] }>(`${base(org)}/virtual-machines/${id}/nics`)).data.data,
   addNic: async (org: string, id: string, networkId: string, ip: string | null) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/nics`, { network_id: networkId, ip_address: ip })).data.data,
