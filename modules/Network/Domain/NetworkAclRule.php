@@ -24,6 +24,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property list<string> $cidrs
  * @property 'allow'|'deny' $action
  * @property 'ingress'|'egress' $direction
+ * @property int|null $icmp_type
+ * @property int|null $icmp_code
+ * @property string|null $reason
  * @property 'waiting'|'adding'|'active'|'deleting'|'deleted'|'failed' $status
  * @property string|null $provider_rule_id
  * @property string|null $provider_job_id
@@ -39,7 +42,7 @@ final class NetworkAclRule extends Model
 
     protected function casts(): array
     {
-        return ['cidrs' => 'array', 'number' => 'integer', 'start_port' => 'integer', 'end_port' => 'integer', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
+        return ['cidrs' => 'array', 'number' => 'integer', 'start_port' => 'integer', 'end_port' => 'integer', 'icmp_type' => 'integer', 'icmp_code' => 'integer', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<NetworkAclList, $this> */

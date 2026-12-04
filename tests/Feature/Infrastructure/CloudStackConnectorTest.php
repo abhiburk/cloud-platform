@@ -256,6 +256,12 @@ it('creates a private gateway on an associated network and a static route throug
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createStaticRoute') && str_contains($r->url(), 'gatewayid=pg-1') && str_contains(urldecode($r->url()), 'cidr=192.168.50.0/24'));
 });
 
+it('sends an ACL rule\'s ICMP type, code and reason', function (): void {
+    Http::fake(['cs.test/*command=createNetworkACL*' => Http::response(answer('createNetworkACL', ['jobid' => 'job-a', 'id' => 'r-1']))]);
+    app(Connections::class)->for($this->connection->refresh()->load('provider'))->createNetworkAclRule('acl-1', 20, 'icmp', null, null, ['0.0.0.0/0'], 'allow', 'ingress', 8, 0, 'Ping');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createNetworkACL') && str_contains($r->url(), 'icmptype=8') && str_contains($r->url(), 'icmpcode=0') && str_contains($r->url(), 'reason=Ping'));
+});
+
 it('creates a VPC without starting its router', function (): void {
     Http::fake(['cs.test/*command=createVPC*' => Http::response(answer('createVPC', ['jobid' => 'job-v', 'id' => 'vpc-1']))]);
     expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->createVpc('web', 'zone-1', 'vo-1', '10.10.0.0/16')->resourceId)->toBe('vpc-1');

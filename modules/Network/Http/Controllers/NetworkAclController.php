@@ -153,7 +153,8 @@ final class NetworkAclController
     private static function rule(NetworkAclRule $r): array
     {
         return ['object' => 'network_acl_rule', 'id' => $r->id, 'number' => $r->number, 'protocol' => $r->protocol, 'start_port' => $r->start_port, 'end_port' => $r->end_port,
-            'cidrs' => $r->cidrs, 'action' => $r->action, 'direction' => $r->direction, 'status' => $r->status, 'failure_message' => $r->failure_message];
+            'cidrs' => $r->cidrs, 'action' => $r->action, 'direction' => $r->direction, 'icmp_type' => $r->icmp_type, 'icmp_code' => $r->icmp_code, 'reason' => $r->reason,
+            'status' => $r->status, 'failure_message' => $r->failure_message];
     }
 
     private function findList(Request $request, Organization $organization, string $id): NetworkAclList

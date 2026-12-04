@@ -400,12 +400,12 @@ final readonly class CloudStackCloud implements CloudProvider
         return new AsyncJob((string) $r['jobid'], 'add_acl_list', 'pending', null, null, (string) $r['id']);
     }
 
-    public function createNetworkAclRule(string $listId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction): AsyncJob
+    public function createNetworkAclRule(string $listId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction, ?int $icmpType = null, ?int $icmpCode = null, ?string $reason = null): AsyncJob
     {
         $r = $this->api->call('createNetworkACL', ['aclid' => $listId, 'number' => $number, 'protocol' => $protocol, 'cidrlist' => implode(',', $cidrs),
-            'action' => ucfirst($action), 'traffictype' => ucfirst($direction),
+            'action' => ucfirst($action), 'traffictype' => ucfirst($direction), 'reason' => $reason,
             ...match ($protocol) {
-                'icmp' => ['icmptype' => -1, 'icmpcode' => -1], 'all' => [], default => ['startport' => $startPort, 'endport' => $endPort ?? $startPort]
+                'icmp' => ['icmptype' => $icmpType ?? -1, 'icmpcode' => $icmpCode ?? -1], 'all' => [], default => ['startport' => $startPort, 'endport' => $endPort ?? $startPort]
             }]);
 
         return new AsyncJob((string) $r['jobid'], 'add_acl', 'pending', null, null, (string) $r['id']);

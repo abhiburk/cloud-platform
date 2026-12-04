@@ -32,7 +32,7 @@ final class MachineIsos
         }
         $items = array_filter($this->connections->inventory($connection, InventoryKind::Isos), static fn ($i): bool => in_array($i->id, $ids, true));
 
-        return array_values(array_map(static fn ($i): array => ['id' => $i->id, 'name' => $i->name], $items));
+        return array_values(array_map(static fn ($i): array => ['id' => $i->id, 'name' => $i->name, 'os' => $i->details['OS'] ?? null, 'bootable' => ($i->details['Bootable'] ?? 'yes') === 'yes'], $items));
     }
 
     public function attach(Machine $machine, string $isoId): Machine

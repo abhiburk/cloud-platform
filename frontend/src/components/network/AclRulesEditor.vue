@@ -8,6 +8,7 @@ import PortRangeInput from '@/components/forms/PortRangeInput.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage, fieldErrors } from '@/lib/api'
@@ -18,7 +19,7 @@ const props = defineProps<{ rules: NetworkAclRule[]; canManage: boolean; add: (b
 const emit = defineEmits<{ changed: [] }>()
 
 const adding = ref(false)
-const blank = () => ({ number: '', direction: 'ingress' as NetworkAclRule['direction'], action: 'allow' as NetworkAclRule['action'], protocol: 'tcp' as NetworkAclRule['protocol'], start: '', end: '', cidrs: '' })
+const blank = () => ({ number: '', direction: 'ingress' as NetworkAclRule['direction'], action: 'allow' as NetworkAclRule['action'], protocol: 'tcp' as NetworkAclRule['protocol'], start: '', end: '', cidrs: '', icmpType: '', icmpCode: '', reason: '' })
 const form = ref(blank())
 const errors = ref<Record<string, string>>({})
 const saving = ref(false)
@@ -31,7 +32,8 @@ async function submit() {
   errors.value = {}
   try {
     await props.add({ direction: f.direction, action: f.action, protocol: f.protocol, ...(portless.value ? {} : { start_port: f.start ? Number(f.start) : null, end_port: f.end ? Number(f.end) : null }),
-      ...(cidrs.length ? { cidrs } : {}), ...(f.number ? { number: Number(f.number) } : {}) })
+      ...(f.protocol === 'icmp' ? { icmp_type: f.icmpType === '' ? null : Number(f.icmpType), icmp_code: f.icmpCode === '' ? null : Number(f.icmpCode) } : {}),
+      ...(cidrs.length ? { cidrs } : {}), ...(f.number ? { number: Number(f.number) } : {}), ...(f.reason.trim() ? { reason: f.reason.trim() } : {}) })
     form.value = { ...blank(), direction: f.direction }
     adding.value = false
     emit('changed')
@@ -70,7 +72,7 @@ const where = (r: NetworkAclRule) => (r.cidrs.length === 1 && r.cidrs[0] === '0.
             <td>{{ r.direction === 'ingress' ? 'Inbound' : 'Outbound' }}</td>
             <td><span class="rounded-full px-2 py-0.5 text-[12px] font-semibold" :class="r.action === 'deny' ? 'bg-destructive/10 text-destructive' : 'bg-success text-success-foreground'">{{ r.action === 'allow' ? 'Allow' : 'Deny' }}</span></td>
             <td><span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12px] uppercase">{{ r.protocol }}</span></td>
-            <td class="font-mono">{{ ports(r) }}</td>
+            <td class="font-mono">{{ r.protocol === 'icmp' ? `type ${r.icmp_type ?? 'any'} · code ${r.icmp_code ?? 'any'}` : ports(r) }}<span v-if="r.reason" class="sub font-sans">{{ r.reason }}</span></td>
             <td class="font-mono">{{ where(r) }}</td>
             <td :title="r.failure_message ?? undefined"><StatusBadge :status="r.status === 'waiting' ? 'pending' : r.status" :busy="['waiting', 'adding', 'deleting'].includes(r.status)" /></td>
             <td class="w-10 text-right">
@@ -82,35 +84,47 @@ const where = (r: NetworkAclRule) => (r.cidrs.length === 1 && r.cidrs[0] === '0.
     </div>
     <p v-else class="flex items-center gap-2 text-sm text-muted-foreground"><ShieldCheck class="size-4" aria-hidden="true" />{{ empty ?? 'No rules yet.' }}</p>
 
-    <Button v-if="canManage && !adding" size="sm" variant="outline" class="self-start bg-card shadow-none" @click="adding = true"><Plus class="size-4" aria-hidden="true" />Add rule</Button>
-    <form v-if="adding" class="flex flex-col gap-3 rounded-2xl border p-4" @submit.prevent="submit">
-      <div class="grid gap-3 sm:grid-cols-3 lg:grid-cols-[88px_120px_110px_104px_minmax(0,1fr)]">
-        <FormField id="acl-number" label="Number" :error="errors.number" optional><Input id="acl-number" v-model="form.number" class="h-10 font-mono" inputmode="numeric" placeholder="Next" /></FormField>
-        <FormField id="acl-direction" label="Direction">
-          <Select v-model="form.direction"><SelectTrigger id="acl-direction" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="ingress">Inbound</SelectItem><SelectItem value="egress">Outbound</SelectItem></SelectContent></Select>
-        </FormField>
-        <FormField id="acl-action" label="Action">
-          <Select v-model="form.action"><SelectTrigger id="acl-action" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="allow">Allow</SelectItem><SelectItem value="deny">Deny</SelectItem></SelectContent></Select>
-        </FormField>
-        <FormField id="acl-protocol" label="Protocol" :error="errors.protocol">
-          <Select v-model="form.protocol"><SelectTrigger id="acl-protocol" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="tcp">TCP</SelectItem><SelectItem value="udp">UDP</SelectItem><SelectItem value="icmp">ICMP</SelectItem><SelectItem value="all">All</SelectItem></SelectContent></Select>
-        </FormField>
-        <FormField id="acl-ports" label="Ports" :error="errors.start_port ?? errors.end_port">
-          <PortRangeInput v-if="!portless" id="acl-ports" v-model:start="form.start" v-model:end="form.end" label="Ports" :invalid="!!(errors.start_port ?? errors.end_port)" />
-          <p v-else class="flex h-10 items-center text-sm text-muted-foreground">All</p>
-        </FormField>
-      </div>
-      <FormField id="acl-cidrs" :label="form.direction === 'ingress' ? 'From (CIDR)' : 'To (CIDR)'" :error="errors.cidrs ?? Object.entries(errors).find(([k]) => k.startsWith('cidrs.'))?.[1]" optional>
-        <Input id="acl-cidrs" v-model="form.cidrs" class="h-10 font-mono" spellcheck="false" placeholder="Anywhere, or 10.10.2.0/24, 203.0.113.0/24" />
-      </FormField>
-      <div class="flex gap-2">
-        <Button type="submit" :disabled="saving || (!portless && !form.start)">{{ saving ? 'Adding…' : 'Add rule' }}</Button>
-        <Button type="button" variant="ghost" @click="adding = false; errors = {}">Cancel</Button>
-      </div>
-    </form>
+    <Button v-if="canManage" size="sm" variant="outline" class="self-start bg-card shadow-none" @click="form = blank(); errors = {}; adding = true"><Plus class="size-4" aria-hidden="true" />Add rule</Button>
+    <Dialog v-model:open="adding">
+      <DialogContent class="sm:max-w-xl">
+        <DialogHeader><DialogTitle>Add an ACL rule</DialogTitle><DialogDescription>Rules apply in number order; traffic no rule allows is denied.</DialogDescription></DialogHeader>
+        <form class="flex min-w-0 flex-col gap-4" @submit.prevent="submit">
+          <div class="grid gap-4 sm:grid-cols-3">
+            <FormField id="acl-direction" label="Direction">
+              <Select v-model="form.direction"><SelectTrigger id="acl-direction" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="ingress">Inbound</SelectItem><SelectItem value="egress">Outbound</SelectItem></SelectContent></Select>
+            </FormField>
+            <FormField id="acl-action" label="Action">
+              <Select v-model="form.action"><SelectTrigger id="acl-action" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="allow">Allow</SelectItem><SelectItem value="deny">Deny</SelectItem></SelectContent></Select>
+            </FormField>
+            <FormField id="acl-number" label="Number" :error="errors.number" optional><Input id="acl-number" v-model="form.number" class="h-10 font-mono" inputmode="numeric" placeholder="Next free" /></FormField>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-[140px_minmax(0,1fr)]">
+            <FormField id="acl-protocol" label="Protocol" :error="errors.protocol">
+              <Select v-model="form.protocol"><SelectTrigger id="acl-protocol" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="tcp">TCP</SelectItem><SelectItem value="udp">UDP</SelectItem><SelectItem value="icmp">ICMP</SelectItem><SelectItem value="all">All</SelectItem></SelectContent></Select>
+            </FormField>
+            <FormField v-if="form.protocol === 'tcp' || form.protocol === 'udp'" id="acl-ports" label="Ports" :error="errors.start_port ?? errors.end_port">
+              <PortRangeInput id="acl-ports" v-model:start="form.start" v-model:end="form.end" label="Ports" :invalid="!!(errors.start_port ?? errors.end_port)" />
+            </FormField>
+            <div v-else-if="form.protocol === 'icmp'" class="grid grid-cols-2 gap-4">
+              <FormField id="acl-icmp-type" label="ICMP type" :error="errors.icmp_type" optional><Input id="acl-icmp-type" v-model="form.icmpType" class="h-10 font-mono" inputmode="numeric" placeholder="Any (8: ping)" /></FormField>
+              <FormField id="acl-icmp-code" label="ICMP code" :error="errors.icmp_code" optional><Input id="acl-icmp-code" v-model="form.icmpCode" class="h-10 font-mono" inputmode="numeric" placeholder="Any" /></FormField>
+            </div>
+            <p v-else class="self-end pb-2.5 text-sm text-muted-foreground">Every protocol and port.</p>
+          </div>
+          <FormField id="acl-cidrs" :label="form.direction === 'ingress' ? 'From (CIDR)' : 'To (CIDR)'" :error="errors.cidrs ?? Object.entries(errors).find(([k]) => k.startsWith('cidrs.'))?.[1]" optional>
+            <Input id="acl-cidrs" v-model="form.cidrs" class="h-10 font-mono" spellcheck="false" placeholder="Anywhere, or 10.10.2.0/24, 203.0.113.0/24" />
+          </FormField>
+          <FormField id="acl-reason" label="Reason" :error="errors.reason" optional><Input id="acl-reason" v-model="form.reason" class="h-10" maxlength="255" placeholder="Why this rule exists" /></FormField>
+          <DialogFooter>
+            <Button type="button" variant="outline" @click="adding = false">Cancel</Button>
+            <Button type="submit" :disabled="saving || ((form.protocol === 'tcp' || form.protocol === 'udp') && !form.start)">{{ saving ? 'Adding…' : 'Add rule' }}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
 
     <ConfirmDialog :open="removing !== null" :title="removing ? `Remove rule ${removing.number}?` : ''" description="Traffic it handled falls to the next rules, or is denied."
       confirm="Remove rule" destructive @update:open="(o: boolean) => { if (!o) removing = null }" @confirmed="removeIt" />

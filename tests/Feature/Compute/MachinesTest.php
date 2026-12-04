@@ -857,6 +857,9 @@ it('keeps ACL lists on the VPC, switches tiers between them and the built-in def
         ->assertJsonPath('data.rules.0.number', 1000)->json('data.id');
     $this->postJson("{$this->base}/vpcs/{$vpc}/acl-lists", ['name' => 'web-in'])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already has']);
     $this->postJson("{$this->base}/acl-lists/{$list}/rules", ['protocol' => 'tcp', 'start_port' => 443])->assertCreated()->assertJsonPath('data.status', 'waiting');
+    $this->postJson("{$this->base}/acl-lists/{$list}/rules", ['protocol' => 'tcp', 'start_port' => 22, 'icmp_type' => 8])->assertUnprocessable()->assertJsonValidationErrors('icmp_type');
+    $this->postJson("{$this->base}/acl-lists/{$list}/rules", ['protocol' => 'icmp', 'icmp_type' => 8, 'icmp_code' => 0, 'reason' => 'Ping from the office'])->assertCreated()
+        ->assertJsonPath('data.icmp_type', 8)->assertJsonPath('data.reason', 'Ping from the office');
     $this->putJson("{$this->base}/networks/{$web}/acl", ['acl_list_id' => $list])->assertOk()->assertJsonPath('data.list.name', 'web-in')->assertJsonPath('data.busy', true);
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/networks/{$web}/acl");   // ready: rules sent, tier switching

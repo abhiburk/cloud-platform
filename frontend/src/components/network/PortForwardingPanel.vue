@@ -8,6 +8,7 @@ import FormField from '@/components/forms/FormField.vue'
 import PortRangeInput from '@/components/forms/PortRangeInput.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { publicIpApi, type PortForwardingRule, type PublicIp } from '@/lib/compute'
@@ -63,7 +64,7 @@ const statusText: Record<PortForwardingRule['status'], string> = { adding: 'Addi
   <div class="flex flex-col gap-3">
     <div class="flex items-center gap-2">
       <h4 class="flex-1 text-sm font-semibold">Port forwarding</h4>
-      <Button v-if="canManage && ip.status === 'ready' && !adding" size="sm" variant="outline" class="bg-card shadow-none" @click="adding = true"><Plus class="size-4" aria-hidden="true" />Forward ports</Button>
+      <Button v-if="canManage && ip.status === 'ready' && !adding" size="sm" variant="outline" class="bg-card shadow-none" @click="form = blank(); errors = {}; adding = true"><Plus class="size-4" aria-hidden="true" />Forward ports</Button>
     </div>
     <div v-if="ip.port_forwarding_rules.length" class="table-bleed">
       <table class="list-table min-w-[620px]">
@@ -88,36 +89,44 @@ const statusText: Record<PortForwardingRule['status'], string> = { adding: 'Addi
     </div>
     <p v-else-if="!adding" class="text-sm text-muted-foreground">No ports forwarded. Forward a port to reach a machine through this IP.</p>
 
-    <form v-if="adding" class="flex flex-col gap-3 rounded-2xl border p-4" @submit.prevent="add">
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_104px_minmax(0,1.2fr)]">
-        <FormField id="pf-private" label="Private port" :error="errors.private_start ?? errors.private_end">
-          <PortRangeInput id="pf-private" v-model:start="form.privateStart" v-model:end="form.privateEnd" label="Private port" :invalid="!!(errors.private_start ?? errors.private_end)" />
-        </FormField>
-        <FormField id="pf-public" label="Public port" :error="errors.public_start ?? errors.public_end">
-          <PortRangeInput id="pf-public" v-model:start="form.publicStart" v-model:end="form.publicEnd" label="Public port" :invalid="!!(errors.public_start ?? errors.public_end)"
-            :start-placeholder="form.privateStart || 'Start'" :end-placeholder="form.publicStart ? 'End' : form.privateEnd || 'End'" />
-        </FormField>
-        <FormField id="pf-protocol" label="Protocol" :error="errors.protocol">
-          <Select v-model="form.protocol">
-            <SelectTrigger id="pf-protocol" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="tcp">TCP</SelectItem><SelectItem value="udp">UDP</SelectItem></SelectContent>
-          </Select>
-        </FormField>
-        <FormField id="pf-machine" label="Machine" :error="errors.virtual_machine_id">
-          <Select v-model="form.machine">
-            <SelectTrigger id="pf-machine" class="data-[size=default]:h-10 w-full"><SelectValue placeholder="Choose a machine" /></SelectTrigger>
-            <SelectContent empty="No machines on this network yet.">
-              <SelectItem v-for="m in machineChoices" :key="m.id" :value="m.id"><span class="font-mono">{{ m.name }}</span> <span class="text-muted-foreground">· {{ m.private_ip }}</span></SelectItem>
-            </SelectContent>
-          </Select>
-        </FormField>
-      </div>
-      <p class="text-[12.5px] text-muted-foreground">One port, or a range: both ranges have as many ports. The public port is the private one when left empty.</p>
-      <div class="flex gap-2">
-        <Button type="submit" :disabled="saving || !form.machine || !form.privateStart">{{ saving ? 'Adding…' : 'Add forwarding' }}</Button>
-        <Button type="button" variant="ghost" @click="adding = false; errors = {}">Cancel</Button>
-      </div>
-    </form>
+    <Dialog v-model:open="adding">
+      <DialogContent class="sm:max-w-lg">
+        <DialogHeader><DialogTitle>Forward ports of {{ ip.address }}</DialogTitle>
+          <DialogDescription>Traffic to the public ports goes to the same number of ports on a machine of {{ ip.network.name }}.</DialogDescription></DialogHeader>
+        <form class="flex min-w-0 flex-col gap-4" @submit.prevent="add">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <FormField id="pf-private" label="Private port" :error="errors.private_start ?? errors.private_end">
+              <PortRangeInput id="pf-private" v-model:start="form.privateStart" v-model:end="form.privateEnd" label="Private port" :invalid="!!(errors.private_start ?? errors.private_end)" />
+            </FormField>
+            <FormField id="pf-public" label="Public port" :error="errors.public_start ?? errors.public_end">
+              <PortRangeInput id="pf-public" v-model:start="form.publicStart" v-model:end="form.publicEnd" label="Public port" :invalid="!!(errors.public_start ?? errors.public_end)"
+                :start-placeholder="form.privateStart || 'Start'" :end-placeholder="form.publicStart ? 'End' : form.privateEnd || 'End'" />
+            </FormField>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-[120px_minmax(0,1fr)]">
+            <FormField id="pf-protocol" label="Protocol" :error="errors.protocol">
+              <Select v-model="form.protocol">
+                <SelectTrigger id="pf-protocol" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="tcp">TCP</SelectItem><SelectItem value="udp">UDP</SelectItem></SelectContent>
+              </Select>
+            </FormField>
+            <FormField id="pf-machine" label="Machine" :error="errors.virtual_machine_id">
+              <Select v-model="form.machine">
+                <SelectTrigger id="pf-machine" class="data-[size=default]:h-10 w-full"><SelectValue placeholder="Choose a machine" /></SelectTrigger>
+                <SelectContent empty="No machines on this network yet.">
+                  <SelectItem v-for="m in machineChoices" :key="m.id" :value="m.id"><span class="font-mono">{{ m.name }}</span> <span class="text-muted-foreground">· {{ m.private_ip }}</span></SelectItem>
+                </SelectContent>
+              </Select>
+            </FormField>
+          </div>
+          <p class="text-[12.5px] text-muted-foreground">One port, or a range: both ranges have as many ports. The public port is the private one when left empty.</p>
+          <DialogFooter>
+            <Button type="button" variant="outline" @click="adding = false">Cancel</Button>
+            <Button type="submit" :disabled="saving || !form.machine || !form.privateStart">{{ saving ? 'Adding…' : 'Add forwarding' }}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
 
     <ConfirmDialog
       :open="removing !== null"

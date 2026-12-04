@@ -618,7 +618,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('add_acl_list', null, $id);
     }
 
-    public function createNetworkAclRule(string $listId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction): AsyncJob
+    public function createNetworkAclRule(string $listId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction, ?int $icmpType = null, ?int $icmpCode = null, ?string $reason = null): AsyncJob
     {
         $this->settle($this->pendingJobIds($listId, 'resource_id'));
         if ($this->db->table('sim_network_acl_lists')->where('id', $listId)->value('state') !== 'Ready') {

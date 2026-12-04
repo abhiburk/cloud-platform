@@ -415,6 +415,9 @@ export interface NetworkAclRule {
   cidrs: string[]
   action: 'allow' | 'deny'
   direction: 'ingress' | 'egress'
+  icmp_type: number | null
+  icmp_code: number | null
+  reason: string | null
   status: 'waiting' | 'adding' | 'active' | 'deleting' | 'deleted' | 'failed'
   failure_message: string | null
 }
@@ -476,7 +479,7 @@ export const backupApi = {
 
 export const isoApi = {
   list: async (org: string, machine: string) =>
-    (await api.get<{ data: { offered: { id: string; name: string }[]; attached: { id: string; name: string | null; status: string; failure_message: string | null } | null } }>(`${base(org)}/virtual-machines/${machine}/isos`)).data.data,
+    (await api.get<{ data: { offered: { id: string; name: string; os: string | null; bootable: boolean }[]; attached: { id: string; name: string | null; status: string; failure_message: string | null } | null } }>(`${base(org)}/virtual-machines/${machine}/isos`)).data.data,
   attach: async (org: string, machine: string, isoId: string) => (await api.post(`${base(org)}/virtual-machines/${machine}/iso`, { iso_id: isoId })).data,
   detach: async (org: string, machine: string) => (await api.delete(`${base(org)}/virtual-machines/${machine}/iso`)).data,
 }

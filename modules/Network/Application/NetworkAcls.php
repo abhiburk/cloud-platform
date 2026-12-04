@@ -86,7 +86,7 @@ final class NetworkAcls
     }
 
     /**
-     * @param  array{number: int|null, protocol: 'tcp'|'udp'|'icmp'|'all', start_port: int|null, end_port: int|null, cidrs: list<string>, action: 'allow'|'deny', direction: 'ingress'|'egress'}  $input
+     * @param  array{number: int|null, protocol: 'tcp'|'udp'|'icmp'|'all', start_port: int|null, end_port: int|null, cidrs: list<string>, action: 'allow'|'deny', direction: 'ingress'|'egress', icmp_type?: int|null, icmp_code?: int|null, reason?: string|null}  $input
      */
     public function addRule(NetworkAclList $list, array $input, ?string $userId): NetworkAclRule
     {
@@ -107,7 +107,8 @@ final class NetworkAcls
             }
             $ports = in_array($input['protocol'], ['icmp', 'all'], true) ? [null, null] : [$input['start_port'], $input['end_port'] ?? $input['start_port']];
             $rule = NetworkAclRule::query()->create(['organization_id' => $list->organization_id, 'acl_list_id' => $list->id, 'number' => $number, 'protocol' => $input['protocol'],
-                'start_port' => $ports[0], 'end_port' => $ports[1], 'cidrs' => $input['cidrs'], 'action' => $input['action'], 'direction' => $input['direction'], 'status' => 'waiting', 'created_by' => $userId]);
+                'start_port' => $ports[0], 'end_port' => $ports[1], 'cidrs' => $input['cidrs'], 'action' => $input['action'], 'direction' => $input['direction'], 'status' => 'waiting', 'created_by' => $userId,
+                'icmp_type' => $input['protocol'] === 'icmp' ? ($input['icmp_type'] ?? null) : null, 'icmp_code' => $input['protocol'] === 'icmp' ? ($input['icmp_code'] ?? null) : null, 'reason' => $input['reason'] ?? null]);
             if ($list->status === 'ready') {
                 $this->send($rule, $list);
             }
@@ -119,7 +120,7 @@ final class NetworkAcls
     /**
      * A rule from a tier's own page: into the list the tier uses; a tier on a default gets a list of its own first.
      *
-     * @param  array{number: int|null, protocol: 'tcp'|'udp'|'icmp'|'all', start_port: int|null, end_port: int|null, cidrs: list<string>, action: 'allow'|'deny', direction: 'ingress'|'egress'}  $input
+     * @param  array{number: int|null, protocol: 'tcp'|'udp'|'icmp'|'all', start_port: int|null, end_port: int|null, cidrs: list<string>, action: 'allow'|'deny', direction: 'ingress'|'egress', icmp_type?: int|null, icmp_code?: int|null, reason?: string|null}  $input
      */
     public function addTierRule(Network $tier, array $input, ?string $userId): NetworkAclRule
     {
@@ -281,7 +282,8 @@ final class NetworkAcls
     private function send(NetworkAclRule $rule, NetworkAclList $list): void
     {
         try {
-            $job = $this->cloud($list->vpc->region_id)->createNetworkAclRule((string) $list->provider_acl_list_id, $rule->number, $rule->protocol, $rule->start_port, $rule->end_port, $rule->cidrs, $rule->action, $rule->direction);
+            $job = $this->cloud($list->vpc->region_id)->createNetworkAclRule((string) $list->provider_acl_list_id, $rule->number, $rule->protocol, $rule->start_port, $rule->end_port, $rule->cidrs, $rule->action, $rule->direction,
+                $rule->icmp_type, $rule->icmp_code, $rule->reason);
             $rule->forceFill(['status' => 'adding', 'provider_rule_id' => $job->resourceId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
             $rule->forceFill(['status' => 'failed', 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();

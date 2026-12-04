@@ -93,9 +93,11 @@ interface CloudProvider
     /**
      * A rule in an ACL list, applied in number order: protocol tcp/udp/icmp/all, action allow/deny, direction ingress/egress.
      *
+     * ICMP: type and code (null: any); $reason: why the rule exists (shown in CloudStack).
+     *
      * @param  list<string>  $cidrs
      */
-    public function createNetworkAclRule(string $listId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction): AsyncJob;
+    public function createNetworkAclRule(string $listId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction, ?int $icmpType = null, ?int $icmpCode = null, ?string $reason = null): AsyncJob;
 
     public function deleteNetworkAclRule(string $ruleId): AsyncJob;
 

@@ -28,10 +28,15 @@ final class NetworkAclRuleRequest extends FormRequest
             }],
             'action' => ['sometimes', 'in:allow,deny'],
             'direction' => ['sometimes', 'in:ingress,egress'],
+            /** ICMP only: the message type and code (-1 or left out: any), e.g. 8 / 0 for ping. */
+            'icmp_type' => ['nullable', 'prohibited_unless:protocol,icmp', 'integer', 'between:-1,255'],
+            'icmp_code' => ['nullable', 'prohibited_unless:protocol,icmp', 'integer', 'between:-1,255'],
+            /** Why the rule exists (a note for your team). */
+            'reason' => ['nullable', 'string', 'max:255'],
         ];
     }
 
-    /** @return array{number: int|null, protocol: 'tcp'|'udp'|'icmp'|'all', start_port: int|null, end_port: int|null, cidrs: list<string>, action: 'allow'|'deny', direction: 'ingress'|'egress'} */
+    /** @return array{number: int|null, protocol: 'tcp'|'udp'|'icmp'|'all', start_port: int|null, end_port: int|null, cidrs: list<string>, action: 'allow'|'deny', direction: 'ingress'|'egress', icmp_type: int|null, icmp_code: int|null, reason: string|null} */
     public function rule(): array
     {
         /** @var 'tcp'|'udp'|'icmp'|'all' $protocol */
@@ -44,6 +49,7 @@ final class NetworkAclRuleRequest extends FormRequest
         return ['number' => $this->filled('number') ? $this->integer('number') : null, 'protocol' => $protocol,
             'start_port' => $this->filled('start_port') ? $this->integer('start_port') : null, 'end_port' => $this->filled('end_port') ? $this->integer('end_port') : null,
             'cidrs' => array_values(array_unique(array_map(static fn (mixed $c): string => str_contains((string) $c, '/') ? (string) $c : $c.'/32', (array) $this->input('cidrs', ['0.0.0.0/0'])))),
-            'action' => $action, 'direction' => $direction];
+            'action' => $action, 'direction' => $direction, 'icmp_type' => $this->filled('icmp_type') ? $this->integer('icmp_type') : null,
+            'icmp_code' => $this->filled('icmp_code') ? $this->integer('icmp_code') : null, 'reason' => $this->filled('reason') ? $this->string('reason')->trim()->toString() : null];
     }
 }
