@@ -669,6 +669,8 @@ it('backs a machine up on a plan, finds and bills each backup per GB, restores o
 });
 
 it('meters bandwidth from the counters each hour, bills outbound past the plan\'s included GB as CloudBill usage, and ends with the machine', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-12-04 12:30:00', 'UTC'));
+    $this->artisan('platform:machines:bandwidth', ['--hour' => '2026-12-04T12:00'])->assertFailed();   // not over yet
     expect(MachineBandwidth::gb(1048576))->toBe('1.000000')->and(MachineBandwidth::gb(1572864))->toBe('1.500000')->and(MachineBandwidth::gb(1))->toBe('0.000000');
     Size::query()->where('code', 'starter')->update(['included_traffic_gb' => 1]);
     $out = Extra::query()->create(['code' => 'bandwidth_out', 'kind' => Extra::CLOUD_UNIT, 'name' => 'Outbound traffic', 'quantity_basis' => 'gb', 'is_enabled' => true,

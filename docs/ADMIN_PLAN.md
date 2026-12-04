@@ -142,7 +142,13 @@ included GB for the month and inbound are billed when Cloud services → Bandwid
 the price's CloudBill meter): each machine gets a `network.bandwidth` resource per billed direction
 (`{machine}:out|in`) and an hourly usage event (`bandwidth:{machine}:{direction}:{YYYYMMDDHH}`, GB as a decimal string).
 The resources end once a destroyed machine's last hour is reported. The machine page shows this month's traffic.
-CloudBill side: staff create the offering with a usage price on that meter (sum).
+CloudBill side: staff create the offering with a usage price on that meter (sum). An hour that hasn't ended is refused
+(a measured hour is never measured again).
+S4 QA run (2026-12-04, real CloudStack CS-SIM1): machine public IPv4 with static NAT and firewall, extra IP with port
+forwarding and a load balancer on two machines, ISO attach, backup plan on + backup taken, VPC with a tier and ACL
+rules, all billed in CloudBill as expected. Fixes from it: VPCs are created without starting their router (it starts
+with the first tier in use; QA had no room for one); the ISO library lists only ready ISOs, once each (CloudStack lists
+an ISO per zone).
 
 ### 3b. Cloud offerings: what the customer chooses vs. internal defaults (S3)
 

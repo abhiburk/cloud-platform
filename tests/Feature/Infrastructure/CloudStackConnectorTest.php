@@ -177,6 +177,22 @@ it('attaches and detaches ISOs', function (): void {
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=attachIso') && str_contains($r->url(), 'id=iso-1') && str_contains($r->url(), 'virtualmachineid=vm-1'));
 });
 
+it('lists each ready ISO once, with the zones it is in', function (): void {
+    Http::fake(['cs.test/*command=listIsos*' => Http::response(answer('listIsos', ['count' => 2, 'iso' => [
+        ['id' => 'iso-1', 'name' => 'FreeBSD12', 'zonename' => 'Zone A', 'ostypename' => 'FreeBSD', 'bootable' => true],
+        ['id' => 'iso-1', 'name' => 'FreeBSD12', 'zonename' => 'Zone B', 'ostypename' => 'FreeBSD', 'bootable' => true],
+    ]]))]);
+    $items = app(Connections::class)->for($this->connection->refresh()->load('provider'))->inventory(InventoryKind::Isos);
+    expect($items)->toHaveCount(1)->and($items[0]->details['Zone'])->toBe('Zone A, Zone B');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listIsos') && str_contains($r->url(), 'isready=true'));
+});
+
+it('creates a VPC without starting its router', function (): void {
+    Http::fake(['cs.test/*command=createVPC*' => Http::response(answer('createVPC', ['jobid' => 'job-v', 'id' => 'vpc-1']))]);
+    expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->createVpc('web', 'zone-1', 'vo-1', '10.10.0.0/16')->resourceId)->toBe('vpc-1');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createVPC') && str_contains($r->url(), 'start=false'));
+});
+
 it('assigns backup offerings, schedules them, and reads backups with their size', function (): void {
     Http::fake([
         'cs.test/*command=assignVirtualMachineToBackupOffering*' => Http::response(answer('assignVirtualMachineToBackupOffering', ['jobid' => 'job-b'])),

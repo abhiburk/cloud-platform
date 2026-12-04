@@ -7,6 +7,7 @@ namespace Modules\Compute\Application;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Modules\Billing\Application\BillableResources;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\CloudService;
@@ -33,6 +34,10 @@ final class MachineBandwidth
     public function run(CarbonImmutable $hour): int
     {
         $end = $hour->addHour();
+        if ($end->isFuture()) {
+            // A row is never measured twice: an hour measured before it ends would stay short.
+            throw new InvalidArgumentException("The hour {$hour->toIso8601ZuluString()} hasn't ended yet.");
+        }
         $ids = DB::table('machine_metrics')->where('sampled_at', '>=', $hour)->where('sampled_at', '<', $end)->distinct()->pluck('machine_id');
         foreach ($ids as $id) {
             try {

@@ -119,8 +119,11 @@ final readonly class CloudStackCloud implements CloudProvider
             InventoryKind::Templates => array_map(fn (array $t): InventoryItem => $item($t, ['Zone' => $t['zonename'] ?? '', 'OS' => $t['ostypename'] ?? '', 'Size' => self::gb($t['size'] ?? 0).' GB',
                 'Hypervisor' => $t['hypervisor'] ?? '', 'Arch' => $t['arch'] ?? '', 'Ready' => $t['isready'] ?? false]),
                 $this->api->list('listTemplates', 'template', ['templatefilter' => $this->setting('template_filter', 'executable')])),
-            InventoryKind::Isos => array_map(fn (array $i): InventoryItem => $item($i, ['Zone' => $i['zonename'] ?? '', 'OS' => $i['ostypename'] ?? '', 'Bootable' => $i['bootable'] ?? false]),
-                $this->api->list('listIsos', 'iso', ['isofilter' => 'executable'])),
+            // CloudStack lists an ISO once per zone: one item per ISO, its ready zones joined. Not-ready copies can't be attached.
+            // shortcut: an ISO ready in any zone is offered in every region; filter by the region's zone if that confuses customers.
+            InventoryKind::Isos => array_values(array_map(fn (array $copies): InventoryItem => $item($copies[0], ['Zone' => implode(', ', array_filter(array_column($copies, 'zonename'))),
+                'OS' => $copies[0]['ostypename'] ?? '', 'Bootable' => $copies[0]['bootable'] ?? false]),
+                collect($this->api->list('listIsos', 'iso', ['isofilter' => 'executable', 'isready' => true]))->groupBy('id')->map(static fn ($c): array => $c->values()->all())->all())),
             InventoryKind::SharedNetworks => array_map(fn (array $n): InventoryItem => $item($n, ['Zone' => $n['zonename'] ?? '', 'CIDR' => $n['cidr'] ?? '', 'Offering' => $n['networkofferingname'] ?? '']),
                 $this->api->list('listNetworks', 'network', ['type' => 'Shared', 'listall' => true])),
             InventoryKind::BackupOfferings => array_map(fn (array $b): InventoryItem => $item($b, ['Zone' => $b['zonename'] ?? '', 'Provider' => $b['provider'] ?? '', 'Description' => $b['description'] ?? '']),
@@ -203,7 +206,8 @@ final readonly class CloudStackCloud implements CloudProvider
 
     public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob
     {
-        $r = $this->api->call('createVPC', ['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'vpcofferingid' => $offeringId, 'cidr' => $cidr, 'start' => true]);
+        // start=false: no router until the first tier is used (an empty VPC doesn't hold a router, nor fail for lack of room for one).
+        $r = $this->api->call('createVPC', ['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'vpcofferingid' => $offeringId, 'cidr' => $cidr, 'start' => false]);
 
         return new AsyncJob((string) $r['jobid'], 'create_vpc', 'pending', null, null, (string) $r['id']);
     }

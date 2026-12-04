@@ -6,6 +6,7 @@ namespace Modules\Compute\Console;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use InvalidArgumentException;
 use Modules\Compute\Application\MachineBandwidth;
 
 final class MeterBandwidthCommand extends Command
@@ -17,7 +18,13 @@ final class MeterBandwidthCommand extends Command
     public function handle(MachineBandwidth $bandwidth): int
     {
         $hour = ($this->option('hour') ? CarbonImmutable::parse((string) $this->option('hour'), 'UTC') : CarbonImmutable::now('UTC')->subHour())->startOfHour();
-        $count = $bandwidth->run($hour);
+        try {
+            $count = $bandwidth->run($hour);
+        } catch (InvalidArgumentException $exception) {
+            $this->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
         $this->info("Measured {$count} machines for {$hour->toIso8601ZuluString()}.");
 
         return self::SUCCESS;
