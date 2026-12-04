@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * A backup of a machine, billed per GB until deleted.
  *
- * @property \Carbon\CarbonImmutable $created_at
+ * @property CarbonImmutable $created_at
  * @property string $id
  * @property string $organization_id
  * @property string $machine_id
@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $size_gb
  * @property 'ready'|'restoring'|'deleting'|'deleted' $status
  * @property string|null $provider_job_id
+ * @property string|null $restore_to_machine_id the machine a disk of it is being restored to (as a new volume)
  * @property string|null $failure_message
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string} $price_reference
  * @property CarbonImmutable $taken_at

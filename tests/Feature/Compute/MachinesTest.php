@@ -1071,6 +1071,18 @@ it('backs a machine up on a plan, finds and bills each backup per GB, restores o
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertJsonPath('data.backups.1.status', 'ready');
 
+    // The organization's list; one disk of a backup back as a new volume, attached and billed hourly.
+    $this->getJson("{$this->base}/backups")->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.0.machine.name', 'web-prod-01');
+    $disks = $this->getJson("{$this->base}/backups/{$taken['id']}/disks")->assertOk()->json('data');
+    expect(collect($disks)->pluck('type')->all())->toContain('ROOT');
+    $this->postJson("{$this->base}/backups/{$taken['id']}/restore-volume", ['volume_id' => 'nope', 'virtual_machine_id' => $id])->assertUnprocessable()->assertJsonValidationErrors('volume_id');
+    $this->postJson("{$this->base}/backups/{$taken['id']}/restore-volume", ['volume_id' => $disks[0]['id'], 'virtual_machine_id' => $id])->assertOk()->assertJsonPath('data.status', 'restoring');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}/backups");
+    $restored = Volume::query()->where('machine_id', $id)->where('kind', 'data')->sole();
+    expect($restored->status->value)->toBe('attached')->and($restored->size_gb)->toBe($disks[0]['size_gb']);
+    Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.volume' && $r['external_resource_id'] === $restored->id);
+
     // Off: the backups go, their charges end.
     $this->deleteJson("{$this->base}/virtual-machines/{$id}/backup-plan")->assertOk()->assertJsonPath('data.status', 'disabling');
     $this->travel(9)->seconds();

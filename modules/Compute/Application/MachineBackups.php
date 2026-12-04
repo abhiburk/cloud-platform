@@ -21,6 +21,7 @@ use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Storage\Application\Volumes;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
@@ -148,6 +149,49 @@ final class MachineBackups
         return $backup;
     }
 
+    /**
+     * The disks a backup holds (from the cloud): each can come back as a new volume.
+     *
+     * @return list<array{id: string, type: string, size_gb: int}>
+     */
+    public function disks(Backup $backup): array
+    {
+        $found = collect($this->cloud($backup->machine)->backups((string) $backup->machine->provider_vm_id))->firstWhere('id', $backup->provider_backup_id);
+
+        return $found === null ? [] : $found->volumes;
+    }
+
+    /**
+     * Restores one disk of the backup as a new volume attached to a machine (running or stopped) of the same region and
+     * cloud account: CloudStack's "Restore volume and attach". The new volume is recorded and billed like any volume.
+     */
+    public function restoreVolume(Backup $backup, string $diskId, Machine $target): Backup
+    {
+        $machine = $this->settle($backup->machine);
+        $backup->refresh();
+        if ($backup->status !== 'ready') {
+            throw new ConflictHttpException("This backup is {$backup->status}.");
+        }
+        if (! in_array($target->status, [MachineStatus::Running, MachineStatus::Stopped], true) || $target->pending_operation !== null || $target->provider_vm_id === null) {
+            throw ValidationException::withMessages(['virtual_machine_id' => "{$target->name} is busy or not running or stopped."]);
+        }
+        if ($target->region_id !== $machine->region_id || $target->provider_account !== $machine->provider_account || $target->provider_project !== $machine->provider_project) {
+            throw ValidationException::withMessages(['virtual_machine_id' => 'Choose a machine in the same region and cloud project as the backed-up machine.']);
+        }
+        if (! collect($this->disks($backup))->contains('id', $diskId)) {
+            throw ValidationException::withMessages(['volume_id' => 'The backup has no such disk.']);
+        }
+        try {
+            $job = $this->cloud($machine)->restoreBackupVolume($backup->provider_backup_id, $diskId, (string) $target->provider_vm_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $backup->forceFill(['status' => 'restoring', 'provider_job_id' => $job->id, 'restore_to_machine_id' => $target->id, 'failure_message' => null])->save();
+        MachineEvent::record($target->id, 'backup_volume', 'requested', "From {$machine->name}'s backup of ".$backup->taken_at->toDayDateTimeString());
+
+        return $backup;
+    }
+
     public function delete(Backup $backup): Backup
     {
         $this->settle($backup->machine);
@@ -191,8 +235,12 @@ final class MachineBackups
             $job = $this->cloud($machine)->job((string) $backup->provider_job_id);
             if ($job->isFinished()) {
                 $ok = $job->status === 'succeeded';
-                MachineEvent::record($machine->id, $backup->status === 'deleting' ? 'backup_delete' : 'backup_restore', $ok ? 'succeeded' : 'failed', $ok ? null : $job->error, '');
-                $backup->forceFill(['provider_job_id' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
+                $target = $backup->restore_to_machine_id === null ? null : Machine::query()->find($backup->restore_to_machine_id);
+                MachineEvent::record($target->id ?? $machine->id, $backup->status === 'deleting' ? 'backup_delete' : ($target !== null ? 'backup_volume' : 'backup_restore'), $ok ? 'succeeded' : 'failed', $ok ? null : $job->error, '');
+                if ($ok && $target !== null) {
+                    app(Volumes::class)->adopt($target);   // the restored disk: a volume of its own, billed from now
+                }
+                $backup->forceFill(['provider_job_id' => null, 'restore_to_machine_id' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
                     ...($backup->status === 'deleting' && $ok ? ['status' => 'deleted', 'removed_at' => now()] : ['status' => 'ready'])])->save();
             }
         }

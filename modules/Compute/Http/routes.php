@@ -55,6 +55,9 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::delete('/iso', [MachineController::class, 'detachIso'])->middleware('throttle:20,1')->name('iso.destroy');
     });
 
+    Route::get('/backups', [BackupController::class, 'all'])->name('api.v1.backups.all');
+    Route::get('/backups/{backup}/disks', [BackupController::class, 'disks'])->whereUuid('backup')->name('api.v1.backups.disks');
+    Route::post('/backups/{backup}/restore-volume', [BackupController::class, 'restoreVolume'])->whereUuid('backup')->middleware(['billing.ready', 'throttle:10,1'])->name('api.v1.backups.restore-volume');
     Route::post('/backups/{backup}/restore', [BackupController::class, 'restore'])->whereUuid('backup')->middleware('throttle:10,1')->name('api.v1.backups.restore');
     Route::delete('/backups/{backup}', [BackupController::class, 'destroy'])->whereUuid('backup')->middleware('throttle:30,1')->name('api.v1.backups.destroy');
 

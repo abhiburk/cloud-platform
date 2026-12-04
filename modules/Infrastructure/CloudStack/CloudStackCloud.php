@@ -402,8 +402,37 @@ final readonly class CloudStackCloud implements CloudProvider
     public function backups(string $virtualMachineId): array
     {
         return array_map(static fn (array $b): Backup => new Backup((string) $b['id'], $virtualMachineId, (string) ($b['status'] ?? 'BackedUp'),
-            self::gb($b['size'] ?? $b['virtualsize'] ?? 0), new DateTimeImmutable((string) ($b['date'] ?? $b['created'] ?? 'now'))),
+            self::gb($b['size'] ?? $b['virtualsize'] ?? 0), new DateTimeImmutable((string) ($b['date'] ?? $b['created'] ?? 'now')), self::backupVolumes($b['volumes'] ?? [])),
             $this->api->list('listBackups', 'backup', ['virtualmachineid' => $virtualMachineId, 'listall' => true]));
+    }
+
+    /**
+     * A backup's disks, as listBackups gives them (a JSON string or a list of {uuid, type, size}).
+     *
+     * @return list<array{id: string, type: string, size_gb: int}>
+     */
+    private static function backupVolumes(mixed $volumes): array
+    {
+        $list = is_string($volumes) ? json_decode($volumes, true) : $volumes;
+        $found = [];
+        foreach (is_array($list) ? $list : [] as $v) {
+            if (is_array($v) && isset($v['uuid'])) {
+                $found[] = ['id' => (string) $v['uuid'], 'type' => strtoupper((string) ($v['type'] ?? 'DATADISK')), 'size_gb' => self::gb($v['size'] ?? 0)];
+            }
+        }
+
+        return $found;
+    }
+
+    public function restoreBackupVolume(string $backupId, string $volumeId, string $virtualMachineId): AsyncJob
+    {
+        return $this->startJob('restoreVolumeFromBackupAndAttachToVM', 'restore_backup_volume', ['backupid' => $backupId, 'volumeid' => $volumeId, 'virtualmachineid' => $virtualMachineId], $virtualMachineId, $backupId);
+    }
+
+    public function machineDataVolumes(string $virtualMachineId): array
+    {
+        return array_map(fn (array $v): Volume => new Volume((string) $v['id'], (string) $v['name'], (string) $v['state'], (string) $v['zoneid'], self::gb($v['size'] ?? 0),
+            $virtualMachineId, isset($v['deviceid']) ? (int) $v['deviceid'] : null), $this->api->list('listVolumes', 'volume', ['virtualmachineid' => $virtualMachineId, 'type' => 'DATADISK', 'listall' => true]));
     }
 
     public function restoreBackup(string $backupId): AsyncJob

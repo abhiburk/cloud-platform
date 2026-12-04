@@ -278,7 +278,7 @@ const when = dateTimeShort
 const actionLabel: Record<string, string> = { create: 'Create', start: 'Start', stop: 'Stop', reboot: 'Reboot', destroy: 'Destroy', billing: 'Billing change', resize: 'Resize', reset_password: 'Password reset',
   reset_ssh_key: 'SSH key reset', reinstall: 'Reinstall', rename: 'Rename', console: 'Console opened', settings: 'Settings', set_affinity: 'Affinity groups', security_groups: 'Security groups', schedule: 'Scheduled action',
   schedule_add: 'Schedule added', schedule_remove: 'Schedule deleted', add_nic: 'Network added', remove_nic: 'Network removed', default_nic: 'Default network',
-  iso_attach: 'ISO attached', iso_detach: 'ISO detached', backups_on: 'Backups on', backups_off: 'Backups off', backup: 'Backup', backup_restore: 'Backup restore', backup_delete: 'Backup deleted',
+  iso_attach: 'ISO attached', iso_detach: 'ISO detached', backups_on: 'Backups on', backups_off: 'Backups off', backup: 'Backup', backup_restore: 'Backup restore', backup_volume: 'Volume restored from a backup', backup_delete: 'Backup deleted',
   snapshot: 'Snapshot', snapshot_revert: 'Snapshot revert', snapshot_delete: 'Snapshot deleted', addon_add: 'Add-on added', addon_remove: 'Add-on removed',
   volume_attach: 'Volume attach', volume_detach: 'Volume detach' }
 const outcomeLabel: Record<string, string> = { requested: 'requested', succeeded: 'finished', failed: 'failed' }

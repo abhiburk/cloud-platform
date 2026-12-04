@@ -550,12 +550,20 @@ export interface MachineBackups {
   backups: { id: string; size_gb: number; status: 'ready' | 'restoring' | 'deleting'; taken_at: string; failure_message: string | null }[]
 }
 
+/** A backup in the organization's list, with its machine. */
+export interface BackupRow { id: string; size_gb: number; status: 'ready' | 'restoring' | 'deleting' | 'deleted'; taken_at: string; failure_message: string | null
+  machine: { id: string; name: string; status: string; region_id: string; project_id: string } }
+
 export const backupApi = {
   show: async (org: string, machine: string) => (await api.get<{ data: MachineBackups }>(`${base(org)}/virtual-machines/${machine}/backups`)).data.data,
   enable: async (org: string, machine: string, plan: string) => (await api.post(`${base(org)}/virtual-machines/${machine}/backup-plan`, { backup_plan_id: plan })).data,
   disable: async (org: string, machine: string) => (await api.delete(`${base(org)}/virtual-machines/${machine}/backup-plan`)).data,
   now: async (org: string, machine: string) => (await api.post(`${base(org)}/virtual-machines/${machine}/backups`)).data,
   restore: async (org: string, id: string) => (await api.post(`${base(org)}/backups/${id}/restore`)).data,
+  /** Every backup of the organization's machines, newest first. */
+  all: async (org: string) => (await api.get<{ data: BackupRow[] }>(`${base(org)}/backups`)).data.data,
+  disks: async (org: string, id: string) => (await api.get<{ data: { id: string; type: string; size_gb: number }[] }>(`${base(org)}/backups/${id}/disks`)).data.data,
+  restoreVolume: async (org: string, id: string, body: { volume_id: string; virtual_machine_id: string }) => (await api.post(`${base(org)}/backups/${id}/restore-volume`, body)).data,
   remove: async (org: string, id: string) => (await api.delete(`${base(org)}/backups/${id}`)).data,
 }
 

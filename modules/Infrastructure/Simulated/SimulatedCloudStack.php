@@ -483,7 +483,14 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
         $id = (string) Str::uuid7();
         $size = max(1, (int) $this->db->table('sim_volumes')->where('virtual_machine_id', $virtualMachineId)->sum('size_gb'));
-        $this->db->table('sim_backups')->insert(['id' => $id, 'virtual_machine_id' => $virtualMachineId, 'size_gb' => $size, 'state' => 'BackingUp', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+        $disks = $this->db->table('sim_volumes')->where('virtual_machine_id', $virtualMachineId)->get()
+            ->map(fn (stdClass $v): array => ['id' => $v->id, 'type' => (int) $v->device_id === 0 ? 'ROOT' : 'DATADISK', 'size_gb' => (int) $v->size_gb, 'name' => $v->name])->values()->all();
+        if (! collect($disks)->contains('type', 'ROOT')) {   // a size with its own disk: CloudStack still backs that disk up
+            array_unshift($disks, ['id' => (string) Str::uuid7(), 'type' => 'ROOT', 'size_gb' => (int) ($this->db->table('sim_compute_offerings')->where('id', $vm->compute_offering_id)->value('disk_gb') ?: $size),
+                'name' => "ROOT-{$vm->name}"]);
+        }
+        $this->db->table('sim_backups')->insert(['id' => $id, 'virtual_machine_id' => $virtualMachineId, 'size_gb' => $size, 'state' => 'BackingUp', 'volumes' => json_encode($disks),
+            'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
         return $this->startJob('create_backup', null, $id);
     }
@@ -494,7 +501,25 @@ final readonly class SimulatedCloudStack implements CloudProvider
             ->whereIn('resource_id', $this->db->table('sim_backups')->where('virtual_machine_id', $virtualMachineId)->select('id'))->pluck('id')->all())));
 
         return array_values($this->db->table('sim_backups')->where('virtual_machine_id', $virtualMachineId)->where('state', '!=', 'Removed')->orderBy('created_at')->get()
-            ->map(fn (stdClass $b): Backup => new Backup($b->id, $virtualMachineId, $b->state, (int) $b->size_gb, new DateTimeImmutable((string) $b->created_at)))->all());
+            ->map(fn (stdClass $b): Backup => new Backup($b->id, $virtualMachineId, $b->state, (int) $b->size_gb, new DateTimeImmutable((string) $b->created_at),
+                array_values(array_map(static fn (array $v): array => ['id' => (string) $v['id'], 'type' => (string) $v['type'], 'size_gb' => (int) $v['size_gb']], (array) json_decode((string) ($b->volumes ?? '[]'), true)))))->all());
+    }
+
+    public function restoreBackupVolume(string $backupId, string $volumeId, string $virtualMachineId): AsyncJob
+    {
+        $backup = $this->db->table('sim_backups')->where('id', $backupId)->where('state', 'BackedUp')->first() ?? throw new ProviderError('Unknown backup.');
+        $disk = collect((array) json_decode((string) ($backup->volumes ?? '[]'), true))->firstWhere('id', $volumeId) ?? throw new ProviderError('The backup has no such volume.');
+        if (! in_array($this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('state'), ['Running', 'Stopped'], true)) {
+            throw new ProviderError('The machine is not running or stopped.');
+        }
+
+        return $this->startJob('restore_bk_vol', $virtualMachineId, $backupId, ['volume' => $disk, 'vm' => $virtualMachineId]);
+    }
+
+    public function machineDataVolumes(string $virtualMachineId): array
+    {
+        return array_values($this->db->table('sim_volumes')->where('virtual_machine_id', $virtualMachineId)->where('device_id', '>', 0)->whereNotIn('state', ['Destroy', 'Expunged'])->get()
+            ->map(fn (stdClass $v): Volume => new Volume($v->id, $v->name, $v->state, $v->zone_id, (int) $v->size_gb, $virtualMachineId, (int) $v->device_id))->all());
     }
 
     public function restoreBackup(string $backupId): AsyncJob
@@ -1768,6 +1793,18 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if ($job->operation === 'restore_bk_vol') {
+            if (! $failed) {   // the disk comes back as a new volume, attached to the machine
+                $p = (array) json_decode((string) $job->payload, true);
+                $vm = $this->db->table('sim_virtual_machines')->where('id', $p['vm'])->first();
+                $device = 1 + (int) $this->db->table('sim_volumes')->where('virtual_machine_id', $p['vm'])->max('device_id');
+                $this->db->table('sim_volumes')->insert(['id' => (string) Str::uuid7(), 'account' => $vm?->account, 'project_id' => $vm?->project_id, 'name' => ($p['volume']['name'] ?? 'volume').'-restored',
+                    'state' => 'Ready', 'zone_id' => $vm?->zone_id, 'size_gb' => (int) $p['volume']['size_gb'], 'virtual_machine_id' => $p['vm'], 'device_id' => $device,
+                    'created_at' => $this->now(), 'updated_at' => $this->now()]);
+            }
+
+            return;
+        }
         if ($job->operation === 'remove_sg_rule') {
             $failed || $this->db->table('sim_security_group_rules')->where('id', $job->resource_id)->delete();
 

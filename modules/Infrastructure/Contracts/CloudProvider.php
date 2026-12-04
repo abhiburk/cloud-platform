@@ -364,6 +364,16 @@ interface CloudProvider
 
     public function deleteBackup(string $backupId): AsyncJob;
 
+    /** CloudStack restoreVolumeFromBackupAndAttachToVM: one disk of a backup becomes a new volume attached to the machine. */
+    public function restoreBackupVolume(string $backupId, string $volumeId, string $virtualMachineId): AsyncJob;
+
+    /**
+     * The data disks attached to a machine (not its boot disk).
+     *
+     * @return list<Volume>
+     */
+    public function machineDataVolumes(string $virtualMachineId): array;
+
     /** Puts an ISO in the machine's CD drive (running or stopped); one at a time. */
     public function attachIso(string $isoId, string $virtualMachineId): AsyncJob;
 

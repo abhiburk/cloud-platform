@@ -131,6 +131,35 @@ final readonly class Volumes
         return $volume;
     }
 
+    /**
+     * Records data disks the cloud attached to a machine without the portal (a disk restored from a backup) as volumes of
+     * the machine's project, in its region's first storage class, billed hourly from now like any volume.
+     */
+    public function adopt(Machine $machine): void
+    {
+        $cloud = $this->connections->forRegion($machine->region_id, 'volumes');
+        $known = Volume::query()->whereNotNull('provider_volume_id')->pluck('provider_volume_id')->all();
+        $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+        foreach ($cloud->machineDataVolumes((string) $machine->provider_vm_id) as $disk) {
+            if (in_array($disk->id, $known, true)) {
+                continue;
+            }
+            $class = Extra::storageClass(null, $machine->region_id);
+            $price = $this->price($profile, max(1, $disk->sizeGb), BillingCycle::hourly(), $class);
+            if ($price === null) {
+                report(new \RuntimeException("Restored volume {$disk->id} not recorded: volumes are not priced hourly."));
+
+                continue;
+            }
+            $name = trim((string) preg_replace('/[^a-z0-9-]+/', '-', strtolower($disk->name)), '-') ?: 'restored';
+            $volume = Volume::query()->create(['organization_id' => $machine->organization_id, 'project_id' => $machine->project_id, 'name' => mb_substr($name, 0, 63), 'kind' => 'data',
+                'region_id' => $machine->region_id, 'size_gb' => max(1, $disk->sizeGb), 'storage_class_id' => $class->id, 'billing_cycle' => BillingCycle::HOURLY, 'paid_monthly' => false,
+                'price_reference' => $price->toArray(), 'status' => VolumeStatus::Attached, 'machine_id' => $machine->id, 'device_id' => $disk->deviceId, 'provider_volume_id' => $disk->id,
+                'provider_account' => $machine->provider_account, 'provider_project' => $machine->provider_project, 'ready_at' => now()]);
+            $this->refresh($volume);   // registers it with CloudBill
+        }
+    }
+
     public function attach(Volume $volume, string $machineId): Volume
     {
         self::notBoot($volume);

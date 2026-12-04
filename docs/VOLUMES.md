@@ -80,3 +80,15 @@ Changing a volume's billing later and snapshots (docs/OPEN_ITEMS.md). Volumes gr
 machine's memory (CloudStack's `snapshotmemory`). Its size, and so its per-GB price, adds the machine's RAM; reverting
 to it (while stopped) resumes the machine running. The machine page takes either kind from More: "Snapshot machine…"
 (with the memory switch while running) or "Snapshot a disk…" (its own disks only).
+
+## Backups page
+
+Storage → Backups (`GET /backups`) lists every backup of the organization's machines (the member's projects), newest
+first. From a ready backup: **Restore** (the machine stopped; its disks go back), **Restore volume** (`GET
+/backups/{id}/disks`, then `POST /backups/{id}/restore-volume {volume_id, virtual_machine_id}`: CloudStack
+`restoreVolumeFromBackupAndAttachToVM`, one disk of the backup becomes a new volume attached to a running or stopped
+machine of the same region and cloud project; when the job ends Storage records it (`Volumes::adopt`) in the region's
+first storage class, billed hourly from then), and **Delete**. Backups are turned on per machine (its Backups tab).
+
+*Not built:* a new machine from a backup (`createVMFromBackup`): it is a machine order (size, network, prices,
+licences) and belongs in Create machine as another source, later.

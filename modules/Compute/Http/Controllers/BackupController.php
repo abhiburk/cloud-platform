@@ -23,6 +23,37 @@ final class BackupController
 {
     public function __construct(private MachineBackups $backups) {}
 
+    /** Every backup of the organization's machines (the ones the member may see), newest first, with its machine. */
+    public function all(Request $request, Organization $organization): JsonResponse
+    {
+        $member = Membership::of($request, $organization);
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $allowed = $member->projectIds();
+        $list = Backup::query()->with('machine')->where('organization_id', $organization->id)->where('status', '!=', 'deleted')
+            ->whereHas('machine', fn ($q) => $q->when($allowed !== null, fn ($m) => $m->whereIn('project_id', $allowed ?? [])))->orderByDesc('taken_at')->limit(500)->get();
+
+        return new JsonResponse(['data' => array_values($list->map(fn (Backup $b): array => [...self::backup($b),
+            'machine' => ['id' => $b->machine->id, 'name' => $b->machine->name, 'status' => $b->machine->status->value, 'region_id' => $b->machine->region_id, 'project_id' => $b->machine->project_id]])->all())]);
+    }
+
+    /** The disks a backup holds: each can be restored as a new volume. */
+    public function disks(Request $request, Organization $organization, string $backup): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+
+        return new JsonResponse(['data' => $this->backups->disks($this->find($organization, $backup))]);
+    }
+
+    /** One disk of the backup as a new volume attached to a machine (billed as a volume from then). */
+    public function restoreVolume(Request $request, Organization $organization, string $backup): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['volume_id' => ['required', 'string', 'max:100'], 'virtual_machine_id' => ['required', 'uuid']]);
+
+        return new JsonResponse(['data' => self::backup($this->backups->restoreVolume($this->find($organization, $backup), $request->string('volume_id')->toString(),
+            $this->machine($organization, $request->string('virtual_machine_id')->toString())))]);
+    }
+
     /** The machine's backup plan and status, the plans offered in its region, and its backups (newest first). */
     public function index(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
