@@ -171,12 +171,13 @@ mode.
 
 `GET|POST /virtual-machines/{id}/schedules`, `PUT|DELETE …/schedules/{schedule}` (the machine's Schedules tab): start,
 stop, force stop or reboot when a five-field cron expression matches in a time zone, from an optional `starts_at` to an
-optional `ends_at`; on or off. At most 10 per machine. Run by the portal each minute (`platform:machines:schedules`)
-through the machine's own actions rather than CloudStack's VM schedules, so the portal's state stays right and a start
-waits while the account isn't ready for service (closing, restricted, suspended); one that can't apply (already
-stopped, busy) is recorded as skipped. The page builds the expression from hourly, daily, weekly or monthly choices,
-or takes one as is.
-
+optional `ends_at`; on or off; at most 10 per machine. They live in CloudStack (4.19+ VM schedules: createVMSchedule,
+updateVMSchedule, deleteVMSchedule), which runs them; another action replaces the schedule there (CloudStack keeps a
+schedule's action), and a start is sent no earlier than a minute from now (CloudStack refuses a past one). The next run
+is shown from the expression. `platform:machines:sync` follows what they did (a scheduled machine's real state is read;
+a change is in its activity, "By a schedule") and holds start schedules off in the cloud while the account isn't ready
+for service (closing, restricted, suspended), letting them go once it is. CloudStack signs values with Java's URL
+encoding, so the client leaves `*` (cron) unencoded and encodes `~`.
 ## Settings
 
 Staff choose on each CloudStack connection which VM settings customers may change ("VM settings customers may

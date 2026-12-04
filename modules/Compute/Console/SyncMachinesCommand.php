@@ -9,6 +9,7 @@ use Modules\Compute\Application\AffinityGroups;
 use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\MachineBackups;
 use Modules\Compute\Application\Machines;
+use Modules\Compute\Application\MachineSchedules;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
 use Throwable;
@@ -42,6 +43,7 @@ final class SyncMachinesCommand extends Command
         }
         $backups = app(MachineBackups::class)->settleAll();   // scheduled backups found and billed
         app(AffinityGroups::class)->settleAll();
+        app(MachineSchedules::class)->follow();   // what schedules did in the cloud; start schedules held while an account can't start anything
         $this->info("Checked {$open->count()} machines, {$openAddons->count()} add-ons and backups of {$backups} machines.");
 
         return self::SUCCESS;

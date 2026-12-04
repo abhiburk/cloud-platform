@@ -64,7 +64,7 @@ final readonly class CloudStackClient
         $params = array_filter(['command' => $command, 'response' => 'json', 'apikey' => $this->apiKey, ...$params], static fn (mixed $v): bool => $v !== null && $v !== '');
         $params = array_map(static fn (mixed $v): string => is_bool($v) ? ($v ? 'true' : 'false') : (string) $v, $params);
         ksort($params);
-        $query = implode('&', array_map(static fn (string $k, string $v): string => $k.'='.rawurlencode($v), array_keys($params), $params));
+        $query = implode('&', array_map(static fn (string $k, string $v): string => $k.'='.self::encode($v), array_keys($params), $params));
         $signature = base64_encode(hash_hmac('sha1', strtolower($query), $this->secretKey, true));
         $request = $this->http->timeout($this->timeoutSeconds)->acceptJson();
         try {
@@ -131,5 +131,14 @@ final readonly class CloudStackClient
 
         /** @var list<array<string, mixed>> $items */
         return $items;
+    }
+
+    /**
+     * A value encoded as CloudStack signs it (Java's URLEncoder, spaces as %20): "*" stays as it is and "~" is encoded,
+     * unlike PHP's rawurlencode. A cron expression's "*" otherwise breaks the signature.
+     */
+    private static function encode(string $value): string
+    {
+        return str_replace(['%2A', '~'], ['*', '%7E'], rawurlencode($value));
     }
 }

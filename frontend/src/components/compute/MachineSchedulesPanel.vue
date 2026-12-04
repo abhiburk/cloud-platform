@@ -105,25 +105,24 @@ const zones = computed(() => [...new Set([form.value.timezone, ...timeZones()])]
 
 <template>
   <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-    <SectionHeader title="Schedules" hint="Start, stop or reboot it at set times, e.g. off every weekday evening. A start waits while your account isn't ready for service.">
+    <SectionHeader title="Schedules" hint="Start, stop or reboot it at set times, e.g. off every weekday evening. The cloud runs them; start schedules pause while your account can't start anything.">
       <Button v-if="canManage && !['destroyed', 'failed'].includes(machine.status)" size="sm" variant="outline" class="bg-card shadow-none" @click="edit(null)"><Plus class="size-4" aria-hidden="true" />Add schedule</Button>
     </SectionHeader>
     <p v-if="data && !data.data.length" class="flex items-center gap-2 text-sm text-muted-foreground"><CalendarClock class="size-4" aria-hidden="true" />No schedules.</p>
     <div v-else-if="data" class="table-bleed">
-      <table class="list-table min-w-[720px]">
-        <thead><tr><th>Action</th><th>When</th><th>Next run</th><th>Last run</th><th>On</th><th><span class="sr-only">Actions</span></th></tr></thead>
+      <table class="list-table min-w-[640px]">
+        <thead><tr><th>Action</th><th>When</th><th>Next run</th><th>On</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
           <tr v-for="s in data.data" :key="s.id">
             <td><span class="font-semibold">{{ s.action_label }}</span><span v-if="s.description" class="sub">{{ s.description }}</span></td>
             <td>{{ describe(s.cron) }}<span class="sub">{{ s.timezone }}<template v-if="s.starts_at || s.ends_at"> · {{ s.starts_at ? `from ${dateTimeText(s.starts_at)}` : '' }}{{ s.ends_at ? ` until ${dateTimeText(s.ends_at)}` : '' }}</template></span></td>
-            <td>{{ s.next_run_at ? dateTimeText(s.next_run_at) : '—' }}</td>
-            <td>{{ s.last_run_at ? dateTimeText(s.last_run_at) : '—' }}<span v-if="s.last_result" class="sub">{{ s.last_result }}</span></td>
+            <td>{{ s.next_run_at ? dateTimeText(s.next_run_at) : '—' }}<span v-if="s.held" class="sub text-warning-foreground">Paused: your account can't start machines right now</span></td>
             <td><Switch :model-value="s.enabled" :disabled="!canManage" :aria-label="`${s.action_label} schedule on`" @update:model-value="(v: boolean) => toggle(s, v)" /></td>
             <td class="w-px whitespace-nowrap text-right">
-              <template v-if="canManage">
+              <div v-if="canManage" class="flex items-center justify-end gap-1">
                 <Button variant="ghost" size="icon-sm" :aria-label="`Edit the ${s.action_label} schedule`" @click="edit(s)"><Pencil class="size-4" aria-hidden="true" /></Button>
                 <Button variant="danger-ghost" size="icon-sm" :aria-label="`Delete the ${s.action_label} schedule`" @click="removing = s"><Trash2 class="size-4" aria-hidden="true" /></Button>
-              </template>
+              </div>
             </td>
           </tr>
         </tbody>

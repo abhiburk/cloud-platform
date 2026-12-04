@@ -535,30 +535,43 @@ it('shows and changes only the machine settings staff allow, while stopped, keep
     expect(json_decode((string) DB::table('sim_virtual_machines')->where('id', $vm)->value('details'), true))->toEqual(['hypervisortoolsversion' => 'xenserver61', 'rootDiskController' => 'virtio']);
 });
 
-it('runs a machine\'s schedules in their time zone, between their start and end, and skips what can\'t apply', function (): void {
+it('keeps machine schedules in the cloud, follows what they do, and holds start schedules while the account can\'t start anything', function (): void {
     $machine = runningMachine();
+    $vm = Machine::query()->findOrFail($machine)->provider_vm_id;
     $this->postJson("{$this->base}/virtual-machines/{$machine}/schedules", ['action' => 'stop', 'cron' => 'every day', 'timezone' => 'Asia/Kolkata'])->assertUnprocessable()->assertJsonValidationErrors('cron');
     $this->travelTo(CarbonImmutable::parse('2026-12-07 10:00:00', 'UTC'));   // a Monday, 15:30 in Kolkata
     $stop = $this->postJson("{$this->base}/virtual-machines/{$machine}/schedules", ['action' => 'stop', 'cron' => '0 20 * * 1-5', 'timezone' => 'Asia/Calcutta', 'description' => 'Evenings off'])
-        ->assertCreated()->assertJsonPath('data.next_run_at', '2026-12-07T14:30:00Z')->json('data.id');   // 20:00 IST = 14:30 UTC
-    $this->postJson("{$this->base}/virtual-machines/{$machine}/schedules", ['action' => 'start', 'cron' => '0 8 * * 1-5', 'timezone' => 'Asia/Kolkata',
-        'starts_at' => '2026-12-09T00:00:00Z', 'ends_at' => '2026-12-31T00:00:00Z'])->assertCreated()->assertJsonPath('data.next_run_at', '2026-12-09T02:30:00Z');
+        ->assertCreated()->assertJsonPath('data.next_run_at', '2026-12-07T14:30:00Z')->json('data.id');   // 20:00 IST = 14:30 UTC, shown
+    $start = $this->postJson("{$this->base}/virtual-machines/{$machine}/schedules", ['action' => 'start', 'cron' => '0 8 * * 1-5', 'timezone' => 'Asia/Kolkata',
+        'starts_at' => '2026-12-09T00:00:00Z', 'ends_at' => '2026-12-31T00:00:00Z'])->assertCreated()->assertJsonPath('data.next_run_at', '2026-12-09T02:30:00Z')->json('data.id');
+    $cloud = DB::table('sim_vm_schedules')->where('virtual_machine_id', $vm)->orderBy('action')->get();
+    expect($cloud->pluck('action')->all())->toBe(['START', 'STOP'])
+        ->and($cloud[0]->start_date)->toBe('2026-12-09 05:30:00')->and($cloud[0]->end_date)->toBe('2026-12-31 05:30:00')   // in its zone
+        ->and($cloud[1]->schedule)->toBe('0 20 * * 1-5')->and($cloud[1]->timezone)->toBe('Asia/Calcutta')->and((bool) $cloud[1]->enabled)->toBeTrue();
 
-    $this->travelTo(CarbonImmutable::parse('2026-12-07 14:31:00', 'UTC'));
-    $this->artisan('platform:machines:schedules')->assertSuccessful();
-    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopping');
-    $this->getJson("{$this->base}/virtual-machines/{$machine}/schedules")->assertJsonPath('data.0.last_result', 'Done: Stop.')->assertJsonPath('data.0.next_run_at', '2026-12-08T14:30:00Z');
-    $this->travel(9)->seconds();
+    // Turned off, or its action changed (another schedule in CloudStack).
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/schedules/{$stop}", ['action' => 'stop', 'cron' => '0 20 * * 1-5', 'timezone' => 'Asia/Kolkata', 'enabled' => false])->assertOk()->assertJsonPath('data.next_run_at', null);
+    expect((bool) DB::table('sim_vm_schedules')->where('action', 'STOP')->value('enabled'))->toBeFalse();
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/schedules/{$stop}", ['action' => 'reboot', 'cron' => '0 3 * * *', 'timezone' => 'Asia/Kolkata'])->assertOk();
+    expect(DB::table('sim_vm_schedules')->where('virtual_machine_id', $vm)->orderBy('action')->pluck('action')->all())->toBe(['REBOOT', 'START']);
+
+    // The cloud stopped it (a schedule): the portal follows, in its activity.
+    DB::table('sim_virtual_machines')->where('id', $vm)->update(['state' => 'Stopped']);
+    $this->artisan('platform:machines:sync')->assertSuccessful();
     $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    expect(DB::table('machine_events')->where('machine_id', $machine)->where('action', 'stop')->where('message', 'By a schedule')->exists())->toBeTrue();
 
-    // Already stopped the next evening: recorded and skipped. Turned off, it waits.
-    $this->travelTo(CarbonImmutable::parse('2026-12-08 14:31:00', 'UTC'));
-    $this->artisan('platform:machines:schedules')->assertSuccessful();
-    $this->getJson("{$this->base}/virtual-machines/{$machine}/schedules")->assertJsonPath('data.0.last_result', 'Skipped: the machine was stopped.');
-    $this->putJson("{$this->base}/virtual-machines/{$machine}/schedules/{$stop}", ['action' => 'stop', 'cron' => '0 20 * * 1-5', 'timezone' => 'Asia/Kolkata', 'enabled' => false])
-        ->assertOk()->assertJsonPath('data.next_run_at', null);
-    $this->deleteJson("{$this->base}/virtual-machines/{$machine}/schedules/{$stop}")->assertNoContent();
-    $this->getJson("{$this->base}/virtual-machines/{$machine}/schedules")->assertJsonCount(1, 'data');
+    // A restricted account starts nothing: its start schedule is held off in the cloud, and let go once lifted.
+    DB::table('billing_profiles')->update(['restricted_at' => now()]);
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    expect((bool) DB::table('sim_vm_schedules')->where('action', 'START')->value('enabled'))->toBeFalse();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}/schedules")->assertJsonPath('data.1.held', true);
+    DB::table('billing_profiles')->update(['restricted_at' => null]);
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    expect((bool) DB::table('sim_vm_schedules')->where('action', 'START')->value('enabled'))->toBeTrue();
+
+    $this->deleteJson("{$this->base}/virtual-machines/{$machine}/schedules/{$start}")->assertNoContent();
+    expect(DB::table('sim_vm_schedules')->where('action', 'START')->exists())->toBeFalse();
 });
 
 it('keeps machines apart with an affinity group: created, set on a stopped machine, deleted once empty', function (): void {

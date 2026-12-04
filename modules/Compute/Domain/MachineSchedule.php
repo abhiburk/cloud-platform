@@ -25,6 +25,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $next_run_at
  * @property CarbonImmutable|null $last_run_at
  * @property string|null $last_result
+ * @property string|null $provider_schedule_id
+ * @property bool $held a start schedule switched off in the cloud while the account isn't ready for service
  * @property string|null $created_by
  * @property CarbonImmutable $created_at
  */
@@ -38,7 +40,7 @@ final class MachineSchedule extends Model
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'starts_at' => 'immutable_datetime', 'ends_at' => 'immutable_datetime', 'next_run_at' => 'immutable_datetime',
+        return ['enabled' => 'boolean', 'held' => 'boolean', 'starts_at' => 'immutable_datetime', 'ends_at' => 'immutable_datetime', 'next_run_at' => 'immutable_datetime',
             'last_run_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 

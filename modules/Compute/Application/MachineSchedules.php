@@ -13,26 +13,30 @@ use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineSchedule;
 use Modules\Compute\Domain\MachineStatus;
+use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Organizations\Domain\Organization;
 use Throwable;
 
 /**
- * Machine schedules (as CloudStack's VM schedules): start, stop, force stop or reboot when a cron expression matches in a
- * time zone, from an optional start to an optional end. Run by the portal each minute (platform:machines:schedules)
- * through the machine's own actions, so its state and billing rules hold: a start waits for an account ready for
- * service. A run that can't act (already stopped, busy) is recorded and skipped.
+ * Machine schedules, kept in the cloud (CloudStack's VM schedules run them): start, stop, force stop or reboot when a
+ * cron expression matches in a time zone, from an optional start to an optional end. The portal follows what they do
+ * (followState: a machine's real state, read for machines with schedules) and holds start schedules off while the
+ * account isn't ready for service (closing, restricted, suspended), so nothing is started then.
  */
 final readonly class MachineSchedules
 {
     public const int MAX_PER_MACHINE = 10;
 
-    public function __construct(private Machines $machines) {}
+    private const array CLOUD_ACTIONS = ['start' => 'START', 'stop' => 'STOP', 'force_stop' => 'FORCE_STOP', 'reboot' => 'REBOOT'];
+
+    public function __construct(private Connections $connections) {}
 
     /** @param  array{action: string, cron: string, timezone: string, starts_at: ?CarbonImmutable, ends_at: ?CarbonImmutable, enabled: bool, description: ?string}  $data */
     public function create(Machine $machine, array $data, User $user): MachineSchedule
     {
-        if (in_array($machine->status, [MachineStatus::Destroyed, MachineStatus::Destroying, MachineStatus::Failed], true)) {
-            throw ValidationException::withMessages(['action' => 'This machine is gone.']);
+        if ($machine->provider_vm_id === null || in_array($machine->status, [MachineStatus::Destroyed, MachineStatus::Destroying, MachineStatus::Failed, MachineStatus::Provisioning], true)) {
+            throw ValidationException::withMessages(['action' => 'Schedules are for machines that are running or stopped.']);
         }
         if (MachineSchedule::query()->where('machine_id', $machine->id)->count() >= self::MAX_PER_MACHINE) {
             throw ValidationException::withMessages(['action' => 'A machine has at most '.self::MAX_PER_MACHINE.' schedules.']);
@@ -46,34 +50,91 @@ final readonly class MachineSchedules
     /** @param  array{action: string, cron: string, timezone: string, starts_at: ?CarbonImmutable, ends_at: ?CarbonImmutable, enabled: bool, description: ?string}  $data */
     public function save(MachineSchedule $schedule, array $data): MachineSchedule
     {
-        if ($data['ends_at'] !== null && $data['starts_at'] !== null && $data['ends_at']->lte($data['starts_at'])) {
-            throw ValidationException::withMessages(['ends_at' => 'The end comes after the start.']);
+        if ($data['ends_at'] !== null && $data['ends_at']->lte($data['starts_at'] ?? CarbonImmutable::now())) {
+            throw ValidationException::withMessages(['ends_at' => 'The end comes after the start (and after now).']);
         }
+        $machine = $schedule->machine ?? Machine::query()->findOrFail($schedule->machine_id);
+        $actionChanged = $schedule->exists && $schedule->action !== $data['action'];
         $schedule->fill($data);
         $schedule->next_run_at = $schedule->enabled ? self::next($schedule, CarbonImmutable::now()) : null;
-        if ($schedule->enabled && $schedule->next_run_at === null) {
-            throw ValidationException::withMessages(['ends_at' => 'It would never run: the end is before its next time.']);
+        $enabled = $schedule->enabled && ! ($schedule->held = $schedule->action === 'start' && ! self::ready($machine->organization_id));
+        $cloud = $this->connections->forRegion($machine->region_id);
+        $args = [self::CLOUD_ACTIONS[$schedule->action], $schedule->cron, $schedule->timezone, self::cloudTime($schedule->starts_at, $schedule->timezone, true),
+            self::cloudTime($schedule->ends_at, $schedule->timezone), $enabled, $schedule->description];
+        try {
+            // CloudStack keeps a schedule's action: another action is another schedule there.
+            if ($schedule->provider_schedule_id !== null && $actionChanged) {
+                $cloud->deleteVmSchedule((string) $machine->provider_vm_id, $schedule->provider_schedule_id);
+                $schedule->provider_schedule_id = null;
+            }
+            if ($schedule->provider_schedule_id === null) {
+                $schedule->provider_schedule_id = $cloud->createVmSchedule((string) $machine->provider_vm_id, ...$args);
+            } else {
+                $cloud->updateVmSchedule((string) $machine->provider_vm_id, $schedule->provider_schedule_id, ...$args);
+            }
+        } catch (ProviderError $error) {
+            throw ValidationException::withMessages(['cron' => $error->getMessage()]);
         }
         $schedule->save();
 
         return $schedule;
     }
 
-    /** Runs the schedules due now; each one's next time follows. Returns how many ran. */
-    public function runDue(): int
+    public function delete(MachineSchedule $schedule): void
     {
-        $now = CarbonImmutable::now();
-        $due = MachineSchedule::query()->with('machine')->where('enabled', true)->where('next_run_at', '<=', $now)->limit(200)->get();
-        foreach ($due as $schedule) {
-            $result = $this->run($schedule);
-            $next = self::next($schedule, $now);
-            $schedule->forceFill(['last_run_at' => $now, 'last_result' => mb_substr($result, 0, 300), 'next_run_at' => $next, 'enabled' => $next !== null])->save();
+        $machine = $schedule->machine;
+        if ($schedule->provider_schedule_id !== null && $machine->provider_vm_id !== null) {
+            try {
+                $this->connections->forRegion($machine->region_id)->deleteVmSchedule($machine->provider_vm_id, $schedule->provider_schedule_id);
+            } catch (ProviderError $error) {
+                throw ValidationException::withMessages(['action' => $error->getMessage()]);
+            }
         }
-
-        return $due->count();
+        $schedule->delete();
+        MachineEvent::record($machine->id, 'schedule_remove', 'succeeded', MachineSchedule::ACTIONS[$schedule->action]." · {$schedule->cron}");
     }
 
-    /** The next time it runs after a moment, or null when its end has passed. */
+    /**
+     * Keeps the portal in step with what schedules did (platform:machines:sync): a machine with schedules that the cloud
+     * now has running or stopped takes that state, in its activity; and start schedules are held off (or let go again)
+     * as the account's readiness changes. Returns how many machines changed state.
+     */
+    public function follow(): int
+    {
+        $changed = 0;
+        $machines = Machine::query()->whereIn('id', MachineSchedule::query()->where('enabled', true)->select('machine_id'))
+            ->whereIn('status', [MachineStatus::Running->value, MachineStatus::Stopped->value])->whereNull('pending_operation')->whereNotNull('provider_vm_id')->limit(500)->get();
+        foreach ($machines as $machine) {
+            try {
+                $state = $this->connections->forRegion($machine->region_id)->virtualMachine((string) $machine->provider_vm_id)?->state;
+                $now = match ($state) {
+                    'Running' => MachineStatus::Running, 'Stopped' => MachineStatus::Stopped, default => null
+                };
+                if ($now !== null && $now !== $machine->status) {
+                    $machine->forceFill(['status' => $now, ...($now === MachineStatus::Running ? ['running_since' => $machine->running_since ?? now()] : [])])->save();
+                    MachineEvent::record($machine->id, $now === MachineStatus::Running ? 'start' : 'stop', 'succeeded', 'By a schedule', '');
+                    $changed++;
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        foreach (MachineSchedule::query()->with('machine')->where('action', 'start')->where('enabled', true)->get() as $schedule) {
+            $hold = ! self::ready($schedule->machine->organization_id);
+            if ($hold !== $schedule->held) {
+                try {
+                    $schedule->held = $hold;
+                    $this->save($schedule, $schedule->only(['action', 'cron', 'timezone', 'starts_at', 'ends_at', 'enabled', 'description']));
+                } catch (Throwable $exception) {
+                    report($exception);
+                }
+            }
+        }
+
+        return $changed;
+    }
+
+    /** The next time it runs after a moment (shown; the cloud runs it), or null when its end has passed. */
     public static function next(MachineSchedule $schedule, CarbonImmutable $after): ?CarbonImmutable
     {
         $from = $schedule->starts_at !== null && $schedule->starts_at->gt($after) ? $schedule->starts_at->subSecond() : $after;
@@ -82,31 +143,20 @@ final readonly class MachineSchedules
         return $schedule->ends_at !== null && $next->gt($schedule->ends_at) ? null : $next;
     }
 
-    private function run(MachineSchedule $schedule): string
+    /** A moment as CloudStack takes it: "Y-m-d H:i:s" in the schedule's zone; a start is never in the past (CloudStack refuses it). */
+    private static function cloudTime(?CarbonImmutable $at, string $timezone, bool $start = false): ?string
     {
-        $machine = $schedule->machine;
-        if ($schedule->action === 'start') {
-            $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->first();
-            if (Organization::query()->find($machine->organization_id)?->isClosing() || $profile === null || ! $profile->ready_for_service
-                || $profile->suspended_at !== null || $profile->restricted_at !== null) {
-                return 'Not started: the account is not ready for service.';
-            }
-        }
-        $wanted = match ($schedule->action) {
-            'start' => MachineStatus::Stopped, default => MachineStatus::Running
-        };
-        if ($machine->status !== $wanted) {
-            return "Skipped: the machine was {$machine->status->value}.";
-        }
-        try {
-            $this->machines->act($machine, $schedule->action, null);
-            MachineEvent::query()->create(['machine_id' => $machine->id, 'action' => 'schedule', 'outcome' => 'succeeded', 'message' => MachineSchedule::ACTIONS[$schedule->action].' (scheduled)']);
+        $soon = CarbonImmutable::now()->addMinute();
+        $at = $start ? ($at === null || $at->lt($soon) ? $soon : $at) : $at;
 
-            return 'Done: '.MachineSchedule::ACTIONS[$schedule->action].'.';
-        } catch (Throwable $exception) {
-            report($exception);
+        return $at?->setTimezone($timezone)->format('Y-m-d H:i:s');
+    }
 
-            return 'Failed: '.$exception->getMessage();
-        }
+    private static function ready(string $organizationId): bool
+    {
+        $profile = BillingProfile::query()->where('organization_id', $organizationId)->first();
+
+        return $profile !== null && $profile->ready_for_service && $profile->suspended_at === null && $profile->restricted_at === null
+            && ! (Organization::query()->find($organizationId)?->isClosing() ?? false);
     }
 }

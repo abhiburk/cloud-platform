@@ -12,7 +12,6 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Modules\Compute\Application\MachineSchedules;
 use Modules\Compute\Domain\Machine;
-use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineSchedule;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -53,9 +52,7 @@ final readonly class MachineScheduleController
     public function destroy(Request $request, Organization $organization, string $virtualMachine, string $schedule): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $found = $this->find($request, $organization, $virtualMachine, $schedule);
-        $found->delete();
-        MachineEvent::record($found->machine_id, 'schedule_remove', 'succeeded', MachineSchedule::ACTIONS[$found->action]." · {$found->cron}");
+        $this->schedules->delete($this->find($request, $organization, $virtualMachine, $schedule));
 
         return new JsonResponse(null, 204);
     }
@@ -90,7 +87,9 @@ final readonly class MachineScheduleController
     {
         return ['object' => 'machine_schedule', 'id' => $s->id, 'action' => $s->action, 'action_label' => MachineSchedule::ACTIONS[$s->action], 'cron' => $s->cron,
             'timezone' => $s->timezone, 'starts_at' => $s->starts_at?->toIso8601ZuluString(), 'ends_at' => $s->ends_at?->toIso8601ZuluString(), 'enabled' => $s->enabled,
-            'description' => $s->description, 'next_run_at' => $s->next_run_at?->toIso8601ZuluString(), 'last_run_at' => $s->last_run_at?->toIso8601ZuluString(), 'last_result' => $s->last_result];
+            'description' => $s->description, 'next_run_at' => $s->next_run_at?->toIso8601ZuluString(),
+            /** a start schedule switched off in the cloud while the account isn't ready for service */
+            'held' => $s->held];
     }
 
     private function machine(Request $request, Organization $organization, string $id): Machine

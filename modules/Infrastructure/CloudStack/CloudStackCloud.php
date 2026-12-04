@@ -826,6 +826,32 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->startJob('updateVMAffinityGroup', 'set_affinity', ['id' => $virtualMachineId, 'affinitygroupids' => $groupIds === [] ? ' ' : implode(',', $groupIds)], $virtualMachineId);
     }
 
+    public function createVmSchedule(string $virtualMachineId, string $action, string $cron, string $timezone, ?string $start, ?string $end, bool $enabled, ?string $description): string
+    {
+        $r = $this->api->call('createVMSchedule', self::schedule($virtualMachineId, $action, $cron, $timezone, $start, $end, $enabled, $description), post: true);
+
+        return (string) ($r['vmschedule']['id'] ?? throw new ProviderError('CloudStack did not return the schedule.'));
+    }
+
+    public function updateVmSchedule(string $virtualMachineId, string $scheduleId, string $action, string $cron, string $timezone, ?string $start, ?string $end, bool $enabled, ?string $description): void
+    {
+        $params = self::schedule($virtualMachineId, $action, $cron, $timezone, $start, $end, $enabled, $description);
+        unset($params['virtualmachineid'], $params['action']);   // a schedule keeps its machine and action in CloudStack
+        $this->api->call('updateVMSchedule', ['id' => $scheduleId, ...$params], post: true);
+    }
+
+    public function deleteVmSchedule(string $virtualMachineId, string $scheduleId): void
+    {
+        $this->api->call('deleteVMSchedule', ['virtualmachineid' => $virtualMachineId, 'id' => $scheduleId]);
+    }
+
+    /** @return array<string, scalar|null> */
+    private static function schedule(string $virtualMachineId, string $action, string $cron, string $timezone, ?string $start, ?string $end, bool $enabled, ?string $description): array
+    {
+        return ['virtualmachineid' => $virtualMachineId, 'action' => $action, 'schedule' => $cron, 'timezone' => $timezone, 'startdate' => $start, 'enddate' => $end,
+            'enabled' => $enabled, 'description' => $description ?? strtolower($action).' '.$cron];
+    }
+
     public function vmSettings(string $virtualMachineId): array
     {
         $vm = $this->api->list('listVirtualMachines', 'virtualmachine', ['id' => $virtualMachineId, 'listall' => true])[0] ?? [];

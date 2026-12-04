@@ -330,7 +330,7 @@ export const storageApi = {
 
 /** An isolated guest network (Network). */
 /** A machine schedule: an action at the times a cron expression gives, in a time zone. */
-export interface MachineSchedule { id: string; action: string; action_label: string; cron: string; timezone: string; starts_at: string | null; ends_at: string | null; enabled: boolean; description: string | null; next_run_at: string | null; last_run_at: string | null; last_result: string | null }
+export interface MachineSchedule { id: string; action: string; action_label: string; cron: string; timezone: string; starts_at: string | null; ends_at: string | null; enabled: boolean; description: string | null; next_run_at: string | null; held: boolean }
 type ScheduleBody = { action: string; cron: string; timezone: string; starts_at: string | null; ends_at: string | null; enabled: boolean; description: string | null }
 export const scheduleApi = {
   list: async (org: string, machine: string) => (await api.get<{ data: MachineSchedule[]; meta: { actions: Record<string, string> } }>(`${base(org)}/virtual-machines/${machine}/schedules`)).data,

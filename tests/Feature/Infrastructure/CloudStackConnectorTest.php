@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\CloudStack\CloudStackClient;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -307,6 +309,31 @@ it('deploys with the SSH key as a key pair of the account, reusing one CloudStac
     $cloud->resetSshKey('vm-1', $key);
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listSSHKeyPairs') && str_contains($r->url(), 'fingerprint='));
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=resetSSHKeyForVirtualMachine') && str_contains($r->url(), 'keypairs=laptop-old') && str_contains($r->url(), 'account=org-abc'));
+});
+
+it('signs values as CloudStack does: a cron expression\'s * stays as it is, ~ is encoded', function (): void {
+    Http::fake(fn () => Http::response(answer('listVMSchedule', ['count' => 0])));
+    app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    $client = new CloudStackClient(app(Factory::class), 'https://cs.test/client/api', 'key', 'secret');
+    $client->call('listVMSchedule', ['keyword' => '0 20 * * 1-5~x']);
+    Http::assertSent(function (Request $r): bool {
+        $query = (string) parse_url($r->url(), PHP_URL_QUERY);
+        [$signed, $signature] = explode('&signature=', $query);
+
+        return str_contains($signed, 'keyword=0%2020%20*%20*%201-5%7Ex') && rawurldecode($signature) === base64_encode(hash_hmac('sha1', strtolower($signed), 'secret', true));
+    });
+});
+
+it('creates, updates and deletes VM schedules in CloudStack', function (): void {
+    Http::fake(fn (Request $r) => Http::response(answer((string) ($r['command'] ?? ''), ['vmschedule' => ['id' => 'sch-1']])));
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->createVmSchedule('vm-1', 'STOP', '0 20 * * 1-5', 'Asia/Kolkata', '2026-12-07 20:00:00', null, true, 'Evenings off'))->toBe('sch-1');
+    $cloud->updateVmSchedule('vm-1', 'sch-1', 'STOP', '0 21 * * 1-5', 'Asia/Kolkata', '2026-12-07 21:00:00', null, false, null);
+    $cloud->deleteVmSchedule('vm-1', 'sch-1');
+    Http::assertSent(fn (Request $r): bool => ($r['command'] ?? null) === 'createVMSchedule' && $r['virtualmachineid'] === 'vm-1' && $r['action'] === 'STOP' && $r['schedule'] === '0 20 * * 1-5'
+        && $r['timezone'] === 'Asia/Kolkata' && $r['startdate'] === '2026-12-07 20:00:00' && $r['enabled'] === 'true');
+    Http::assertSent(fn (Request $r): bool => ($r['command'] ?? null) === 'updateVMSchedule' && $r['id'] === 'sch-1' && $r['enabled'] === 'false' && ! isset($r['action']));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=deleteVMSchedule') && str_contains($r->url(), 'id=sch-1'));
 });
 
 it('reads VM detail options and saves a machine\'s details whole', function (): void {

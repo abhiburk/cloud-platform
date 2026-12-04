@@ -1316,6 +1316,26 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private const array DETAIL_OPTIONS = ['cpuOvercommitRatio' => [], 'keyboard' => ['uk', 'us', 'jp', 'fr'], 'nicAdapter' => ['e1000', 'virtio', 'rtl8139', 'vmxnet3'],
         'rootDiskController' => ['osdefault', 'ide', 'scsi', 'virtio'], 'video.hardware' => ['cirrus', 'vga', 'qxl', 'virtio']];
 
+    public function createVmSchedule(string $virtualMachineId, string $action, string $cron, string $timezone, ?string $start, ?string $end, bool $enabled, ?string $description): string
+    {
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_vm_schedules')->insert(['id' => $id, 'virtual_machine_id' => $virtualMachineId, 'action' => $action, 'schedule' => $cron, 'timezone' => $timezone,
+            'start_date' => $start, 'end_date' => $end, 'enabled' => $enabled, 'description' => $description, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $id;
+    }
+
+    public function updateVmSchedule(string $virtualMachineId, string $scheduleId, string $action, string $cron, string $timezone, ?string $start, ?string $end, bool $enabled, ?string $description): void
+    {
+        $this->db->table('sim_vm_schedules')->where('id', $scheduleId)->update(['schedule' => $cron, 'timezone' => $timezone, 'start_date' => $start, 'end_date' => $end,
+            'enabled' => $enabled, 'description' => $description, 'updated_at' => $this->now()]) === 1 || throw new ProviderError('Unknown schedule.');
+    }
+
+    public function deleteVmSchedule(string $virtualMachineId, string $scheduleId): void
+    {
+        $this->db->table('sim_vm_schedules')->where('id', $scheduleId)->delete();
+    }
+
     public function vmSettings(string $virtualMachineId): array
     {
         $details = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('details');

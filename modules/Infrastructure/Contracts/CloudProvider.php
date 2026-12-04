@@ -100,6 +100,16 @@ interface CloudProvider
      */
     public function setAffinityGroups(string $virtualMachineId, array $groupIds): AsyncJob;
 
+    /**
+     * A machine schedule the cloud runs (CloudStack 4.19+ VM schedules): action START, STOP, FORCE_STOP or REBOOT at a
+     * five-field cron expression in a time zone, from start to end ("Y-m-d H:i:s" in that zone; null: from now). Returns its id.
+     */
+    public function createVmSchedule(string $virtualMachineId, string $action, string $cron, string $timezone, ?string $start, ?string $end, bool $enabled, ?string $description): string;
+
+    public function updateVmSchedule(string $virtualMachineId, string $scheduleId, string $action, string $cron, string $timezone, ?string $start, ?string $end, bool $enabled, ?string $description): void;
+
+    public function deleteVmSchedule(string $virtualMachineId, string $scheduleId): void;
+
     /** @return array<string, string> a machine's settings (CloudStack's VM details) */
     public function vmSettings(string $virtualMachineId): array;
 
