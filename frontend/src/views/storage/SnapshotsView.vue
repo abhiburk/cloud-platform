@@ -139,7 +139,7 @@ async function confirmed(): Promise<void> {
         </thead>
         <tbody>
           <tr v-for="s in list" :key="s.id" class="border-t">
-            <td><span class="font-mono font-semibold">{{ s.name }}</span><span v-if="s.failure_message" class="block text-xs text-destructive">{{ s.failure_message }}</span></td>
+            <td><span class="font-mono font-semibold">{{ s.name }}</span><span v-if="s.with_memory" class="ml-2 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-secondary-foreground">+ memory</span><span v-if="s.failure_message" class="block text-xs text-destructive">{{ s.failure_message }}</span></td>
             <td>
               <RouterLink v-if="subjectLink(s)" :to="subjectLink(s)!" class="font-mono text-primary hover:underline">{{ s.of?.name }}</RouterLink>
               <span v-else class="text-muted-foreground">Deleted</span>

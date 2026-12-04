@@ -57,3 +57,10 @@ actions menu; detach and delete ask first.
 ## Not yet
 
 Changing a volume's billing later and snapshots (docs/OPEN_ITEMS.md). Volumes grow; they never shrink.
+
+## Machine snapshots with memory
+
+`POST /snapshots` with `virtual_machine_id` and `snapshot_memory: true` (running machines only) also keeps the
+machine's memory (CloudStack's `snapshotmemory`). Its size, and so its per-GB price, adds the machine's RAM; reverting
+to it (while stopped) resumes the machine running. The machine page takes either kind from More: "Snapshot machine…"
+(with the memory switch while running) or "Snapshot a disk…" (its own disks only).

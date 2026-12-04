@@ -781,9 +781,9 @@ final readonly class CloudStackCloud implements CloudProvider
         return $vm === null ? null : new Snapshot((string) $vm['id'], '', (string) $vm['state'], 0);
     }
 
-    public function createVmSnapshot(string $virtualMachineId, string $name): AsyncJob
+    public function createVmSnapshot(string $virtualMachineId, string $name, bool $withMemory = false): AsyncJob
     {
-        $r = $this->api->call('createVMSnapshot', ['virtualmachineid' => $virtualMachineId, 'name' => $name, 'snapshotmemory' => false]);
+        $r = $this->api->call('createVMSnapshot', ['virtualmachineid' => $virtualMachineId, 'name' => $name, 'snapshotmemory' => $withMemory]);
 
         return new AsyncJob((string) $r['jobid'], 'create_vm_snapshot', 'pending', $virtualMachineId, null, isset($r['id']) ? (string) $r['id'] : null);
     }

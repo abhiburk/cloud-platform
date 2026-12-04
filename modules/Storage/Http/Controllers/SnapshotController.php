@@ -66,12 +66,14 @@ final readonly class SnapshotController
         $this->authorize($request, $organization, Permission::ManageResources);
         $data = $request->validate(['name' => ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/'],
             'volume_id' => ['required_without:virtual_machine_id', 'prohibits:virtual_machine_id', 'nullable', 'uuid'],
-            'virtual_machine_id' => ['required_without:volume_id', 'nullable', 'uuid', Rule::prohibitedIf($request->filled('volume_id'))]]);
+            'virtual_machine_id' => ['required_without:volume_id', 'nullable', 'uuid', Rule::prohibitedIf($request->filled('volume_id'))],
+            /** A machine's memory too (running machines): reverting resumes it running. */
+            'snapshot_memory' => ['sometimes', 'boolean', Rule::prohibitedIf($request->filled('volume_id'))]]);
         $user = $request->user() instanceof User ? $request->user() : throw new \LogicException;
         $name = trim((string) $data['name']);
         $snapshot = $request->filled('volume_id')
             ? $this->snapshots->create($organization, $this->volume($organization, $request->string('volume_id')->toString()), $user, $name)
-            : $this->snapshots->createForMachine($organization, $this->machine($organization, $request->string('virtual_machine_id')->toString()), $user, $name);
+            : $this->snapshots->createForMachine($organization, $this->machine($organization, $request->string('virtual_machine_id')->toString()), $user, $name, $request->boolean('snapshot_memory'));
 
         return new JsonResponse(['data' => self::json($snapshot->load(['volume', 'machine']))], 201);
     }
@@ -96,7 +98,7 @@ final readonly class SnapshotController
     {
         $subject = $s->kind === 'machine' ? $s->machine : $s->volume;
 
-        return ['object' => 'snapshot', 'id' => $s->id, 'kind' => $s->kind, 'name' => $s->name, 'size_gb' => $s->size_gb, 'status' => $s->status,
+        return ['object' => 'snapshot', 'id' => $s->id, 'kind' => $s->kind, 'name' => $s->name, 'size_gb' => $s->size_gb, 'with_memory' => $s->with_memory, 'status' => $s->status,
             'of' => $subject === null ? null : ['id' => $subject->id, 'name' => $subject->name, 'status' => $subject->status->value],
             'busy' => $s->pending_operation !== null, 'failure_message' => $s->failure_message, 'ready_at' => $s->ready_at?->toIso8601ZuluString(),
             'created_at' => $s->created_at->toIso8601ZuluString()];

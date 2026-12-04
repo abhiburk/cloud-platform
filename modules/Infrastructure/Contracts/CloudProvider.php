@@ -296,7 +296,7 @@ interface CloudProvider
     public function snapshot(string $snapshotId): ?Snapshot;
 
     /** CloudStack createVMSnapshot (disk-only): every disk of the machine at once, running or stopped. */
-    public function createVmSnapshot(string $virtualMachineId, string $name): AsyncJob;
+    public function createVmSnapshot(string $virtualMachineId, string $name, bool $withMemory = false): AsyncJob;
 
     /** CloudStack revertToVMSnapshot: the machine must be stopped and stays stopped. */
     public function revertToVmSnapshot(string $vmSnapshotId): AsyncJob;

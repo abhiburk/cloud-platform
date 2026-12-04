@@ -281,6 +281,8 @@ export interface Snapshot {
   kind: 'volume' | 'machine'
   name: string
   size_gb: number
+  /** A machine snapshot that kept its memory too: reverting resumes the machine running. */
+  with_memory: boolean
   status: 'creating' | 'ready' | 'reverting' | 'deleting' | 'failed'
   of: { id: string; name: string; status: string } | null
   busy: boolean
@@ -293,7 +295,7 @@ export interface SnapshotQuery { kind: 'volume' | 'machine'; status?: string; pa
 export const snapshotApi = {
   list: async (org: string, query: SnapshotQuery) =>
     (await api.get<{ data: Snapshot[]; meta: ListMeta & { max: number; offered: boolean; per_gb: Price | null } }>(`${base(org)}/snapshots`, { params: query })).data,
-  take: async (org: string, body: { name: string; volume_id?: string; virtual_machine_id?: string }) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots`, body)).data.data,
+  take: async (org: string, body: { name: string; volume_id?: string; virtual_machine_id?: string; snapshot_memory?: boolean }) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots`, body)).data.data,
   revert: async (org: string, id: string) => (await api.post<{ data: Snapshot }>(`${base(org)}/snapshots/${id}/revert`)).data.data,
   remove: async (org: string, id: string) => (await api.delete<{ data: Snapshot }>(`${base(org)}/snapshots/${id}`)).data.data,
 }

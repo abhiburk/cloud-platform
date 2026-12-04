@@ -15,6 +15,7 @@ use Modules\Compute\Domain\Machine;
  * while it exists. A volume snapshot outlives its volume (as in CloudStack); a machine snapshot goes with its machine.
  *
  * @property string $id
+ * @property bool $with_memory a machine snapshot that kept its memory too
  * @property string $organization_id
  * @property string $project_id
  * @property string $kind volume | machine
@@ -46,7 +47,7 @@ class Snapshot extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['size_gb' => 'integer', 'price_reference' => 'array', 'ready_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime',
+        return ['with_memory' => 'boolean', 'size_gb' => 'integer', 'price_reference' => 'array', 'ready_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime',
             'removed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 

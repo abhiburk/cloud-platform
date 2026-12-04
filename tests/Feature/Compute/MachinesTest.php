@@ -484,6 +484,26 @@ it('makes a machine\'s things in its account and won\'t attach across accounts',
     $this->postJson("{$this->base}/volumes/{$volume}/attach", ['virtual_machine_id' => $machine])->assertUnprocessable()->assertJsonValidationErrors(['virtual_machine_id' => 'different cloud accounts']);
 });
 
+it('snapshots a running machine with its memory, billed with it, and brings it back running on revert', function (): void {
+    Extra::query()->where('code', 'volume_snapshot')->update(['is_enabled' => true]);
+    $machine = runningMachine();
+    $snap = $this->postJson("{$this->base}/snapshots", ['virtual_machine_id' => $machine, 'name' => 'with-ram', 'snapshot_memory' => true])->assertCreated()
+        ->assertJsonPath('data.with_memory', true)->json('data');
+    $memoryGb = (int) ceil(Machine::query()->with('size')->findOrFail($machine)->size->memory_mb / 1024);
+    $diskOnly = (int) max(DB::table('volumes')->where('machine_id', $machine)->sum('size_gb'), (int) Machine::query()->findOrFail($machine)->boot_disk_gb);
+    expect($snap['size_gb'])->toBe($diskOnly + $memoryGb);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/snapshots?kind=machine")->assertOk();
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    $this->postJson("{$this->base}/snapshots", ['virtual_machine_id' => $machine, 'name' => 'no-ram', 'snapshot_memory' => true])->assertUnprocessable()->assertJsonValidationErrors(['snapshot_memory' => 'only while the machine runs']);
+    $this->postJson("{$this->base}/snapshots/{$snap['id']}/revert")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/snapshots?kind=machine")->assertOk();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running');
+});
+
 it('renames a machine: its display name any time, its hostname only while stopped and unique in the project', function (): void {
     $machine = runningMachine();
     $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['display_name' => 'Web server (prod)'])->assertOk()->assertJsonPath('data.display_name', 'Web server (prod)');

@@ -1211,7 +1211,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $s === null ? null : new Snapshot($s->id, $s->volume_id, $s->state, (int) $s->size_gb);
     }
 
-    public function createVmSnapshot(string $virtualMachineId, string $name): AsyncJob
+    public function createVmSnapshot(string $virtualMachineId, string $name, bool $withMemory = false): AsyncJob
     {
         return $this->db->transaction(function () use ($virtualMachineId, $name): AsyncJob {
             $this->settle($this->pendingJobIds($virtualMachineId));

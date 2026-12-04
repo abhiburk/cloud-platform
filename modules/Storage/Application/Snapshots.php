@@ -73,29 +73,36 @@ final class Snapshots
     }
 
     /** A machine snapshot: every disk of the machine at once (CloudStack VM snapshot, disk-only), running or stopped. */
-    public function createForMachine(Organization $organization, Machine $machine, User $user, string $name): Snapshot
+    public function createForMachine(Organization $organization, Machine $machine, User $user, string $name, bool $withMemory = false): Snapshot
     {
         if (! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true) || $machine->pending_operation !== null || $machine->provider_vm_id === null) {
             throw new ConflictHttpException("This machine is {$machine->status->value}; take a snapshot once it is running or stopped.");
         }
         $sizeGb = (int) Volume::query()->where('machine_id', $machine->id)->whereNotIn('status', ['deleted', 'failed'])->sum('size_gb');
         $sizeGb = max($sizeGb, (int) $machine->boot_disk_gb);   // a size with its own disk has no boot volume row
+        if ($withMemory) {
+            // The cloud keeps the memory of a running machine only, and stores it with the disks: billed with them.
+            if ($machine->status !== MachineStatus::Running) {
+                throw ValidationException::withMessages(['snapshot_memory' => 'Memory is snapshotted only while the machine runs.']);
+            }
+            $sizeGb += (int) ceil($machine->loadMissing('size')->size->memory_mb / 1024);
+        }
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $price = $this->price($profile, $sizeGb) ?? throw ValidationException::withMessages(['name' => 'Snapshots are not offered right now.']);
         $this->ordering->check($profile, [$price], null);
 
-        return DB::transaction(function () use ($organization, $machine, $user, $name, $price, $sizeGb): Snapshot {
+        return DB::transaction(function () use ($organization, $machine, $user, $name, $price, $sizeGb, $withMemory): Snapshot {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             self::checkRoom('machine_id', $machine->id, 'machine', $name);
             $this->quotas->check($organization->id, $machine->project_id, $machine->region_id, ['storage.snapshots' => 1, 'storage.snapshot_gb' => $sizeGb], 'name');
             try {
-                $job = $this->connections->forRegion($machine->region_id)->createVmSnapshot((string) $machine->provider_vm_id, $name);
+                $job = $this->connections->forRegion($machine->region_id)->createVmSnapshot((string) $machine->provider_vm_id, $name, $withMemory);
             } catch (ProviderError $error) {
                 throw new ConflictHttpException($error->getMessage());
             }
 
             return Snapshot::query()->create(['organization_id' => $organization->id, 'project_id' => $machine->project_id, 'kind' => 'machine', 'machine_id' => $machine->id,
-                'name' => $name, 'size_gb' => $sizeGb, 'status' => 'creating', 'pending_operation' => 'create', 'provider_snapshot_id' => $job->resourceId,
+                'name' => $name, 'size_gb' => $sizeGb, 'with_memory' => $withMemory, 'status' => 'creating', 'pending_operation' => 'create', 'provider_snapshot_id' => $job->resourceId,
                 'provider_job_id' => $job->id, 'price_reference' => $price->toArray(), 'created_by' => $user->id]);
         });
     }
@@ -211,6 +218,10 @@ final class Snapshots
             'delete' => $ok ? ['status' => 'deleted', 'removed_at' => now()] : ['status' => 'ready'],
             default => ['status' => 'ready'],   // revert: the snapshot itself is unchanged either way
         }])->save();
+        // A snapshot with memory brings the machine back running, as it was.
+        if ($operation === 'revert' && $ok && $snapshot->with_memory && $snapshot->machine_id !== null) {
+            Machine::query()->whereKey($snapshot->machine_id)->where('status', MachineStatus::Stopped->value)->update(['status' => MachineStatus::Running->value, 'running_since' => now()]);
+        }
     }
 
     /** Registers a ready snapshot with CloudBill and terminates a deleted one; retried by platform:volumes:sync until it works. */

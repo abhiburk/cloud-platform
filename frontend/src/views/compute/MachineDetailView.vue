@@ -12,6 +12,7 @@ import ImageIcon from '@/components/catalog/ImageIcon.vue'
 import CopyButton from '@/components/compute/CopyButton.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
 import MachineRenameDialog from '@/components/compute/MachineRenameDialog.vue'
+import TakeSnapshotDialog from '@/components/storage/TakeSnapshotDialog.vue'
 import MachineMetricsTab from '@/components/compute/MachineMetricsTab.vue'
 import UsageNow from '@/components/compute/UsageNow.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
@@ -193,6 +194,7 @@ const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disk
 const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
 const renameOpen = ref(false)
+const snapshotting = ref<'machine' | 'volume' | null>(null)
 // The billing choices: each cycle the size is priced for, and "<cycle>+monthly" for a long term paid monthly (where offered).
 type Choice = string
 const MONTHLY = '+monthly'
@@ -292,7 +294,11 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" @select="renameOpen = true"><PenLine class="size-4" aria-hidden="true" />Edit name…</DropdownMenuItem>
             <DropdownMenuItem v-if="canChangeBilling" @select="billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
             <DropdownMenuItem as-child><RouterLink :to="{ name: 'volumes.create', query: { virtual_machine: machine.id } }"><HardDrive class="size-4" aria-hidden="true" />Add a volume</RouterLink></DropdownMenuItem>
-            <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" as-child><RouterLink :to="{ name: 'snapshots.index', query: { of: machine.id, name: machine.name } }"><Camera class="size-4" aria-hidden="true" />Snapshots</RouterLink></DropdownMenuItem>
+            <template v-if="['running', 'stopped'].includes(machine.status)">
+              <DropdownMenuItem @select="snapshotting = 'machine'"><Camera class="size-4" aria-hidden="true" />Snapshot machine…</DropdownMenuItem>
+              <DropdownMenuItem @select="snapshotting = 'volume'"><HardDrive class="size-4" aria-hidden="true" />Snapshot a disk…</DropdownMenuItem>
+              <DropdownMenuItem as-child><RouterLink :to="{ name: 'snapshots.index', query: { of: machine.id, name: machine.name } }"><Camera class="size-4" aria-hidden="true" />Its snapshots</RouterLink></DropdownMenuItem>
+            </template>
           </template>
         </MachineActions>
       </div>
@@ -593,5 +599,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
       </Dialog>
     </template>
     <MachineRenameDialog v-if="machine" v-model:open="renameOpen" :org="org" :machine="machine" @updated="updated" />
+    <TakeSnapshotDialog v-if="machine" :open="snapshotting !== null" :org="org" :kind="snapshotting ?? 'machine'" :subject="snapshotting === 'machine' ? machine.id : null" :machine-id="machine.id"
+      :project-id="machine.project.id" @update:open="(o: boolean) => { if (!o) snapshotting = null }" @taken="startTask('Taking the snapshot')" />
   </div>
 </template>
