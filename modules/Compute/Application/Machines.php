@@ -30,6 +30,7 @@ use Modules\Compute\Domain\MachineStatus;
 use Modules\Compute\Domain\SshKey;
 use Modules\Compute\Events\MachineDeployed;
 use Modules\Compute\Events\MachineDestroyed;
+use Modules\Infrastructure\Application\Background;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
@@ -48,8 +49,6 @@ use Modules\Storage\Application\Volumes;
 use Modules\Storage\Domain\Volume;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
-
-use function Illuminate\Support\defer;
 
 /**
  * Machines from order to destruction. The provider does the work as asynchronous jobs; refresh() settles a finished
@@ -167,7 +166,7 @@ final readonly class Machines
         // Deployed after the response: a new network (and the organization's cloud account or project) may be made first,
         // which can take a while. The order shows as a task until then.
         $networkId = $network->id;
-        defer(function () use ($machine, $networkId, $region, $template, $offering, $size, $key, $byScript, $password, $bootGb, $userData): void {
+        Background::run(function () use ($machine, $networkId, $region, $template, $offering, $size, $key, $byScript, $password, $bootGb, $userData): void {
             try {
                 $network = $this->networks->provision($networkId);
                 for ($wait = 0; $network->isProvisioning() && $wait < 30; $wait++) {   // another order is making it

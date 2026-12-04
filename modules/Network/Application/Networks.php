@@ -19,6 +19,7 @@ use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Compute\Application\ComputeQuotas;
 use Modules\Compute\Domain\Machine;
+use Modules\Infrastructure\Application\Background;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -31,8 +32,6 @@ use Modules\Organizations\Domain\Organization;
 use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
-
-use function Illuminate\Support\defer;
 
 /**
  * Isolated guest networks (docs/NETWORKING.md). Created Allocated; the first machine deployed into one implements it
@@ -91,7 +90,7 @@ final readonly class Networks
                 'pending_operation' => 'create', 'provider_network_id' => self::PENDING.Str::uuid7(), 'created_by' => $user->id,
             ]);
             $id = $network->id;
-            DB::afterCommit(fn () => defer(fn () => $this->provision($id)));
+            DB::afterCommit(fn () => Background::run(fn () => $this->provision($id)));
 
             return $network;
         });

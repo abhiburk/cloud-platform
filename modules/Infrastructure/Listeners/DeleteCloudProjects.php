@@ -5,12 +5,11 @@ declare(strict_types=1);
 namespace Modules\Infrastructure\Listeners;
 
 use Illuminate\Support\Facades\DB;
+use Modules\Infrastructure\Application\Background;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Domain\Connection;
 use Modules\Organizations\Events\ProjectDeleting;
 use Throwable;
-
-use function Illuminate\Support\defer;
 
 /**
  * Deletes the clouds' projects of a deleted (empty) portal project, after the response. Without cleanup: a project
@@ -24,7 +23,7 @@ final readonly class DeleteCloudProjects
     {
         // Read now: the rows go with the portal project.
         $rows = DB::table('cloud_projects')->where('project_id', $event->projectId)->get(['connection_id', 'provider_project_id'])->all();
-        defer(function () use ($rows): void {
+        Background::run(function () use ($rows): void {
             foreach ($rows as $row) {
                 try {
                     $connection = Connection::query()->with('provider')->whereKey((string) $row->connection_id)->firstOrFail();

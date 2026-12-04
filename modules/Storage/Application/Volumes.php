@@ -18,6 +18,7 @@ use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Region;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineStatus;
+use Modules\Infrastructure\Application\Background;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -31,8 +32,6 @@ use Modules\Storage\Domain\Volume;
 use Modules\Storage\Domain\VolumeStatus;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
-
-use function Illuminate\Support\defer;
 
 /**
  * Data volumes from order to deletion (docs/VOLUMES_AND_IPS.md). Provider jobs settle when a volume is read and every
@@ -93,7 +92,7 @@ final readonly class Volumes
         });
 
         // Made in the cloud after the response: the organization's first one there also makes its cloud account or project.
-        defer(function () use ($volume, $machine, $region, $class): void {
+        Background::run(function () use ($volume, $machine, $region, $class): void {
             try {
                 // Made for a machine: in the machine's account (CloudStack attaches only within one account); otherwise the organization's.
                 $cloud = $machine !== null ? $this->connections->forOwner($region->id, 'volumes', $volume->organization_id, $machine->fresh()?->provider_account, $machine->fresh()?->provider_project)

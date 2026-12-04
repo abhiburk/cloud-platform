@@ -17,6 +17,7 @@ use Modules\Catalog\Domain\CloudServiceCharge;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
+use Modules\Infrastructure\Application\Background;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -34,8 +35,6 @@ use Modules\Organizations\Domain\Organization;
 use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
-
-use function Illuminate\Support\defer;
 
 /**
  * VPCs and their tiers (docs/NETWORKING.md, VPCs). A VPC is of a VPC type (its VPC offering in the region, its price);
@@ -77,7 +76,7 @@ final readonly class Vpcs
                 'status' => VpcStatus::Creating, 'pending_operation' => 'create', 'provider_vpc_id' => 'pending:'.$user->id.':'.microtime(true), 'created_by' => $user->id]);
         });
         // Made in the cloud after the response: the organization's first one there also makes its cloud account or project.
-        defer(function () use ($vpc, $region, $mapped): void {
+        Background::run(function () use ($vpc, $region, $mapped): void {
             try {
                 $job = $this->connections->forOrganization($region->id, 'vpc', $vpc->organization_id, $vpc->project_id)->createVpc($vpc->name, $region->provider_zone_id, $mapped->offering_id, $vpc->cidr);
                 $vpc->forceFill(['provider_vpc_id' => (string) $job->resourceId, 'provider_job_id' => $job->id, 'provider_account' => $this->connections->accountOf($region->id, 'vpc', $vpc->organization_id),
