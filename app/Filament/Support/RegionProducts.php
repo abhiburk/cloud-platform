@@ -9,6 +9,7 @@ use App\Filament\Resources\Catalog\ImageResource;
 use App\Filament\Resources\Catalog\NetworkOfferingResource;
 use App\Filament\Resources\Catalog\SizeResource;
 use App\Filament\Resources\Catalog\StorageClassResource;
+use App\Filament\Resources\Catalog\VolumePlanResource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Grouping\Group;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,6 +20,7 @@ use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Catalog\Domain\VolumePlan;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\InventoryKind;
 use Throwable;
@@ -29,7 +31,7 @@ use Throwable;
  */
 final class RegionProducts
 {
-    public const array KINDS = [ProductOffering::PLAN => 'Compute plans', ProductOffering::IMAGE => 'OS versions', ProductOffering::STORAGE_CLASS => 'Storage classes',
+    public const array KINDS = [ProductOffering::PLAN => 'Compute plans', ProductOffering::IMAGE => 'OS versions', ProductOffering::STORAGE_CLASS => 'Storage classes', ProductOffering::VOLUME_PLAN => 'Volume plans',
         ProductOffering::NETWORK_TYPE => 'Network types', ProductOffering::BACKUP_PLAN => 'Backup plans'];
 
     /** @return array{query: \Closure(): Builder<ProductOffering>, columns: list<TextColumn>, sort: string, empty: string, group: Group, url: \Closure(ProductOffering): string} a RelatedTables spec */
@@ -76,7 +78,7 @@ final class RegionProducts
         if (isset($p->details['name'])) {
             return $p->details['name'];
         }
-        $kind = ['plan' => InventoryKind::ComputeOfferings, 'image' => InventoryKind::Templates, 'storage_class' => InventoryKind::DiskOfferings,
+        $kind = ['plan' => InventoryKind::ComputeOfferings, 'image' => InventoryKind::Templates, 'storage_class' => InventoryKind::DiskOfferings, 'volume_plan' => InventoryKind::DiskOfferings,
             'network_type' => InventoryKind::NetworkOfferings, 'backup_plan' => InventoryKind::BackupOfferings][$p->product_type];
         try {
             $connection = Region::query()->with('connection.provider')->find($p->region_id)?->connection;
@@ -94,6 +96,12 @@ final class RegionProducts
         if ($product === null || ! $product->getAttribute('is_enabled')) {
             return 'Hidden';
         }
+        if ($product instanceof VolumePlan) {
+            $product = Extra::query()->find($product->storage_class_id);
+            if ($product === null || ! $product->is_enabled) {
+                return 'Hidden';
+            }
+        }
         $priced = $p->product_type === ProductOffering::IMAGE || ($product instanceof NetworkOffering && $product->kind === NetworkOffering::SHARED) || $product->getAttribute('cloudbill_offering') !== null || $product->getAttribute('term_offering') !== null;
 
         return $priced ? 'Sold' : 'No price';
@@ -105,6 +113,7 @@ final class RegionProducts
             ProductOffering::PLAN => Size::query()->find($p->product_id),
             ProductOffering::IMAGE => Image::query()->find($p->product_id),
             ProductOffering::NETWORK_TYPE => NetworkOffering::query()->find($p->product_id),
+            ProductOffering::VOLUME_PLAN => VolumePlan::query()->find($p->product_id),
             default => Extra::query()->find($p->product_id),
         };
     }
@@ -116,6 +125,7 @@ final class RegionProducts
             ProductOffering::IMAGE => ImageResource::getUrl('view', ['record' => $p->product_id]),
             ProductOffering::STORAGE_CLASS => StorageClassResource::getUrl('view', ['record' => $p->product_id]),
             ProductOffering::BACKUP_PLAN => BackupPlanResource::getUrl('view', ['record' => $p->product_id]),
+            ProductOffering::VOLUME_PLAN => VolumePlanResource::getUrl('view', ['record' => $p->product_id]),
             default => NetworkOfferingResource::getUrl('view', ['record' => $p->product_id]),
         };
     }

@@ -16,6 +16,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Region;
+use Modules\Catalog\Domain\VolumePlan;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineEvent;
 use Modules\Compute\Domain\MachineStatus;
@@ -60,7 +61,7 @@ final readonly class Volumes
     }
 
     /**
-     * @param  array{name: string, region_id: string, size_gb: int, billing_cycle: string, paid_monthly?: bool, virtual_machine_id: string|null, project_id: string, storage_class_id?: string|null}  $input
+     * @param  array{name: string, region_id: string, size_gb: int, billing_cycle: string, paid_monthly?: bool, virtual_machine_id: string|null, project_id: string, storage_class_id?: string|null, volume_plan_id?: string|null}  $input
      */
     public function create(Organization $organization, User $user, array $input, bool $prechecked = false): Volume
     {
@@ -69,13 +70,19 @@ final readonly class Volumes
         $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered regions.']);
         $machine = $input['virtual_machine_id'] === null ? null : $this->attachable($organization->id, $input['virtual_machine_id'], $region->id, $input['project_id']);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
-        $class = Extra::storageClass($input['storage_class_id'] ?? null, $region->id);
+        // A plan: a fixed size of its class, made with the plan's fixed-size offering; otherwise a custom size of the class.
+        $plan = ($input['volume_plan_id'] ?? null) === null ? null
+            : VolumePlan::offered((string) $input['volume_plan_id'], $region->id) ?? throw ValidationException::withMessages(['volume_plan_id' => 'This plan is not offered in this region.']);
+        $class = Extra::storageClass($plan->storage_class_id ?? $input['storage_class_id'] ?? null, $region->id, $plan === null ? 'storage_class_id' : 'volume_plan_id');
+        if ($plan !== null) {
+            $input['size_gb'] = $plan->size_gb;
+        }
         $price = $this->price($profile, $input['size_gb'], $cycle, $class) ?? throw ValidationException::withMessages(['billing_cycle' => "{$class->name} is not offered {$cycle->label()} right now."]);
         if (! $prechecked) {   // ordered with a machine: the wallet and the limit were checked with that order
             $paidMonthly ? $this->ordering->checkPaidMonthly($profile, [$price]) : $this->ordering->check($profile, [$price], $cycle->isHourly() ? null : $cycle->unit());
         }
 
-        $volume = DB::transaction(function () use ($organization, $user, $input, $region, $machine, $price, $cycle, $paidMonthly, $prechecked, $class): Volume {
+        $volume = DB::transaction(function () use ($organization, $user, $input, $region, $machine, $price, $cycle, $paidMonthly, $prechecked, $class, $plan): Volume {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time per organization
             $live = Volume::query()->where('organization_id', $organization->id)->whereNotIn('status', ['deleted', 'failed'])->get();
             if (! $prechecked) {   // ordered with a machine: counted with its order
@@ -86,19 +93,20 @@ final readonly class Volumes
             }
 
             return Volume::query()->create([
-                'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'size_gb' => $input['size_gb'], 'storage_class_id' => $class->id,
+                'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'size_gb' => $input['size_gb'], 'storage_class_id' => $class->id, 'volume_plan_id' => $plan?->id,
                 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(), 'status' => VolumeStatus::Creating, 'pending_operation' => 'create',
                 'attach_to_machine_id' => $machine?->id, 'created_by' => $user->id,
             ]);
         });
 
         // Made in the cloud after the response: the organization's first one there also makes its cloud account or project.
-        Background::run(function () use ($volume, $machine, $region, $class): void {
+        Background::run(function () use ($volume, $machine, $region, $class, $plan): void {
             try {
                 // Made for a machine: in the machine's account (CloudStack attaches only within one account); otherwise the organization's.
                 $cloud = $machine !== null ? $this->connections->forOwner($region->id, 'volumes', $volume->organization_id, $machine->fresh()?->provider_account, $machine->fresh()?->provider_project)
                     : $this->connections->forOrganization($region->id, 'volumes', $volume->organization_id, $volume->project_id);
-                $job = $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $class->offeringIn($region->id)?->offering_id);
+                $job = $plan !== null ? $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $plan->offeringIn($region->id)?->offering_id, fixedSize: true)
+                    : $cloud->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $class->offeringIn($region->id)?->offering_id);
                 $volume->forceFill(['provider_volume_id' => $job->resourceId, 'provider_job_id' => $job->id,
                     'provider_account' => $machine !== null ? $machine->fresh()?->provider_account : $this->connections->accountOf($region->id, 'volumes', $volume->organization_id),
                     'provider_project' => $machine !== null ? $machine->fresh()?->provider_project : $this->connections->projectOf($region->id, 'volumes', $volume->project_id)])->save();
@@ -149,9 +157,20 @@ final readonly class Volumes
      * Grows a volume, boot disk or data (CloudStack resizeVolume): never shrinks. CloudBill bills the new size from then;
      * a fixed term needs the wallet to cover the new size's period.
      */
-    public function grow(Volume $volume, int $sizeGb): Volume
+    public function grow(Volume $volume, ?int $sizeGb, ?string $planId = null): Volume
     {
         $volume = $this->refresh($volume);
+        // To a plan of its class (its fixed-size offering), or to a custom size: a plan's volume moves to the class's
+        // custom-size offering (both CloudStack's changeOfferingForVolume); a custom one is just resized.
+        $plan = null;
+        if ($planId !== null) {
+            $plan = VolumePlan::offered($planId, $volume->region_id) ?? throw ValidationException::withMessages(['volume_plan_id' => 'This plan is not offered in this region.']);
+            if ($plan->storage_class_id !== $volume->storage_class_id || $volume->kind === 'boot') {
+                throw ValidationException::withMessages(['volume_plan_id' => 'Choose a plan of the volume\'s own storage class.']);
+            }
+            $sizeGb = $plan->size_gb;
+        }
+        $sizeGb ??= throw ValidationException::withMessages(['size_gb' => 'Choose a size or a plan.']);
         if (! in_array($volume->status, [VolumeStatus::Available, VolumeStatus::Attached], true) || $volume->provider_volume_id === null) {
             throw new ConflictHttpException("This volume is {$volume->status->value}; it can grow once it is available or attached.");
         }
@@ -166,7 +185,19 @@ final readonly class Volumes
             $this->ordering->check($profile, [$price], $cycle->unit());
         }
 
-        return $this->start($volume, 'resize', fn () => $this->connections->forRegion($volume->region_id, 'volumes')->resizeVolume((string) $volume->provider_volume_id, $sizeGb), VolumeStatus::Resizing);
+        $cloud = $this->connections->forRegion($volume->region_id, 'volumes');
+        if ($plan !== null) {
+            $offering = $plan->offeringIn($volume->region_id)->offering_id ?? throw ValidationException::withMessages(['volume_plan_id' => 'This plan is not offered in this region.']);
+
+            return $this->start($volume, 'resize', fn () => $cloud->changeVolumeOffering((string) $volume->provider_volume_id, $offering), VolumeStatus::Resizing, ['plan_change' => $plan->id]);
+        }
+        if ($volume->volume_plan_id !== null) {
+            $custom = $this->classOf($volume)->offeringIn($volume->region_id)->offering_id ?? throw ValidationException::withMessages(['size_gb' => 'Custom sizes are not offered for this storage class here.']);
+
+            return $this->start($volume, 'resize', fn () => $cloud->changeVolumeOffering((string) $volume->provider_volume_id, $custom, $sizeGb), VolumeStatus::Resizing, ['plan_change' => 'custom']);
+        }
+
+        return $this->start($volume, 'resize', fn () => $cloud->resizeVolume((string) $volume->provider_volume_id, $sizeGb), VolumeStatus::Resizing);
     }
 
     /**
@@ -326,7 +357,8 @@ final readonly class Volumes
                 : ['status' => VolumeStatus::Available, 'attach_to_machine_id' => null],
             'detach' => $ok ? ['status' => VolumeStatus::Available, 'machine_id' => null, 'device_id' => null] : ['status' => VolumeStatus::Attached],
             'delete' => $ok ? ['status' => VolumeStatus::Deleted, 'removed_at' => now()] : ['status' => VolumeStatus::Available],
-            'resize' => ['status' => $volume->machine_id === null ? VolumeStatus::Available : VolumeStatus::Attached,
+            'resize' => ['status' => $volume->machine_id === null ? VolumeStatus::Available : VolumeStatus::Attached, 'plan_change' => null,
+                ...($ok && $volume->plan_change !== null ? ['volume_plan_id' => $volume->plan_change === 'custom' ? null : $volume->plan_change] : []),
                 ...($ok && $disk !== null ? ['size_gb' => $disk->sizeGb, 'price_reference' => $this->grownPrice($volume, $disk->sizeGb)] : [])],
             default => [],
         };

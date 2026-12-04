@@ -99,9 +99,6 @@ interface CloudProvider
 
     public function deleteSecurityGroup(string $groupId): void;
 
-    /** Renames a security group (CloudStack: root admins by default; a provider's role may need the rule). */
-    public function renameSecurityGroup(string $groupId, string $name): void;
-
     /** Adds a rule (direction ingress or egress; protocol tcp, udp, icmp or all; ports for tcp/udp; one CIDR). The job's resource is the rule's id. */
     public function addSecurityGroupRule(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): AsyncJob;
 
@@ -388,7 +385,11 @@ interface CloudProvider
     public function createVpcTier(string $name, string $zoneId, string $offeringId, string $vpcId, string $cidr, ?string $gateway = null, ?string $aclListId = null): Network;
 
     /** A new empty data disk in a zone; the job's resourceId is the volume. */
-    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null): AsyncJob;
+    /** A volume of a custom-size offering ($sizeGb), or of a fixed-size one ($fixedSize: the offering's own size). */
+    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null, bool $fixedSize = false): AsyncJob;
+
+    /** CloudStack changeOfferingForVolume: moves a volume to another disk offering (a custom one with $sizeGb); grow only. Op "resize". */
+    public function changeVolumeOffering(string $volumeId, string $diskOfferingId, ?int $sizeGb = null): AsyncJob;
 
     /** Attaches a detached volume to a machine in the same zone. */
     public function attachVolume(string $volumeId, string $virtualMachineId): AsyncJob;

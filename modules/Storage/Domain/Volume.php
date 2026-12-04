@@ -28,6 +28,8 @@ use Modules\Organizations\Domain\Project;
  * @property int|null $billed_size_gb the size CloudBill was last told
  * @property string $region_id
  * @property string|null $storage_class_id
+ * @property string|null $volume_plan_id a fixed size of its class (null: a custom size)
+ * @property string|null $plan_change the plan it is moving to ('custom': off its plan)
  * @property int $size_gb
  * @property string $billing_cycle
  * @property bool $paid_monthly

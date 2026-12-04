@@ -17,6 +17,7 @@ use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Catalog\Domain\VolumePlan;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\InventoryItem;
 use Modules\Infrastructure\Contracts\InventoryKind;
@@ -53,6 +54,7 @@ final class ProductAvailability
     {
         return match (true) {
             $product instanceof Size => self::plan($product),
+            $product instanceof VolumePlan => self::volumePlan($product),
             $product instanceof Image => self::image($product),
             $product instanceof NetworkOffering => self::networkType($product),
             $product instanceof Extra && $product->kind === Extra::BACKUP_PLAN => self::backupPlan($product),
@@ -72,6 +74,16 @@ final class ProductAvailability
             static fn (InventoryItem $i): string => $i->name.' · '.($i->details['Size'] ?? '?').(filled($tags = $i->details['Tags'] ?? $i->details['Storage tags'] ?? '') ? " · tags {$tags}" : ''),
             static fn (InventoryItem $i): string => $custom($i) ? 'Ready' : 'Fixed size (needs a custom-size offering)',
             static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => $custom($i) && $mentions($i))));
+    }
+
+    public static function volumePlan(VolumePlan $plan): self
+    {
+        $size = static fn (InventoryItem $i): ?int => is_numeric($n = preg_replace('/[^0-9]/', '', (string) ($i->details['Size'] ?? ''))) && ($i->details['Size'] ?? null) !== 'custom' ? (int) $n : null;
+
+        return new self(ProductOffering::VOLUME_PLAN, $plan->id, $plan->name, InventoryKind::DiskOfferings, 'volumes', 'disk offering',
+            static fn (InventoryItem $i): string => $i->name.' · '.($i->details['Size'] ?? '?').(filled($tags = $i->details['Tags'] ?? $i->details['Storage tags'] ?? '') ? " · tags {$tags}" : ''),
+            static fn (InventoryItem $i): string => ($i->details['Size'] ?? null) === 'custom' ? 'Custom size (needs a fixed-size offering)' : ($size($i) === $plan->size_gb ? 'Ready' : 'Size differs'),
+            static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => $size($i) === $plan->size_gb)));
     }
 
     public static function backupPlan(Extra $plan): self

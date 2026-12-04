@@ -16,6 +16,7 @@ use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Extra;
+use Modules\Catalog\Domain\VolumePlan;
 use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -125,16 +126,21 @@ final readonly class VolumeController
     public function resize(Request $request, Organization $organization, string $volume): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $request->validate(['size_gb' => ['required', 'integer', 'between:1,2000']]);
+        $request->validate([
+            /** A custom size (larger than now); or a plan of its storage class (volume_plan_id). */
+            'size_gb' => ['required_without:volume_plan_id', 'nullable', 'integer', 'between:1,2000'],
+            'volume_plan_id' => ['nullable', 'uuid'],
+        ]);
 
-        return new JsonResponse(['data' => self::json($this->volumes->grow($this->find($organization, $volume), $request->integer('size_gb'))->load(['region', 'machine', 'storageClass']))]);
+        return new JsonResponse(['data' => self::json($this->volumes->grow($this->find($organization, $volume), $request->filled('size_gb') ? $request->integer('size_gb') : null,
+            $request->filled('volume_plan_id') ? $request->string('volume_plan_id')->toString() : null)->load(['region', 'machine', 'storageClass']))]);
     }
 
     /** CloudBill's total for one period of a volume size (hourly: about a month) and, for a prepaid fixed term, whether the wallet covers it. */
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_gb' => ['required', 'integer', 'min:'.Volumes::MIN_GB, 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', BillingCycle::rule()], 'region_id' => ['sometimes', 'uuid'], 'storage_class_id' => ['sometimes', 'nullable', 'uuid'], 'paid_monthly' => ['sometimes', 'boolean'], 'coupon' => ['nullable', 'string', 'max:50']]);
+        $request->validate(['size_gb' => ['required', 'integer', 'min:1', 'max:'.Volumes::MAX_GB], 'billing_cycle' => ['sometimes', BillingCycle::rule()], 'region_id' => ['sometimes', 'uuid'], 'storage_class_id' => ['sometimes', 'nullable', 'uuid'], 'paid_monthly' => ['sometimes', 'boolean'], 'coupon' => ['nullable', 'string', 'max:50']]);
         $cycle = BillingCycle::from($request->string('billing_cycle', 'hourly')->toString());
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         // The class asked for in the region (or its first one); without a region: the first class offered anywhere.
@@ -171,6 +177,8 @@ final readonly class VolumeController
             'billing_switch' => $v->billing_switch_to === null ? null : ['to' => $v->billing_switch_to, 'paid_monthly' => $v->billing_switch_paid_monthly, 'at' => $v->billing_switch_at?->toIso8601ZuluString()], 'failure_message' => $v->failure_message,
             'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name, 'country_code' => $v->region->country_code],
             'storage_class' => $v->storageClass === null ? null : ['id' => $v->storageClass->id, 'name' => $v->storageClass->name],
+            /** Its plan (a fixed size of its class); null: a custom size. */
+            'plan' => $v->volume_plan_id === null ? null : ['id' => $v->volume_plan_id, 'name' => (string) VolumePlan::query()->whereKey($v->volume_plan_id)->value('name')],
             'kind' => $v->kind, 'project' => ['id' => $v->project_id, 'name' => $v->project->name], 'virtual_machine' => $v->machine === null ? null : ['id' => $v->machine->id, 'name' => $v->machine->name], 'device' => $v->device(),
             'price' => $price, 'created_at' => $v->created_at->toIso8601ZuluString(), 'ready_at' => $v->ready_at?->toIso8601ZuluString(),
         ];

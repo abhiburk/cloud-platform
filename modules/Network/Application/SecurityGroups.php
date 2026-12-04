@@ -73,32 +73,6 @@ final readonly class SecurityGroups
         });
     }
 
-    public function rename(SecurityGroup $group, string $name): SecurityGroup
-    {
-        if (strtolower($name) === 'default') {
-            throw ValidationException::withMessages(['name' => '"default" is the cloud\'s own group: choose another name.']);
-        }
-        if ($name === $group->name) {
-            return $group;
-        }
-
-        return DB::transaction(function () use ($group, $name): SecurityGroup {
-            Organization::query()->whereKey($group->organization_id)->lockForUpdate()->first();
-            if (SecurityGroup::query()->where('project_id', $group->project_id)->where('region_id', $group->region_id)->where('status', 'ready')->whereKeyNot($group->id)
-                ->whereRaw('lower(name) = ?', [strtolower($name)])->exists()) {
-                throw ValidationException::withMessages(['name' => 'This project already has a security group with this name in the region.']);
-            }
-            try {
-                $this->connections->forRegion($group->region_id)->renameSecurityGroup($group->provider_group_id, $name);
-            } catch (ProviderError $error) {
-                throw ValidationException::withMessages(['name' => $error->getMessage()]);
-            }
-            $group->forceFill(['name' => $name])->save();
-
-            return $group;
-        });
-    }
-
     public function delete(SecurityGroup $group): void
     {
         if ($group->machines()->whereNotIn('status', [MachineStatus::Destroyed->value, MachineStatus::Failed->value])->exists()) {

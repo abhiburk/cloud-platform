@@ -353,8 +353,8 @@ A machine on such a network picks groups when ordered, or changes them while sto
 cloud's own `default` group (a name customers can't use). A group with machines in it can't be deleted. On other
 networks the choice isn't shown: their firewall, port forwarding or network ACL does this job.
 
-A group can be renamed (`updateSecurityGroup`; CloudStack gives it to root administrators only, so a provider whose
-connection uses a Domain Admin role adds an Allow rule for `updateSecurityGroup` to that role). On a network without
+Groups can't be renamed: CloudStack's `updateSecurityGroup` is for root administrators only, and the portal offers only
+what the connection's Domain Admin account can do. On a network without
 security groups, CloudStack accepts a machine's security groups but ignores them; the portal shows the option disabled
 there, with the reason.
 
@@ -362,6 +362,6 @@ there, with the reason.
 
 Everything CloudStack lets a customer change can be edited (see each `update*` command's parameters in `listApis`):
 networks and VPCs (name, description), ACL lists (name, description), ACL rules (all their fields), load balancers (name,
-algorithm; ports stay), port forwarding rules (machine, private ports; public ports stay), security groups (name, see
-above). CloudStack has no update for firewall, egress or security group rules, affinity groups, key pairs or VPN
+algorithm; ports stay), port forwarding rules (machine, private ports; public ports stay). Only what a Domain Admin
+account may call is offered (security group rename, `updateSecurityGroup`, is root-only). CloudStack has no update for firewall, egress or security group rules, affinity groups, key pairs or VPN
 connections: they are deleted and made again. Short update jobs are waited for by the connector, so an error shows at once.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-vue-next'
+import { Plus, ShieldCheck, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -57,23 +57,6 @@ async function add(): Promise<void> {
     busy.value = false
   }
 }
-const renaming = ref(false)
-const newName = ref('')
-const renameError = ref('')
-async function rename(): Promise<void> {
-  busy.value = true
-  renameError.value = ''
-  try {
-    queries.setQueryData(key.value, await securityGroupApi.rename(org.value, id.value, newName.value.trim()))
-    toast.success(`Renamed the security group to ${newName.value.trim()}`)
-    renaming.value = false
-    await queries.invalidateQueries({ queryKey: ['security-groups', org.value] })
-  } catch (e) {
-    renameError.value = fieldErrors(e)?.name ?? errorMessage(e)
-  } finally {
-    busy.value = false
-  }
-}
 const removing = ref<SecurityGroupRule | null>(null)
 async function remove(): Promise<void> {
   if (!removing.value) return
@@ -95,7 +78,6 @@ async function remove(): Promise<void> {
       <DetailHeader :title="group.name" mono>
         <template #icon><ShieldCheck aria-hidden="true" /></template>
         {{ group.description ?? 'Security group' }} · {{ group.machines }} {{ group.machines === 1 ? 'machine' : 'machines' }}
-        <template v-if="canManage" #actions><Button variant="outline" class="bg-card shadow-none" @click="newName = group.name; renameError = ''; renaming = true"><Pencil class="size-4" aria-hidden="true" />Edit</Button></template>
       </DetailHeader>
       <SectionTabs v-model="tab" label="Rules" :options="[{ value: 'ingress', label: 'Ingress rules', count: group.rules.filter((r) => r.direction === 'ingress').length }, { value: 'egress', label: 'Egress rules', count: group.rules.filter((r) => r.direction === 'egress').length }]" />
       <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
@@ -137,18 +119,6 @@ async function remove(): Promise<void> {
           <DialogFooter>
             <Button type="button" variant="outline" @click="adding = false">Cancel</Button>
             <Button type="submit" :disabled="busy || !form.cidr.trim()">{{ busy ? 'Adding…' : 'Add rule' }}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-    <Dialog v-model:open="renaming">
-      <DialogContent class="sm:max-w-md">
-        <DialogHeader><DialogTitle>Edit security group</DialogTitle><DialogDescription>Its machines and rules stay as they are.</DialogDescription></DialogHeader>
-        <form class="flex flex-col gap-4" @submit.prevent="rename">
-          <FormField id="sg-name" label="Name" :error="renameError"><Input id="sg-name" v-model="newName" class="h-10" maxlength="60" /></FormField>
-          <DialogFooter>
-            <Button type="button" variant="outline" @click="renaming = false">Cancel</Button>
-            <Button type="submit" :disabled="busy || !newName.trim()">{{ busy ? 'Saving…' : 'Save' }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

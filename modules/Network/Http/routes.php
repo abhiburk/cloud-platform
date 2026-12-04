@@ -28,7 +28,6 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/security-groups', [SecurityGroupController::class, 'index'])->name('api.v1.security-groups.index');
     Route::post('/security-groups', [SecurityGroupController::class, 'store'])->middleware('throttle:20,1')->name('api.v1.security-groups.store');
     Route::get('/security-groups/{security_group}', [SecurityGroupController::class, 'show'])->whereUuid('security_group')->name('api.v1.security-groups.show');
-    Route::patch('/security-groups/{security_group}', [SecurityGroupController::class, 'update'])->whereUuid('security_group')->middleware('throttle:20,1')->name('api.v1.security-groups.update');
     Route::delete('/security-groups/{security_group}', [SecurityGroupController::class, 'destroy'])->whereUuid('security_group')->middleware('throttle:20,1')->name('api.v1.security-groups.destroy');
     Route::post('/security-groups/{security_group}/rules', [SecurityGroupController::class, 'addRule'])->whereUuid('security_group')->middleware('throttle:30,1')->name('api.v1.security-groups.rules.store');
     Route::delete('/security-group-rules/{security_group_rule}', [SecurityGroupController::class, 'removeRule'])->whereUuid('security_group_rule')->middleware('throttle:30,1')->name('api.v1.security-group-rules.destroy');

@@ -16,6 +16,7 @@ use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Catalog\Domain\VolumePlan;
 use Modules\Organizations\Domain\Organization;
 
 /**
@@ -151,7 +152,12 @@ final readonly class CustomerCatalog
 
                 // Unpriced on a set-up account: not sold; before billing is set up, shown without prices.
                 return $regionIds === [] || ($profile?->isSetUp() === true && array_filter($prices) === []) ? null
-                    : ['id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'description' => $c->description, 'prices' => $prices, 'paid_monthly' => $paidMonthly($c->term_offering, $prices), 'region_ids' => $regionIds];
+                    : ['id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'description' => $c->description, 'prices' => $prices, 'paid_monthly' => $paidMonthly($c->term_offering, $prices), 'region_ids' => $regionIds,
+                        // Its plans (fixed sizes), each in the regions with a fixed-size offering for it; priced as the class per GB.
+                        'plans' => array_values(VolumePlan::query()->where('storage_class_id', $c->id)->where('is_enabled', true)->orderBy('sort')->orderBy('size_gb')->get()
+                            ->map(fn (VolumePlan $p): array => ['id' => $p->id, 'name' => $p->name, 'size_gb' => $p->size_gb,
+                                'region_ids' => array_values(array_intersect(ProductOffering::query()->where('product_type', ProductOffering::VOLUME_PLAN)->where('product_id', $p->id)->pluck('region_id')->all(), $regionIds))])
+                            ->filter(fn (array $p): bool => $p['region_ids'] !== [])->all())];
             })->all())),
             // Machine add-ons (docs/ADDONS.md): price per unit (machine, vCPU or GB of boot disk) for each machine cycle.
             'addons' => array_values($extras->where('kind', Extra::ADDON)->sortBy([['sort', 'asc'], ['name', 'asc']])->map(static fn (Extra $e): array => [

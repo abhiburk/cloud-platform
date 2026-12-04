@@ -17,6 +17,7 @@ use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Catalog\Domain\VolumePlan;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineEvent;
@@ -93,6 +94,7 @@ final class RelatedTables
             'backup_plan.regions' => ProductAvailability::backupPlan(Extra::query()->where('kind', Extra::BACKUP_PLAN)->findOrFail($owner))->table(),
             'network_type.regions' => ProductAvailability::networkType(NetworkOffering::query()->findOrFail($owner))->table(),
             'image.regions' => ProductAvailability::image(Image::query()->findOrFail($owner))->table(),
+            'volume_plan.regions' => ProductAvailability::volumePlan(VolumePlan::query()->findOrFail($owner))->table(),
             'storage_class.regions' => ProductAvailability::storageClass(Extra::query()->where('kind', Extra::VOLUME)->findOrFail($owner))->table(),
             default => throw new InvalidArgumentException("Unknown related table {$scope}."),
         };

@@ -740,10 +740,10 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->startJob('deleteNetwork', 'delete_network', ['id' => $networkId], resourceId: $networkId);
     }
 
-    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null): AsyncJob
+    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null, bool $fixedSize = false): AsyncJob
     {
         $offering = $diskOfferingId ?? throw new ProviderError('Choose the disk offering for volumes in the region\'s Volumes service first.');
-        $r = $this->api->call('createVolume', ['name' => $name, 'zoneid' => $zoneId, 'diskofferingid' => $offering, 'size' => $sizeGb]);
+        $r = $this->api->call('createVolume', ['name' => $name, 'zoneid' => $zoneId, 'diskofferingid' => $offering, 'size' => $fixedSize ? null : $sizeGb]);
 
         return new AsyncJob((string) $r['jobid'], 'create_volume', 'pending', null, null, (string) $r['id']);
     }
@@ -772,6 +772,11 @@ final readonly class CloudStackCloud implements CloudProvider
 
         return $v === null ? null : new Volume((string) $v['id'], (string) $v['name'], (string) $v['state'], (string) $v['zoneid'], self::gb($v['size'] ?? 0),
             isset($v['virtualmachineid']) ? (string) $v['virtualmachineid'] : null, isset($v['deviceid']) ? (int) $v['deviceid'] : null);
+    }
+
+    public function changeVolumeOffering(string $volumeId, string $diskOfferingId, ?int $sizeGb = null): AsyncJob
+    {
+        return $this->startJob('changeOfferingForVolume', 'resize', ['id' => $volumeId, 'diskofferingid' => $diskOfferingId, 'size' => $sizeGb, 'shrinkok' => false], resourceId: $volumeId);
     }
 
     public function resizeVolume(string $volumeId, int $sizeGb): AsyncJob
@@ -839,11 +844,6 @@ final readonly class CloudStackCloud implements CloudProvider
     public function deleteSecurityGroup(string $groupId): void
     {
         $this->api->call('deleteSecurityGroup', ['id' => $groupId]);
-    }
-
-    public function renameSecurityGroup(string $groupId, string $name): void
-    {
-        $this->api->call('updateSecurityGroup', ['id' => $groupId, 'name' => $name]);
     }
 
     public function addSecurityGroupRule(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): AsyncJob

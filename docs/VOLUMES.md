@@ -21,6 +21,14 @@ available ─► deleting ─► deleted
 - **Storage class** (SSD, HDD…; admin → Catalog → Storage classes): chosen on Create volume among the classes with a
   disk offering in the region (the region's first by default); the volume is created with that offering and billed
   with the class's prices.
+- **Volume plans** (admin → Products → Volume plans): fixed sizes of a storage class ("SSD 50 GB"), each mapped per region
+  to a fixed-size CloudStack disk offering (Suggest matches picks the offering of that size). Create volume shows the
+  class's plans and "Custom size"; a plan's volume is made with the plan's offering and priced as its class per GB.
+- **Resize** (grow only): to a larger plan of its class (CloudStack `changeOfferingForVolume` with the plan's offering),
+  or to a larger custom size (a plan's volume moves to the class's custom-size offering with the size; a custom one is
+  `resizeVolume`d). Not to another storage class (that would change its price).
+- **Only what a Domain Admin may do** (the connection's role): no rename or delete protection (`updateVolume` is
+  root-only) and no snapshot download (`extractSnapshot` is root-only).
 - **Billing**: Hourly (per GB-hour on `storage.volume.hours`), Monthly or Yearly (the fixed-term offering, per GB),
   chosen in the order summary, like machines. Prices come from the "SSD block storage" option (admin → Catalog →
   Options and licences, priced per GB).

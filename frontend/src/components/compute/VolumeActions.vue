@@ -82,19 +82,24 @@ async function attach(machine: string): Promise<void> {
 // Grow: a larger size, never smaller (CloudStack resizeVolume). The file system is extended inside the machine.
 const growOpen = ref(false)
 const growTo = ref(0)
+const growPlan = ref('')   // a plan of its class (CloudStack changeOfferingForVolume), or '' for a custom size
 const growError = ref('')
-function openGrow(): void { growTo.value = props.volume.size_gb + 10; growError.value = ''; growOpen.value = true }
+// Larger plans of its storage class in its region (a boot disk has none: it grows by size).
+const biggerPlans = computed(() => boot.value ? [] : (catalog.value?.storage_classes.find((c) => c.id === props.volume.storage_class?.id)?.plans ?? [])
+  .filter((p) => p.region_ids.includes(props.volume.region.id) && p.size_gb > props.volume.size_gb))
+const growSize = computed(() => biggerPlans.value.find((p) => p.id === growPlan.value)?.size_gb ?? growTo.value)
+function openGrow(): void { growTo.value = props.volume.size_gb + 10; growPlan.value = ''; growError.value = ''; growOpen.value = true }
 async function grow(): Promise<void> {
   busy.value = true
   growError.value = ''
   try {
-    await storageApi.grow(props.org, props.volume.id, growTo.value)
+    await storageApi.grow(props.org, props.volume.id, growPlan.value ? { volume_plan_id: growPlan.value } : { size_gb: growTo.value })
     growOpen.value = false
     await refresh()
     await queries.invalidateQueries({ queryKey: ['machine', props.org] })
-    startTask(`Growing volume ${props.volume.name} to ${growTo.value} GB`)
+    startTask(`Resizing volume ${props.volume.name} to ${growSize.value} GB`)
   } catch (e) {
-    growError.value = fieldErrors(e)?.size_gb ?? errorMessage(e)
+    growError.value = fieldErrors(e)?.size_gb ?? fieldErrors(e)?.volume_plan_id ?? errorMessage(e)
   } finally {
     busy.value = false
   }
@@ -128,7 +133,7 @@ async function confirmed(): Promise<void> {
         <Button variant="ghost" size="icon" class="relative z-10 size-8" :aria-label="`Actions for ${volume.name}`" :disabled="busy || volume.busy"><MoreHorizontal class="size-4" aria-hidden="true" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-44">
-        <DropdownMenuItem v-if="can.grow" @select="openGrow"><Expand class="size-4" aria-hidden="true" />Grow…</DropdownMenuItem>
+        <DropdownMenuItem v-if="can.grow" @select="openGrow"><Expand class="size-4" aria-hidden="true" />Resize…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.attach" @select="attachError = ''; attachOpen = true"><Link2 class="size-4" aria-hidden="true" />Attach…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.detach" @select="ask('detach')"><Unlink class="size-4" aria-hidden="true" />Detach…</DropdownMenuItem>
         <DropdownMenuItem v-if="can.billing" @select="billingError = ''; billingOpen = true"><Receipt class="size-4" aria-hidden="true" />Change billing…</DropdownMenuItem>
@@ -155,10 +160,20 @@ async function confirmed(): Promise<void> {
     <Dialog v-model:open="growOpen">
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Grow {{ volume.name }}</DialogTitle>
-          <DialogDescription>A disk can grow but never shrink. Billing follows the new size. Afterwards, extend the file system inside the machine{{ boot ? ' (most Linux images do this at the next boot)' : '' }}.</DialogDescription>
+          <DialogTitle>Resize {{ volume.name }}</DialogTitle>
+          <DialogDescription>{{ volume.plan ? `Now on ${volume.plan.name}. ` : '' }}A disk can grow but never shrink. Billing follows the new size. Afterwards, extend the file system inside the machine{{ boot ? ' (most Linux images do this at the next boot)' : '' }}.</DialogDescription>
         </DialogHeader>
-        <div class="flex items-center gap-3">
+        <div v-if="biggerPlans.length" role="radiogroup" aria-label="New plan" class="grid gap-2 sm:grid-cols-2">
+          <button v-for="p in biggerPlans" :key="p.id" type="button" role="radio" :aria-checked="growPlan === p.id" class="rounded-xl border p-3 text-left text-sm"
+            :class="growPlan === p.id ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="growPlan = p.id">
+            <span class="block font-semibold">{{ p.name }}</span><span class="block font-mono text-[12.5px] text-muted-foreground">{{ p.size_gb }} GB</span>
+          </button>
+          <button type="button" role="radio" :aria-checked="growPlan === ''" class="rounded-xl border p-3 text-left text-sm"
+            :class="growPlan === '' ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="growPlan = ''">
+            <span class="block font-semibold">Custom size</span><span class="block text-[12.5px] text-muted-foreground">Any size above {{ volume.size_gb }} GB</span>
+          </button>
+        </div>
+        <div v-if="!growPlan" class="flex items-center gap-3">
           <label for="grow-size" class="text-sm">New size</label>
           <Input id="grow-size" v-model.number="growTo" type="number" :min="volume.size_gb + 1" max="2000" step="10" class="h-10 w-28 font-mono" :aria-invalid="!!growError" />
           <span class="text-sm text-muted-foreground">GB (now {{ volume.size_gb }} GB)</span>
@@ -166,7 +181,7 @@ async function confirmed(): Promise<void> {
         <p v-if="growError" class="text-sm text-destructive">{{ growError }}</p>
         <DialogFooter>
           <Button variant="outline" @click="growOpen = false">Cancel</Button>
-          <Button :disabled="busy || growTo <= volume.size_gb" @click="grow">{{ busy ? 'Growing…' : `Grow to ${growTo} GB` }}</Button>
+          <Button :disabled="busy || growSize <= volume.size_gb" @click="grow">{{ busy ? 'Resizing…' : `Resize to ${growSize} GB` }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

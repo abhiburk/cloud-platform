@@ -61,7 +61,9 @@ export interface Catalog {
   network_offerings: { id: string; code: string; name: string; description: string | null; kind: 'isolated' | 'l2' | 'shared' | 'vpc'; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[] }[]
   /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
   /** Storage classes for volumes (SSD, HDD…), per GB, in the regions with a disk offering for them. */
-  storage_classes: { id: string; code: string; name: string; description: string | null; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[] }[]
+  storage_classes: { id: string; code: string; name: string; description: string | null; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[]
+    /** Its plans: fixed sizes, in the regions with an offering for them (priced as the class per GB). */
+    plans: { id: string; name: string; size_gb: number; region_ids: string[] }[] }[]
   disk: { name: string; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; min_boot_gb: number; min_gb: number; max_gb: number; max_volumes_with_machine: number } | null
 }
 
@@ -282,6 +284,8 @@ export interface Volume {
   failure_message: string | null
   region: { id: string; code: string; name: string; country_code: string | null }
   storage_class: { id: string; name: string } | null
+  /** Its plan (a fixed size of its class); null: a custom size. */
+  plan: { id: string; name: string } | null
   virtual_machine: { id: string; name: string } | null
   device: string | null
   price: Price | null
@@ -323,7 +327,8 @@ export const storageApi = {
   create: async (org: string, body: unknown) => (await api.post<{ data: Volume & { coupon: CouponOutcome } }>(`${base(org)}/volumes`, body)).data.data,
   attach: async (org: string, id: string, machine: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/attach`, { virtual_machine_id: machine })).data.data,
   detach: async (org: string, id: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/detach`)).data.data,
-  grow: async (org: string, id: string, sizeGb: number) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/resize`, { size_gb: sizeGb })).data.data,
+  /** A larger custom size, or a (larger) plan of its storage class. */
+  grow: async (org: string, id: string, to: { size_gb: number } | { volume_plan_id: string }) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/resize`, to)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}`)).data.data,
   changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end', paidMonthly = false) =>
     (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/billing`, { billing_cycle: cycle, timing, paid_monthly: paidMonthly })).data.data,
@@ -350,7 +355,6 @@ export const securityGroupApi = {
   list: async (org: string, query: { region_id?: string; project_id?: string } = {}) => (await api.get<{ data: SecurityGroup[] }>(`${base(org)}/security-groups`, { params: query })).data.data,
   show: async (org: string, id: string) => (await api.get<{ data: SecurityGroup }>(`${base(org)}/security-groups/${id}`)).data.data,
   create: async (org: string, body: { region_id: string; name: string; description: string | null }) => (await api.post<{ data: SecurityGroup }>(`${base(org)}/security-groups`, body)).data.data,
-  rename: async (org: string, id: string, name: string) => (await api.patch<{ data: SecurityGroup }>(`${base(org)}/security-groups/${id}`, { name })).data.data,
   remove: async (org: string, id: string) => { await api.delete(`${base(org)}/security-groups/${id}`) },
   addRule: async (org: string, id: string, body: { direction: string; protocol: string; start_port: number | null; end_port: number | null; cidr: string }) =>
     (await api.post<{ data: SecurityGroupRule }>(`${base(org)}/security-groups/${id}/rules`, body)).data.data,

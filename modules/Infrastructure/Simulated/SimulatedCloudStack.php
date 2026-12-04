@@ -43,6 +43,9 @@ use stdClass;
  */
 final readonly class SimulatedCloudStack implements CloudProvider
 {
+    /** Fixed-size disk offerings (volume plans), by id: their size in GB. */
+    public const array FIXED_DISKS = ['do-ssd-50' => 50, 'do-ssd-100' => 100];
+
     /** The built-in default_deny ACL list's id here (default_allow is a tier without a list). */
     public const string DEFAULT_DENY_ACL = '00000000-0000-4000-8000-00000000dead';
 
@@ -235,6 +238,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
             InventoryKind::ComputeOfferings => (array_map(static fn (ComputeOffering $o): InventoryItem => $item($o->id, $o->name,
                 ['Code' => $o->code, 'CPU' => (string) $o->cpu, 'Memory' => ($o->memoryMb / 1024).' GB', 'Root disk' => $o->diskGb > 0 ? "{$o->diskGb} GB" : 'from template']), $this->computeOfferings())),
             InventoryKind::DiskOfferings => [$item('do-ssd', 'SSD (custom size)', ['Tags' => 'ssd', 'Size' => 'custom', 'IOPS' => '3000']),
+                ...array_map(fn (string $id): InventoryItem => $item($id, 'SSD '.self::FIXED_DISKS[$id].' GB', ['Tags' => 'ssd', 'Size' => self::FIXED_DISKS[$id].' GB']), array_keys(self::FIXED_DISKS)),
                 $item('do-hdd', 'HDD (custom size)', ['Tags' => 'hdd', 'Size' => 'custom', 'IOPS' => '500'])],
             InventoryKind::NetworkOfferings => array_values($this->db->table('sim_network_offerings')->orderBy('name')->get()
                 ->map(static fn (stdClass $o): InventoryItem => $item($o->id, $o->name, ['Code' => $o->code, 'Type' => $o->guest_type, 'Services' => implode(', ', (array) json_decode((string) $o->services, true))]))->all()),
@@ -1104,8 +1108,12 @@ final readonly class SimulatedCloudStack implements CloudProvider
         });
     }
 
-    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null): AsyncJob
+    public function createVolume(string $name, string $zoneId, int $sizeGb, ?string $diskOfferingId = null, bool $fixedSize = false): AsyncJob
     {
+        if ($fixedSize) {
+            $sizeGb = self::FIXED_DISKS[$diskOfferingId] ?? throw new ProviderError('Unknown fixed-size disk offering.');
+        }
+
         return $this->db->transaction(function () use ($name, $zoneId, $sizeGb): AsyncJob {
             if (! $this->db->table('sim_zones')->where('id', $zoneId)->exists()) {
                 throw new ProviderError('Unknown zone.');
@@ -1177,6 +1185,13 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
 
         return $this->db->table('sim_volumes')->where('id', $volumeId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown volume.');
+    }
+
+    public function changeVolumeOffering(string $volumeId, string $diskOfferingId, ?int $sizeGb = null): AsyncJob
+    {
+        $size = $sizeGb ?? self::FIXED_DISKS[$diskOfferingId] ?? throw new ProviderError('A custom-size offering needs a size.');
+
+        return $this->resizeVolume($volumeId, $size);
     }
 
     public function resizeVolume(string $volumeId, int $sizeGb): AsyncJob
@@ -1342,11 +1357,6 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
         $this->db->table('sim_security_group_rules')->where('security_group_id', $groupId)->delete();
         $this->db->table('sim_security_groups')->where('id', $groupId)->delete();
-    }
-
-    public function renameSecurityGroup(string $groupId, string $name): void
-    {
-        $this->db->table('sim_security_groups')->where('id', $groupId)->update(['name' => $name, 'updated_at' => $this->now()]);
     }
 
     public function addSecurityGroupRule(string $groupId, string $direction, string $protocol, ?int $startPort, ?int $endPort, string $cidr): AsyncJob
