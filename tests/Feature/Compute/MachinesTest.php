@@ -544,7 +544,10 @@ it('registers an organization\'s own templates and ISOs, from a URL or by upload
     $this->getJson("{$this->base}/images?kind=iso")->assertJsonPath('data.0.status', 'ready');
     $this->getJson("{$this->base}/images?kind=template")->assertJsonCount(1, 'data')->assertJsonPath('data.0.status', 'ready')->assertJsonPath('data.0.size_gb', 3)->assertJsonPath('data.0.billed', true);
     Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.image' && $r['external_resource_id'] === $template && $r['quantity'] === '3');
-    $this->patchJson("{$this->base}/images/{$template}", ['name' => 'golden-v2', 'os_type_id' => 'os-debian'])->assertOk()->assertJsonPath('data.os_name', 'Debian GNU/Linux 12 (64-bit)');
+    // Its icon: the portal OS the OS type names (Ubuntu 24.04 LTS → Ubuntu), or one chosen.
+    expect(Image::query()->findOrFail($template)->operating_system_id)->toBe(OperatingSystem::query()->where('name', 'Ubuntu')->value('id'));
+    $this->patchJson("{$this->base}/images/{$template}", ['name' => 'golden-v2', 'os_type_id' => 'os-debian'])->assertOk()->assertJsonPath('data.os_name', 'Debian')->assertJsonPath('data.os_type_id', 'os-debian')
+        ->assertJsonPath('data.operating_system_id', OperatingSystem::query()->where('name', 'Debian')->value('id'));
     expect(DB::table('sim_images')->where('id', DB::table('product_offerings')->where('product_id', $template)->value('offering_id'))->value('name'))->toBe('golden-v2');
 
     // A machine from the template; another organization can't use it.

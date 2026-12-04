@@ -13,6 +13,7 @@ use Modules\Billing\Application\PriceReference;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\OperatingSystem;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Infrastructure\Application\Connections;
@@ -36,6 +37,21 @@ final readonly class PrivateImages
 
     public function __construct(private Connections $connections, private Ordering $ordering, private BillableResources $billing) {}
 
+    /**
+     * The portal operating system (and so its icon) for a cloud OS type: the one asked for, else the one whose name the
+     * OS type's mentions (the longest: "Red Hat Enterprise Linux" before "Linux"), else none (a plain icon).
+     */
+    public static function operatingSystemFor(string $osTypeName, ?string $chosenId = null): ?OperatingSystem
+    {
+        if ($chosenId !== null) {
+            return OperatingSystem::query()->find($chosenId) ?? throw ValidationException::withMessages(['operating_system_id' => 'Choose one of the operating systems.']);
+        }
+        $name = strtolower($osTypeName);
+
+        return OperatingSystem::query()->get()->filter(fn (OperatingSystem $os): bool => $os->name !== '' && str_contains($name, strtolower($os->name)))
+            ->sortByDesc(fn (OperatingSystem $os): int => mb_strlen($os->name))->first();
+    }
+
     /** The storage price per GB on this account, when staff priced it (null: free). */
     public function price(BillingProfile $profile, int $sizeGb = 1): ?PriceReference
     {
@@ -45,7 +61,7 @@ final readonly class PrivateImages
     }
 
     /**
-     * @param  array{kind: 'template'|'iso', name: string, description: ?string, os_type_id: string, format: string, url: ?string, checksum: ?string, password_enabled: bool, ssh_key_enabled: bool, default_username: ?string}  $input
+     * @param  array{kind: 'template'|'iso', name: string, description: ?string, os_type_id: string, format: string, url: ?string, checksum: ?string, password_enabled: bool, ssh_key_enabled: bool, default_username: ?string, operating_system_id?: ?string}  $input
      * @return array{0: Image, 1: ImageUpload|null} the image and, for an upload, where the browser sends the file
      */
     public function register(Organization $organization, User $user, string $projectId, Region $region, array $input): array
@@ -74,9 +90,10 @@ final readonly class PrivateImages
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages([$input['url'] === null ? 'name' : 'url' => $error->getMessage()]);
             }
-            $windows = str_contains(strtolower($osName), 'windows');
+            $os = self::operatingSystemFor($osName, $input['operating_system_id'] ?? null);
+            $windows = $os !== null ? $os->family === 'windows' : str_contains(strtolower($osName), 'windows');
             $image = Image::query()->create(['organization_id' => $organization->id, 'project_id' => $projectId, 'kind' => $input['kind'], 'status' => 'registering', 'name' => $input['name'],
-                'description' => $input['description'], 'os_family' => $windows ? 'windows' : 'linux', 'os_name' => $osName, 'min_disk_gb' => $iso ? 10 : 1, 'is_enabled' => true, 'sort' => 0,
+                'description' => $input['description'], 'os_family' => $windows ? 'windows' : 'linux', 'os_name' => $osName, 'operating_system_id' => $os?->id, 'min_disk_gb' => $iso ? 10 : 1, 'is_enabled' => true, 'sort' => 0,
                 'source' => $input['url'] === null ? 'upload' : 'url', 'format' => $request->format, 'hypervisor' => $hypervisor, 'provider_os_type_id' => $input['os_type_id'],
                 'password_enabled' => $iso ? false : $input['password_enabled'], 'password_reset' => $iso ? false : $input['password_enabled'],
                 'ssh_key_method' => $iso || ! $input['ssh_key_enabled'] ? 'none' : 'provider', 'default_username' => $input['default_username'],
@@ -89,7 +106,7 @@ final readonly class PrivateImages
     }
 
     /** Renames it, sets its description and OS type, here and in the cloud. */
-    public function update(Image $image, string $name, ?string $description, string $osTypeId): Image
+    public function update(Image $image, string $name, ?string $description, string $osTypeId, ?string $operatingSystemId = null): Image
     {
         $image = $this->settle($image);
         if (! in_array($image->status, ['registering', 'ready'], true)) {
@@ -106,8 +123,9 @@ final readonly class PrivateImages
         } catch (ProviderError $error) {
             throw ValidationException::withMessages(['name' => $error->getMessage()]);
         }
-        $image->forceFill(['name' => $name, 'description' => $description, 'provider_os_type_id' => $osTypeId, 'os_name' => $osName,
-            'os_family' => str_contains(strtolower($osName), 'windows') ? 'windows' : 'linux'])->save();
+        $os = self::operatingSystemFor($osName, $operatingSystemId);
+        $image->forceFill(['name' => $name, 'description' => $description, 'provider_os_type_id' => $osTypeId, 'os_name' => $osName, 'operating_system_id' => $os?->id,
+            'os_family' => $os !== null ? ($os->family === 'windows' ? 'windows' : 'linux') : (str_contains(strtolower($osName), 'windows') ? 'windows' : 'linux')])->save();
 
         return $image;
     }

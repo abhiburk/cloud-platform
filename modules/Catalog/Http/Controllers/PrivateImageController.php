@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Catalog\Application\PrivateImages;
 use Modules\Catalog\Domain\Image;
+use Modules\Catalog\Domain\OperatingSystem;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Infrastructure\Contracts\ImageUpload;
@@ -54,7 +55,10 @@ final readonly class PrivateImageController
         $request->validate(['region_id' => ['required', 'uuid']]);
         $region = Region::query()->offered()->find($request->string('region_id')->toString()) ?? throw new NotFoundHttpException;
 
-        return new JsonResponse(['data' => $this->images->osTypes($region)]);
+        return new JsonResponse(['data' => $this->images->osTypes($region),
+            /** The portal's operating systems (icons), to show a template or ISO with. */
+            'operating_systems' => array_values(OperatingSystem::query()->orderBy('sort')->orderBy('name')->get()
+                ->map(fn (OperatingSystem $os): array => ['id' => $os->id, 'name' => $os->name, 'family' => $os->family])->all())]);
     }
 
     /** Register from a URL, or (no url) get where the browser uploads the file. */
@@ -78,6 +82,8 @@ final readonly class PrivateImageController
             /** The template takes an SSH key pair from the cloud. */
             'ssh_key_enabled' => ['sometimes', 'boolean'],
             'default_username' => ['nullable', 'string', 'max:32', 'regex:/^[a-z_][a-z0-9_-]*$/'],
+            /** The portal's operating system, for its icon; left out: matched from the OS type's name. */
+            'operating_system_id' => ['nullable', 'uuid'],
         ]);
         $user = $request->user() instanceof User ? $request->user() : throw new AccessDeniedHttpException;
         $region = Region::query()->offered()->find($request->string('region_id')->toString()) ?? throw new NotFoundHttpException('Choose one of the offered regions.');
@@ -88,7 +94,8 @@ final readonly class PrivateImageController
             'description' => $request->filled('description') ? $request->string('description')->toString() : null, 'os_type_id' => $request->string('os_type_id')->toString(),
             'format' => $request->string('format', 'QCOW2')->toString(), 'url' => $request->filled('url') ? $request->string('url')->toString() : null,
             'checksum' => $request->filled('checksum') ? $request->string('checksum')->toString() : null, 'password_enabled' => $request->boolean('password_enabled'),
-            'ssh_key_enabled' => $request->boolean('ssh_key_enabled', true), 'default_username' => $request->filled('default_username') ? $request->string('default_username')->toString() : null]);
+            'ssh_key_enabled' => $request->boolean('ssh_key_enabled', true), 'default_username' => $request->filled('default_username') ? $request->string('default_username')->toString() : null,
+            'operating_system_id' => $request->filled('operating_system_id') ? $request->string('operating_system_id')->toString() : null]);
 
         return new JsonResponse(['data' => [...self::json($image, $region->id), 'upload' => $upload === null ? null : self::upload($upload)]], 201);
     }
@@ -100,10 +107,11 @@ final readonly class PrivateImageController
             'name' => ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9][A-Za-z0-9 ._()-]*$/'],
             'description' => ['nullable', 'string', 'max:255'],
             'os_type_id' => ['required', 'string', 'max:100'],
+            'operating_system_id' => ['nullable', 'uuid'],
         ]);
         $found = $this->find($request, $organization, $image);
         $updated = $this->images->update($found, trim($request->string('name')->toString()), $request->filled('description') ? $request->string('description')->toString() : null,
-            $request->string('os_type_id')->toString());
+            $request->string('os_type_id')->toString(), $request->filled('operating_system_id') ? $request->string('operating_system_id')->toString() : null);
 
         return new JsonResponse(['data' => self::json($updated, $this->regionOf($updated))]);
     }
@@ -121,7 +129,7 @@ final readonly class PrivateImageController
     {
         return ['object' => 'private_image', 'id' => $i->id, 'kind' => $i->kind, 'name' => $i->name, 'description' => $i->description, 'status' => $i->status,
             'busy' => $i->status === 'registering', 'failure_message' => $i->failure_message, 'region_id' => $regionId, 'project_id' => $i->project_id,
-            'os_type_id' => $i->provider_os_type_id, 'os_name' => $i->os_name, 'os_family' => $i->os_family, 'format' => $i->format, 'source' => $i->source, 'size_gb' => $i->size_gb,
+            'os_type_id' => $i->provider_os_type_id, 'os_name' => $i->os_name, 'operating_system_id' => $i->operating_system_id, 'icon_url' => $i->iconUrl(), 'os_family' => $i->os_family, 'format' => $i->format, 'source' => $i->source, 'size_gb' => $i->size_gb,
             'password_enabled' => $i->passwordEnabled(), 'ssh_key_method' => $i->sshKeyMethod(), 'default_username' => $i->defaultUsername(),
             'billed' => $i->price_reference !== null, 'created_at' => $i->created_at?->toIso8601ZuluString()];
     }

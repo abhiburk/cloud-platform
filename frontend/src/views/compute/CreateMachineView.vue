@@ -97,7 +97,7 @@ const region = computed(() => catalog.value?.regions.find((r) => r.id === form.v
 const { data: privateImages } = useQuery({ queryKey: computed(() => ['private-images', org.value, 'all']), queryFn: () => imagesApi.list(org.value) })
 const mineHere = computed(() => (privateImages.value?.data ?? []).filter((p) => p.status === 'ready' && p.region_id === form.value.region && (!projectId.value || p.project_id === projectId.value))
   .map((p) => ({ name: `mine:${p.id}`, label: p.name, kind: p.kind, description: p.description, os_family: p.os_family, os_name: p.os_name ?? (p.kind === 'iso' ? 'ISO' : 'Template'), os_version: null,
-    icon_url: null, min_disk_gb: p.kind === 'iso' ? 10 : 1, licence: null, regions: [{ region_id: p.region_id, image_id: p.id }],
+    icon_url: p.icon_url, min_disk_gb: p.kind === 'iso' ? 10 : 1, licence: null, regions: [{ region_id: p.region_id, image_id: p.id }],
     access: { protocol: (p.os_family === 'windows' ? 'rdp' : 'ssh') as 'ssh' | 'rdp', port: p.os_family === 'windows' ? 3389 : 22, username: p.default_username, password: p.password_enabled,
       password_reset: p.password_enabled, ssh_key: p.ssh_key_method !== 'none', startup_script: p.ssh_key_method !== 'none', os_version: null } })))
 const image = computed(() => imagesHere.value.find((i) => i.name === form.value.image) ?? mineHere.value.find((i) => i.name === form.value.image))
@@ -121,6 +121,9 @@ const addons = ref<string[]>(route.query.addon ? [String(route.query.addon)] : [
 // Marketplace apps (docs/MARKETPLACE.md): an app picks its image; sizes too small for it and "no public IP" are ruled out.
 const { data: apps } = useMarketplace(computed(() => auth.organization?.id))
 const imageTab = ref<'os' | 'apps' | 'mine'>(route.query.app ? 'apps' : 'os')
+// Tabs: apps when the marketplace has some here; your own images when you have any (docs/IMAGES.md).
+const imageTabs = computed(() => [['os', 'Operating systems'] as const, ...(appsHere.value.length ? [['apps', 'Apps'] as const] : []),
+  ...((privateImages.value?.data ?? []).some((p) => p.status === 'ready') ? [['mine', 'My images'] as const] : [])])
 const appsHere = computed(() => (apps.value ?? []).filter((a) => a.images.some((n) => imagesHere.value.some((i) => i.name === n))))
 const app = computed(() => appsHere.value.find((a) => a.slug === form.value.app) ?? null)
 const fitsApp = (s: { cpu: number; memory_mb: number }) => !app.value || ((app.value.requirements.vcpus ?? 0) <= s.cpu && (app.value.requirements.memory_mb ?? 0) <= s.memory_mb)
@@ -291,8 +294,8 @@ const appNotice = computed(() => {
           <SectionHeader title="Image" hint="An operating system, or an app installed on first boot.">
             <span v-if="app || image" class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">✓ {{ app?.name ?? image?.name }}</span>
           </SectionHeader>
-          <div v-if="appsHere.length" role="tablist" aria-label="Operating system or app" class="inline-flex self-start rounded-xl bg-muted p-1">
-            <button v-for="t in ([['os', 'Operating systems'], ['apps', 'Apps'], ['mine', 'My images']] as const)" :key="t[0]" type="button" role="tab" :aria-selected="imageTab === t[0]"
+          <div v-if="imageTabs.length > 1" role="tablist" aria-label="Operating system, app or your own image" class="inline-flex self-start rounded-xl bg-muted p-1">
+            <button v-for="t in imageTabs" :key="t[0]" type="button" role="tab" :aria-selected="imageTab === t[0]"
               class="rounded-[9px] px-4 py-2 text-sm font-semibold" :class="imageTab === t[0] ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'" @click="imageTab = t[0]">{{ t[1] }}</button>
           </div>
           <template v-if="imageTab === 'apps' && appsHere.length">
@@ -309,8 +312,12 @@ const appNotice = computed(() => {
             <p v-if="!mineHere.length" class="text-sm text-muted-foreground">No templates or ISOs of yours in this region and project yet. <RouterLink :to="{ name: 'images.index', params: { kind: 'templates' } }" class="font-semibold text-primary hover:underline">Add one</RouterLink>.</p>
             <div v-else role="radiogroup" aria-label="My images" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <button v-for="m in mineHere" :key="m.name" type="button" role="radio" :aria-checked="form.image === m.name" class="flex flex-col gap-1 rounded-2xl border p-4 text-left" :class="choice(form.image === m.name)" @click="form.image = m.name">
-                <span class="font-semibold">{{ m.label }}</span>
-                <span class="text-[13px] text-muted-foreground">{{ m.kind === 'iso' ? 'ISO · installed from the console' : 'Template' }} · {{ m.os_name }}</span>
+                <span class="flex items-center gap-3">
+                  <img v-if="m.icon_url" :src="m.icon_url" alt="" class="size-10 shrink-0 rounded-xl object-contain" />
+                  <span v-else class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-sm font-bold text-primary">{{ m.label.slice(0, 2) }}</span>
+                  <span class="min-w-0"><span class="block font-semibold">{{ m.label }}</span>
+                    <span class="block text-[13px] text-muted-foreground">{{ m.kind === 'iso' ? 'ISO · installed from the console' : 'Template' }} · {{ m.os_name }}</span></span>
+                </span>
                 <span v-if="m.description" class="text-[12px] text-muted-foreground">{{ m.description }}</span>
               </button>
             </div>

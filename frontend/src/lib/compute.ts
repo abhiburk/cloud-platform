@@ -557,16 +557,17 @@ export interface BackupRow { id: string; size_gb: number; status: 'ready' | 'res
 /** An organization's own template or ISO (docs/IMAGES.md). */
 export interface PrivateImage {
   id: string; kind: 'template' | 'iso'; name: string; description: string | null; status: 'registering' | 'ready' | 'failed'; busy: boolean; failure_message: string | null
-  region_id: string; project_id: string; os_type_id: string | null; os_name: string | null; os_family: string; format: string | null; source: 'url' | 'upload' | null; size_gb: number | null
+  region_id: string; project_id: string; os_type_id: string | null; os_name: string | null; os_family: string; operating_system_id: string | null; icon_url: string | null; format: string | null; source: 'url' | 'upload' | null; size_gb: number | null
   password_enabled: boolean; ssh_key_method: 'provider' | 'user_data' | 'none'; default_username: string; billed: boolean; created_at: string
 }
 export interface ImageUploadTarget { url: string; metadata: string; signature: string; expires: string }
 export const imagesApi = {
   list: async (org: string, query: { kind?: 'template' | 'iso'; region_id?: string } = {}) =>
     (await api.get<{ data: PrivateImage[]; meta: { formats: string[]; max: number } }>(`${base(org)}/images`, { params: query })).data,
-  osTypes: async (org: string, regionId: string) => (await api.get<{ data: { id: string; name: string }[] }>(`${base(org)}/os-types`, { params: { region_id: regionId } })).data.data,
+  /** The cloud's OS types, and the portal's operating systems (their icons). */
+  osTypes: async (org: string, regionId: string) => (await api.get<{ data: { id: string; name: string }[]; operating_systems: { id: string; name: string; family: string }[] }>(`${base(org)}/os-types`, { params: { region_id: regionId } })).data,
   register: async (org: string, body: Record<string, unknown>) => (await api.post<{ data: PrivateImage & { upload: ImageUploadTarget | null } }>(`${base(org)}/images`, body)).data.data,
-  update: async (org: string, id: string, body: { name: string; description: string | null; os_type_id: string }) => (await api.patch<{ data: PrivateImage }>(`${base(org)}/images/${id}`, body)).data.data,
+  update: async (org: string, id: string, body: { name: string; description: string | null; os_type_id: string; operating_system_id: string | null }) => (await api.patch<{ data: PrivateImage }>(`${base(org)}/images/${id}`, body)).data.data,
   remove: async (org: string, id: string) => { await api.delete(`${base(org)}/images/${id}`) },
 }
 

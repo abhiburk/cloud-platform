@@ -22,6 +22,13 @@ CloudStack's Images → Templates / ISOs, for customers (portal: Images → My t
 
 All of these calls are available to the connection's Domain Admin keys (checked with `listApis`).
 
+## Icons
+
+A template or ISO is shown with an operating system's icon (admin → Operating systems): the one whose name its cloud OS
+type mentions (the longest match, e.g. "Ubuntu 24.04 LTS" → Ubuntu), or one the customer picks ("Shown as" when
+registering or editing). No match: a plain icon. Create machine lists them under **My images**, shown whenever the
+organization has a ready one.
+
 ## How it is kept
 
 Private images are rows of `catalog_images` with `organization_id` (and `project_id`, `kind`, `status`: registering →

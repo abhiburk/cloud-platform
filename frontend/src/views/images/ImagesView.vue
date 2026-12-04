@@ -39,17 +39,18 @@ const source = ref<'url' | 'upload'>('url')
 const start = (s: 'url' | 'upload') => { source.value = s; registering.value = true }
 
 const editing = ref<PrivateImage | null>(null)
-const editForm = ref({ name: '', description: '', osType: '' })
+const editForm = ref({ name: '', description: '', osType: '', os: 'auto' })
 const editErrors = ref<Record<string, string>>({})
 const busy = ref(false)
 const { data: osTypes } = useQuery({ queryKey: computed(() => ['os-types', org.value, editing.value?.region_id]), queryFn: () => imagesApi.osTypes(org.value, editing.value!.region_id),
   enabled: computed(() => !!editing.value), staleTime: 60 * 60 * 1000 })
-watch(editing, (i) => { if (i) { editForm.value = { name: i.name, description: i.description ?? '', osType: i.os_type_id ?? '' }; editErrors.value = {} } })
+watch(editing, (i) => { if (i) { editForm.value = { name: i.name, description: i.description ?? '', osType: i.os_type_id ?? '', os: i.operating_system_id ?? 'auto' }; editErrors.value = {} } })
 async function save(): Promise<void> {
   if (!editing.value) return
   busy.value = true
   try {
-    await imagesApi.update(org.value, editing.value.id, { name: editForm.value.name.trim(), description: editForm.value.description.trim() || null, os_type_id: editForm.value.osType })
+    await imagesApi.update(org.value, editing.value.id, { name: editForm.value.name.trim(), description: editForm.value.description.trim() || null, os_type_id: editForm.value.osType,
+      operating_system_id: editForm.value.os === 'auto' ? null : editForm.value.os })
     toast.success(`Updated ${editForm.value.name.trim()}`)
     editing.value = null
     await queries.invalidateQueries({ queryKey: key.value })
@@ -93,7 +94,9 @@ async function remove(): Promise<void> {
         <thead><tr><th>Name</th><th>Region</th><th>OS type</th><th class="text-right">Size</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
           <tr v-for="i in data.data" :key="i.id">
-            <td><span class="font-semibold">{{ i.name }}</span><span class="sub">{{ i.description ?? (i.format ? `${i.format} · ` : '') + `added ${dateText(i.created_at)}` }}</span></td>
+            <td><span class="flex items-center gap-3"><img v-if="i.icon_url" :src="i.icon_url" alt="" class="size-8 shrink-0 rounded-lg object-contain" />
+              <span v-else class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary"><Disc3 class="size-4" aria-hidden="true" /></span>
+              <span class="min-w-0"><span class="block font-semibold">{{ i.name }}</span><span class="sub">{{ i.description ?? (i.format ? `${i.format} · ` : '') + `added ${dateText(i.created_at)}` }}</span></span></span></td>
             <td>{{ regionName(i.region_id) }}</td>
             <td class="text-[13px]">{{ i.os_name ?? '—' }}</td>
             <td class="text-right font-mono">{{ i.size_gb ? `${i.size_gb} GB` : '—' }}</td>
@@ -119,7 +122,11 @@ async function remove(): Promise<void> {
           <FormField id="ie-desc" label="Description" optional><Input id="ie-desc" v-model="editForm.description" class="h-10" maxlength="255" /></FormField>
           <FormField id="ie-os" label="OS type" :error="editErrors.os_type_id">
             <Select v-model="editForm.osType"><SelectTrigger id="ie-os" class="data-[size=default]:h-10 w-full"><SelectValue :placeholder="osTypes ? 'Choose' : 'Loading…'" /></SelectTrigger>
-              <SelectContent class="max-h-72"><SelectItem v-for="t in osTypes ?? []" :key="t.id" :value="t.id">{{ t.name }}</SelectItem></SelectContent></Select>
+              <SelectContent class="max-h-72"><SelectItem v-for="t in osTypes?.data ?? []" :key="t.id" :value="t.id">{{ t.name }}</SelectItem></SelectContent></Select>
+          </FormField>
+          <FormField id="ie-icon" label="Shown as" hint="Its icon: matched from the OS type, or choose one.">
+            <Select v-model="editForm.os"><SelectTrigger id="ie-icon" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
+              <SelectContent class="max-h-72"><SelectItem value="auto">Match the OS type</SelectItem><SelectItem v-for="o in osTypes?.operating_systems ?? []" :key="o.id" :value="o.id">{{ o.name }}</SelectItem></SelectContent></Select>
           </FormField>
           <DialogFooter>
             <Button type="button" variant="outline" @click="editing = null">Cancel</Button>

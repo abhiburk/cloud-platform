@@ -23,14 +23,14 @@ const queries = useQueryClient()
 const what = computed(() => (props.kind === 'iso' ? 'ISO' : 'template'))
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org), enabled: open })
 const regions = computed(() => catalog.value?.regions ?? [])
-const blank = () => ({ region: regions.value[0]?.id ?? '', name: '', description: '', osType: '', format: 'QCOW2', url: '', checksum: '', password: false, sshKey: true, username: '' })
+const blank = () => ({ region: regions.value[0]?.id ?? '', name: '', description: '', osType: '', os: 'auto', format: 'QCOW2', url: '', checksum: '', password: false, sshKey: true, username: '' })
 const form = ref(blank())
 watch(open, (o) => { if (o) { form.value = blank(); errors.value = {}; file.value = null; progress.value = null } })
 watch(regions, (r) => { form.value.region ||= r[0]?.id ?? '' })
 const { data: osTypes } = useQuery({ queryKey: computed(() => ['os-types', props.org, form.value.region]), queryFn: () => imagesApi.osTypes(props.org, form.value.region),
   enabled: computed(() => open.value && !!form.value.region), staleTime: 60 * 60 * 1000 })
 const osFilter = ref('')
-const osShown = computed(() => (osTypes.value ?? []).filter((t) => t.name.toLowerCase().includes(osFilter.value.toLowerCase())).slice(0, 200))
+const osShown = computed(() => (osTypes.value?.data ?? []).filter((t) => t.name.toLowerCase().includes(osFilter.value.toLowerCase())).slice(0, 200))
 const file = ref<File | null>(null)
 const progress = ref<number | null>(null)
 const errors = ref<Record<string, string>>({})
@@ -42,7 +42,7 @@ async function submit(): Promise<void> {
   try {
     const made = await imagesApi.register(props.org, { kind: props.kind, region_id: f.region, name: f.name.trim(), description: f.description.trim() || null, os_type_id: f.osType,
       format: props.kind === 'template' ? f.format : null, url: props.source === 'url' ? f.url.trim() : null, checksum: f.checksum.trim() || null,
-      password_enabled: f.password, ssh_key_enabled: f.sshKey, default_username: f.username.trim() || null })
+      password_enabled: f.password, ssh_key_enabled: f.sshKey, default_username: f.username.trim() || null, operating_system_id: f.os === 'auto' ? null : f.os })
     if (props.source === 'upload' && made.upload && file.value) {
       progress.value = 0
       await uploadImageFile(made.upload, file.value, (p) => { progress.value = p })
@@ -91,6 +91,10 @@ async function submit(): Promise<void> {
                 <div class="p-1"><Input v-model="osFilter" class="h-9" placeholder="Search" aria-label="Search OS types" @keydown.stop /></div>
                 <SelectItem v-for="t in osShown" :key="t.id" :value="t.id">{{ t.name }}</SelectItem>
               </SelectContent></Select>
+          </FormField>
+          <FormField id="ri-icon" label="Shown as" hint="Its icon: matched from the OS type, or choose one.">
+            <Select v-model="form.os"><SelectTrigger id="ri-icon" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
+              <SelectContent class="max-h-72"><SelectItem value="auto">Match the OS type</SelectItem><SelectItem v-for="o in osTypes?.operating_systems ?? []" :key="o.id" :value="o.id">{{ o.name }}</SelectItem></SelectContent></Select>
           </FormField>
           <FormField v-if="kind === 'template'" id="ri-format" label="Format" :error="errors.format">
             <Select v-model="form.format"><SelectTrigger id="ri-format" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
