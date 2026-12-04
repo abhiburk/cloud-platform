@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Project;
+use Modules\Organizations\Events\ProjectDeleting;
 use Modules\Organizations\Events\ProjectRenamed;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -97,7 +98,15 @@ final class Projects
         if ($project->icon_path !== null) {
             Storage::disk('public')->delete($project->icon_path);
         }
-        $project->delete();
+        ProjectDeleting::dispatch($project->id);
+        // Kept (soft-deleted) for the records of what it held; what used to go with it still goes.
+        DB::transaction(function () use ($project): void {
+            DB::table('organization_members')->where('current_project_id', $project->id)->update(['current_project_id' => null]);
+            foreach (['member_projects', 'project_quotas', 'ssh_keys', 'cloud_projects'] as $table) {
+                DB::table($table)->where('project_id', $project->id)->delete();
+            }
+            $project->delete();
+        });
     }
 
     /**

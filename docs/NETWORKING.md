@@ -295,7 +295,9 @@ connection's **Projects** setting (admin → Connections) decides where new reso
   client then looks up the parent's project and asks again (verified on QA CloudStack 4.21, 2026-12-04: project made in
   ~2 s and owned by the organization's account; network, volume, machine and IP created in it).
 
-Renaming a portal project renames its cloud projects too (after the response; the id part stays). Providers without
+Renaming a portal project renames its cloud projects too (after the response; the id part stays). Deleting one (it
+must be empty) deletes its cloud projects without cleanup, so one still holding something made outside the portal is
+refused by the cloud and kept. Portal projects are soft-deleted: records of what they held keep pointing at them. Providers without
 projects never map them. Resources record `provider_project` (null: the account itself); children
 follow their parent's project (machines their network's, volumes for a machine the machine's, IPs and tiers their
 network's or VPC's). The setting applies to new resources only. **Resources in a cloud project never move to another

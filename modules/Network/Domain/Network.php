@@ -86,7 +86,7 @@ class Network extends Model
     /** @return BelongsTo<Project, $this> */
     public function project(): BelongsTo
     {
-        return $this->belongsTo(Project::class);
+        return $this->belongsTo(Project::class)->withTrashed();   // history keeps a deleted project
     }
 
     /** @return BelongsTo<Vpc, $this> the VPC it is a tier of */

@@ -1740,6 +1740,17 @@ it('makes resources in each portal project\'s own CloudStack project when the co
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/volumes/{$plain}")->assertJsonPath('data.status', 'available');
     $this->postJson("{$this->base}/volumes/{$plain}/attach", ['virtual_machine_id' => $machine])->assertUnprocessable()->assertJsonValidationErrors(['virtual_machine_id' => 'different cloud projects']);
+
+    // Emptied and deleted, the portal project takes its cloud project with it.
+    DB::table('connections')->update(['settings' => json_encode(['project_mapping' => 'per_project'])]);
+    $this->deleteJson("{$this->base}/volumes/{$spare}")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$spare}")->assertJsonPath('data.status', 'deleted');
+    $this->deleteJson("{$this->base}/projects/{$staging}")->assertSuccessful();
+    expect(DB::table('sim_projects')->where('id', $stagingProject)->exists())->toBeFalse()
+        ->and(DB::table('sim_projects')->where('id', $cloudProject)->exists())->toBeTrue()
+        ->and(DB::table('volumes')->where('id', $spare)->value('project_id'))->toBe($staging);   // its history keeps the deleted project
+    $this->postJson("{$this->base}/projects", ['name' => 'Staging EU'])->assertCreated();   // the name is free again
 });
 
 it('moves a network to another project with its machines and their disks, and a detached volume on its own', function (): void {

@@ -63,7 +63,7 @@ final readonly class MemberController
         }
         $all = $request->boolean('all_projects');
         $ids = $all ? [] : array_values(array_unique(array_map('strval', (array) $request->input('project_ids', []))));
-        $known = DB::table('projects')->where('organization_id', $organization->id)->whereIn('id', $ids)->pluck('id')->all();
+        $known = DB::table('projects')->where('organization_id', $organization->id)->whereNull('deleted_at')->whereIn('id', $ids)->pluck('id')->all();
         if (count($known) !== count($ids) || (! $all && $ids === [])) {
             throw ValidationException::withMessages(['project_ids' => 'Choose at least one of your organization\'s projects.']);
         }

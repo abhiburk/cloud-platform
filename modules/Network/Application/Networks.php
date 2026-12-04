@@ -231,7 +231,7 @@ final readonly class Networks
      */
     public function move(Network $network, string $projectId): Network
     {
-        $target = DB::table('projects')->where('organization_id', $network->organization_id)->where('id', $projectId)->first(['id', 'name'])
+        $target = DB::table('projects')->where('organization_id', $network->organization_id)->whereNull('deleted_at')->where('id', $projectId)->first(['id', 'name'])
             ?? throw ValidationException::withMessages(['project_id' => 'Choose one of your projects.']);
         if ($network->project_id === $target->id) {
             return $network;

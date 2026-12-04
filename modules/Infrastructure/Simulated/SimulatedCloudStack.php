@@ -145,6 +145,17 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $id;
     }
 
+    public function deleteProject(string $projectId): void
+    {
+        foreach (['sim_virtual_machines', 'sim_volumes', 'sim_networks', 'sim_vpcs', 'sim_public_ips'] as $table) {
+            // Deleted things stay as rows here (Destroy, Destroyed, Expunging…): only live ones keep a project.
+            if ($this->db->table($table)->where('project_id', $projectId)->whereNotIn('state', ['Destroy', 'Destroyed', 'Expunging', 'Expunged', 'Released'])->exists()) {
+                throw new ProviderError('The project still holds resources.');
+            }
+        }
+        $this->db->table('sim_projects')->where('id', $projectId)->delete();
+    }
+
     public function renameProject(string $projectId, string $name, string $displayText): void
     {
         $this->db->table('sim_projects')->where('id', $projectId)->update(['name' => $name, 'updated_at' => $this->now()]);

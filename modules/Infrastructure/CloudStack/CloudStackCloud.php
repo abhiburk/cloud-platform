@@ -85,6 +85,11 @@ final readonly class CloudStackCloud implements CloudProvider
         return is_array($made) && isset($made['id']) ? (string) $made['id'] : throw new ProviderError("CloudStack has not finished creating the project {$name} yet. Try again.");
     }
 
+    public function deleteProject(string $projectId): void
+    {
+        $this->api->call('deleteProject', ['id' => $projectId, 'cleanup' => false]);   // a job: no need to wait for it
+    }
+
     public function renameProject(string $projectId, string $name, string $displayText): void
     {
         $this->api->call('updateProject', ['id' => $projectId, 'name' => $name, 'displaytext' => $displayText]);   // a job: no need to wait for it

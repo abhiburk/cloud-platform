@@ -216,7 +216,7 @@ final readonly class Volumes
     public function move(Volume $volume, string $projectId): Volume
     {
         self::notBoot($volume);
-        $target = DB::table('projects')->where('organization_id', $volume->organization_id)->where('id', $projectId)->first(['id', 'name'])
+        $target = DB::table('projects')->where('organization_id', $volume->organization_id)->whereNull('deleted_at')->where('id', $projectId)->first(['id', 'name'])
             ?? throw ValidationException::withMessages(['project_id' => 'Choose one of your projects.']);
         if ($volume->project_id === $target->id) {
             return $volume;

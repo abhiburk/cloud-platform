@@ -32,6 +32,9 @@ interface CloudProvider
      */
     public function ensureProject(string $name, string $displayText): string;
 
+    /** Deletes an empty project (its portal project was deleted); refused while it holds anything. */
+    public function deleteProject(string $projectId): void;
+
     /** Renames a project (its portal project was renamed). */
     public function renameProject(string $projectId, string $name, string $displayText): void;
 

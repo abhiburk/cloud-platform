@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * A group of an organization's resources (CloudStack project). Every organization has one default project.
@@ -27,7 +28,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 final class Project extends Model
 {
-    use HasUuids;
+    use HasUuids, SoftDeletes;
 
     /** Icons a project can wear (Lucide names), and colours (theme-safe names the portal maps to classes). */
     public const array ICONS = ['folder', 'rocket', 'globe', 'server', 'database', 'shopping-cart', 'flask-conical', 'shield', 'code', 'briefcase', 'graduation-cap', 'heart'];

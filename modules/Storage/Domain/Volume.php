@@ -88,7 +88,7 @@ class Volume extends Model
     /** @return BelongsTo<Project, $this> */
     public function project(): BelongsTo
     {
-        return $this->belongsTo(Project::class);
+        return $this->belongsTo(Project::class)->withTrashed();   // history keeps a deleted project
     }
 
     /** @return BelongsTo<Extra, $this> the storage class (SSD, HDD…) */
