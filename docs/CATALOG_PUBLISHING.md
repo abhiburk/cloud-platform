@@ -19,9 +19,9 @@ no migration).
 
 | # | Where | What |
 |---|---|---|
-| 1 | CloudBill | Bind a resource to the prices of its offering **that match its billing option** (ADR-0064 §2), with tests for hourly / monthly / yearly, commitments and offering changes. Nothing else changes yet. |
+| 1 ✓ | CloudBill | Bind a resource to the prices of its offering **that match its billing option** (ADR-0064 §2), with tests for hourly / monthly / yearly, commitments and offering changes. Nothing else changes yet. |
 | 2 | CloudBill | Offerings managed by an integration (`managed_by`); a **one-form pricing page** per offering (a price per billing option and enabled currency); a **Waiting for prices** list; deep links by offering code. |
-| 3 | CloudBill | Grant the CP integration `catalog:write`. |
+| 3 | CloudBill | Grant the CP integration `catalog:write`. **Done in dev (2026-12-05):** the integration permits it and CP's key `cloud-platform-20261204` holds it (`local-dev` revoked). Every other environment needs the same: add `catalog:write` to CP's integration in CloudBill, issue CP a key with it, put it in `CLOUDBILL_API_KEY`. |
 | 4 | CP | `CatalogPublisher`: ensure services and meters; upsert one offering per product on save (code, name, service, meter, unit), publish its version; archive on retire; "Sync all" in the admin; retried until it succeeds. |
 | 5 | CP | Products drop their price columns (no billing options either); the billing options shown come from CloudBill's prices; `PriceReference` is built from the product's code and the chosen option; quotes and registrations use the one offering; product pages show priced / not priced with the link; "Offered" needs a price. |
 | 6 | Both | Start fresh: archive the old offerings in CloudBill, republish from CP, price in CloudBill, check a machine, a volume, an IP and a licence end to end (hourly and monthly). |
