@@ -161,11 +161,9 @@ anti-affinity, host affinity, non-strict host affinity; deleted once no live mac
 /virtual-machines/{id}/affinity-groups` `{affinity_group_ids}` sets a stopped machine's groups, all at once (an empty
 list takes it out of every group; updateVMAffinityGroup), ready groups of its project, region and cloud owner. Free.
 
-Open (QA, 2026-12-04): with "one CloudStack project per portal project", CloudStack refuses the connection's Domain
-Admin keys operating on a project's affinity group ("does not have permission to operate with resource
-AffinityGroup"): creating works, deleting (and likely changing a machine's groups) doesn't. Needs a decision: the
-connection's account as a member of each project the portal makes, root admin keys, or no affinity groups in project
-mode.
+CloudStack checks a project's affinity groups against project membership, even for a domain admin: the portal makes
+the connection's own account an admin of each project it creates (`joinProject`, addAccountToProject; projects made
+before were joined once). Verified on QA: a project's group created and deleted with the connection's keys.
 
 ## Schedules
 

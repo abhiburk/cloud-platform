@@ -324,6 +324,24 @@ it('signs values as CloudStack does: a cron expression\'s * stays as it is, ~ is
     });
 });
 
+it('makes the keys\' own account an admin of a project, and takes "already a member" as done', function (): void {
+    $calls = 0;
+    Http::fake(function (Request $r) use (&$calls) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
+
+        return match ($q['command'] ?? '') {
+            'listAccounts' => Http::response(answer('listAccounts', ['count' => 1, 'account' => [['name' => 'example', 'roletype' => 'DomainAdmin']]])),
+            'addAccountToProject' => $calls++ === 0 ? Http::response(answer('addAccountToProject', ['jobid' => 'job-1']))
+                : Http::response(answer('addAccountToProject', ['errortext' => 'Account example is already assigned to the project', 'errorcode' => 431]), 431),
+            default => Http::response(answer('queryAsyncJobResult', ['jobstatus' => 1, 'cmd' => 'AddAccountToProjectCmd', 'jobresult' => []])),
+        };
+    });
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    $cloud->joinProject('proj-1');
+    $cloud->joinProject('proj-1');   // already a member
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=addAccountToProject') && str_contains($r->url(), 'account=example') && str_contains($r->url(), 'roletype=Admin'));
+});
+
 it('creates, updates and deletes VM schedules in CloudStack', function (): void {
     Http::fake(fn (Request $r) => Http::response(answer((string) ($r['command'] ?? ''), ['vmschedule' => ['id' => 'sch-1']])));
     $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));

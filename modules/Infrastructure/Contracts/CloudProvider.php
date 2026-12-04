@@ -32,6 +32,12 @@ interface CloudProvider
      */
     public function ensureProject(string $name, string $displayText): string;
 
+    /**
+     * Makes the connection's own account an admin of a project, so its keys may act on everything in it (CloudStack
+     * checks some resources, like affinity groups, against project membership, even for a domain admin).
+     */
+    public function joinProject(string $projectId): void;
+
     /** Deletes an empty project (its portal project was deleted); refused while it holds anything. */
     public function deleteProject(string $projectId): void;
 

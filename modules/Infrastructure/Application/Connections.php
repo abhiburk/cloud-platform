@@ -91,6 +91,8 @@ final class Connections
         if (! is_string($mapped)) {
             $mapped = $cloud->ensureProject(self::projectName((string) DB::table('projects')->where('id', $projectId)->value('name'), $projectId),
                 (string) DB::table('projects')->where('id', $projectId)->value('name'));
+            // The connection's own account joins it, so its keys may act on all of it (affinity groups need membership).
+            $this->forRegion($regionId, $service)->joinProject($mapped);
             DB::table('cloud_projects')->insertOrIgnore(['id' => (string) Str::uuid7(), 'project_id' => $projectId, 'connection_id' => $connectionId,
                 'provider_project_id' => $mapped, 'created_at' => now(), 'updated_at' => now()]);
         }

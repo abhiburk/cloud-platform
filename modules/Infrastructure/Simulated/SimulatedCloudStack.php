@@ -147,6 +147,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $id;
     }
 
+    public function joinProject(string $projectId): void
+    {
+        // The simulator checks no membership.
+    }
+
     public function deleteProject(string $projectId): void
     {
         foreach (['sim_virtual_machines', 'sim_volumes', 'sim_networks', 'sim_vpcs', 'sim_public_ips'] as $table) {

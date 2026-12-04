@@ -86,6 +86,27 @@ final readonly class CloudStackCloud implements CloudProvider
         return is_array($made) && isset($made['id']) ? (string) $made['id'] : throw new ProviderError("CloudStack has not finished creating the project {$name} yet. Try again.");
     }
 
+    public function joinProject(string $projectId): void
+    {
+        // The keys' own account: a domain admin lists just its own without listall.
+        $own = $this->api->call('listAccounts', [])['account'][0]['name'] ?? null;
+        if (! is_string($own)) {
+            throw new ProviderError('CloudStack did not say which account these keys belong to.');
+        }
+        try {
+            $r = $this->api->call('addAccountToProject', ['projectid' => $projectId, 'account' => $own, 'roletype' => 'Admin']);
+            if (isset($r['jobid'])) {
+                for ($try = 0; $try < 30 && ! ($job = $this->job((string) $r['jobid']))->isFinished(); $try++) {
+                    usleep(500_000);
+                }
+            }
+        } catch (ProviderError $error) {
+            if (! str_contains(strtolower($error->getMessage()), 'already')) {   // already a member: nothing to do
+                throw $error;
+            }
+        }
+    }
+
     public function deleteProject(string $projectId): void
     {
         $this->api->call('deleteProject', ['id' => $projectId, 'cleanup' => false]);   // a job: no need to wait for it
