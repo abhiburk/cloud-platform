@@ -20,7 +20,19 @@ final readonly class CloudStackClient
         private string $apiKey,
         #[\SensitiveParameter] private string $secretKey,
         private int $timeoutSeconds = 30,
+        /** @var array{account: string, domainid: string}|null who what this client creates belongs to (a domain admin acting for an account) */
+        private ?array $owner = null,
     ) {}
+
+    /** Commands that create something owned by an account: given the owner when the client acts for one. */
+    private const array OWNED = ['deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress', 'createVpnCustomerGateway',
+        'addVpnUser', 'removeVpnUser', 'listVpnUsers', 'registerSSHKeyPair'];
+
+    /** The same client creating resources for an account of the domain (CloudStack's account + domainid). */
+    public function withOwner(string $account, string $domainId): self
+    {
+        return new self($this->http, $this->endpoint, $this->apiKey, $this->secretKey, $this->timeoutSeconds, ['account' => $account, 'domainid' => $domainId]);
+    }
 
     /**
      * Calls a command and returns its response object (e.g. listzonesresponse's content).
@@ -30,6 +42,9 @@ final readonly class CloudStackClient
      */
     public function call(string $command, array $params = [], bool $post = false): array
     {
+        if ($this->owner !== null && in_array($command, self::OWNED, true)) {
+            $params = [...$this->owner, ...$params];
+        }
         $params = array_filter(['command' => $command, 'response' => 'json', 'apikey' => $this->apiKey, ...$params], static fn (mixed $v): bool => $v !== null && $v !== '');
         $params = array_map(static fn (mixed $v): string => is_bool($v) ? ($v ? 'true' : 'false') : (string) $v, $params);
         ksort($params);

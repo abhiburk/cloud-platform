@@ -8,6 +8,7 @@ use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\Client\Factory as Http;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Modules\Infrastructure\CloudStack\CloudStackClient;
 use Modules\Infrastructure\CloudStack\CloudStackCloud;
 use Modules\Infrastructure\Contracts\CloudProvider;
@@ -54,6 +55,26 @@ final class Connections
         $connection = is_string($id) ? Connection::query()->with('provider')->whereKey($id)->first() : null;
 
         return $this->for($connection ?? throw new RuntimeException("Region {$regionId} has no connection."));
+    }
+
+    /**
+     * The connector serving a service in a region, acting for an organization: what it creates belongs to the
+     * organization's own account in that cloud (made on first use; docs/NETWORKING.md, accounts).
+     */
+    public function forOrganization(string $regionId, string $service, string $organizationId): CloudProvider
+    {
+        $own = DB::table('region_services')->where('region_id', $regionId)->where('service_key', $service)->value('connection_id');
+        $connectionId = is_string($own) ? $own : (string) DB::table('catalog_regions')->where('id', $regionId)->value('connection_id');
+        $cloud = $this->forRegion($regionId, $service);
+        $account = DB::table('cloud_accounts')->where('organization_id', $organizationId)->where('connection_id', $connectionId)->value('provider_account');
+        if (! is_string($account)) {
+            // No personal details: the account is named after the organization's id.
+            $account = $cloud->ensureAccount('org-'.str_replace('-', '', substr($organizationId, -12)));
+            DB::table('cloud_accounts')->insertOrIgnore(['id' => (string) Str::uuid7(), 'organization_id' => $organizationId, 'connection_id' => $connectionId,
+                'provider_account' => $account, 'created_at' => now(), 'updated_at' => now()]);
+        }
+
+        return $cloud->forAccount($account);
     }
 
     /** A service's choice in a region (e.g. the disk offering for volumes), or null. */

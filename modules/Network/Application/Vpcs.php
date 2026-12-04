@@ -75,7 +75,7 @@ final readonly class Vpcs
                 'status' => VpcStatus::Creating, 'pending_operation' => 'create', 'provider_vpc_id' => 'pending:'.$user->id.':'.microtime(true), 'created_by' => $user->id]);
         });
         try {
-            $job = $this->connections->forRegion($region->id, 'vpc')->createVpc($vpc->name, $region->provider_zone_id, $mapped->offering_id, $vpc->cidr);
+            $job = $this->connections->forOrganization($region->id, 'vpc', $vpc->organization_id)->createVpc($vpc->name, $region->provider_zone_id, $mapped->offering_id, $vpc->cidr);
             $vpc->forceFill(['provider_vpc_id' => (string) $job->resourceId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
             $vpc->forceFill(['status' => VpcStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
@@ -135,7 +135,7 @@ final readonly class Vpcs
                     throw ValidationException::withMessages(['cidr' => "It overlaps the tier {$other->name} ({$other->cidr})."]);
                 }
             }
-            $cloud = $this->connections->forRegion($vpc->region_id, 'vpc');
+            $cloud = $this->connections->forOrganization($vpc->region_id, 'vpc', $vpc->organization_id);
             $aclChoice = $input['acl_list_id'] ?? 'default_allow';
             $list = in_array($aclChoice, ['default_allow', 'default_deny'], true) ? null
                 : (NetworkAclList::query()->where('vpc_id', $vpc->id)->where('status', 'ready')->find($aclChoice) ?? throw ValidationException::withMessages(['acl_list_id' => 'Choose one of the VPC\'s ready ACL lists.']));

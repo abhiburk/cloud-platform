@@ -662,6 +662,18 @@ it('load balances a public port of an extra IP between machines of the network, 
     expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_id'] === $lb))->toHaveCount(1);
 });
 
+it('creates an organization\'s resources in its own cloud account, made once on first use', function (): void {
+    $first = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
+    $second = $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-prod-02', 'public_ipv4' => false]))->assertCreated()->json('data.id');
+    $accounts = DB::table('cloud_accounts')->get();
+    expect($accounts)->toHaveCount(1)->and($accounts[0]->organization_id)->toBe($this->org)
+        ->and($accounts[0]->provider_account)->toStartWith('org-')->and(DB::table('sim_accounts')->pluck('name')->all())->toBe([$accounts[0]->provider_account]);
+    foreach ([$first, $second] as $id) {
+        expect(DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($id)->provider_vm_id)->value('account'))->toBe($accounts[0]->provider_account);
+    }
+    expect(DB::table('sim_networks')->where('id', Network::query()->where('organization_id', $this->org)->value('provider_network_id'))->value('account'))->toBe($accounts[0]->provider_account);
+});
+
 it('lists work in progress as tasks and says how a watched one ended', function (): void {
     $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
     $this->getJson("{$this->base}/tasks")->assertOk()->assertJsonPath('data.running.0.key', "machine:{$id}")

@@ -90,7 +90,7 @@ final readonly class Volumes
         });
 
         try {
-            $job = $this->connections->forRegion($region->id, 'volumes')->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $class->offeringIn($region->id)?->offering_id);
+            $job = $this->connections->forOrganization($region->id, 'volumes', $volume->organization_id)->createVolume($volume->name, $region->provider_zone_id, $volume->size_gb, $class->offeringIn($region->id)?->offering_id);
             $volume->forceFill(['provider_volume_id' => $job->resourceId, 'provider_job_id' => $job->id])->save();
         } catch (ProviderError $error) {
             $volume->forceFill(['status' => VolumeStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();

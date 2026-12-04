@@ -263,3 +263,12 @@ forceencap and IKEv2 splitconnections too.
 **VPN users / remote access VPN: not built.** CloudStack keeps VPN users per account, and all organizations share the
 connection's one CloudStack account here, so one organization's VPN users could sign in to another's VPN. It needs a
 CloudStack account (or project) per organization first.
+
+## Accounts: one per organization (2026-12-04)
+
+Each organization gets its own account in each cloud connection (CloudStack: a plain user account in the connection's
+domain, named `org-<last 12 hex of the org id>`, email `<name>@accounts.invalid`, a random password never kept — no
+personal details leave the portal). It is made on first use (`Connections::forOrganization`, table `cloud_accounts`).
+The connection's keys must be a domain admin's: create calls (deploy, volumes, networks, VPCs, tiers, public IPs,
+customer gateways, VPN users, SSH keys) name the owner (`account` + `domainid`); operations on existing resources by id
+keep using the domain-admin keys. Resources made before stay in the connection's account.

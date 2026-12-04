@@ -127,7 +127,7 @@ final class Vpns
                 throw ValidationException::withMessages(['name' => 'There is already a customer gateway with this name in the region.']);
             }
             try {
-                $job = $this->cloud($region->id)->createVpnCustomerGateway(self::spec($organization->id, $input));
+                $job = $this->connections->forOrganization($region->id, self::SERVICE, $organization->id)->createVpnCustomerGateway(self::spec($organization->id, $input));
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['gateway' => $error->getMessage()]);
             }

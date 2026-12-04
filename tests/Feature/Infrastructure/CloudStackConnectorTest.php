@@ -262,6 +262,30 @@ it('sends an ACL rule\'s ICMP type, code and reason', function (): void {
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createNetworkACL') && str_contains($r->url(), 'icmptype=8') && str_contains($r->url(), 'icmpcode=0') && str_contains($r->url(), 'reason=Ping'));
 });
 
+it('makes an organization\'s account without personal details, and names it as the owner of what it creates', function (): void {
+    Http::fake(function (Request $r) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $query);
+        $command = $query['command'] ?? $r['command'] ?? '';
+
+        return Http::response(answer($command, match ($command) {
+            'listAccounts' => ['count' => 0],
+            'listServiceOfferings' => ['count' => 1, 'serviceoffering' => [['id' => 'so-1', 'cpunumber' => 1, 'memory' => 1024, 'cpuspeed' => 1000]]],
+            'deployVirtualMachine' => ['jobid' => 'job-d', 'id' => 'vm-1'],
+            'startVirtualMachine' => ['jobid' => 'job-s'],
+            default => ['account' => ['id' => 'a-1', 'name' => 'org-abc']],
+        }));
+    });
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->ensureAccount('org-abc'))->toBe('org-abc');
+    Http::assertSent(fn (Request $r): bool => $r->method() === 'POST' && ($r['command'] ?? null) === 'createAccount' && $r['account'] === 'org-abc' && $r['accounttype'] === '0'
+        && $r['email'] === 'org-abc@accounts.invalid' && $r['firstname'] === 'Organization');
+    $owned = $cloud->forAccount('org-abc');
+    $owned->deployVirtualMachine(new DeployVirtualMachine('web', 'zone-1', 'tpl-1', 'so-1'));
+    $owned->startVirtualMachine('vm-1');
+    Http::assertSent(fn (Request $r): bool => $r->method() === 'POST' && ($r['command'] ?? null) === 'deployVirtualMachine' && $r['account'] === 'org-abc' && ($r['domainid'] ?? '') !== '');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=startVirtualMachine') && ! str_contains($r->url(), 'account='));
+});
+
 it('creates a VPC without starting its router', function (): void {
     Http::fake(['cs.test/*command=createVPC*' => Http::response(answer('createVPC', ['jobid' => 'job-v', 'id' => 'vpc-1']))]);
     expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->createVpc('web', 'zone-1', 'vo-1', '10.10.0.0/16')->resourceId)->toBe('vpc-1');

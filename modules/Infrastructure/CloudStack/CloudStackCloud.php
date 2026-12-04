@@ -40,6 +40,23 @@ final readonly class CloudStackCloud implements CloudProvider
     /** @param  array<string, mixed>  $settings  the connection's typed settings (with defaults) */
     public function __construct(private CloudStackClient $api, private string $domainId, private array $settings) {}
 
+    public function ensureAccount(string $name): string
+    {
+        if ($this->api->list('listAccounts', 'account', ['name' => $name, 'domainid' => $this->domainId, 'listall' => true]) !== []) {
+            return $name;
+        }
+        // A plain user account; its user can't sign in (random password, never kept) and carries no personal details.
+        $this->api->call('createAccount', ['account' => $name, 'accounttype' => 0, 'domainid' => $this->domainId, 'username' => $name, 'firstname' => 'Organization',
+            'lastname' => $name, 'email' => "{$name}@accounts.invalid", 'password' => bin2hex(random_bytes(24))], post: true);
+
+        return $name;
+    }
+
+    public function forAccount(string $account): CloudProvider
+    {
+        return new self($this->api->withOwner($account, $this->domainId), $this->domainId, $this->settings);
+    }
+
     public function capabilities(): Capabilities
     {
         return new Capabilities('offerings', 'disk_offerings', true, ['isolated', 'vpc'], true, false);

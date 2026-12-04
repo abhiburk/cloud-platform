@@ -11,6 +11,15 @@ namespace Modules\Infrastructure\Contracts;
  */
 interface CloudProvider
 {
+    /**
+     * The account one organization's resources live in, in the connection's domain (created when missing, as a plain
+     * user account with no personal details); returns its name. Needs domain-admin keys.
+     */
+    public function ensureAccount(string $name): string;
+
+    /** The same cloud acting for that account: what it creates belongs to the account. */
+    public function forAccount(string $account): CloudProvider;
+
     /** What this cloud supports (the admin's forms follow it). */
     public function capabilities(): Capabilities;
 

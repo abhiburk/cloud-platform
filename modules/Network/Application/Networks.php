@@ -86,7 +86,7 @@ final readonly class Networks
                 }
             }
             try {
-                $created = $this->connections->forRegion($region->id, 'isolated_networks')->createNetwork($input['name'], $region->provider_zone_id, $mapped->offering_id, long2ip($range[0]).'/'.$range[1]);
+                $created = $this->connections->forOrganization($region->id, 'isolated_networks', $organization->id)->createNetwork($input['name'], $region->provider_zone_id, $mapped->offering_id, long2ip($range[0]).'/'.$range[1]);
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['cidr' => $error->getMessage()]);
             }

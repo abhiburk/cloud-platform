@@ -163,7 +163,7 @@ final readonly class Machines
             $appVersion === null ? null : Apps::fill($appVersion->script, ['machine_name' => $machine->name, 'hostname' => $machine->name,
                 'username' => $image->defaultUsername(), 'organization' => $organization->name])]);
         try {
-            $job = $this->connections->forRegion($region->id)->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $template->offering_id,
+            $job = $this->connections->forOrganization($region->id, 'virtual_machines', $machine->organization_id)->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $template->offering_id,
                 $offering->offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData,
                 $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null));
             $machine->forceFill(['provider_vm_id' => $job->virtualMachineId, 'provider_job_id' => $job->id])->save();
