@@ -19,9 +19,14 @@ export const runningTasks = ref<CloudTask[]>([])
 export const finishedTasks = ref<(CloudTask & { ok: boolean; message: string | null; at: string })[]>([])
 export const tasksDrawer = ref(false)
 const TASKS_TOAST = 'cloud-tasks'
+// The drawer lists the same work, so the progress toast steps aside while it is open.
 function showTasksToast() {
-  toast.loading(markRaw(TasksToast), { id: TASKS_TOAST, duration: Infinity, closeButton: false })
+  if (!tasksDrawer.value) toast.loading(markRaw(TasksToast), { id: TASKS_TOAST, duration: Infinity, closeButton: false })
 }
+watch(tasksDrawer, (open) => {
+  if (open) toast.dismiss(TASKS_TOAST)
+  else if (runningTasks.value.length) showTasksToast()
+})
 const toasterHovered = () => document.querySelector('[data-sonner-toaster]:hover') !== null
 
 /** Polls quickly while something runs (and right after any change), slowly otherwise. */
