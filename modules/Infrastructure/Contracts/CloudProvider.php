@@ -110,6 +110,25 @@ interface CloudProvider
     /** @param  list<string>  $virtualMachineIds */
     public function removeFromLoadBalancer(string $loadBalancerId, array $virtualMachineIds): AsyncJob;
 
+    /** Backups (CloudStack Backup and Recovery): the machine follows a backup offering; the job's resourceId is the machine. */
+    public function assignBackupOffering(string $virtualMachineId, string $backupOfferingId): AsyncJob;
+
+    /** Stops backing the machine up; its backups go with it. */
+    public function removeBackupOffering(string $virtualMachineId): AsyncJob;
+
+    /** @param  'HOURLY'|'DAILY'|'WEEKLY'|'MONTHLY'  $interval */
+    public function createBackupSchedule(string $virtualMachineId, string $interval): void;
+
+    public function createBackup(string $virtualMachineId): AsyncJob;
+
+    /** @return list<Backup> */
+    public function backups(string $virtualMachineId): array;
+
+    /** Restores the machine's disks from the backup (the machine stopped). */
+    public function restoreBackup(string $backupId): AsyncJob;
+
+    public function deleteBackup(string $backupId): AsyncJob;
+
     /** Puts an ISO in the machine's CD drive (running or stopped); one at a time. */
     public function attachIso(string $isoId, string $virtualMachineId): AsyncJob;
 

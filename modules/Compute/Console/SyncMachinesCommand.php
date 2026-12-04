@@ -6,6 +6,7 @@ namespace Modules\Compute\Console;
 
 use Illuminate\Console\Command;
 use Modules\Compute\Application\MachineAddons;
+use Modules\Compute\Application\MachineBackups;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
@@ -38,7 +39,8 @@ final class SyncMachinesCommand extends Command
         foreach ($openAddons as $addon) {
             $addons->sync($addon);
         }
-        $this->info("Checked {$open->count()} machines and {$openAddons->count()} add-ons.");
+        $backups = app(MachineBackups::class)->settleAll();   // scheduled backups found and billed
+        $this->info("Checked {$open->count()} machines, {$openAddons->count()} add-ons and backups of {$backups} machines.");
 
         return self::SUCCESS;
     }

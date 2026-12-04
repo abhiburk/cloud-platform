@@ -405,6 +405,9 @@ final readonly class Machines
         if (! in_array($machine->status, $allowed, true) || $machine->provider_vm_id === null) {
             throw new ConflictHttpException("This machine is {$machine->status->value}; it cannot {$action} now.");
         }
+        if ($action === 'destroy' && $machine->backup_status !== null) {
+            throw new ConflictHttpException('Turn its backups off first (its backups are deleted with them).');
+        }
         try {
             $job = match ($action) {
                 'start' => $this->connections->forRegion($machine->region_id)->startVirtualMachine($machine->provider_vm_id),
@@ -447,6 +450,9 @@ final readonly class Machines
         }
         if ($machine->iso_job_id !== null) {
             $machine = app(MachineIsos::class)->settle($machine);
+        }
+        if ($machine->backup_job_id !== null) {
+            $machine = app(MachineBackups::class)->settle($machine);
         }
         $this->syncBilling($machine);
         $this->addons->syncMachine($machine);

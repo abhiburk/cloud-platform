@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Modules\Infrastructure\CloudStack;
 
+use DateTimeImmutable;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Contracts\AsyncJob;
+use Modules\Infrastructure\Contracts\Backup;
 use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
@@ -204,6 +206,57 @@ final readonly class CloudStackCloud implements CloudProvider
         $r = $this->api->call('createVPC', ['name' => $name, 'displaytext' => $name, 'zoneid' => $zoneId, 'vpcofferingid' => $offeringId, 'cidr' => $cidr, 'start' => true]);
 
         return new AsyncJob((string) $r['jobid'], 'create_vpc', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function assignBackupOffering(string $virtualMachineId, string $backupOfferingId): AsyncJob
+    {
+        $r = $this->api->call('assignVirtualMachineToBackupOffering', ['virtualmachineid' => $virtualMachineId, 'backupofferingid' => $backupOfferingId]);
+
+        return new AsyncJob((string) $r['jobid'], 'assign_backup', 'pending', null, null, $virtualMachineId);
+    }
+
+    public function removeBackupOffering(string $virtualMachineId): AsyncJob
+    {
+        $r = $this->api->call('removeVirtualMachineFromBackupOffering', ['virtualmachineid' => $virtualMachineId, 'forced' => 'true']);
+
+        return new AsyncJob((string) $r['jobid'], 'remove_backup', 'pending', null, null, $virtualMachineId);
+    }
+
+    public function createBackupSchedule(string $virtualMachineId, string $interval): void
+    {
+        // A quiet hour for the provider: 02:00 UTC daily, Sundays weekly, the 1st monthly; hourly on the hour.
+        $schedule = match ($interval) {
+            'HOURLY' => '00', 'DAILY' => '00:02', 'WEEKLY' => '00:02:1', default => '00:02:1'
+        };
+        $this->api->call('createBackupSchedule', ['virtualmachineid' => $virtualMachineId, 'intervaltype' => $interval, 'schedule' => $schedule, 'timezone' => 'UTC']);
+    }
+
+    public function createBackup(string $virtualMachineId): AsyncJob
+    {
+        $r = $this->api->call('createBackup', ['virtualmachineid' => $virtualMachineId]);
+
+        return new AsyncJob((string) $r['jobid'], 'create_backup', 'pending', null, null, $virtualMachineId);
+    }
+
+    public function backups(string $virtualMachineId): array
+    {
+        return array_map(static fn (array $b): Backup => new Backup((string) $b['id'], $virtualMachineId, (string) ($b['status'] ?? 'BackedUp'),
+            self::gb($b['size'] ?? $b['virtualsize'] ?? 0), new DateTimeImmutable((string) ($b['date'] ?? $b['created'] ?? 'now'))),
+            $this->api->list('listBackups', 'backup', ['virtualmachineid' => $virtualMachineId, 'listall' => true]));
+    }
+
+    public function restoreBackup(string $backupId): AsyncJob
+    {
+        $r = $this->api->call('restoreBackup', ['id' => $backupId]);
+
+        return new AsyncJob((string) $r['jobid'], 'restore_backup', 'pending', null, null, $backupId);
+    }
+
+    public function deleteBackup(string $backupId): AsyncJob
+    {
+        $r = $this->api->call('deleteBackup', ['id' => $backupId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_backup', 'pending', null, null, $backupId);
     }
 
     public function attachIso(string $isoId, string $virtualMachineId): AsyncJob

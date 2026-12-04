@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Compute\Application;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\BillableResources;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\BillingCycle;
+use Modules\Catalog\Domain\Extra;
+use Modules\Catalog\Domain\ProductOffering;
+use Modules\Compute\Domain\Backup;
+use Modules\Compute\Domain\Machine;
+use Modules\Compute\Domain\MachineStatus;
+use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\Contracts\CloudProvider;
+use Modules\Infrastructure\Contracts\ProviderError;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Throwable;
+
+/**
+ * Machine backups (docs/ADMIN_PLAN.md S3d/S4.5). A machine follows a backup plan: its backup offering in the region
+ * (a job), then the plan's schedule. Backups (scheduled, or "Back up now") are found by listing the machine's backups
+ * and billed per GB at the plan's price (CloudBill storage.backup) until deleted. Turning backups off deletes them.
+ */
+final class MachineBackups
+{
+    /** Scheduled backups are looked for this often per machine (one cloud call each). */
+    public const int SYNC_MINUTES = 10;
+
+    public function __construct(private Connections $connections, private Ordering $ordering, private BillableResources $billing) {}
+
+    /** @return list<array{id: string, name: string, description: string|null, price: array<string, string>|null}> the backup plans offered in the region */
+    public function plans(string $regionId): array
+    {
+        $mapped = ProductOffering::query()->where('product_type', ProductOffering::BACKUP_PLAN)->where('region_id', $regionId)->pluck('product_id')->all();
+
+        return array_values(Extra::query()->where('kind', Extra::BACKUP_PLAN)->where('is_enabled', true)->whereIn('id', $mapped)->orderBy('sort')->get()
+            ->map(fn (Extra $e): array => ['id' => $e->id, 'name' => $e->name, 'description' => $e->description,
+                'price' => ($ref = $e->priceReference()) === null ? null : ['offering' => $ref->offering, 'unit' => (string) $ref->unit]])->all());
+    }
+
+    public function enable(Machine $machine, string $planId): Machine
+    {
+        $machine = $this->settle($machine);
+        $this->ready($machine);
+        if ($machine->backup_status !== null) {
+            throw ValidationException::withMessages(['backup_plan_id' => 'Backups are already on. Turn them off to change the plan.']);
+        }
+        $plan = Extra::query()->where('kind', Extra::BACKUP_PLAN)->where('is_enabled', true)->find($planId);
+        $mapped = $plan === null ? null : ProductOffering::for(ProductOffering::BACKUP_PLAN, $plan->id, $machine->region_id);
+        if ($plan === null || $mapped === null) {
+            throw ValidationException::withMessages(['backup_plan_id' => 'Choose one of the backup plans offered in this region.']);
+        }
+        $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+        $price = $this->ordering->first($profile, $plan->candidates(BillingCycle::hourly(), 1))
+            ?? throw ValidationException::withMessages(['backup_plan_id' => "{$plan->name} has no price right now."]);
+        $this->ordering->check($profile, [$price], null);
+        try {
+            $job = $this->cloud($machine)->assignBackupOffering((string) $machine->provider_vm_id, $mapped->offering_id);
+        } catch (ProviderError $error) {
+            throw ValidationException::withMessages(['backup_plan_id' => $error->getMessage()]);
+        }
+        $machine->forceFill(['backup_plan_id' => $plan->id, 'backup_status' => 'enabling', 'backup_job_id' => $job->id, 'backup_price_reference' => $price->toArray(), 'backup_failure' => null])->save();
+
+        return $machine;
+    }
+
+    public function disable(Machine $machine): Machine
+    {
+        $machine = $this->settle($machine);
+        $this->ready($machine);
+        if ($machine->backup_status !== 'on') {
+            throw new ConflictHttpException('Backups are not on.');
+        }
+        try {
+            $job = $this->cloud($machine)->removeBackupOffering((string) $machine->provider_vm_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $machine->forceFill(['backup_status' => 'disabling', 'backup_job_id' => $job->id, 'backup_failure' => null])->save();
+
+        return $machine;
+    }
+
+    public function backUpNow(Machine $machine): Machine
+    {
+        $machine = $this->settle($machine);
+        $this->ready($machine);
+        if ($machine->backup_status !== 'on') {
+            throw new ConflictHttpException('Turn backups on first.');
+        }
+        try {
+            $job = $this->cloud($machine)->createBackup((string) $machine->provider_vm_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $machine->forceFill(['backup_status' => 'backing_up', 'backup_job_id' => $job->id, 'backup_failure' => null])->save();
+
+        return $machine;
+    }
+
+    public function restore(Backup $backup): Backup
+    {
+        $machine = $this->settle($backup->machine);
+        if ($machine->status !== MachineStatus::Stopped || $machine->pending_operation !== null) {
+            throw new ConflictHttpException('Stop the machine before restoring a backup.');
+        }
+        $backup->refresh();
+        if ($backup->status !== 'ready') {
+            throw new ConflictHttpException("This backup is {$backup->status}.");
+        }
+        try {
+            $job = $this->cloud($machine)->restoreBackup($backup->provider_backup_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $backup->forceFill(['status' => 'restoring', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+
+        return $backup;
+    }
+
+    public function delete(Backup $backup): Backup
+    {
+        $this->settle($backup->machine);
+        $backup->refresh();
+        if ($backup->status !== 'ready') {
+            throw new ConflictHttpException("This backup is {$backup->status}.");
+        }
+        try {
+            $job = $this->cloud($backup->machine)->deleteBackup($backup->provider_backup_id);
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        $backup->forceFill(['status' => 'deleting', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+
+        return $backup;
+    }
+
+    /** Moves the machine's backup job along; finds new backups (now, or every SYNC_MINUTES); bills them. */
+    public function settle(Machine $machine, bool $look = false): Machine
+    {
+        if ($machine->backup_job_id !== null && ($job = $this->cloud($machine)->job($machine->backup_job_id))->isFinished()) {
+            $ok = $job->status === 'succeeded';
+            $failure = $ok ? null : mb_substr((string) $job->error, 0, 500);
+            $was = $machine->backup_status;
+            $changes = match ($was) {
+                'enabling' => $ok ? ['backup_status' => 'on'] : ['backup_status' => null, 'backup_plan_id' => null, 'backup_price_reference' => null],
+                'disabling' => $ok ? ['backup_status' => null, 'backup_plan_id' => null, 'backup_price_reference' => null] : ['backup_status' => 'on'],
+                default => ['backup_status' => 'on'],
+            };
+            $machine->forceFill([...$changes, 'backup_job_id' => null, 'backup_failure' => $failure])->save();
+            if ($ok && $was === 'enabling') {
+                $this->schedule($machine);
+            }
+            $look = true;
+        }
+        foreach (Backup::query()->where('machine_id', $machine->id)->whereIn('status', ['restoring', 'deleting'])->whereNotNull('provider_job_id')->get() as $backup) {
+            $job = $this->cloud($machine)->job((string) $backup->provider_job_id);
+            if ($job->isFinished()) {
+                $ok = $job->status === 'succeeded';
+                $backup->forceFill(['provider_job_id' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
+                    ...($backup->status === 'deleting' && $ok ? ['status' => 'deleted', 'removed_at' => now()] : ['status' => 'ready'])])->save();
+            }
+        }
+        $due = $machine->backups_synced_at === null || $machine->backups_synced_at->lt(now()->subMinutes(self::SYNC_MINUTES));
+        if (($look || ($machine->backup_status !== null && $due)) && $machine->provider_vm_id !== null) {
+            $this->look($machine);
+        }
+        $this->syncBilling($machine);
+
+        return $machine;
+    }
+
+    /** @return int machines looked at */
+    public function settleAll(): int
+    {
+        $machines = Machine::query()->where(fn ($q) => $q->whereNotNull('backup_status')
+            ->orWhereIn('id', Backup::query()->select('machine_id')->where(fn ($b) => $b->whereIn('status', ['restoring', 'deleting'])
+                ->orWhere(fn ($x) => $x->whereNull('billed_at'))->orWhere(fn ($x) => $x->where('status', 'deleted')->whereNull('billing_ended_at')))))->limit(500)->get();
+        foreach ($machines as $machine) {
+            try {
+                $this->settle($machine);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return $machines->count();
+    }
+
+    /** The plan's schedule (its name: hourly, weekly, monthly, else daily). */
+    private function schedule(Machine $machine): void
+    {
+        // shortcut: the interval comes from the plan's name; a schedule field on backup plans when tenants need others.
+        $name = Str::lower((string) Extra::query()->whereKey($machine->backup_plan_id)->value('name').' '.Extra::query()->whereKey($machine->backup_plan_id)->value('code'));
+        $interval = match (true) {
+            str_contains($name, 'hour') => 'HOURLY', str_contains($name, 'week') => 'WEEKLY', str_contains($name, 'month') => 'MONTHLY', default => 'DAILY'
+        };
+        try {
+            $this->cloud($machine)->createBackupSchedule((string) $machine->provider_vm_id, $interval);
+        } catch (ProviderError $error) {
+            $machine->forceFill(['backup_failure' => mb_substr('Schedule: '.$error->getMessage(), 0, 500)])->save();
+        }
+    }
+
+    /** Records the cloud's backups of the machine: new ones (taken on schedule or now), and ones gone. */
+    private function look(Machine $machine): void
+    {
+        $remote = collect($this->cloud($machine)->backups((string) $machine->provider_vm_id))->keyBy('id');
+        DB::transaction(function () use ($machine, $remote): void {
+            $known = Backup::query()->where('machine_id', $machine->id)->lockForUpdate()->get()->keyBy('provider_backup_id');
+            foreach ($remote as $id => $b) {
+                if (! $known->has($id) && $b->status === 'BackedUp' && $machine->backup_price_reference !== null) {
+                    Backup::query()->create(['organization_id' => $machine->organization_id, 'machine_id' => $machine->id, 'provider_backup_id' => $id, 'size_gb' => max(1, $b->sizeGb),
+                        'status' => 'ready', 'price_reference' => $machine->backup_price_reference, 'taken_at' => $b->takenAt]);
+                }
+            }
+            foreach ($known as $id => $backup) {
+                if (! $remote->has($id) && in_array($backup->status, ['ready', 'deleting'], true)) {
+                    $backup->forceFill(['status' => 'deleted', 'removed_at' => $backup->removed_at ?? now(), 'provider_job_id' => null])->save();
+                }
+            }
+            $machine->forceFill(['backups_synced_at' => now()])->save();
+        });
+    }
+
+    /** Each backup is billed per GB from when it was taken until it is deleted. */
+    private function syncBilling(Machine $machine): void
+    {
+        foreach (Backup::query()->where('machine_id', $machine->id)->where(fn ($q) => $q->whereNull('billed_at')->orWhere(fn ($x) => $x->where('status', 'deleted')->whereNull('billing_ended_at')))->get() as $backup) {
+            try {
+                if ($backup->billed_at === null) {
+                    $profile = BillingProfile::query()->where('organization_id', $backup->organization_id)->firstOrFail();
+                    $ref = $backup->price_reference;
+                    $this->billing->register($profile, 'storage.backup', $backup->id, $ref['offering'], "{$machine->name} backup ".$backup->taken_at->format('Y-m-d H:i'), $backup->taken_at,
+                        ['machine_id' => $machine->id, 'machine' => $machine->name, 'size_gb' => (string) $backup->size_gb], $ref['billing_cycle'], (string) $backup->size_gb);
+                    $backup->forceFill(['billed_at' => now()])->save();
+                }
+                if ($backup->status === 'deleted' && $backup->billing_ended_at === null) {
+                    $this->billing->terminate('storage.backup', $backup->id, $backup->removed_at ?? now());
+                    $backup->forceFill(['billing_ended_at' => now()])->save();
+                }
+            } catch (Throwable $exception) {
+                report($exception);   // platform:machines:sync tries again
+            }
+        }
+    }
+
+    private function ready(Machine $machine): void
+    {
+        if (! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true) || $machine->pending_operation !== null || $machine->backup_job_id !== null) {
+            throw new ConflictHttpException('The machine is busy. Try again in a moment.');
+        }
+    }
+
+    private function cloud(Machine $machine): CloudProvider
+    {
+        return $this->connections->forRegion($machine->region_id, 'backups');
+    }
+}

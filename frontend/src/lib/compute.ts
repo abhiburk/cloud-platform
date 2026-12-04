@@ -415,6 +415,24 @@ export const aclApi = {
   remove: async (org: string, id: string) => (await api.delete<{ data: NetworkAclRule }>(`${base(org)}/network-acl-rules/${id}`)).data.data,
 }
 
+export interface MachineBackups {
+  status: 'off' | 'enabling' | 'on' | 'backing_up' | 'disabling'
+  busy: boolean
+  failure_message: string | null
+  plan_id: string | null
+  plans: { id: string; name: string; description: string | null }[]
+  backups: { id: string; size_gb: number; status: 'ready' | 'restoring' | 'deleting'; taken_at: string; failure_message: string | null }[]
+}
+
+export const backupApi = {
+  show: async (org: string, machine: string) => (await api.get<{ data: MachineBackups }>(`${base(org)}/virtual-machines/${machine}/backups`)).data.data,
+  enable: async (org: string, machine: string, plan: string) => (await api.post(`${base(org)}/virtual-machines/${machine}/backup-plan`, { backup_plan_id: plan })).data,
+  disable: async (org: string, machine: string) => (await api.delete(`${base(org)}/virtual-machines/${machine}/backup-plan`)).data,
+  now: async (org: string, machine: string) => (await api.post(`${base(org)}/virtual-machines/${machine}/backups`)).data,
+  restore: async (org: string, id: string) => (await api.post(`${base(org)}/backups/${id}/restore`)).data,
+  remove: async (org: string, id: string) => (await api.delete(`${base(org)}/backups/${id}`)).data,
+}
+
 export const isoApi = {
   list: async (org: string, machine: string) =>
     (await api.get<{ data: { offered: { id: string; name: string }[]; attached: { id: string; name: string | null; status: string; failure_message: string | null } | null } }>(`${base(org)}/virtual-machines/${machine}/isos`)).data.data,

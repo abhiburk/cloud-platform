@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Modules\Infrastructure\Simulated;
 
 use Carbon\CarbonImmutable;
+use DateTimeImmutable;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\AsyncJob;
+use Modules\Infrastructure\Contracts\Backup;
 use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
@@ -277,6 +279,78 @@ final readonly class SimulatedCloudStack implements CloudProvider
             'state' => 'Creating', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
         return $this->startJob('create_vpc', null, $id);
+    }
+
+    public function assignBackupOffering(string $virtualMachineId, string $backupOfferingId): AsyncJob
+    {
+        $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first();
+        if ($vm === null || $vm->state === 'Destroyed' || $vm->backup_offering_id !== null) {
+            throw new ProviderError('The machine is unknown or already has a backup offering.');
+        }
+
+        return $this->startJob('assign_backup', null, $virtualMachineId, ['offering' => $backupOfferingId]);
+    }
+
+    public function removeBackupOffering(string $virtualMachineId): AsyncJob
+    {
+        if ($this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('backup_offering_id') === null) {
+            throw new ProviderError('The machine has no backup offering.');
+        }
+
+        return $this->startJob('remove_backup', null, $virtualMachineId);
+    }
+
+    public function createBackupSchedule(string $virtualMachineId, string $interval): void
+    {
+        $this->settle($this->pendingJobIds($virtualMachineId, 'resource_id'));
+        if ($this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->value('backup_offering_id') === null) {
+            throw new ProviderError('Assign a backup offering first.');
+        }
+        $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->update(['backup_interval' => $interval, 'updated_at' => $this->now()]);
+    }
+
+    public function createBackup(string $virtualMachineId): AsyncJob
+    {
+        $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->first();
+        if ($vm === null || $vm->backup_offering_id === null) {
+            throw new ProviderError('The machine has no backup offering.');
+        }
+        $id = (string) Str::uuid7();
+        $size = max(1, (int) $this->db->table('sim_volumes')->where('virtual_machine_id', $virtualMachineId)->sum('size_gb'));
+        $this->db->table('sim_backups')->insert(['id' => $id, 'virtual_machine_id' => $virtualMachineId, 'size_gb' => $size, 'state' => 'BackingUp', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('create_backup', null, $id);
+    }
+
+    public function backups(string $virtualMachineId): array
+    {
+        $this->settle(array_values(array_map(strval(...), $this->db->table('sim_async_jobs')->where('status', 'pending')
+            ->whereIn('resource_id', $this->db->table('sim_backups')->where('virtual_machine_id', $virtualMachineId)->select('id'))->pluck('id')->all())));
+
+        return array_values($this->db->table('sim_backups')->where('virtual_machine_id', $virtualMachineId)->where('state', '!=', 'Removed')->orderBy('created_at')->get()
+            ->map(fn (stdClass $b): Backup => new Backup($b->id, $virtualMachineId, $b->state, (int) $b->size_gb, new DateTimeImmutable((string) $b->created_at)))->all());
+    }
+
+    public function restoreBackup(string $backupId): AsyncJob
+    {
+        $backup = $this->db->table('sim_backups')->where('id', $backupId)->first();
+        if ($backup === null || $backup->state !== 'BackedUp') {
+            throw new ProviderError('Unknown backup.');
+        }
+        if ($this->db->table('sim_virtual_machines')->where('id', $backup->virtual_machine_id)->value('state') !== 'Stopped') {
+            throw new ProviderError('Stop the machine before restoring a backup.');
+        }
+
+        return $this->startJob('restore_backup', null, $backupId);
+    }
+
+    public function deleteBackup(string $backupId): AsyncJob
+    {
+        if ($this->db->table('sim_backups')->where('id', $backupId)->value('state') !== 'BackedUp') {
+            throw new ProviderError('Unknown backup.');
+        }
+
+        return $this->startJob('delete_backup', null, $backupId);
     }
 
     public function attachIso(string $isoId, string $virtualMachineId): AsyncJob
@@ -897,6 +971,19 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if (str_ends_with($job->operation, '_backup')) {
+            match ($job->operation) {
+                'assign_backup' => $failed ? null : $this->db->table('sim_virtual_machines')->where('id', $job->resource_id)
+                    ->update(['backup_offering_id' => json_decode((string) $job->payload, true)['offering'], 'updated_at' => $now]),
+                'remove_backup' => $failed ? null : $this->db->table('sim_virtual_machines')->where('id', $job->resource_id)->update(['backup_offering_id' => null, 'backup_interval' => null, 'updated_at' => $now])
+                    + $this->db->table('sim_backups')->where('virtual_machine_id', $job->resource_id)->update(['state' => 'Removed', 'updated_at' => $now]),
+                'create_backup' => $this->db->table('sim_backups')->where('id', $job->resource_id)->update(['state' => $failed ? 'Error' : 'BackedUp', 'updated_at' => $now]),
+                'delete_backup' => $failed ? null : $this->db->table('sim_backups')->where('id', $job->resource_id)->update(['state' => 'Removed', 'updated_at' => $now]),
+                default => null,   // restore: the disks are as they were
+            };
+
+            return;
+        }
         if (str_ends_with($job->operation, '_iso')) {
             if (! $failed) {
                 $this->db->table('sim_virtual_machines')->where('id', $job->resource_id)

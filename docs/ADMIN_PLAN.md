@@ -131,6 +131,11 @@ saw every size change and end. S4.3 ✓ public IPs by static NAT + firewall (doc
 with port forwarding and load balancers, network ACLs for VPC tiers, and the **ISO library** (Cloud services → ISO
 library: staff choose the region's ISOs in the region's service settings; customers attach one to a machine from its
 Disks tab, free).
+S4.5a ✓ **backups**: Machine → Backups: turn on a backup plan offered in the region (its backup offering there, then a
+schedule from the plan's name: hourly/weekly/monthly, else daily, 02:00 UTC), back up now, restore (machine stopped),
+delete; turning off deletes the backups. Backups taken on schedule are found by `platform:machines:sync` (each machine
+every 10 minutes) and each is billed per GB at the plan's price (CloudBill `storage.backup`) until deleted. A machine
+with backups on can't be destroyed until they're off.
 
 ### 3b. Cloud offerings: what the customer chooses vs. internal defaults (S3)
 

@@ -23,6 +23,7 @@ use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Application\MachineAddons;
+use Modules\Compute\Application\MachineBackups;
 use Modules\Compute\Application\UserData;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
@@ -205,7 +206,7 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
         ->assertJsonPath('data.image.icon_url', Storage::disk('public')->url('image-icons/ubuntu.png'));
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/service.account', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
@@ -225,13 +226,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(24);
+    expect(billingCalls())->toHaveCount(26);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 24))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 26))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -618,6 +619,51 @@ it('attaches one of the region\'s offered ISOs to a machine and detaches it, by 
     $this->deleteJson("{$this->base}/virtual-machines/{$id}/iso")->assertOk()->assertJsonPath('data.status', 'detaching');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.iso', null);
+});
+
+it('backs a machine up on a plan, finds and bills each backup per GB, restores one when stopped, and deletes them when backups go off', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $daily = Extra::query()->create(['code' => 'backup_daily', 'kind' => Extra::BACKUP_PLAN, 'name' => 'Daily, kept 7 days', 'quantity_basis' => 'gb', 'sort' => 1, 'is_enabled' => true,
+        'cloudbill_offering' => 'storage.backup.daily', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'storage.backup.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::BACKUP_PLAN, 'product_id' => $daily->id, 'region_id' => $mumbai, 'offering_id' => 'bo-daily', 'details' => ['name' => 'Daily backup (7 kept)']]);
+    $this->rates['storage.backup.daily|'] = '0.002';
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
+    $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertOk()->assertJsonPath('data.status', 'off')->assertJsonPath('data.plans.0.name', 'Daily, kept 7 days');
+
+    $this->postJson("{$this->base}/virtual-machines/{$id}/backup-plan", ['backup_plan_id' => $daily->id])->assertOk()->assertJsonPath('data.status', 'enabling');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertJsonPath('data.status', 'on');
+    $vm = DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($id)->provider_vm_id)->first();
+    expect($vm->backup_offering_id)->toBe('bo-daily')->and($vm->backup_interval)->toBe('DAILY');
+    $this->deleteJson("{$this->base}/virtual-machines/{$id}", ['confirm_name' => 'web-prod-01'])->assertStatus(409);   // backups first
+
+    // A backup now; one the cloud takes on schedule is found later, and each is billed per GB.
+    $this->postJson("{$this->base}/virtual-machines/{$id}/backups")->assertStatus(202)->assertJsonPath('data.status', 'backing_up');
+    $this->travel(9)->seconds();
+    $taken = $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertJsonPath('data.status', 'on')->assertJsonCount(1, 'data.backups')->json('data.backups.0');
+    DB::table('sim_backups')->insert(['id' => (string) Str::uuid(), 'virtual_machine_id' => $vm->id, 'size_gb' => 25, 'state' => 'BackedUp', 'created_at' => now(), 'updated_at' => now()]);
+    $this->travel(MachineBackups::SYNC_MINUTES + 1)->minutes();
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertJsonCount(2, 'data.backups');
+    $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.backup');
+    expect($registered)->toHaveCount(2)->and($registered->pluck('quantity')->map(fn ($q) => (int) $q)->sort()->values()->all())->toBe([$taken['size_gb'], 25]);
+
+    // Restore needs the machine stopped.
+    $this->postJson("{$this->base}/backups/{$taken['id']}/restore")->assertStatus(409);
+    $this->postJson("{$this->base}/virtual-machines/{$id}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'stopped');
+    $this->postJson("{$this->base}/backups/{$taken['id']}/restore")->assertOk()->assertJsonPath('data.status', 'restoring');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertJsonPath('data.backups.1.status', 'ready');
+
+    // Off: the backups go, their charges end.
+    $this->deleteJson("{$this->base}/virtual-machines/{$id}/backup-plan")->assertOk()->assertJsonPath('data.status', 'disabling');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertJsonPath('data.status', 'off')->assertJsonCount(0, 'data.backups');
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && str_contains((string) $r['external_resource_type'], 'storage.backup')))->toHaveCount(2);
 });
 
 it('creates L2 networks without a range, joins shared networks for free, and gives neither a public IPv4', function (): void {

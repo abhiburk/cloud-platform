@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Modules\Compute\Http\Controllers\BackupController;
 use Modules\Compute\Http\Controllers\MachineController;
 use Modules\Compute\Http\Controllers\SshKeyController;
 
@@ -28,10 +29,17 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/addons', [MachineController::class, 'addAddon'])->middleware(['billing.ready', 'throttle:20,1'])->name('addons.store');
         Route::delete('/addons/{addon}', [MachineController::class, 'removeAddon'])->whereUuid('addon')->middleware('throttle:20,1')->name('addons.destroy');
         Route::get('/metrics', [MachineController::class, 'metrics'])->middleware('throttle:120,1')->name('metrics');
+        Route::get('/backups', [BackupController::class, 'index'])->name('backups.index');
+        Route::post('/backups', [BackupController::class, 'store'])->middleware(['billing.ready', 'throttle:10,1'])->name('backups.store');
+        Route::post('/backup-plan', [BackupController::class, 'enable'])->middleware(['billing.ready', 'throttle:10,1'])->name('backup-plan.store');
+        Route::delete('/backup-plan', [BackupController::class, 'disable'])->middleware('throttle:10,1')->name('backup-plan.destroy');
         Route::get('/isos', [MachineController::class, 'isos'])->name('isos.index');
         Route::post('/iso', [MachineController::class, 'attachIso'])->middleware('throttle:20,1')->name('iso.store');
         Route::delete('/iso', [MachineController::class, 'detachIso'])->middleware('throttle:20,1')->name('iso.destroy');
     });
+
+    Route::post('/backups/{backup}/restore', [BackupController::class, 'restore'])->whereUuid('backup')->middleware('throttle:10,1')->name('api.v1.backups.restore');
+    Route::delete('/backups/{backup}', [BackupController::class, 'destroy'])->whereUuid('backup')->middleware('throttle:30,1')->name('api.v1.backups.destroy');
 
     Route::apiResource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy'])
         ->names('api.v1.ssh-keys')->middlewareFor('store', 'throttle:30,1')->where(['ssh_key' => '[0-9a-f-]{36}']);

@@ -24,6 +24,7 @@ import AppTile from '@/components/marketplace/AppTile.vue'
 import MachineAddonsPanel from '@/components/compute/MachineAddonsPanel.vue'
 import FirewallPanel from '@/components/network/FirewallPanel.vue'
 import MachineIsoCard from '@/components/compute/MachineIsoCard.vue'
+import MachineBackupsPanel from '@/components/compute/MachineBackupsPanel.vue'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { computeApi, cycleLabel, cycleUnit, earlyTerminationText, paidMonthlyLabel, memory, storageApi, unitShort, type BillingCycle, type CyclePrices, type Machine, type MachineApp } from '@/lib/compute'
 import { formatMoney, type Money } from '@/lib/onboarding'
@@ -185,7 +186,7 @@ const grandTotal = computed(() => {
   return money(addAmounts(amounts))
 })
 
-const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'addons', label: 'Add-ons' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
+const tabs = [{ key: 'metrics', label: 'Metrics' }, { key: 'disks', label: 'Disks' }, { key: 'networking', label: 'Networking' }, { key: 'backups', label: 'Backups' }, { key: 'addons', label: 'Add-ons' }, { key: 'billing', label: 'Billing' }, { key: 'activity', label: 'Activity' }] as const
 const tab = computed(() => tabs.find((t) => t.key === route.params.tab)?.key ?? tabs[0].key)
 const billingOpen = ref(false)
 // The billing choices: each cycle the size is priced for, and "<cycle>+monthly" for a long term paid monthly (where offered).
@@ -430,6 +431,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
               </section>
             <MachineAddonsPanel :org="org" :machine="machine" :can-manage="canManage" />
           </div>
+          <MachineBackupsPanel v-else-if="tab === 'backups'" :org="org" :machine="machine" :can-manage="canManage" />
           <section v-else-if="tab === 'billing'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Billing" hint="What this machine and its disks cost: CloudBill's prices for your account, before tax.">
               <span class="rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold text-secondary-foreground">{{ billingLabel(machine) }}</span>

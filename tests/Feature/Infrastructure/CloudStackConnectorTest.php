@@ -177,6 +177,19 @@ it('attaches and detaches ISOs', function (): void {
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=attachIso') && str_contains($r->url(), 'id=iso-1') && str_contains($r->url(), 'virtualmachineid=vm-1'));
 });
 
+it('assigns backup offerings, schedules them, and reads backups with their size', function (): void {
+    Http::fake([
+        'cs.test/*command=assignVirtualMachineToBackupOffering*' => Http::response(answer('assignVirtualMachineToBackupOffering', ['jobid' => 'job-b'])),
+        'cs.test/*command=createBackupSchedule*' => Http::response(answer('createBackupSchedule', ['backupschedule' => ['id' => 's1']])),
+        'cs.test/*command=listBackups*' => Http::response(answer('listBackups', ['count' => 1, 'backup' => [['id' => 'b1', 'status' => 'BackedUp', 'size' => 21474836480, 'date' => '2026-12-04T02:00:00+0000']]])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->assignBackupOffering('vm-1', 'bo-1')->id)->toBe('job-b');
+    $cloud->createBackupSchedule('vm-1', 'WEEKLY');
+    expect($cloud->backups('vm-1')[0])->toMatchArray(['id' => 'b1', 'status' => 'BackedUp', 'sizeGb' => 20]);
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createBackupSchedule') && str_contains($r->url(), 'intervaltype=WEEKLY') && str_contains($r->url(), 'timezone=UTC'));
+});
+
 it('needs the region\'s disk offering for volumes before creating a volume', function (): void {
     Http::fake();
     expect(fn () => app(Connections::class)->for($this->connection)->createVolume('data', 'z1', 10))

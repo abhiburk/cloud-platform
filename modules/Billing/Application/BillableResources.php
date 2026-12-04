@@ -28,6 +28,7 @@ final readonly class BillableResources
         'network.vpc' => ['VPC', 'networking'],
         'network.vpc_tier' => ['VPC tier', 'networking'],
         'storage.snapshot' => ['Volume snapshot', 'storage'],
+        'storage.backup' => ['Machine backup', 'storage'],
         // Staff create the `addons` service in CloudBill (docs/ADDONS.md); the portal's key can't change the catalog.
         'service.addon' => ['Machine add-on', 'addons'],
         'service.account' => ['Account service', 'addons'],
@@ -48,7 +49,7 @@ final readonly class BillableResources
                 }
             }
         }
-        Cache::forever('cloudbill.resource-setup.v8', true);
+        Cache::forever('cloudbill.resource-setup.v9', true);
     }
 
     /**
@@ -57,7 +58,7 @@ final readonly class BillableResources
      */
     public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = [], ?string $billingCycle = null, string $quantity = '1', ?string $commitment = null): void
     {
-        if (! Cache::get('cloudbill.resource-setup.v8')) {
+        if (! Cache::get('cloudbill.resource-setup.v9')) {
             $this->setUp();
         }
         $this->subscription($profile);
