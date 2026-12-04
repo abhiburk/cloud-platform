@@ -42,7 +42,7 @@ final readonly class CloudStackCloud implements CloudProvider
 
     public function ensureAccount(string $name): string
     {
-        if ($this->accountExists($name)) {
+        if ($this->hasAccount($name)) {
             return $name;
         }
         // A plain user account; its user can't sign in (random password, never kept) and carries no personal details.
@@ -51,7 +51,7 @@ final readonly class CloudStackCloud implements CloudProvider
                 'lastname' => $name, 'email' => "{$name}@accounts.invalid", 'password' => bin2hex(random_bytes(24))], post: true);
         } catch (ProviderError $error) {
             // CloudStack can take longer than the timeout and still make it (seen on QA, over 30 s): look a few times before failing.
-            for ($try = 0; ! $this->accountExists($name); $try++) {
+            for ($try = 0; ! $this->hasAccount($name); $try++) {
                 if ($try === 5) {
                     throw $error;
                 }
@@ -91,9 +91,15 @@ final readonly class CloudStackCloud implements CloudProvider
     }
 
     /** @phpstan-impure asks the cloud each time */
-    private function accountExists(string $name): bool
+    public function hasAccount(string $name): bool
     {
         return $this->api->list('listAccounts', 'account', ['name' => $name, 'domainid' => $this->domainId, 'listall' => true]) !== [];
+    }
+
+    /** @phpstan-impure asks the cloud each time */
+    public function hasProject(string $projectId): bool
+    {
+        return $this->api->list('listProjects', 'project', ['id' => $projectId, 'listall' => true]) !== [];
     }
 
     public function forAccount(string $account): CloudProvider

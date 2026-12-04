@@ -300,3 +300,15 @@ follow their parent's project (machines their network's, volumes for a machine t
 network's or VPC's). The setting applies to new resources only. **Resources in a cloud project never move to another
 portal project**, a volume and a machine in different cloud projects can't be attached, and remote access VPN and
 site-to-site connections stay off them (VPN users and customer gateways belong to the account).
+
+## When the cloud loses resources
+
+`platform:cloud:reconcile` (every 15 minutes) asks the cloud about live machines, data volumes, networks and VPCs.
+One the cloud no longer has (a test cloud's nightly reset, staff deleting it there; a machine in state Destroyed
+counts) gets `missing_since`; still missing an hour later, it is marked gone ("It no longer exists in the cloud.")
+through the same path as a delete, so its billing ends, and staff get one alert listing them. Seen again, the mark
+clears. Only connections that pass their health check (reachable, parent domain there) are judged, and an error asking
+about one resource leaves it alone, so wrong keys or an outage never make everything look gone.
+
+An organization's cloud account or project that vanished is noticed on its next create (checked at most every 10
+minutes while it exists): the portal forgets it and makes it again.

@@ -17,6 +17,12 @@ interface CloudProvider
      */
     public function ensureAccount(string $name): string;
 
+    /** Whether the cloud still has an account (e.g. after a test cloud's reset). */
+    public function hasAccount(string $name): bool;
+
+    /** Whether the cloud still has a project. */
+    public function hasProject(string $projectId): bool;
+
     /** The same cloud acting for that account: what it creates belongs to the account. */
     public function forAccount(string $account): CloudProvider;
 

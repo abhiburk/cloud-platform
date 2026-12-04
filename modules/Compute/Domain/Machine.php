@@ -18,6 +18,7 @@ use Modules\Organizations\Domain\Project;
 /**
  * A virtual machine an organization runs, and where it stands with the provider and with CloudBill.
  *
+ * @property CarbonImmutable|null $missing_since when the cloud was first seen without it (platform:cloud:reconcile)
  * @property string|null $provider_project the cloud project it was made in (null: the account itself)
  * @property string|null $provider_account the cloud account that owns it (its network's; null: the connection's own)
  * @property string $id
@@ -92,7 +93,7 @@ class Machine extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['bandwidth_billing' => 'array', 'backup_price_reference' => 'array', 'backups_synced_at' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'stopped_for_enforcement' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
+        return ['missing_since' => 'immutable_datetime', 'bandwidth_billing' => 'array', 'backup_price_reference' => 'array', 'backups_synced_at' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'stopped_for_enforcement' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
             'running_since' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }

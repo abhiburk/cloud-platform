@@ -193,6 +193,15 @@ final readonly class Vpcs
     }
 
     /** Reads the provider's job (created, deleted), then finishes any CloudBill call still open. */
+    /** The cloud no longer has it (platform:cloud:reconcile): deleted, so its billing ends; its tiers go with it. */
+    public function markGone(Vpc $vpc): Vpc
+    {
+        $vpc->forceFill(['status' => VpcStatus::Deleted, 'pending_operation' => null, 'provider_job_id' => null, 'removed_at' => now(), 'source_nat_ip' => null,
+            'missing_since' => null, 'failure_message' => 'It no longer exists in the cloud.'])->save();
+
+        return $this->refresh($vpc);
+    }
+
     public function refresh(Vpc $vpc): Vpc
     {
         // Never made in the cloud (its process stopped first): it fails rather than wait for ever.

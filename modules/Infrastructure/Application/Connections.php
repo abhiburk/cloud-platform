@@ -67,6 +67,12 @@ final class Connections
         $connectionId = $this->connectionId($regionId, $service);
         $cloud = $this->forRegion($regionId, $service);
         $account = DB::table('cloud_accounts')->where('organization_id', $organizationId)->where('connection_id', $connectionId)->value('provider_account');
+        // Gone from the cloud (a test cloud reset, staff removed it): forget it and its projects, and make it again.
+        if (is_string($account) && ! $this->stillThere("account.{$connectionId}.{$account}", fn (): bool => $cloud->hasAccount($account))) {
+            DB::table('cloud_projects')->where('connection_id', $connectionId)->whereIn('project_id', DB::table('projects')->where('organization_id', $organizationId)->select('id'))->delete();
+            DB::table('cloud_accounts')->where('organization_id', $organizationId)->where('connection_id', $connectionId)->delete();
+            $account = null;
+        }
         if (! is_string($account)) {
             // No personal details: the account is named after the organization's id.
             $account = $cloud->ensureAccount('org-'.str_replace('-', '', substr($organizationId, -12)));
@@ -78,6 +84,10 @@ final class Connections
             return $cloud;
         }
         $mapped = DB::table('cloud_projects')->where('project_id', $projectId)->where('connection_id', $connectionId)->value('provider_project_id');
+        if (is_string($mapped) && ! $this->stillThere("project.{$connectionId}.{$mapped}", fn (): bool => $cloud->hasProject($mapped))) {
+            DB::table('cloud_projects')->where('project_id', $projectId)->where('connection_id', $connectionId)->delete();
+            $mapped = null;
+        }
         if (! is_string($mapped)) {
             $mapped = $cloud->ensureProject(self::projectName((string) DB::table('projects')->where('id', $projectId)->value('name'), $projectId),
                 (string) DB::table('projects')->where('id', $projectId)->value('name'));
@@ -129,7 +139,26 @@ final class Connections
         return ($slug === '' ? 'project' : rtrim($slug, '-')).'-'.str_replace('-', '', substr($projectId, -12));
     }
 
-    private function connectionId(string $regionId, string $service): string
+    /**
+     * Whether an account or project the portal recorded is still in the cloud: asked at most every 10 minutes while
+     * it is (an answer of "no" is never kept, so it is made again at once).
+     *
+     * @param  callable(): bool  $ask
+     */
+    private function stillThere(string $key, callable $ask): bool
+    {
+        if ($this->cache->has("cloud.there.{$key}")) {
+            return true;
+        }
+        $there = $ask();
+        if ($there) {
+            $this->cache->put("cloud.there.{$key}", true, 600);
+        }
+
+        return $there;
+    }
+
+    public function connectionId(string $regionId, string $service): string
     {
         $own = DB::table('region_services')->where('region_id', $regionId)->where('service_key', $service)->value('connection_id');
 

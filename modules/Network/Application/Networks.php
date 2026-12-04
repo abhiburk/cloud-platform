@@ -328,6 +328,15 @@ final readonly class Networks
         return $network;
     }
 
+    /** The cloud no longer has it (platform:cloud:reconcile): deleted, so its billing ends. */
+    public function markGone(Network $network): Network
+    {
+        $network->forceFill(['status' => NetworkStatus::Deleted, 'pending_operation' => null, 'provider_job_id' => null, 'removed_at' => now(), 'source_nat_ip' => null,
+            'missing_since' => null, 'failure_message' => 'It no longer exists in the cloud.'])->save();
+
+        return $this->refresh($network);
+    }
+
     /** Reads the provider's state (implemented by a machine, deleted), then finishes any CloudBill call still open. */
     public function refresh(Network $network): Network
     {

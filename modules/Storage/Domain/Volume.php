@@ -16,6 +16,7 @@ use Modules\Organizations\Domain\Project;
 /**
  * A data volume an organization keeps, and where it stands with the provider and with CloudBill.
  *
+ * @property CarbonImmutable|null $missing_since when the cloud was first seen without it (platform:cloud:reconcile)
  * @property string|null $provider_project the cloud project it was made in (null: the account itself)
  * @property string|null $provider_account the cloud account that owns it (null: the connection's own)
  * @property string $id
@@ -61,7 +62,7 @@ class Volume extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['paid_monthly' => 'boolean', 'billing_switch_paid_monthly' => 'boolean', 'billing_switch_at' => 'immutable_datetime', 'billing_version' => 'integer', 'status' => VolumeStatus::class, 'price_reference' => 'array', 'size_gb' => 'integer', 'device_id' => 'integer',
+        return ['missing_since' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'billing_switch_paid_monthly' => 'boolean', 'billing_switch_at' => 'immutable_datetime', 'billing_version' => 'integer', 'status' => VolumeStatus::class, 'price_reference' => 'array', 'size_gb' => 'integer', 'device_id' => 'integer',
             'ready_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'removed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }

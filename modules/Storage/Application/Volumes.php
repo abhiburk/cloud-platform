@@ -248,6 +248,15 @@ final readonly class Volumes
     }
 
     /** Settles a finished provider job, then finishes any CloudBill call still open. Safe to call at any time. */
+    /** The cloud no longer has it (platform:cloud:reconcile): deleted, so its billing ends. */
+    public function markGone(Volume $volume): Volume
+    {
+        $volume->forceFill(['status' => VolumeStatus::Deleted, 'pending_operation' => null, 'provider_job_id' => null, 'removed_at' => now(), 'machine_id' => null, 'device_id' => null,
+            'missing_since' => null, 'failure_message' => 'It no longer exists in the cloud.'])->save();
+
+        return $this->refresh($volume);
+    }
+
     public function refresh(Volume $volume): Volume
     {
         // Never made in the cloud (its process stopped first): it fails rather than wait for ever.

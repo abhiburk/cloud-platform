@@ -120,6 +120,16 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_networks')->where('id', $id)->value('source_nat_ip') ?? $this->db->table('sim_vpcs')->where('id', $id)->value('source_nat_ip');
     }
 
+    public function hasAccount(string $name): bool
+    {
+        return $this->db->table('sim_accounts')->where('name', $name)->exists();
+    }
+
+    public function hasProject(string $projectId): bool
+    {
+        return $this->db->table('sim_projects')->where('id', $projectId)->exists();
+    }
+
     public function ensureProject(string $name, string $displayText): string
     {
         if ($this->account === null) {

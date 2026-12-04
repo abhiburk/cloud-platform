@@ -17,6 +17,7 @@ use Modules\Organizations\Domain\Project;
  * A customer's VPC (docs/NETWORKING.md, VPCs): of a VPC type, in one region, billed from when its router runs; its
  * tiers are networks with its id.
  *
+ * @property CarbonImmutable|null $missing_since when the cloud was first seen without it (platform:cloud:reconcile)
  * @property string|null $provider_project the cloud project it was made in (null: the account itself)
  * @property string|null $provider_account the cloud account that owns it (null: made before per-organization accounts)
  * @property string $id
@@ -53,7 +54,7 @@ final class Vpc extends Model
 
     protected function casts(): array
     {
-        return ['status' => VpcStatus::class, 'price_reference' => 'array', 'paid_monthly' => 'boolean', 'ready_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime',
+        return ['missing_since' => 'immutable_datetime', 'status' => VpcStatus::class, 'price_reference' => 'array', 'paid_monthly' => 'boolean', 'ready_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime',
             'removed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime'];
     }
 

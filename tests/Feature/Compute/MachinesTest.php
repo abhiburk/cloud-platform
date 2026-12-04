@@ -1649,6 +1649,38 @@ it('keeps SSH keys to a project or the whole organization', function (): void {
     $this->postJson("{$this->base}/ssh-keys", ['name' => 'x', 'project_id' => (string) Str::uuid(), 'public_key' => ED25519])->assertUnprocessable()->assertJsonValidationErrors('project_id');
 });
 
+it('marks resources the cloud no longer has as gone after an hour, ending their billing, and remakes a vanished account', function (): void {
+    $machine = runningMachine();
+    $row = Machine::query()->findOrFail($machine);
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'gone-data', 'region_id' => $mumbai, 'size_gb' => 20])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available');
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+
+    // The cloud was reset: the machine and the volume are no longer there.
+    DB::table('sim_virtual_machines')->where('id', $row->provider_vm_id)->update(['state' => 'Destroyed']);   // destroyed outside the portal
+    DB::table('sim_volumes')->where('id', Volume::query()->findOrFail($volume)->provider_volume_id)->delete();
+    $this->artisan('platform:cloud:reconcile')->assertSuccessful();
+    expect(Machine::query()->findOrFail($machine)->status->value)->toBe('running')->and(Machine::query()->findOrFail($machine)->missing_since)->not->toBeNull();   // once is not enough
+
+    $this->travel(61)->minutes();
+    $this->artisan('platform:cloud:reconcile')->assertSuccessful();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'destroyed');
+    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'deleted');
+    expect(Machine::query()->findOrFail($machine)->failure_message)->toBe('It no longer exists in the cloud.')
+        ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_id'] === $machine))->toHaveCount(1)
+        ->and(Network::query()->findOrFail($row->network_id)->missing_since)->toBeNull();   // still there: untouched
+
+    // Its account vanished too: the next order makes it again instead of failing.
+    $account = DB::table('cloud_accounts')->value('provider_account');
+    DB::table('sim_accounts')->delete();
+    Cache::flush();
+    $this->postJson("{$this->base}/networks", ['name' => 'after-reset', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.40.0.0/24'])->assertCreated();
+    expect(DB::table('sim_accounts')->where('name', $account)->exists())->toBeTrue()
+        ->and(Network::query()->where('name', 'after-reset')->firstOrFail()->provider_network_id)->not->toStartWith(Networks::PENDING);
+});
+
 it('makes new resources in the cloud after the order\'s response, once, and fails those never made', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $network = $this->postJson("{$this->base}/networks", ['name' => 'later', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.30.0.0/24'])->assertCreated()->json('data.id');

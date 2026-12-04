@@ -450,6 +450,20 @@ final readonly class Machines
     }
 
     /** Settles a finished provider job, then finishes any CloudBill call still open. Safe to call at any time. */
+    /**
+     * The cloud no longer has it (platform:cloud:reconcile): destroyed as if deleted there, so its billing ends and its
+     * disks and IPs let go.
+     */
+    public function markGone(Machine $machine): Machine
+    {
+        $machine->forceFill(['status' => MachineStatus::Destroyed, 'pending_operation' => null, 'provider_job_id' => null, 'destroyed_at' => now(), 'public_ip' => null,
+            'missing_since' => null, 'failure_message' => 'It no longer exists in the cloud.'])->save();
+        MachineDestroyed::dispatch($machine->id);
+        $this->publicIps->releaseForMachine($machine->id);
+
+        return $this->refresh($machine);
+    }
+
     public function refresh(Machine $machine): Machine
     {
         // Never deployed (its process stopped first): it fails rather than wait for ever.
