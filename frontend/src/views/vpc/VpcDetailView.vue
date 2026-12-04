@@ -2,7 +2,7 @@
 import DetailHeader from '@/components/layout/DetailHeader.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Boxes, Plus, Trash2 } from 'lucide-vue-next'
+import { Boxes, PenLine, Plus, RotateCw, Trash2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -13,6 +13,8 @@ import VpcAclLists from '@/components/network/VpcAclLists.vue'
 import VpcPrivateGateways from '@/components/network/VpcPrivateGateways.vue'
 import VpcPublicIps from '@/components/network/VpcPublicIps.vue'
 import VpcVpn from '@/components/network/VpcVpn.vue'
+import EditNetworkDialog from '@/components/network/EditNetworkDialog.vue'
+import RestartNetworkDialog from '@/components/network/RestartNetworkDialog.vue'
 import RemoteAccessVpnCard from '@/components/network/RemoteAccessVpnCard.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
@@ -25,7 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { usePaymentModel } from '@/lib/billing'
-import { aclApi, cycleLabel, monthlyEstimate, nextTierAddress, networkApi, paidMonthlyLabel, rateText, usageChargedText, vpcApi, type ChargeRow, type VpcTier } from '@/lib/compute'
+import { aclApi, cycleLabel, monthlyEstimate, nextTierAddress, networkApi, paidMonthlyLabel, rateText, usageChargedText, vpcApi, type ChargeRow, type Vpc, type VpcTier } from '@/lib/compute'
 import { dateText, dateTimeText } from '@/lib/dates'
 import { useAuth } from '@/stores/auth'
 import { startTask } from '@/lib/tasks'
@@ -111,6 +113,11 @@ async function removeTier(): Promise<void> {
 }
 
 const deleteOpen = ref(false)
+const editOpen = ref(false)
+const restartOpen = ref(false)
+const savedVpc = (v: Vpc) => queries.setQueryData(['vpc', org.value, id.value], { ...vpc.value, ...v })
+const saveVpc = async (body: { name: string; description: string | null }) => savedVpc(await vpcApi.update(org.value, id.value, body))
+const restartVpc = async (cleanup: boolean) => savedVpc(await vpcApi.restart(org.value, id.value, cleanup))
 async function deleteVpc(): Promise<void> {
   try {
     await vpcApi.destroy(org.value, id.value)
@@ -133,6 +140,8 @@ async function deleteVpc(): Promise<void> {
         <template #badges><StatusBadge :status="vpc.status" :busy="vpc.busy" /></template>
         <span class="inline-flex flex-wrap items-center gap-1.5">{{ vpc.type.name }} · <CountryFlag :code="vpc.region.country_code" size="sm" />{{ vpc.region.name }} · {{ vpc.project.name }}</span>
         <template v-if="canManage && vpc.status === 'ready'" #actions>
+          <Button variant="outline" class="bg-card shadow-none" :disabled="vpc.busy" @click="editOpen = true"><PenLine class="size-4" aria-hidden="true" />Edit</Button>
+          <Button variant="outline" class="bg-card shadow-none" :disabled="vpc.busy" @click="restartOpen = true"><RotateCw class="size-4" aria-hidden="true" />Restart</Button>
           <Button variant="danger-outline" @click="deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete VPC</Button>
         </template>
       </DetailHeader>
@@ -205,5 +214,7 @@ async function deleteVpc(): Promise<void> {
       <ConfirmDialog v-model:open="removeOpen" :title="`Delete tier ${removing?.name}?`" description="Machines must be destroyed first. The tier's range becomes free again." confirm="Delete tier" destructive @confirmed="removeTier" />
       <ConfirmDialog v-model:open="deleteOpen" :title="`Delete ${vpc.name}?`" :description="`Its router and outbound address go with it and its charges stop. Delete its tiers first.`" confirm="Delete VPC" destructive @confirmed="deleteVpc" />
     </template>
+    <EditNetworkDialog v-if="vpc" v-model:open="editOpen" what="VPC" :name="vpc.name" :description="vpc.description" :cidr="vpc.cidr" :save="saveVpc" />
+    <RestartNetworkDialog v-if="vpc" v-model:open="restartOpen" what="VPC" :name="vpc.name" :restart="restartVpc" />
   </div>
 </template>

@@ -94,6 +94,16 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** Renames a network (name and display text). */
+    public function updateNetwork(string $networkId, string $name, ?string $description): AsyncJob;
+
+    /** Restarts a network's router; with cleanup it is made again (a short outage). */
+    public function restartNetwork(string $networkId, bool $cleanup): AsyncJob;
+
+    public function updateVpc(string $vpcId, string $name, ?string $description): AsyncJob;
+
+    public function restartVpc(string $vpcId, bool $cleanup): AsyncJob;
+
     /** Creates an affinity group in the account (or project) the cloud acts for; type as CloudStack's ("host anti-affinity"…). */
     public function createAffinityGroup(string $name, string $type, ?string $description): AsyncJob;
 

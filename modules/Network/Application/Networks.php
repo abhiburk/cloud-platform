@@ -304,6 +304,10 @@ final readonly class Networks
 
             return $network;
         }
+        if (in_array($network->pending_operation, ['update', 'restart'], true) && $network->provider_job_id !== null
+            && ($job = $this->connections->forRegion($network->region_id, 'isolated_networks')->job($network->provider_job_id))->isFinished()) {
+            $network->forceFill(['pending_operation' => null, 'provider_job_id' => null, 'failure_message' => $job->status === 'succeeded' ? null : mb_substr((string) $job->error, 0, 500)])->save();
+        }
         if ($network->status === NetworkStatus::Allocated) {
             $remote = $this->connections->forRegion($network->region_id, 'isolated_networks')->network($network->provider_network_id);
             if ($remote?->state === 'Implemented') {

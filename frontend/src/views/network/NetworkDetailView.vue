@@ -3,7 +3,7 @@ import DetailHeader from '@/components/layout/DetailHeader.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Copy, Network as NetworkIcon } from 'lucide-vue-next'
+import { Copy, Network as NetworkIcon, PenLine, RotateCw } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -12,6 +12,8 @@ import ChangeBillingDialog from '@/components/billing/ChangeBillingDialog.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
+import EditNetworkDialog from '@/components/network/EditNetworkDialog.vue'
+import RestartNetworkDialog from '@/components/network/RestartNetworkDialog.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import NetworkAclPanel from '@/components/network/NetworkAclPanel.vue'
@@ -22,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { billingApi } from '@/lib/billing'
-import { computeApi, cycleLabel, paidMonthlyLabel, networkApi, serviceLabel, type BillingCycle } from '@/lib/compute'
+import { computeApi, cycleLabel, paidMonthlyLabel, networkApi, serviceLabel, type BillingCycle, type Network } from '@/lib/compute'
 import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
@@ -68,6 +70,11 @@ async function changeBilling(cycle: BillingCycle, paid: boolean, timing: 'now' |
     billingBusy.value = false
   }
 }
+const editOpen = ref(false)
+const restartOpen = ref(false)
+const saved = (n: Network) => queries.setQueryData(['network', org.value, id.value], { ...network.value, ...n })
+const saveNetwork = async (body: { name: string; description: string | null }) => saved(await networkApi.update(org.value, id.value, body))
+const restartNetwork = async (cleanup: boolean) => saved(await networkApi.restart(org.value, id.value, cleanup))
 async function keepBilling(): Promise<void> {
   try {
     queries.setQueryData(['network', org.value, id.value], { ...network.value, ...(await networkApi.cancelBillingSwitch(org.value, id.value)) })
@@ -94,6 +101,10 @@ async function copy(text: string): Promise<void> {
         <template #badges><StatusBadge :status="network.status" :busy="network.busy" /></template>
         {{ network.offering.name }} · <CountryFlag :code="network.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ network.region.name }} · {{ network.cidr }}{{ network.status === 'implemented' ? ' · router running' : '' }}
         <template v-if="auth.can('resources.manage')" #actions>
+          <template v-if="network.kind !== 'shared' && ['allocated', 'implemented'].includes(network.status)">
+            <Button variant="outline" class="bg-card shadow-none" :disabled="network.busy" @click="editOpen = true"><PenLine class="size-4" aria-hidden="true" />Edit</Button>
+            <Button v-if="network.kind === 'isolated'" variant="outline" class="bg-card shadow-none" :disabled="network.busy" @click="restartOpen = true"><RotateCw class="size-4" aria-hidden="true" />Restart</Button>
+          </template>
           <NetworkActions :org="org" :network="network" variant="button" />
         </template>
       </DetailHeader>
@@ -160,5 +171,7 @@ async function copy(text: string): Promise<void> {
     </template>
     <ChangeBillingDialog v-if="network" v-model:open="billingOpen" :name="network.name" :cycle="network.billing_cycle" :paid-monthly="network.paid_monthly"
       :prices="offering?.prices" :rules="offering?.paid_monthly" :commitment="commitment" :busy="billingBusy" :error="billingError" @change="changeBilling" />
+    <EditNetworkDialog v-if="network" v-model:open="editOpen" what="network" :name="network.name" :description="network.description" :cidr="network.cidr" :save="saveNetwork" />
+    <RestartNetworkDialog v-if="network" v-model:open="restartOpen" what="network" :name="network.name" :restart="restartNetwork" />
   </div>
 </template>

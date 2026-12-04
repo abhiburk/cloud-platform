@@ -355,6 +355,7 @@ export interface Network {
   kind: 'isolated' | 'l2' | 'vpc_tier' | 'shared'
   id: string
   name: string
+  description: string | null
   project: { id: string; name: string }
   status: 'allocated' | 'implemented' | 'deleting' | 'deleted'
   busy: boolean
@@ -556,6 +557,8 @@ export const networkApi = {
   networks: async (org: string, query: ListQuery & { region_id?: string } = {}) =>
     (await api.get<{ data: Network[]; meta: ListMeta; limits: { max_networks: number; networks: number } }>(`${base(org)}/networks`, { params: query })).data,
   network: async (org: string, id: string) => (await api.get<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
+  update: async (org: string, id: string, body: { name: string; description: string | null }) => (await api.patch<{ data: Network }>(`${base(org)}/networks/${id}`, body)).data.data,
+  restart: async (org: string, id: string, cleanup: boolean) => (await api.post<{ data: Network }>(`${base(org)}/networks/${id}/restart`, { cleanup })).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Network & { coupon: CouponOutcome } }>(`${base(org)}/networks`, body)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
   changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end', paidMonthly = false) =>
@@ -569,7 +572,7 @@ export const networkApi = {
 export interface VpcTier { id: string; name: string; cidr: string; gateway: string; status: Network['status']; machine_count: number; billed: boolean }
 /** A virtual private cloud: one range in one region, with tiers. Billed from when it is ready. */
 export interface Vpc {
-  id: string; name: string; cidr: string; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null
+  id: string; name: string; description: string | null; cidr: string; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null
   project: { id: string; name: string }; region: { id: string; code: string; name: string; country_code: string | null }; type: { id: string; name: string }
   source_nat_ip: string | null; billing_cycle: BillingCycle; paid_monthly: boolean; tiers: VpcTier[]; created_at: string; ready_at: string | null
   /** On its own page: what a new tier costs (null with tiers_billed false: free). */
@@ -578,6 +581,8 @@ export interface Vpc {
 export const vpcApi = {
   vpcs: async (org: string, query: ListQuery = {}) => (await api.get<{ data: Vpc[]; meta: ListMeta; limits: { max_vpcs: number } }>(`${base(org)}/vpcs`, { params: query })).data,
   vpc: async (org: string, id: string) => (await api.get<{ data: Vpc }>(`${base(org)}/vpcs/${id}`)).data.data,
+  update: async (org: string, id: string, body: { name: string; description: string | null }) => (await api.patch<{ data: Vpc }>(`${base(org)}/vpcs/${id}`, body)).data.data,
+  restart: async (org: string, id: string, cleanup: boolean) => (await api.post<{ data: Vpc }>(`${base(org)}/vpcs/${id}/restart`, { cleanup })).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Vpc }>(`${base(org)}/vpcs`, body)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Vpc }>(`${base(org)}/vpcs/${id}`)).data.data,
   addTier: async (org: string, id: string, body: { name: string; cidr?: string | null; gateway?: string | null; netmask?: string | null; acl_list_id?: string | null }) => (await api.post<{ data: VpcTier }>(`${base(org)}/vpcs/${id}/tiers`, body)).data.data,

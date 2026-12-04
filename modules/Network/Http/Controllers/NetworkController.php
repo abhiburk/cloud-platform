@@ -17,6 +17,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Compute\Domain\Machine;
+use Modules\Network\Application\NetworkEdits;
 use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\Vpc;
@@ -104,6 +105,28 @@ final readonly class NetworkController
         return new JsonResponse(['data' => self::json($this->networks->cancelBillingSwitch($this->find($organization, $network))->load(['region', 'offering']))]);
     }
 
+    /** Renames it (name and description); its range can't change once made. */
+    public function update(Request $request, Organization $organization, string $network, NetworkEdits $edits): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate([
+            'name' => ['required', 'string', 'max:63', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ], ['name.regex' => 'Use letters, digits, dots, dashes and underscores.']);
+        $found = $edits->update($this->find($organization, $network), trim($request->string('name')->toString()), $request->filled('description') ? trim($request->string('description')->toString()) : null);
+
+        return new JsonResponse(['data' => self::json($found->load(['region', 'offering']))]);
+    }
+
+    /** Restarts its router; with cleanup it is made again (a short outage). */
+    public function restart(Request $request, Organization $organization, string $network, NetworkEdits $edits): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['cleanup' => ['sometimes', 'boolean']]);
+
+        return new JsonResponse(['data' => self::json($edits->restart($this->find($organization, $network), $request->boolean('cleanup'))->load(['region', 'offering']))]);
+    }
+
     /** Deletes an empty network: its router and outbound address go with it; billing ends. */
     public function destroy(Request $request, Organization $organization, string $network): JsonResponse
     {
@@ -147,7 +170,7 @@ final readonly class NetworkController
     public static function json(Network $n, ?array $price = null, ?int $machines = null): array
     {
         return [
-            'object' => 'network', 'id' => $n->id, 'name' => $n->name, 'kind' => $n->kind, 'project' => ['id' => $n->project_id, 'name' => $n->project->name], 'status' => $n->isProvisioning() ? 'creating' : $n->status->value, 'busy' => $n->status->isBusy() || $n->isProvisioning(), 'failure_message' => $n->failure_message,
+            'object' => 'network', 'id' => $n->id, 'name' => $n->name, 'description' => $n->description, 'kind' => $n->kind, 'project' => ['id' => $n->project_id, 'name' => $n->project->name], 'status' => $n->isProvisioning() ? 'creating' : $n->status->value, 'busy' => $n->status->isBusy() || $n->pending_operation !== null, 'failure_message' => $n->failure_message,
             'region' => ['id' => $n->region->id, 'code' => $n->region->code, 'name' => $n->region->name, 'country_code' => $n->region->country_code],
             'offering' => ['id' => $n->offering->id, 'name' => $n->offering->name, 'services' => $n->offering->services, 'egress_default_allow' => $n->offering->egress_default_allow],
             'cidr' => $n->cidr, 'gateway' => $n->gateway, 'dns' => $n->gateway, 'source_nat_ip' => $n->source_nat_ip,

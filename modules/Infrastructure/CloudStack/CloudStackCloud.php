@@ -828,6 +828,26 @@ final readonly class CloudStackCloud implements CloudProvider
         $this->api->call('updateVirtualMachine', array_filter(['id' => $virtualMachineId, 'name' => $hostname, 'displayname' => $displayName], static fn ($v): bool => $v !== null));
     }
 
+    public function updateNetwork(string $networkId, string $name, ?string $description): AsyncJob
+    {
+        return $this->startJob('updateNetwork', 'update_network', ['id' => $networkId, 'name' => $name, 'displaytext' => $description ?? $name], null, $networkId);
+    }
+
+    public function restartNetwork(string $networkId, bool $cleanup): AsyncJob
+    {
+        return $this->startJob('restartNetwork', 'restart_network', ['id' => $networkId, 'cleanup' => $cleanup], null, $networkId);
+    }
+
+    public function updateVpc(string $vpcId, string $name, ?string $description): AsyncJob
+    {
+        return $this->startJob('updateVPC', 'update_vpc', ['id' => $vpcId, 'name' => $name, 'displaytext' => $description ?? $name], null, $vpcId);
+    }
+
+    public function restartVpc(string $vpcId, bool $cleanup): AsyncJob
+    {
+        return $this->startJob('restartVPC', 'restart_vpc', ['id' => $vpcId, 'cleanup' => $cleanup], null, $vpcId);
+    }
+
     public function createAffinityGroup(string $name, string $type, ?string $description): AsyncJob
     {
         $r = $this->api->call('createAffinityGroup', ['name' => $name, 'type' => $type, 'description' => $description]);

@@ -124,11 +124,13 @@ final readonly class TasksController
         }
         foreach ($this->scoped('networks', $org, $allowed)->whereNotNull('pending_operation')->get() as $n) {
             $add('network', $n->id, match ($n->pending_operation) {
-                'delete' => 'Deleting', 'create', 'creating' => 'Creating', default => 'Updating'
+                'delete' => 'Deleting', 'create', 'creating' => 'Creating', 'restart' => 'Restarting', default => 'Updating'
             }." network {$n->name}", "/networks/{$n->id}", $n->updated_at);
         }
-        foreach ($this->scoped('vpcs', $org, $allowed)->whereIn('status', ['creating', 'deleting'])->get() as $v) {
-            $add('vpc', $v->id, ($v->status === 'creating' ? 'Creating' : 'Deleting')." VPC {$v->name}", "/vpcs/{$v->id}", $v->updated_at);
+        foreach ($this->scoped('vpcs', $org, $allowed)->where(fn ($q) => $q->whereIn('status', ['creating', 'deleting'])->orWhereIn('pending_operation', ['update', 'restart']))->get() as $v) {
+            $add('vpc', $v->id, match (true) {
+                $v->status === 'creating' => 'Creating', $v->status === 'deleting' => 'Deleting', $v->pending_operation === 'restart' => 'Restarting', default => 'Updating'
+            }." VPC {$v->name}", "/vpcs/{$v->id}", $v->updated_at);
         }
         foreach ($this->scoped('public_ips', $org, $allowed, 'network')->where(fn ($q) => $q->whereNotNull('public_ips.pending_operation')->orWhere('public_ips.status', 'acquiring'))
             ->get(['public_ips.id', 'public_ips.address', 'public_ips.status', 'public_ips.pending_operation', 'public_ips.updated_at']) as $ip) {
@@ -242,7 +244,7 @@ final readonly class TasksController
             fn (Volume $v) => app(Volumes::class)->refresh($v));
         $each(Snapshot::query()->whereIn('id', $this->scoped('snapshots', $org, $allowed)->whereNotNull('pending_operation')->select('id'))->get(), fn (Snapshot $s) => app(Snapshots::class)->refresh($s));
         $each(Network::query()->whereIn('id', $this->scoped('networks', $org, $allowed)->whereNotNull('pending_operation')->select('id'))->get(), fn (Network $n) => app(Networks::class)->refresh($n));
-        $each(Vpc::query()->whereIn('id', $this->scoped('vpcs', $org, $allowed)->whereIn('status', ['creating', 'deleting'])->select('id'))->get(), fn (Vpc $v) => app(Vpcs::class)->refresh($v));
+        $each(Vpc::query()->whereIn('id', $this->scoped('vpcs', $org, $allowed)->where(fn ($q) => $q->whereIn('status', ['creating', 'deleting'])->orWhereNotNull('pending_operation'))->select('id'))->get(), fn (Vpc $v) => app(Vpcs::class)->refresh($v));
         $each(PublicIp::query()->whereIn('id', $this->scoped('public_ips', $org, $allowed, 'network')->where(fn ($q) => $q->whereNotNull('public_ips.pending_operation')->orWhere('public_ips.status', 'acquiring'))
             ->select('public_ips.id'))->get(), fn (PublicIp $ip) => app(PublicIps::class)->settle($ip));
         $each(NetworkAclList::query()->whereIn('id', $this->scoped('network_acl_lists', $org, $allowed, 'vpc')->whereNotNull('network_acl_lists.provider_job_id')->select('network_acl_lists.id'))->get(),

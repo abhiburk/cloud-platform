@@ -12,6 +12,7 @@ use LogicException;
 use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Compute\Domain\Machine;
+use Modules\Network\Application\NetworkEdits;
 use Modules\Network\Application\Vpcs;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\Vpc;
@@ -71,6 +72,28 @@ final class VpcController
     }
 
     /** Deletes the VPC once it has no tiers. */
+    /** Renames it (name and description). */
+    public function update(Request $request, Organization $organization, string $vpc, NetworkEdits $edits): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate([
+            'name' => ['required', 'string', 'max:63', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ], ['name.regex' => 'Use letters, digits, dots, dashes and underscores.']);
+        $found = $edits->update($this->find($request, $organization, $vpc), trim($request->string('name')->toString()), $request->filled('description') ? trim($request->string('description')->toString()) : null);
+
+        return new JsonResponse(['data' => self::json($found->load(['region', 'type', 'project']))]);
+    }
+
+    /** Restarts its router; with cleanup it is made again (a short outage for all its tiers). */
+    public function restart(Request $request, Organization $organization, string $vpc, NetworkEdits $edits): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['cleanup' => ['sometimes', 'boolean']]);
+
+        return new JsonResponse(['data' => self::json($edits->restart($this->find($request, $organization, $vpc), $request->boolean('cleanup'))->load(['region', 'type', 'project']))]);
+    }
+
     public function destroy(Request $request, Organization $organization, string $vpc): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
@@ -95,7 +118,7 @@ final class VpcController
         $machines = Machine::query()->whereIn('network_id', $tiers->modelKeys())->whereNotIn('status', ['destroyed', 'failed'])->selectRaw('network_id, count(*) as n')->groupBy('network_id')->pluck('n', 'network_id');
 
         return [
-            'object' => 'vpc', 'id' => $v->id, 'name' => $v->name, 'cidr' => $v->cidr, 'status' => $v->status->value, 'busy' => $v->status->isBusy(), 'failure_message' => $v->failure_message,
+            'object' => 'vpc', 'id' => $v->id, 'name' => $v->name, 'description' => $v->description, 'cidr' => $v->cidr, 'status' => $v->status->value, 'busy' => $v->status->isBusy() || $v->pending_operation !== null, 'failure_message' => $v->failure_message,
             'project' => ['id' => $v->project_id, 'name' => $v->project->name], 'region' => ['id' => $v->region->id, 'code' => $v->region->code, 'name' => $v->region->name, 'country_code' => $v->region->country_code],
             'type' => ['id' => $v->type->id, 'name' => $v->type->name], 'source_nat_ip' => $v->source_nat_ip, 'billing_cycle' => $v->billing_cycle, 'paid_monthly' => $v->paid_monthly,
             'tiers' => array_values($tiers->map(fn (Network $t): array => self::tierJson($t, (int) ($machines[$t->id] ?? 0)))->all()),

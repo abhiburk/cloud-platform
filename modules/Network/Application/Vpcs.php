@@ -207,6 +207,10 @@ final readonly class Vpcs
         if ($vpc->status === VpcStatus::Creating && $vpc->provider_job_id === null && $vpc->created_at->lt(now()->subMinutes(Networks::PROVISION_MINUTES))) {
             $vpc->forceFill(['status' => VpcStatus::Failed, 'pending_operation' => null, 'failure_message' => 'It could not be made in the cloud. Try again.'])->save();
         }
+        if ($vpc->status === VpcStatus::Ready && in_array($vpc->pending_operation, ['update', 'restart'], true) && $vpc->provider_job_id !== null
+            && ($job = $this->connections->forRegion($vpc->region_id, 'vpc')->job($vpc->provider_job_id))->isFinished()) {
+            $vpc->forceFill(['pending_operation' => null, 'provider_job_id' => null, 'failure_message' => $job->status === 'succeeded' ? null : mb_substr((string) $job->error, 0, 500)])->save();
+        }
         if ($vpc->status->isBusy() && $vpc->provider_job_id !== null) {
             $connector = $this->connections->forRegion($vpc->region_id, 'vpc');
             $job = $connector->job($vpc->provider_job_id);

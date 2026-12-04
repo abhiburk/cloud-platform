@@ -315,3 +315,11 @@ about one resource leaves it alone, so wrong keys or an outage never make everyt
 
 An organization's cloud account or project that vanished is noticed on its next create (checked at most every 10
 minutes while it exists): the portal forgets it and makes it again.
+
+## Editing and restarting
+
+`PATCH /networks/{id}` and `PATCH /vpcs/{id}` `{name, description}` rename them here and in the cloud (updateNetwork,
+updateVPC); a range can't change once made. `POST …/restart` `{cleanup}` restarts the router (restartNetwork,
+restartVPC); with cleanup it is made again, a longer outage. Isolated networks and VPCs restart; L2 networks have no
+router; shared networks are the provider's (staff change them), so customers neither edit nor restart them, and they
+have no public IPs to acquire: a shared network gives its machines their addresses itself. Jobs and tasks.

@@ -14,17 +14,19 @@ use Modules\Network\Http\Controllers\VpnController;
 // Mounted under /api/v1 with the API middleware (NetworkServiceProvider); Laravel resource routes.
 Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {
     Route::post('/networks/estimate', [NetworkController::class, 'estimate'])->middleware('throttle:60,1')->name('api.v1.networks.estimate');
-    Route::apiResource('networks', NetworkController::class)->only(['index', 'store', 'show', 'destroy'])
+    Route::apiResource('networks', NetworkController::class)->only(['index', 'store', 'show', 'update', 'destroy'])
         ->names('api.v1.networks')->middlewareFor('store', ['billing.ready', 'throttle:20,1'])->middlewareFor('destroy', 'throttle:30,1')
         ->where(['network' => '[0-9a-f-]{36}']);
     Route::prefix('/networks/{network}')->whereUuid('network')->name('api.v1.networks.')->middleware('throttle:30,1')->group(function (): void {
         Route::post('/billing', [NetworkController::class, 'billing'])->middleware('billing.ready')->name('billing');
         Route::delete('/billing-switch', [NetworkController::class, 'cancelBillingSwitch'])->name('billing-switch');
+        Route::post('/restart', [NetworkController::class, 'restart'])->name('restart');
     });
     // VPCs and their tiers (docs/NETWORKING.md, VPCs); a tier is deleted as a network.
-    Route::apiResource('vpcs', VpcController::class)->only(['index', 'store', 'show', 'destroy'])
+    Route::apiResource('vpcs', VpcController::class)->only(['index', 'store', 'show', 'update', 'destroy'])
         ->names('api.v1.vpcs')->middlewareFor('store', ['billing.ready', 'throttle:20,1'])->middlewareFor('destroy', 'throttle:30,1')
         ->where(['vpc' => '[0-9a-f-]{36}']);
+    Route::post('/vpcs/{vpc}/restart', [VpcController::class, 'restart'])->whereUuid('vpc')->middleware('throttle:30,1')->name('api.v1.vpcs.restart');
     // A VPC tier's network ACL (docs/NETWORKING.md, VPCs).
     Route::get('/networks/{network}/acl', [NetworkAclController::class, 'index'])->whereUuid('network')->name('api.v1.networks.acl.index');
     Route::post('/networks/{network}/acl/rules', [NetworkAclController::class, 'store'])->whereUuid('network')->middleware('throttle:30,1')->name('api.v1.networks.acl.rules.store');

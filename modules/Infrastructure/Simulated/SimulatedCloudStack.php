@@ -1281,6 +1281,26 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
     }
 
+    public function updateNetwork(string $networkId, string $name, ?string $description): AsyncJob
+    {
+        return $this->startJob('update_net', null, $networkId, ['name' => $name]);
+    }
+
+    public function restartNetwork(string $networkId, bool $cleanup): AsyncJob
+    {
+        return $this->startJob('restart_net', null, $networkId);
+    }
+
+    public function updateVpc(string $vpcId, string $name, ?string $description): AsyncJob
+    {
+        return $this->startJob('update_vpc_name', null, $vpcId, ['name' => $name]);
+    }
+
+    public function restartVpc(string $vpcId, bool $cleanup): AsyncJob
+    {
+        return $this->startJob('restart_vpc_router', null, $vpcId);
+    }
+
     public function createAffinityGroup(string $name, string $type, ?string $description): AsyncJob
     {
         $id = (string) Str::uuid7();
@@ -1574,6 +1594,14 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if (in_array($job->operation, ['update_net', 'restart_net', 'update_vpc_name', 'restart_vpc_router'], true)) {
+            $name = json_decode((string) $job->payload, true)['name'] ?? null;
+            if (! $failed && is_string($name)) {
+                $this->db->table($job->operation === 'update_net' ? 'sim_networks' : 'sim_vpcs')->where('id', $job->resource_id)->update(['name' => $name, 'updated_at' => $now]);
+            }
+
+            return;
+        }
         if (str_ends_with($job->operation, '_affinity')) {
             $group = $this->db->table('sim_affinity_groups')->where('id', $job->resource_id);
             $job->operation === 'add_affinity' ? $group->update(['state' => $failed ? 'Error' : 'Ready', 'updated_at' => $now]) : ($failed ? null : $group->delete());

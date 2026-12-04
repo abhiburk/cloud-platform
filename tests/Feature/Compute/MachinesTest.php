@@ -39,6 +39,7 @@ use Modules\Marketplace\Domain\ServiceOrder;
 use Modules\Marketplace\Domain\ServiceSubscription;
 use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
+use Modules\Network\Domain\Vpc;
 use Modules\Organizations\Domain\Member;
 use Modules\Quotas\Application\Quotas;
 use Modules\Quotas\Domain\QuotaTier;
@@ -1303,6 +1304,37 @@ it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, fo
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.port_forwarding_rules.0.status', 'active');
     expect(DB::table('sim_public_ips')->where('id', $provider)->value('network_id'))->toBe(DB::table('networks')->where('id', $web)->value('provider_network_id'));   // now the tier's
+});
+
+it('renames and restarts a network and a VPC in the cloud', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $net = $this->postJson("{$this->base}/networks", ['name' => 'backend', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.60.0.0/24'])->assertCreated()->json('data.id');
+    $this->postJson("{$this->base}/networks", ['name' => 'other', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.61.0.0/24'])->assertCreated();
+    $this->patchJson("{$this->base}/networks/{$net}", ['name' => 'other'])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already has']);
+    $this->patchJson("{$this->base}/networks/{$net}", ['name' => 'backend-eu', 'description' => 'App servers'])->assertOk()
+        ->assertJsonPath('data.name', 'backend-eu')->assertJsonPath('data.description', 'App servers')->assertJsonPath('data.busy', true);
+    $this->postJson("{$this->base}/networks/{$net}/restart")->assertConflict();   // busy
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$net}")->assertJsonPath('data.busy', false);
+    expect(DB::table('sim_networks')->where('id', Network::query()->findOrFail($net)->provider_network_id)->value('name'))->toBe('backend-eu');
+    $this->postJson("{$this->base}/networks/{$net}/restart", ['cleanup' => true])->assertOk()->assertJsonPath('data.busy', true);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$net}")->assertJsonPath('data.busy', false)->assertJsonPath('data.failure_message', null);
+
+    $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
+    $this->rates['network.vpc.hourly|'] = '1.20';
+    $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'ready');
+    $this->patchJson("{$this->base}/vpcs/{$vpc}", ['name' => 'prod-eu', 'description' => 'Production'])->assertOk()->assertJsonPath('data.description', 'Production');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.busy', false);
+    expect(DB::table('sim_vpcs')->where('id', Vpc::query()->findOrFail($vpc)->provider_vpc_id)->value('name'))->toBe('prod-eu');
+    $this->postJson("{$this->base}/vpcs/{$vpc}/restart")->assertOk()->assertJsonPath('data.busy', true);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.busy', false);
 });
 
 it('creates a VPC billed once ready, adds tiers inside it, runs machines in a tier, and deletes it only without tiers', function (): void {
