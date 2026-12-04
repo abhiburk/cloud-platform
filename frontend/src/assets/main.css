@@ -183,12 +183,17 @@
   background: color-mix(in oklab, var(--primary), black 28%); transform-origin: left; transform: scaleX(0);
   animation: app-toast-progress var(--app-toast-duration, 4000ms) linear forwards;
 }
-/* Work in progress has no end: a darker band sweeps across instead of filling up. */
-.app-toast[data-type='loading']::before { width: 40%; transform: translateX(-100%); animation: app-toast-sweep 1.8s ease-in-out infinite; }
-@keyframes app-toast-sweep { to { transform: translateX(250%); } }
-.app-toast [data-close-button] { background: var(--primary) !important; color: var(--primary-foreground) !important; border-color: color-mix(in oklab, var(--primary), white 20%) !important; }
+/* Work in progress shows only its spinner; the band runs on results, as their time to close. */
+.app-toast[data-type='loading']::before { display: none; }
+/* The close button inside the toast, centred on the right (not on the corner). */
+.app-toast:has([data-close-button]) { padding-right: 2.75rem !important; }
+.app-toast [data-close-button] {
+  inset: 50% 0.75rem auto auto !important; transform: translateY(-50%) !important; width: 1.75rem !important; height: 1.75rem !important;
+  border: 0 !important; background: color-mix(in oklab, var(--primary-foreground) 15%, transparent) !important; color: var(--primary-foreground) !important;
+}
+.app-toast [data-close-button]:hover { background: color-mix(in oklab, var(--primary-foreground) 25%, transparent) !important; }
 .app-toast [data-content] { flex: 1; min-width: 0; }
 .app-toast [data-title] { width: 100%; }
 [data-sonner-toaster]:hover .app-toast::before { animation-play-state: paused; }
 @keyframes app-toast-progress { to { transform: scaleX(1); } }
-@media (prefers-reduced-motion: reduce) { .app-toast::before, .app-toast[data-type='loading']::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .app-toast::before { animation: none; } }

@@ -3,7 +3,6 @@ import { computed, markRaw, ref, watch, type Ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import TasksToast from '@/components/shell/TasksToast.vue'
-import TasksToastList from '@/components/shell/TasksToastList.vue'
 import { api } from '@/lib/api'
 
 /** Cloud work in progress (a machine starting, a backup being taken…): `{kind}:{id}`, newest first. */
@@ -15,13 +14,13 @@ export const tasksApi = {
     (await api.get<{ data: { running: CloudTask[]; finished: FinishedTask[] } }>(`/api/v1/organizations/${org}/tasks`, { params: { watch } })).data.data,
 }
 
-/** What runs now, shown by the work-in-progress toast (one toast, id TASKS_TOAST); its list open or not. */
+/** What runs now (the work-in-progress toast, id TASKS_TOAST), what ended lately (this tab), and the tasks drawer. */
 export const runningTasks = ref<CloudTask[]>([])
-export const tasksOpen = ref(false)
+export const finishedTasks = ref<(CloudTask & { ok: boolean; message: string | null; at: string })[]>([])
+export const tasksDrawer = ref(false)
 const TASKS_TOAST = 'cloud-tasks'
-/** Shows (or refreshes) the work-in-progress toast; open, its description lists every task. */
-export function showTasksToast() {
-  toast.loading(markRaw(TasksToast), { id: TASKS_TOAST, duration: Infinity, closeButton: false, description: tasksOpen.value ? markRaw(TasksToastList) : undefined })
+function showTasksToast() {
+  toast.loading(markRaw(TasksToast), { id: TASKS_TOAST, duration: Infinity, closeButton: false })
 }
 const toasterHovered = () => document.querySelector('[data-sonner-toaster]:hover') !== null
 
@@ -69,19 +68,17 @@ export function useCloudTasks(org: Ref<string | undefined>) {
       const id = !data.running.length && i === ended.length - 1 ? TASKS_TOAST : undefined
       if (done.ok) toast.success(`${task.label}: done.`, { id, duration: 4000, closeButton: true })
       else toast.error(`${task.label}: failed.`, { id, duration: 4000, closeButton: true, description: done.message ?? undefined })
+      finishedTasks.value = [{ ...task, ok: done.ok, message: done.message, at: new Date().toISOString() }, ...finishedTasks.value].slice(0, 10)
       seen.value.delete(done.key)
     })
     if (data.running.length) showTasksToast()
-    else {
-      tasksOpen.value = false
-      if (!ended.length) toast.dismiss(TASKS_TOAST)
-    }
+    else if (!ended.length) toast.dismiss(TASKS_TOAST)
     if (data.finished.length) void queries.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'tasks' })   // pages show the new state
     for (const task of data.running) seen.value.set(task.key, task)
   })
   const check = () => setTimeout(() => void query.refetch(), 400)
   window.addEventListener('cloud-tasks:check', check)
-  watch(org, () => seen.value.clear())
+  watch(org, () => { seen.value.clear(); finishedTasks.value = [] })
 
   return { tasks: computed(() => query.data.value?.running ?? []), stop: () => { window.removeEventListener('cloud-tasks:check', check); toast.dismiss(TASKS_TOAST) } }
 }
