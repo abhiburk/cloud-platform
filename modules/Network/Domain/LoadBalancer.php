@@ -28,6 +28,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $provider_job_id
  * @property string|null $failure_message
  * @property string|null $created_by
+ * @property array{method: string, params: array<string, string>}|null $stickiness
+ * @property array{method: string, params: array<string, string>}|null $stickiness_wanted
+ * @property string|null $provider_stickiness_id
+ * @property string|null $stickiness_status
+ * @property string|null $stickiness_job_id
+ * @property string|null $stickiness_failure
  * @property-read Collection<int, LoadBalancerMember> $members
  * @property CarbonImmutable $created_at
  */
