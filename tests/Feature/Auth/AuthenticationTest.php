@@ -47,6 +47,15 @@ it('signs a user up, stores the email lower-cased and sends the verification ema
     $this->getJson('/api/v1/me', $this->spa)->assertOk()->assertJsonPath('data.email', 'abhishek@globex.in')->assertJsonPath('data.email_verified', false);
 });
 
+it('takes the browser\'s timezone at sign-up, also by its old name (Asia/Calcutta)', function (): void {
+    $this->postJson('/auth/register', signUp(['email' => 'old-zone@example.com', 'timezone' => 'Asia/Calcutta']), $this->spa)->assertCreated();
+    expect(User::query()->where('email', 'old-zone@example.com')->value('timezone'))->toBe('Asia/Calcutta');
+});
+
+it('refuses a timezone that does not exist', function (): void {
+    $this->postJson('/auth/register', signUp(['timezone' => 'Mars/Olympus']), $this->spa)->assertUnprocessable()->assertJsonValidationErrors(['timezone']);
+});
+
 it('requires a mobile number in India, the terms and a 12-character password', function (): void {
     $this->postJson('/auth/register', signUp(['mobile' => null, 'terms' => false, 'password' => 'short', 'password_confirmation' => 'short']), $this->spa)
         ->assertUnprocessable()->assertJsonValidationErrors(['mobile', 'terms', 'password']);

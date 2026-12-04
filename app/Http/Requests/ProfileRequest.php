@@ -13,7 +13,7 @@ final class ProfileRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'timezone' => ['sometimes', 'nullable', 'string', 'timezone:all'],
+            'timezone' => ['sometimes', 'nullable', 'string', 'timezone:all_with_bc'],   // browsers list some zones by their old names (Asia/Calcutta)
             'country_code' => ['sometimes', 'string', 'size:2', 'alpha:ascii'],
             'mobile' => ['sometimes', 'nullable', 'string', 'regex:/^\+[1-9]\d{7,14}$/D', 'required_if:country_code,IN'],
             // Known preferences only (merged into what is saved).
