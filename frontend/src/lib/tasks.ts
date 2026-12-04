@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, markRaw, ref, watch, type Ref } from 'vue'
 import { toast } from 'vue-sonner'
 
+import TasksToast from '@/components/shell/TasksToast.vue'
+import TasksToastList from '@/components/shell/TasksToastList.vue'
 import { api } from '@/lib/api'
 
 /** Cloud work in progress (a machine starting, a backup being taken…): `{kind}:{id}`, newest first. */
@@ -12,6 +14,16 @@ export const tasksApi = {
   list: async (org: string, watch: string[]) =>
     (await api.get<{ data: { running: CloudTask[]; finished: FinishedTask[] } }>(`/api/v1/organizations/${org}/tasks`, { params: { watch } })).data.data,
 }
+
+/** What runs now, shown by the work-in-progress toast (one toast, id TASKS_TOAST); its list open or not. */
+export const runningTasks = ref<CloudTask[]>([])
+export const tasksOpen = ref(false)
+const TASKS_TOAST = 'cloud-tasks'
+/** Shows (or refreshes) the work-in-progress toast; open, its description lists every task. */
+export function showTasksToast() {
+  toast.loading(markRaw(TasksToast), { id: TASKS_TOAST, duration: Infinity, closeButton: false, description: tasksOpen.value ? markRaw(TasksToastList) : undefined })
+}
+const toasterHovered = () => document.querySelector('[data-sonner-toaster]:hover') !== null
 
 /** Polls quickly while something runs (and right after any change), slowly otherwise. */
 export const RUNNING_POLL_MS = 3000
@@ -43,17 +55,26 @@ export function useCloudTasks(org: Ref<string | undefined>) {
     if (!data) return
     // A finished task's result replaces the "Starting…/Turning on…" toasts still counting down: no toast should look
     // like work in progress once the work is done. Errors and warnings stay.
-    if (data.finished.some((d) => seen.value.has(d.key))) {
+    // Never while the pointer is on the toasts: they stay put while read.
+    if (data.finished.some((d) => seen.value.has(d.key)) && !toasterHovered()) {
       for (const t of toast.getToasts()) {
-        if ('type' in t && (t.type === 'success' || t.type === 'info' || t.type === 'default')) toast.dismiss(t.id)
+        if ('type' in t && t.id !== TASKS_TOAST && (t.type === 'success' || t.type === 'info' || t.type === 'default')) toast.dismiss(t.id)
       }
     }
-    for (const done of data.finished) {
-      const task = seen.value.get(done.key)
-      if (!task) continue
-      if (done.ok) toast.success(`${task.label}: done.`)
-      else toast.error(`${task.label}: failed.`, { description: done.message ?? undefined })
+    runningTasks.value = data.running
+    const ended = data.finished.filter((d) => seen.value.has(d.key))
+    ended.forEach((done, i) => {
+      const task = seen.value.get(done.key)!
+      // The last result takes the progress toast's place when nothing else runs: one toast, from "Starting…" to "done".
+      const id = !data.running.length && i === ended.length - 1 ? TASKS_TOAST : undefined
+      if (done.ok) toast.success(`${task.label}: done.`, { id, duration: 4000, closeButton: true })
+      else toast.error(`${task.label}: failed.`, { id, duration: 4000, closeButton: true, description: done.message ?? undefined })
       seen.value.delete(done.key)
+    })
+    if (data.running.length) showTasksToast()
+    else {
+      tasksOpen.value = false
+      if (!ended.length) toast.dismiss(TASKS_TOAST)
     }
     if (data.finished.length) void queries.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'tasks' })   // pages show the new state
     for (const task of data.running) seen.value.set(task.key, task)
@@ -62,5 +83,5 @@ export function useCloudTasks(org: Ref<string | undefined>) {
   window.addEventListener('cloud-tasks:check', check)
   watch(org, () => seen.value.clear())
 
-  return { tasks: computed(() => query.data.value?.running ?? []), stop: () => window.removeEventListener('cloud-tasks:check', check) }
+  return { tasks: computed(() => query.data.value?.running ?? []), stop: () => { window.removeEventListener('cloud-tasks:check', check); toast.dismiss(TASKS_TOAST) } }
 }

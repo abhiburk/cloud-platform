@@ -180,9 +180,15 @@
 .app-toast:not(:has([data-description])) { align-items: center !important; }
 .app-toast::before {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: color-mix(in oklab, var(--primary) 12%, transparent); transform-origin: left; transform: scaleX(0);
+  background: color-mix(in oklab, var(--primary), black 28%); transform-origin: left; transform: scaleX(0);
   animation: app-toast-progress var(--app-toast-duration, 4000ms) linear forwards;
 }
+/* Work in progress has no end: a darker band sweeps across instead of filling up. */
+.app-toast[data-type='loading']::before { width: 40%; transform: translateX(-100%); animation: app-toast-sweep 1.8s ease-in-out infinite; }
+@keyframes app-toast-sweep { to { transform: translateX(250%); } }
+.app-toast [data-close-button] { background: var(--primary) !important; color: var(--primary-foreground) !important; border-color: color-mix(in oklab, var(--primary), white 20%) !important; }
+.app-toast [data-content] { flex: 1; min-width: 0; }
+.app-toast [data-title] { width: 100%; }
 [data-sonner-toaster]:hover .app-toast::before { animation-play-state: paused; }
 @keyframes app-toast-progress { to { transform: scaleX(1); } }
-@media (prefers-reduced-motion: reduce) { .app-toast::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .app-toast::before, .app-toast[data-type='loading']::before { animation: none; } }
