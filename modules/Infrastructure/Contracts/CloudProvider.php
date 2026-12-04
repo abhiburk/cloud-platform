@@ -84,6 +84,21 @@ interface CloudProvider
 
     public function deletePortForwardingRule(string $ruleId): AsyncJob;
 
+    /** A network ACL list in a VPC (a job; resourceId: the list): rules in it apply to the tiers using it, everything else is denied. */
+    public function createNetworkAclList(string $vpcId, string $name): AsyncJob;
+
+    /**
+     * A rule in an ACL list, applied in number order: protocol tcp/udp/icmp/all, action allow/deny, direction ingress/egress.
+     *
+     * @param  list<string>  $cidrs
+     */
+    public function createNetworkAclRule(string $listId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction): AsyncJob;
+
+    public function deleteNetworkAclRule(string $ruleId): AsyncJob;
+
+    /** The tier uses this ACL list from now on. */
+    public function replaceNetworkAcl(string $networkId, string $listId): AsyncJob;
+
     /** A load balancer on an IP: public port → the same private port on its machines; algorithm roundrobin, leastconn or source. */
     public function createLoadBalancer(string $publicIpId, string $name, string $algorithm, string $protocol, int $publicPort, int $privatePort): AsyncJob;
 

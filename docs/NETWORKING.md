@@ -204,4 +204,10 @@ region, with **tiers** (networks inside it) for machines.
 - **Limits**: `network.vpcs` (Starter 1, Standard 3, Business 10); tiers count as networks.
 - **API**: `GET/POST /organizations/{org}/vpcs`, `GET/DELETE …/vpcs/{vpc}`, `POST …/vpcs/{vpc}/tiers`.
 - **Emails**: VPC ready, VPC tier ready (Settings → Email templates).
-- Not yet: network ACLs between tiers, public IPs and load balancers on a VPC (with the networking features after S4).
+- **Network ACLs (2026-12-04):** a tier uses the VPC's default_allow until its first rule; then it gets its own list
+  (`createNetworkACLList`), an automatic "allow all outbound" rule (number 1000) and the customer's rules
+  (`createNetworkACL`: number, inbound/outbound, allow/deny, TCP/UDP ports, ICMP or all, IPv4 ranges), and the tier
+  is switched to it (`replaceNetworkACLList`). From then on what no rule allows is denied; allowing another tier's
+  range lets tiers talk. At most 50 rules per tier; free. API: `GET /networks/{tier}/acl`,
+  `POST /networks/{tier}/acl/rules`, `DELETE /network-acl-rules/{id}`. Portal: the tier's page → Network ACL.
+- Not yet: public IPs and load balancers on a VPC (machines on tiers are ordered without a public IPv4).

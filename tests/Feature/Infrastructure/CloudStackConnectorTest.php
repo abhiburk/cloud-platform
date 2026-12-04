@@ -148,6 +148,25 @@ it('creates load balancers on an IP and assigns machines to them', function (): 
     Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'assignToLoadBalancerRule' && $q($r)['id'] === 'lb-1' && $q($r)['virtualmachineids'] === 'vm-1,vm-2');
 });
 
+it('writes network ACL rules as CloudStack expects and switches a tier to its list', function (): void {
+    Http::fake([
+        'cs.test/*command=createNetworkACL&*' => Http::response(answer('createNetworkACL', ['id' => 'acl-r1', 'jobid' => 'job-r'])),
+        'cs.test/*command=replaceNetworkACLList*' => Http::response(answer('replaceNetworkACLList', ['jobid' => 'job-x'])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->createNetworkAclRule('list-1', 1000, 'all', null, null, ['0.0.0.0/0'], 'allow', 'egress')->resourceId)->toBe('acl-r1');
+    $cloud->createNetworkAclRule('list-1', 10, 'tcp', 443, null, ['10.10.2.0/24'], 'deny', 'ingress');
+    expect($cloud->replaceNetworkAcl('tier-1', 'list-1')->resourceId)->toBe('tier-1');
+    $q = function (Request $r): array {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $out);
+
+        return $out;
+    };
+    Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'createNetworkACL' && $q($r)['protocol'] === 'all' && $q($r)['action'] === 'Allow' && $q($r)['traffictype'] === 'Egress' && ! isset($q($r)['startport']));
+    Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'createNetworkACL' && ($q($r)['startport'] ?? null) === '443' && ($q($r)['endport'] ?? null) === '443' && $q($r)['action'] === 'Deny' && $q($r)['number'] === '10');
+    Http::assertSent(fn (Request $r): bool => ($q($r)['command'] ?? '') === 'replaceNetworkACLList' && $q($r)['networkid'] === 'tier-1' && $q($r)['aclid'] === 'list-1');
+});
+
 it('needs the region\'s disk offering for volumes before creating a volume', function (): void {
     Http::fake();
     expect(fn () => app(Connections::class)->for($this->connection)->createVolume('data', 'z1', 10))

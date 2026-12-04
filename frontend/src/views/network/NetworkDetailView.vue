@@ -13,6 +13,7 @@ import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
+import NetworkAclPanel from '@/components/network/NetworkAclPanel.vue'
 import NetworkPublicIps from '@/components/network/NetworkPublicIps.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -33,10 +34,10 @@ const { data: network, error } = useQuery({
   queryFn: () => networkApi.network(org.value, id.value),
   refetchInterval: (q) => (q.state.data?.busy || q.state.data?.machines?.some((m) => m.busy) ? 3000 : false),
 })
-type Tab = 'overview' | 'machines' | 'public-ips'
+type Tab = 'overview' | 'machines' | 'public-ips' | 'acl'
 const tab = ref<Tab>('overview')
 const tabs = computed(() => [['overview', 'Overview', ''], ['machines', 'Machines', String(network.value?.machine_count ?? 0)],
-  ...(network.value?.kind === 'isolated' ? [['public-ips', 'Public IPs', '']] : [])] as [Tab, string, string][])
+  ...(network.value?.kind === 'isolated' ? [['public-ips', 'Public IPs', '']] : []), ...(network.value?.kind === 'vpc_tier' ? [['acl', 'Network ACL', '']] : [])] as [Tab, string, string][])
 
 // Change billing: the network type's prices, CloudBill's rules for paying monthly, and its year if it is paid monthly.
 const queries = useQueryClient()
@@ -162,6 +163,7 @@ async function copy(text: string): Promise<void> {
         </section>
       </div>
 
+      <NetworkAclPanel v-else-if="tab === 'acl'" :org="org" :network-id="network.id" :can-manage="auth.can('resources.manage')" />
       <NetworkPublicIps v-else-if="tab === 'public-ips'" :org="org" :network="network" :can-manage="auth.can('resources.manage')" />
       <section v-else class="flex flex-col gap-2 rounded-[22px] border bg-card p-6">
         <SectionHeader title="Machines on this network" :hint="`Each has a private address from ${network.cidr}.`">

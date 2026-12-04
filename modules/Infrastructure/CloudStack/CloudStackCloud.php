@@ -286,6 +286,38 @@ final readonly class CloudStackCloud implements CloudProvider
         return new AsyncJob((string) $r['jobid'], 'remove_lb', 'pending', null, null, $loadBalancerId);
     }
 
+    public function createNetworkAclList(string $vpcId, string $name): AsyncJob
+    {
+        $r = $this->api->call('createNetworkACLList', ['vpcid' => $vpcId, 'name' => $name, 'description' => $name]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_acl_list', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function createNetworkAclRule(string $listId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction): AsyncJob
+    {
+        $r = $this->api->call('createNetworkACL', ['aclid' => $listId, 'number' => $number, 'protocol' => $protocol, 'cidrlist' => implode(',', $cidrs),
+            'action' => ucfirst($action), 'traffictype' => ucfirst($direction),
+            ...match ($protocol) {
+                'icmp' => ['icmptype' => -1, 'icmpcode' => -1], 'all' => [], default => ['startport' => $startPort, 'endport' => $endPort ?? $startPort]
+            }]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_acl', 'pending', null, null, (string) $r['id']);
+    }
+
+    public function deleteNetworkAclRule(string $ruleId): AsyncJob
+    {
+        $r = $this->api->call('deleteNetworkACL', ['id' => $ruleId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_acl', 'pending', null, null, $ruleId);
+    }
+
+    public function replaceNetworkAcl(string $networkId, string $listId): AsyncJob
+    {
+        $r = $this->api->call('replaceNetworkACLList', ['networkid' => $networkId, 'aclid' => $listId]);
+
+        return new AsyncJob((string) $r['jobid'], 'replace_acl', 'pending', null, null, $networkId);
+    }
+
     public function deletePortForwardingRule(string $ruleId): AsyncJob
     {
         $r = $this->api->call('deletePortForwardingRule', ['id' => $ruleId]);

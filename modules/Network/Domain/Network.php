@@ -31,6 +31,9 @@ use Modules\Organizations\Domain\Project;
  * @property bool $billing_switch_paid_monthly
  * @property CarbonImmutable|null $billing_switch_at
  * @property string|null $vpc_id the VPC it is a tier of
+ * @property string|null $provider_acl_list_id a tier's own ACL list (null: the VPC's default_allow)
+ * @property 'creating'|'replacing'|'custom'|null $acl_state
+ * @property string|null $acl_job_id
  * @property 'isolated'|'l2'|'vpc_tier'|'shared' $kind
  * @property string|null $cidr null for an L2 network
  * @property string|null $gateway

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Modules\Network\Http\Controllers\NetworkAclController;
 use Modules\Network\Http\Controllers\NetworkController;
 use Modules\Network\Http\Controllers\PublicIpController;
 use Modules\Network\Http\Controllers\VpcController;
@@ -22,6 +23,10 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::apiResource('vpcs', VpcController::class)->only(['index', 'store', 'show', 'destroy'])
         ->names('api.v1.vpcs')->middlewareFor('store', ['billing.ready', 'throttle:20,1'])->middlewareFor('destroy', 'throttle:30,1')
         ->where(['vpc' => '[0-9a-f-]{36}']);
+    // A VPC tier's network ACL (docs/NETWORKING.md, VPCs).
+    Route::get('/networks/{network}/acl', [NetworkAclController::class, 'index'])->whereUuid('network')->name('api.v1.networks.acl.index');
+    Route::post('/networks/{network}/acl/rules', [NetworkAclController::class, 'store'])->whereUuid('network')->middleware('throttle:30,1')->name('api.v1.networks.acl.rules.store');
+    Route::delete('/network-acl-rules/{network_acl_rule}', [NetworkAclController::class, 'destroy'])->whereUuid('network_acl_rule')->middleware('throttle:30,1')->name('api.v1.network-acl-rules.destroy');
     // Public IPs and their firewall rules (docs/NETWORKING.md, N2).
     Route::get('/networks/{network}/public-ips', [PublicIpController::class, 'index'])->whereUuid('network')->name('api.v1.networks.public-ips.index');
     Route::post('/networks/{network}/public-ips', [PublicIpController::class, 'store'])->whereUuid('network')->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.networks.public-ips.store');

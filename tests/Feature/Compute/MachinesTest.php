@@ -629,6 +629,45 @@ it('creates L2 networks without a range, joins shared networks for free, and giv
     expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.network' && $r['external_resource_id'] === $record->id))->toHaveCount(0);
 });
 
+it('gives a VPC tier its own network ACL on its first rule, keeping outbound open, and adds and deletes rules in number order', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
+    $this->rates['network.vpc.hourly|'] = '1.20';
+    DB::table('region_services')->insert(['id' => (string) Str::uuid7(), 'region_id' => $mumbai, 'service_key' => 'vpc',
+        'settings' => json_encode(['tier_network_offering' => DB::table('sim_network_offerings')->where('code', 'isolated-standard')->value('id')]), 'created_at' => now(), 'updated_at' => now()]);
+    $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'ready');
+    $web = $this->postJson("{$this->base}/vpcs/{$vpc}/tiers", ['name' => 'web'])->assertCreated()->json('data.id');
+    $this->getJson("{$this->base}/networks/{$web}/acl")->assertOk()->assertJsonPath('data.mode', 'allow_all')->assertJsonCount(0, 'data.rules');
+
+    // The first rule: its own list (a job), then the rules and the switch.
+    $this->postJson("{$this->base}/networks/{$web}/acl/rules", ['protocol' => 'tcp', 'start_port' => 443, 'cidrs' => ['10.10.2.0/24']])->assertCreated()
+        ->assertJsonPath('data.number', 10)->assertJsonPath('data.status', 'waiting');
+    $this->postJson("{$this->base}/networks/{$web}/acl/rules", ['protocol' => 'icmp', 'start_port' => 8])->assertUnprocessable()->assertJsonValidationErrors('start_port');
+    $this->getJson("{$this->base}/networks/{$web}/acl")->assertJsonPath('data.mode', 'rules')->assertJsonPath('data.rules.1.number', 1000)->assertJsonPath('data.rules.1.direction', 'egress');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$web}/acl");   // list ready: rules sent, tier switching
+    $this->travel(9)->seconds();
+    $acl = $this->getJson("{$this->base}/networks/{$web}/acl")->assertJsonPath('data.busy', false)->json('data');
+    expect(collect($acl['rules'])->pluck('status')->all())->toBe(['active', 'active']);
+    $simTier = DB::table('sim_networks')->where('id', Network::query()->findOrFail($web)->provider_network_id)->first();
+    expect($simTier->acl_list_id)->not->toBeNull()->and(DB::table('sim_network_acl_rules')->where('list_id', $simTier->acl_list_id)->where('state', 'Active')->count())->toBe(2);
+
+    // Later rules go straight in; numbers are unique; a rule is deleted by a job.
+    $this->postJson("{$this->base}/networks/{$web}/acl/rules", ['number' => 10, 'protocol' => 'all', 'action' => 'deny'])->assertUnprocessable()->assertJsonValidationErrors(['number' => 'already there']);
+    $deny = $this->postJson("{$this->base}/networks/{$web}/acl/rules", ['protocol' => 'udp', 'start_port' => 53, 'action' => 'deny', 'direction' => 'egress'])->assertCreated()
+        ->assertJsonPath('data.number', 20)->assertJsonPath('data.status', 'adding')->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$web}/acl")->assertJsonPath('data.rules.1.status', 'active');
+    $this->deleteJson("{$this->base}/network-acl-rules/{$deny}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->artisan('platform:networks:sync')->assertSuccessful();
+    $this->getJson("{$this->base}/networks/{$web}/acl")->assertJsonCount(2, 'data.rules');
+});
+
 it('creates a VPC billed once ready, adds tiers inside it, runs machines in a tier, and deletes it only without tiers', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,

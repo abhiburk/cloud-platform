@@ -387,6 +387,32 @@ export interface PublicIp {
   load_balancers: LoadBalancer[]
 }
 
+export interface NetworkAclRule {
+  id: string
+  number: number
+  protocol: 'tcp' | 'udp' | 'icmp' | 'all'
+  start_port: number | null
+  end_port: number | null
+  cidrs: string[]
+  action: 'allow' | 'deny'
+  direction: 'ingress' | 'egress'
+  status: 'waiting' | 'adding' | 'active' | 'deleting' | 'deleted' | 'failed'
+  failure_message: string | null
+}
+
+/** A VPC tier's network ACL: allow_all (the VPC default) until its first rule. */
+export interface NetworkAcl {
+  mode: 'allow_all' | 'rules'
+  busy: boolean
+  rules: NetworkAclRule[]
+}
+
+export const aclApi = {
+  show: async (org: string, network: string) => (await api.get<{ data: NetworkAcl }>(`${base(org)}/networks/${network}/acl`)).data.data,
+  add: async (org: string, network: string, body: Record<string, unknown>) => (await api.post<{ data: NetworkAclRule }>(`${base(org)}/networks/${network}/acl/rules`, body)).data.data,
+  remove: async (org: string, id: string) => (await api.delete<{ data: NetworkAclRule }>(`${base(org)}/network-acl-rules/${id}`)).data.data,
+}
+
 export const publicIpApi = {
   show: async (org: string, id: string) => (await api.get<{ data: PublicIp }>(`${base(org)}/public-ips/${id}`)).data.data,
   addRule: async (org: string, id: string, body: { protocol: string; start_port?: number | null; end_port?: number | null; cidrs?: string[] }) =>

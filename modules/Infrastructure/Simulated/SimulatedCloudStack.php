@@ -433,6 +433,53 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('remove_lb', null, $loadBalancerId, ['vms' => $virtualMachineIds]);
     }
 
+    public function createNetworkAclList(string $vpcId, string $name): AsyncJob
+    {
+        if (! in_array($this->db->table('sim_vpcs')->where('id', $vpcId)->value('state'), ['Enabled', 'Creating'], true)) {
+            throw new ProviderError('Unknown VPC.');
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_network_acl_lists')->insert(['id' => $id, 'vpc_id' => $vpcId, 'name' => $name, 'state' => 'Creating', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('add_acl_list', null, $id);
+    }
+
+    public function createNetworkAclRule(string $listId, int $number, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, string $action, string $direction): AsyncJob
+    {
+        $this->settle($this->pendingJobIds($listId, 'resource_id'));
+        if ($this->db->table('sim_network_acl_lists')->where('id', $listId)->value('state') !== 'Ready') {
+            throw new ProviderError('Unknown network ACL list.');
+        }
+        if ($this->db->table('sim_network_acl_rules')->where('list_id', $listId)->where('number', $number)->whereIn('state', ['Add', 'Active'])->exists()) {
+            throw new ProviderError("ACL item with number {$number} already exists in this list.");
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_network_acl_rules')->insert(['id' => $id, 'list_id' => $listId, 'number' => $number, 'protocol' => $protocol, 'start_port' => $startPort, 'end_port' => $endPort ?? $startPort,
+            'cidrs' => implode(',', $cidrs), 'action' => $action, 'direction' => $direction, 'state' => 'Add', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('add_acl', null, $id);
+    }
+
+    public function deleteNetworkAclRule(string $ruleId): AsyncJob
+    {
+        if (! in_array($this->db->table('sim_network_acl_rules')->where('id', $ruleId)->value('state'), ['Add', 'Active'], true)) {
+            throw new ProviderError('Unknown network ACL rule.');
+        }
+
+        return $this->startJob('delete_acl', null, $ruleId);
+    }
+
+    public function replaceNetworkAcl(string $networkId, string $listId): AsyncJob
+    {
+        $network = $this->db->table('sim_networks')->where('id', $networkId)->first();
+        $list = $this->db->table('sim_network_acl_lists')->where('id', $listId)->first();
+        if ($network === null || $list === null || $network->vpc_id !== $list->vpc_id) {
+            throw new ProviderError('The ACL list must be in the tier\'s VPC.');
+        }
+
+        return $this->startJob('replace_acl', null, $networkId, ['list' => $listId]);
+    }
+
     public function deletePortForwardingRule(string $ruleId): AsyncJob
     {
         if (! in_array($this->db->table('sim_port_forwarding_rules')->where('id', $ruleId)->value('state'), ['Add', 'Active'], true)) {
@@ -840,6 +887,16 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 $this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $ip->id)->update(['state' => 'Revoked', 'updated_at' => $now]);
                 $this->db->table('sim_load_balancers')->where('public_ip_id', $ip->id)->update(['state' => 'Revoked', 'updated_at' => $now]);
             }
+
+            return;
+        }
+        if (in_array($job->operation, ['add_acl_list', 'add_acl', 'delete_acl', 'replace_acl'], true)) {
+            match ($job->operation) {
+                'add_acl_list' => $this->db->table('sim_network_acl_lists')->where('id', $job->resource_id)->update(['state' => $failed ? 'Error' : 'Ready', 'updated_at' => $now]),
+                'add_acl' => $this->db->table('sim_network_acl_rules')->where('id', $job->resource_id)->update(['state' => $failed ? 'Revoked' : 'Active', 'updated_at' => $now]),
+                'delete_acl' => $failed ? null : $this->db->table('sim_network_acl_rules')->where('id', $job->resource_id)->update(['state' => 'Revoked', 'updated_at' => $now]),
+                default => $failed ? null : $this->db->table('sim_networks')->where('id', $job->resource_id)->update(['acl_list_id' => json_decode((string) $job->payload, true)['list'], 'updated_at' => $now]),
+            };
 
             return;
         }
