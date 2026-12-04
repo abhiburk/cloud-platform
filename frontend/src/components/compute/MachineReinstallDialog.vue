@@ -23,7 +23,8 @@ const emit = defineEmits<{ updated: [machine: Machine] }>()
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org), enabled: open })
 const images = computed(() => (catalog.value?.images ?? []).flatMap((i) => {
   const here = i.regions.find((r) => r.region_id === props.machine.region.id)
-  return here ? [{ ...i, id: here.image_id }] : []
+  // Another image only: reinstalling the same one is not offered here.
+  return here && here.image_id !== props.machine.image.id ? [{ ...i, id: here.image_id }] : []
 }))
 const chosen = ref('')
 const confirmName = ref('')
@@ -78,7 +79,7 @@ async function reinstall(): Promise<void> {
           <Select v-model="chosen">
             <SelectTrigger id="reinstall-image" class="data-[size=default]:h-10 w-full"><SelectValue placeholder="Choose an image" /></SelectTrigger>
             <SelectContent empty="No images offered in this region.">
-              <SelectItem v-for="i in images" :key="i.id" :value="i.id">{{ i.name }}<span v-if="i.licence" class="text-muted-foreground"> · {{ i.licence.name }}</span><span v-if="i.name === machine.image.name" class="text-muted-foreground"> · current</span></SelectItem>
+              <SelectItem v-for="i in images" :key="i.id" :value="i.id">{{ i.name }}<span v-if="i.licence" class="text-muted-foreground"> · {{ i.licence.name }}</span></SelectItem>
             </SelectContent>
           </Select>
         </FormField>

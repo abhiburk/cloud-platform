@@ -339,8 +339,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
         <aside class="min-w-0 flex-[1_1_300px] overflow-hidden rounded-[22px] border bg-card lg:max-w-[340px]">
           <div class="flex flex-col items-center gap-2.5 bg-muted px-6 py-6 text-center">
             <ImageIcon :image="machine.image" size="lg" />
-            <h1 class="max-w-full truncate text-xl font-bold" :class="machine.display_name ? '' : 'font-mono'">{{ machine.display_name ?? machine.name }}</h1>
-            <p v-if="machine.display_name" class="-mt-2 max-w-full truncate font-mono text-[13px] text-muted-foreground" title="Hostname">{{ machine.name }}</p>
+            <h1 class="max-w-full text-xl font-bold break-all" :class="machine.display_name ? 'break-words' : 'font-mono'">{{ machine.display_name ?? machine.name }}</h1>
+            <p v-if="machine.display_name" class="-mt-2 max-w-full font-mono text-[13px] break-all text-muted-foreground" title="Hostname">{{ machine.name }}</p>
             <StatusBadge :status="machine.status" :busy="machine.busy" />
             <!-- In the panel, not above the page, so stopping and starting never move the layout. -->
             <p v-if="machine.status === 'stopped'" class="text-[12px] text-muted-foreground">Still charged while stopped: its disk and address stay reserved. Destroy it to stop the charges.</p>
@@ -357,7 +357,8 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
                 <div v-if="machine.public_ip && machine.image.access.protocol === 'rdp'"><dt class="text-[12px] text-muted-foreground">Remote Desktop, as {{ machine.image.access.username }}</dt>
                   <dd class="flex items-center gap-2"><code class="min-w-0 truncate font-mono font-medium">{{ rdpAddress }}</code><CopyButton :text="rdpAddress" label="Copy address" @copy="copy" /></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Public IPv4</dt>
-                  <dd class="flex items-center gap-2"><span class="font-mono font-medium" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</span><CopyButton v-if="machine.public_ip" :text="machine.public_ip" label="Copy public IP" @copy="copy" /></dd></div>
+                  <dd class="flex items-center gap-2"><RouterLink v-if="machine.public_ip && machine.public_ip_id" :to="{ name: 'public-ips.show', params: { publicIp: machine.public_ip_id } }" class="font-mono font-medium text-primary hover:underline">{{ machine.public_ip }}</RouterLink>
+                    <span v-else class="font-mono font-medium" :class="machine.public_ip ? '' : 'text-muted-foreground'">{{ machine.public_ip ?? (machine.public_ipv4 ? 'Assigned when ready' : 'None') }}</span><CopyButton v-if="machine.public_ip" :text="machine.public_ip" label="Copy public IP" @copy="copy" /></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Private IP</dt><dd class="font-mono font-medium">{{ machine.private_ip ?? '—' }}</dd></div>
               </dl>
             </section>
@@ -375,11 +376,18 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
                 <div class="min-w-0"><p class="text-[12px] text-muted-foreground">Image</p><p class="truncate font-medium">{{ machine.image.name }}</p></div>
               </div>
               <dl class="flex flex-col gap-3">
-                <div><dt class="text-[12px] text-muted-foreground">Size</dt><dd class="font-medium">{{ machine.size.name }} · {{ machine.size.cpu }} vCPU · {{ memory(machine.size.memory_mb) }}</dd></div>
+                <div><dt class="text-[12px] text-muted-foreground">Name</dt><dd class="font-mono font-medium break-all">{{ machine.name }}</dd></div>
+                <div v-if="machine.display_name"><dt class="text-[12px] text-muted-foreground">Display name</dt><dd class="font-medium break-words">{{ machine.display_name }}</dd></div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><dt class="text-[12px] text-muted-foreground">CPU</dt><dd class="font-medium">{{ machine.size.cpu }} vCPU</dd></div>
+                  <div><dt class="text-[12px] text-muted-foreground">Memory</dt><dd class="font-medium">{{ memory(machine.size.memory_mb) }}</dd></div>
+                </div>
+                <div><dt class="text-[12px] text-muted-foreground">Size</dt><dd class="font-medium">{{ machine.size.name }}</dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Boot disk</dt><dd class="font-medium">{{ machine.boot_disk_gb }} GB<template v-if="!machine.boot_disk_separate"> (included with the size)</template></dd></div>
                 <div v-if="machine.network"><dt class="text-[12px] text-muted-foreground">Network</dt><dd><RouterLink :to="{ name: 'networks.show', params: { network: machine.network.id } }" class="font-mono font-medium text-primary hover:underline">{{ machine.network.name }}</RouterLink></dd></div>
-                <div><dt class="text-[12px] text-muted-foreground">Project</dt><dd class="font-medium">{{ machine.project.name }}</dd></div>
-                <div v-if="machine.ssh_key_name"><dt class="text-[12px] text-muted-foreground">SSH key</dt><dd class="font-medium">{{ machine.ssh_key_name }}</dd></div>
+                <div><dt class="text-[12px] text-muted-foreground">Project</dt><dd><RouterLink :to="{ name: 'projects.show', params: { project: machine.project.id } }" class="font-medium text-primary hover:underline">{{ machine.project.name }}</RouterLink></dd></div>
+                <div v-if="machine.ssh_key_name"><dt class="text-[12px] text-muted-foreground">SSH key</dt><dd><RouterLink :to="{ name: 'ssh-keys.index' }" class="font-medium text-primary hover:underline">{{ machine.ssh_key_name }}</RouterLink></dd></div>
+                <div v-if="machine.affinity_groups.length"><dt class="text-[12px] text-muted-foreground">Affinity groups</dt><dd class="flex flex-wrap gap-x-2"><RouterLink v-for="g in machine.affinity_groups" :key="g.id" :to="{ name: 'affinity-groups.index' }" class="font-medium text-primary hover:underline" :title="g.type_label">{{ g.name }}</RouterLink></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">ID</dt><dd class="flex items-center gap-2"><code class="min-w-0 truncate font-mono text-[13px] font-medium">{{ machine.id }}</code><CopyButton :text="machine.id" label="Copy ID" @copy="copy" /></dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Created</dt><dd class="font-medium">{{ dateTimeText(machine.created_at) }}</dd></div>
               </dl>

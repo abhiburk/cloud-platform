@@ -28,7 +28,7 @@ const charts = computed(() => {
   return [
     { title: 'CPU', hint: `% of ${props.machine.size.cpu} vCPU`, now: l ? `${l.cpu_percent.toFixed(0)}%` : '—', peak: p.length ? `peak ${peakOf(p.map((x) => x.cpu_max_percent)).toFixed(0)}%` : undefined, max: 100,
       series: [{ label: 'Average', values: p.map((x) => x.cpu_percent), color: 'var(--chart-1)' }, { label: 'Busiest moment', values: p.map((x) => x.cpu_max_percent), color: second }] },
-    { title: 'Memory', hint: `used of ${gb(props.machine.size.memory_mb)} GB`, now: l ? `${gb(l.memory_used_mb)} GB` : '—', peak: l ? `${Math.round((l.memory_used_mb / l.memory_total_mb) * 100)}%` : undefined, max: gb(props.machine.size.memory_mb),
+    { title: 'Memory', hint: `used of ${gb(props.machine.size.memory_mb)} GB`, now: l && l.memory_total_mb > 0 ? `${gb(l.memory_used_mb)} GB` : (l ? 'Not reported' : '—'), peak: l && l.memory_total_mb > 0 ? `${Math.round((l.memory_used_mb / l.memory_total_mb) * 100)}%` : undefined, max: gb(props.machine.size.memory_mb),
       series: [{ label: 'Used', values: p.map((x) => gb(x.memory_used_mb)), color: 'var(--chart-2)' }] },
     { title: 'Disk', hint: 'read and write', now: rate(sum(l?.disk_read_kbps, l?.disk_write_kbps)), peak: p.length ? `peak ${rate(peakOf(p.map((x) => sum(x.disk_read_kbps, x.disk_write_kbps))))}` : undefined,
       series: [{ label: 'Write', values: p.map((x) => x.disk_write_kbps), color: 'var(--chart-4)' }, { label: 'Read', values: p.map((x) => x.disk_read_kbps), color: second }] },
