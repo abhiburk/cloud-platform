@@ -286,6 +286,20 @@ it('makes an organization\'s account without personal details, and names it as t
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=startVirtualMachine') && ! str_contains($r->url(), 'account='));
 });
 
+it('reads an implemented isolated network\'s outbound address', function (): void {
+    Http::fake(function (Request $r) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
+
+        return Http::response(answer($q['command'] ?? '', match ($q['command'] ?? '') {
+            'listNetworks' => ['count' => 1, 'network' => [['id' => 'net-1', 'name' => 'web', 'zoneid' => 'z1', 'networkofferingid' => 'o1', 'cidr' => '10.1.1.0/24', 'gateway' => '10.1.1.1', 'state' => 'Implemented', 'type' => 'Isolated']]],
+            'listPublicIpAddresses' => ['count' => 1, 'publicipaddress' => [['id' => 'ip-1', 'ipaddress' => '203.0.113.7', 'issourcenat' => true]]],
+            default => [],
+        }));
+    });
+    expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->network('net-1')?->sourceNatIp)->toBe('203.0.113.7');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listPublicIpAddresses') && str_contains($r->url(), 'issourcenat=true'));
+});
+
 it('makes a project for the account, creates in it with projectid, and finds project resources by id', function (): void {
     $projects = 0;
     Http::fake(function (Request $r) use (&$projects) {

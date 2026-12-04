@@ -358,6 +358,12 @@ final readonly class Networks
             if ($remote?->state === 'Implemented') {
                 $network->forceFill(['status' => NetworkStatus::Implemented, 'implemented_at' => now(), 'source_nat_ip' => $remote->sourceNatIp])->save();
             }
+        } elseif ($network->status === NetworkStatus::Implemented && $network->source_nat_ip === null && $network->kind === NetworkOffering::ISOLATED && $network->vpc_id === null) {
+            // Implemented before its outbound address was read (or the cloud had none yet): read it now.
+            $nat = $this->connections->forRegion($network->region_id, 'isolated_networks')->network($network->provider_network_id)?->sourceNatIp;
+            if ($nat !== null) {
+                $network->forceFill(['source_nat_ip' => $nat])->save();
+            }
         }
         $this->syncBilling($network);
 

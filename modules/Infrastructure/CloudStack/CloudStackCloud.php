@@ -306,8 +306,17 @@ final readonly class CloudStackCloud implements CloudProvider
     public function network(string $networkId): ?Network
     {
         $n = $this->api->list('listNetworks', 'network', ['id' => $networkId, 'listall' => true])[0] ?? null;
+        if ($n === null) {
+            return null;
+        }
+        $network = self::toNetwork($n);
+        // Its outbound (source NAT) address: an isolated network's, once implemented (CloudStack lists it with its IPs).
+        if (($n['type'] ?? '') === 'Isolated' && ($n['state'] ?? '') === 'Implemented' && empty($n['vpcid'])) {
+            $nat = $this->api->list('listPublicIpAddresses', 'publicipaddress', ['associatednetworkid' => $networkId, 'issourcenat' => true, 'listall' => true])[0]['ipaddress'] ?? null;
+            $network = new Network($network->id, $network->name, $network->zoneId, $network->offeringId, $network->cidr, $network->gateway, $network->state, is_string($nat) ? $nat : null);
+        }
 
-        return $n === null ? null : self::toNetwork($n);
+        return $network;
     }
 
     public function createVpc(string $name, string $zoneId, string $offeringId, string $cidr): AsyncJob
