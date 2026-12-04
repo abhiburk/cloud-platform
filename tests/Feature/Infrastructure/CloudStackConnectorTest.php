@@ -286,6 +286,28 @@ it('makes an organization\'s account without personal details, and names it as t
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=startVirtualMachine') && ! str_contains($r->url(), 'account='));
 });
 
+it('turns on remote access VPN on the source NAT address and adds VPN users for the account, password in the body', function (): void {
+    Http::fake(function (Request $r) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $query);
+        $command = $query['command'] ?? $r['command'] ?? '';
+
+        return Http::response(answer($command, match ($command) {
+            'listPublicIpAddresses' => ['count' => 1, 'publicipaddress' => [['id' => 'snat-1', 'ipaddress' => '203.0.113.5', 'issourcenat' => true]]],
+            'listRemoteAccessVpns' => ['count' => 1, 'remoteaccessvpn' => [['id' => 'v-1', 'presharedkey' => 'psk', 'iprange' => '10.1.2.2-10.1.2.8', 'publicip' => '203.0.113.5', 'state' => 'Running']]],
+            default => ['jobid' => 'job-1', 'id' => 'x-1'],
+        }));
+    });
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->sourceNatIpId('net-1'))->toBe('snat-1');
+    $cloud->createRemoteAccessVpn('snat-1', '10.1.2.1-10.1.2.8');
+    expect($cloud->remoteAccessVpn('snat-1'))->toBe(['preshared_key' => 'psk', 'ip_range' => '10.1.2.2-10.1.2.8', 'public_ip' => '203.0.113.5', 'state' => 'Running']);
+    $cloud->forAccount('org-abc')->addVpnUser('alice', 'a-strong-secret');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listPublicIpAddresses') && str_contains($r->url(), 'associatednetworkid=net-1') && str_contains($r->url(), 'issourcenat=true'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createRemoteAccessVpn') && str_contains($r->url(), 'publicipid=snat-1'));
+    Http::assertSent(fn (Request $r): bool => $r->method() === 'POST' && ($r['command'] ?? null) === 'addVpnUser' && $r['password'] === 'a-strong-secret' && $r['account'] === 'org-abc'
+        && ! str_contains($r->url(), 'secret'));
+});
+
 it('creates a VPC without starting its router', function (): void {
     Http::fake(['cs.test/*command=createVPC*' => Http::response(answer('createVPC', ['jobid' => 'job-v', 'id' => 'vpc-1']))]);
     expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->createVpc('web', 'zone-1', 'vo-1', '10.10.0.0/16')->resourceId)->toBe('vpc-1');

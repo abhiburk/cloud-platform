@@ -16,6 +16,7 @@ import NetworkActions from '@/components/compute/NetworkActions.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import NetworkAclPanel from '@/components/network/NetworkAclPanel.vue'
+import RemoteAccessVpnCard from '@/components/network/RemoteAccessVpnCard.vue'
 import NetworkPublicIps from '@/components/network/NetworkPublicIps.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -156,6 +157,7 @@ async function copy(text: string): Promise<void> {
           <SpendSoFar kind="network" :id="network.id" />
           <Button v-if="canChangeBilling" variant="outline" class="h-9 self-start" @click="billingError = ''; billingOpen = true">Change billing</Button>
         </section>
+        <RemoteAccessVpnCard v-if="network.kind === 'isolated'" class="lg:col-span-3" :org="org" kind="networks" :id="network.id" :name="network.name" :can-manage="auth.can('resources.manage')" />
       </div>
 
       <NetworkAclPanel v-else-if="tab === 'acl'" :org="org" :network-id="network.id" :can-manage="auth.can('resources.manage')" />

@@ -20,6 +20,22 @@ interface CloudProvider
     /** The same cloud acting for that account: what it creates belongs to the account. */
     public function forAccount(string $account): CloudProvider;
 
+    /** The provider id of a network's (or a VPC's) source NAT address, where remote access VPN runs; null when none. */
+    public function sourceNatIpId(?string $networkId, ?string $vpcId = null): ?string;
+
+    /** Remote access VPN (L2TP/IPsec) on that address; $ipRange: addresses given to clients. The job's resourceId is the VPN. */
+    public function createRemoteAccessVpn(string $publicIpId, ?string $ipRange): AsyncJob;
+
+    /** @return array{preshared_key: string|null, ip_range: string|null, public_ip: string|null, state: string}|null */
+    public function remoteAccessVpn(string $publicIpId): ?array;
+
+    public function deleteRemoteAccessVpn(string $publicIpId): AsyncJob;
+
+    /** A VPN user of the account the cloud acts for (forAccount): signs in to all its remote access VPNs. */
+    public function addVpnUser(string $username, #[\SensitiveParameter] string $password): AsyncJob;
+
+    public function removeVpnUser(string $username): AsyncJob;
+
     /** What this cloud supports (the admin's forms follow it). */
     public function capabilities(): Capabilities;
 

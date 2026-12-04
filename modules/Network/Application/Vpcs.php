@@ -76,7 +76,7 @@ final readonly class Vpcs
         });
         try {
             $job = $this->connections->forOrganization($region->id, 'vpc', $vpc->organization_id)->createVpc($vpc->name, $region->provider_zone_id, $mapped->offering_id, $vpc->cidr);
-            $vpc->forceFill(['provider_vpc_id' => (string) $job->resourceId, 'provider_job_id' => $job->id])->save();
+            $vpc->forceFill(['provider_vpc_id' => (string) $job->resourceId, 'provider_job_id' => $job->id, 'provider_account' => $this->connections->accountOf($region->id, 'vpc', $vpc->organization_id)])->save();
         } catch (ProviderError $error) {
             $vpc->forceFill(['status' => VpcStatus::Failed, 'pending_operation' => null, 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
         }

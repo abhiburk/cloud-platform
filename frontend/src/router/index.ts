@@ -62,6 +62,7 @@ const router = createRouter({
         { path: 'public-ips/:publicIp', name: 'public-ips.show', component: () => import('@/views/network/PublicIpDetailView.vue'), meta: { section: 'Network', title: 'Public IP' } },
         { path: 'network-acls', name: 'network-acls.index', component: () => import('@/views/network/NetworkAclListsView.vue'), meta: { section: 'Network', title: 'Network ACL lists' } },
         { path: 'site-to-site-vpn', name: 'site-to-site-vpn.index', component: () => import('@/views/network/SiteToSiteVpnView.vue'), meta: { section: 'Network', title: 'Site-to-site VPN' } },
+        { path: 'vpn-users', name: 'vpn-users.index', component: () => import('@/views/network/VpnUsersView.vue'), meta: { section: 'Network', title: 'VPN users' } },
         { path: 'vpn-customer-gateways', name: 'vpn-customer-gateways.index', component: () => import('@/views/network/VpnCustomerGatewaysView.vue'), meta: { section: 'Network', title: 'VPN customer gateways' } },
         { path: 'vpcs', name: 'vpcs.index', component: () => import('@/views/vpc/VpcsView.vue'), meta: { section: 'Network', title: 'VPCs' } },
         { path: 'vpcs/create', name: 'vpcs.create', component: () => import('@/views/vpc/CreateVpcView.vue'), meta: { section: 'Network', title: 'New VPC' } },

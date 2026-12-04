@@ -67,7 +67,7 @@ final readonly class Networks
             if ($l2) {
                 // An L2 network has no range or router: the customer addresses its machines (docs/NETWORKING.md).
                 try {
-                    $created = $this->connections->forRegion($region->id, 'l2_networks')->createL2Network($input['name'], $region->provider_zone_id, $mapped->offering_id);
+                    $created = $this->connections->forOrganization($region->id, 'l2_networks', $organization->id)->createL2Network($input['name'], $region->provider_zone_id, $mapped->offering_id);
                 } catch (ProviderError $error) {
                     throw ValidationException::withMessages(['offering_id' => $error->getMessage()]);
                 }
@@ -76,6 +76,7 @@ final readonly class Networks
                     'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'offering_id' => $offering->id, 'kind' => NetworkOffering::L2,
                     'cidr' => null, 'gateway' => null, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(),
                     'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
+                    'provider_account' => $this->connections->accountOf($region->id, 'l2_networks', $organization->id),
                 ]);
             }
             $cidr = $input['cidr'] ?? self::suggestCidr(array_values(array_map(strval(...), $mine->where('region_id', $region->id)->pluck('cidr')->all())));
@@ -95,6 +96,7 @@ final readonly class Networks
                 'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'offering_id' => $offering->id,
                 'cidr' => $created->cidr, 'gateway' => $created->gateway, 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'price_reference' => $price->toArray(),
                 'status' => NetworkStatus::Allocated, 'provider_network_id' => $created->id, 'created_by' => $user->id,
+                'provider_account' => $this->connections->accountOf($region->id, 'isolated_networks', $organization->id),
             ]);
         });
     }

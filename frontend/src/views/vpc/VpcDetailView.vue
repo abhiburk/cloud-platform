@@ -13,6 +13,7 @@ import VpcAclLists from '@/components/network/VpcAclLists.vue'
 import VpcPrivateGateways from '@/components/network/VpcPrivateGateways.vue'
 import VpcPublicIps from '@/components/network/VpcPublicIps.vue'
 import VpcVpn from '@/components/network/VpcVpn.vue'
+import RemoteAccessVpnCard from '@/components/network/RemoteAccessVpnCard.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
@@ -51,7 +52,7 @@ const tierBusy = ref(false)
 type Tab = 'tiers' | 'public-ips' | 'acl-lists' | 'private-gateways' | 'vpn'
 const tab = ref<Tab>((route.query.tab as Tab) ?? 'tiers')
 watch(tab, (t) => router.replace({ query: { ...route.query, tab: t === 'tiers' ? undefined : t } }))
-const tabs = computed(() => [['tiers', 'Tiers', String(vpc.value?.tiers.length ?? 0)], ['public-ips', 'Public IP addresses', ''], ['acl-lists', 'Network ACL lists', ''], ['private-gateways', 'Private gateways', ''], ['vpn', 'Site-to-site VPN', '']] as [Tab, string, string][])
+const tabs = computed(() => [['tiers', 'Tiers', String(vpc.value?.tiers.length ?? 0)], ['public-ips', 'Public IP addresses', ''], ['acl-lists', 'Network ACL lists', ''], ['private-gateways', 'Private gateways', ''], ['vpn', 'VPN', '']] as [Tab, string, string][])
 
 // A tier's cost before it is added: free, or its hourly rate while it is in use.
 const model = usePaymentModel()
@@ -150,7 +151,10 @@ async function deleteVpc(): Promise<void> {
       <VpcPublicIps v-if="tab === 'public-ips'" :org="org" :vpc="vpc" :can-manage="canManage" />
       <VpcAclLists v-if="tab === 'acl-lists'" :org="org" :vpc="vpc" :can-manage="canManage" />
       <VpcPrivateGateways v-if="tab === 'private-gateways'" :org="org" :vpc="vpc" :can-manage="canManage" />
-      <VpcVpn v-if="tab === 'vpn'" :org="org" :vpc="vpc" :can-manage="canManage" />
+      <template v-if="tab === 'vpn'">
+        <RemoteAccessVpnCard :org="org" kind="vpcs" :id="vpc.id" :name="vpc.name" :can-manage="canManage" />
+        <VpcVpn :org="org" :vpc="vpc" :can-manage="canManage" />
+      </template>
 
       <section v-if="tab === 'tiers'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
         <div class="flex flex-wrap items-center gap-3">

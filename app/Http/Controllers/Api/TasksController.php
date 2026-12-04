@@ -19,6 +19,7 @@ use Modules\Network\Application\NetworkAcls;
 use Modules\Network\Application\Networks;
 use Modules\Network\Application\PrivateGateways;
 use Modules\Network\Application\PublicIps;
+use Modules\Network\Application\RemoteAccessVpns;
 use Modules\Network\Application\Vpcs;
 use Modules\Network\Application\Vpns;
 use Modules\Network\Domain\LoadBalancer;
@@ -26,9 +27,11 @@ use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkAclList;
 use Modules\Network\Domain\PrivateGateway;
 use Modules\Network\Domain\PublicIp;
+use Modules\Network\Domain\RemoteAccessVpn;
 use Modules\Network\Domain\Vpc;
 use Modules\Network\Domain\VpnConnection;
 use Modules\Network\Domain\VpnGateway;
+use Modules\Network\Domain\VpnUser;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -147,6 +150,13 @@ final readonly class TasksController
         foreach ($this->scoped('private_gateways', $org, $allowed, 'vpc')->whereNotNull('provider_job_id')->get(['private_gateways.id', 'private_gateways.status', 'private_gateways.vpc_id', 'private_gateways.ip_address', 'private_gateways.updated_at']) as $g) {
             $add('private_gateway', $g->id, ($g->status === 'deleting' ? 'Deleting' : 'Adding')." private gateway {$g->ip_address}", "/vpcs/{$g->vpc_id}?tab=private-gateways", $g->updated_at);
         }
+        foreach ($this->scoped('remote_access_vpns', $org, $allowed, 'owner')->whereNotNull('provider_job_id')->get(['remote_access_vpns.id', 'remote_access_vpns.status', 'remote_access_vpns.network_id', 'remote_access_vpns.vpc_id', 'remote_access_vpns.updated_at']) as $v) {
+            $add('remote_access_vpn', $v->id, $v->status === 'deleting' ? 'Turning off remote access VPN' : 'Turning on remote access VPN',
+                $v->vpc_id !== null ? "/vpcs/{$v->vpc_id}?tab=vpn" : "/networks/{$v->network_id}", $v->updated_at);
+        }
+        foreach (DB::table('vpn_users')->where('organization_id', $org)->whereNotNull('provider_job_id')->get(['id', 'username', 'status', 'updated_at']) as $u) {
+            $add('vpn_user', $u->id, ($u->status === 'removing' ? 'Removing VPN user ' : 'Adding VPN user ').$u->username, '/vpn-users', $u->updated_at);
+        }
         usort($tasks, static fn (array $a, array $b): int => strcmp($b['since'], $a['since']));
 
         return $tasks;
@@ -177,6 +187,8 @@ final readonly class TasksController
             'vpn_gateway' => $this->scoped('vpn_gateways', $org, $allowed, 'vpc')->where('vpn_gateways.id', $id)->first(['vpn_gateways.status', 'vpn_gateways.failure_message']),
             'vpn_connection' => $this->scoped('vpn_connections', $org, $allowed, 'vpc')->where('vpn_connections.id', $id)->first(['vpn_connections.status', 'vpn_connections.failure_message']),
             'private_gateway' => $this->scoped('private_gateways', $org, $allowed, 'vpc')->where('private_gateways.id', $id)->first(['private_gateways.status', 'private_gateways.failure_message']),
+            'remote_access_vpn' => $this->scoped('remote_access_vpns', $org, $allowed, 'owner')->where('remote_access_vpns.id', $id)->first(['remote_access_vpns.status', 'remote_access_vpns.failure_message']),
+            'vpn_user' => DB::table('vpn_users')->where('organization_id', $org)->where('id', $id)->first(['status', 'failure_message']),
             'acl_list' => $this->scoped('network_acl_lists', $org, $allowed, 'vpc')->where('network_acl_lists.id', $id)->first(['network_acl_lists.status', 'network_acl_lists.failure_message']),
             'load_balancer' => $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where('load_balancers.id', $id)->first(['load_balancers.status', 'load_balancers.failure_message']),
             default => null,
@@ -233,6 +245,9 @@ final readonly class TasksController
             fn (VpnConnection $c) => app(Vpns::class)->settleConnection($c));
         $each(PrivateGateway::query()->whereIn('id', $this->scoped('private_gateways', $org, $allowed, 'vpc')->whereNotNull('private_gateways.provider_job_id')->select('private_gateways.id'))->get(),
             fn (PrivateGateway $g) => app(PrivateGateways::class)->settle($g));
+        $each(RemoteAccessVpn::query()->whereIn('id', $this->scoped('remote_access_vpns', $org, $allowed, 'owner')->whereNotNull('remote_access_vpns.provider_job_id')->select('remote_access_vpns.id'))->get(),
+            fn (RemoteAccessVpn $v) => app(RemoteAccessVpns::class)->settle($v));
+        $each(VpnUser::query()->where('organization_id', $org)->whereNotNull('provider_job_id')->get(), fn (VpnUser $u) => app(RemoteAccessVpns::class)->settleUser($u));
         $each(LoadBalancer::query()->whereIn('id', $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where(fn ($q) => $q->whereNotNull('load_balancers.provider_job_id')->orWhereNotNull('load_balancers.stickiness_job_id'))->select('load_balancers.id'))->get(),
             fn (LoadBalancer $lb) => app(LoadBalancers::class)->settle($lb));
     }
@@ -261,6 +276,8 @@ final readonly class TasksController
         return match ($via) {
             'machine' => $query->whereIn("{$table}.machine_id", DB::table('machines')->whereIn('project_id', $allowed)->select('id')),
             'network' => $query->whereIn("{$table}.network_id", DB::table('networks')->whereIn('project_id', $allowed)->select('id')),
+            'owner' => $query->where(fn ($q) => $q->whereIn("{$table}.network_id", DB::table('networks')->whereIn('project_id', $allowed)->select('id'))
+                ->orWhereIn("{$table}.vpc_id", DB::table('vpcs')->whereIn('project_id', $allowed)->select('id'))),
             'vpc' => $query->whereIn("{$table}.vpc_id", DB::table('vpcs')->whereIn('project_id', $allowed)->select('id')),
             'public_ip' => $query->whereIn("{$table}.public_ip_id", DB::table('public_ips')->whereIn('network_id', DB::table('networks')->whereIn('project_id', $allowed)->select('id'))->select('id')),
             default => $query->whereIn("{$table}.project_id", $allowed),

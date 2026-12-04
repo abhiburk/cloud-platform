@@ -17,6 +17,7 @@ use Modules\Organizations\Domain\Project;
  * A customer's VPC (docs/NETWORKING.md, VPCs): of a VPC type, in one region, billed from when its router runs; its
  * tiers are networks with its id.
  *
+ * @property string|null $provider_account the cloud account that owns it (null: made before per-organization accounts)
  * @property string $id
  * @property string $organization_id
  * @property string $project_id

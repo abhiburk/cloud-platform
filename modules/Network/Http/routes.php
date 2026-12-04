@@ -7,6 +7,7 @@ use Modules\Network\Http\Controllers\NetworkAclController;
 use Modules\Network\Http\Controllers\NetworkController;
 use Modules\Network\Http\Controllers\PrivateGatewayController;
 use Modules\Network\Http\Controllers\PublicIpController;
+use Modules\Network\Http\Controllers\RemoteAccessVpnController;
 use Modules\Network\Http\Controllers\VpcController;
 use Modules\Network\Http\Controllers\VpnController;
 
@@ -34,6 +35,15 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::delete('/private-gateways/{private_gateway}', [PrivateGatewayController::class, 'destroy'])->whereUuid('private_gateway')->middleware('throttle:20,1')->name('api.v1.private-gateways.destroy');
     Route::post('/private-gateways/{private_gateway}/static-routes', [PrivateGatewayController::class, 'storeRoute'])->whereUuid('private_gateway')->middleware('throttle:30,1')->name('api.v1.private-gateways.static-routes.store');
     Route::delete('/static-routes/{static_route}', [PrivateGatewayController::class, 'destroyRoute'])->whereUuid('static_route')->middleware('throttle:30,1')->name('api.v1.static-routes.destroy');
+    Route::get('/networks/{network}/remote-access-vpn', [RemoteAccessVpnController::class, 'ofNetwork'])->whereUuid('network')->name('api.v1.networks.remote-access-vpn.show');
+    Route::post('/networks/{network}/remote-access-vpn', [RemoteAccessVpnController::class, 'enableOnNetwork'])->whereUuid('network')->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.networks.remote-access-vpn.store');
+    Route::get('/vpcs/{vpc}/remote-access-vpn', [RemoteAccessVpnController::class, 'ofVpc'])->whereUuid('vpc')->name('api.v1.vpcs.remote-access-vpn.show');
+    Route::post('/vpcs/{vpc}/remote-access-vpn', [RemoteAccessVpnController::class, 'enableOnVpc'])->whereUuid('vpc')->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.vpcs.remote-access-vpn.store');
+    Route::get('/remote-access-vpns', [RemoteAccessVpnController::class, 'index'])->name('api.v1.remote-access-vpns.index');
+    Route::delete('/remote-access-vpns/{remote_access_vpn}', [RemoteAccessVpnController::class, 'destroy'])->whereUuid('remote_access_vpn')->middleware('throttle:20,1')->name('api.v1.remote-access-vpns.destroy');
+    Route::get('/vpn-users', [RemoteAccessVpnController::class, 'users'])->name('api.v1.vpn-users.index');
+    Route::post('/vpn-users', [RemoteAccessVpnController::class, 'storeUser'])->middleware('throttle:20,1')->name('api.v1.vpn-users.store');
+    Route::delete('/vpn-users/{vpn_user}', [RemoteAccessVpnController::class, 'destroyUser'])->whereUuid('vpn_user')->middleware('throttle:20,1')->name('api.v1.vpn-users.destroy');
     Route::get('/vpcs/{vpc}/vpn', [VpnController::class, 'show'])->whereUuid('vpc')->name('api.v1.vpcs.vpn.show');
     Route::post('/vpcs/{vpc}/vpn-gateway', [VpnController::class, 'enableGateway'])->whereUuid('vpc')->middleware('throttle:20,1')->name('api.v1.vpcs.vpn-gateway.store');
     Route::delete('/vpn-gateways/{vpn_gateway}', [VpnController::class, 'deleteGateway'])->whereUuid('vpn_gateway')->middleware('throttle:20,1')->name('api.v1.vpn-gateways.destroy');

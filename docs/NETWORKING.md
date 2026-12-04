@@ -260,9 +260,12 @@ the New load balancer dialog shows the price (`GET /public-ips/{id}` carries `lo
 VPN (`GET /site-to-site-vpn`: each VPC's gateway and connections) and VPN customer gateways (add, edit with
 `PUT /vpn-customer-gateways/{id}` keeping the key unless a new one is sent, delete). Customer gateways take CloudStack's
 forceencap and IKEv2 splitconnections too.
-**VPN users / remote access VPN: not built.** CloudStack keeps VPN users per account, and all organizations share the
-connection's one CloudStack account here, so one organization's VPN users could sign in to another's VPN. It needs a
-CloudStack account (or project) per organization first.
+**VPN users / remote access VPN** (built once accounts were per organization, below): L2TP/IPsec on an isolated
+network's or VPC's source NAT address (`GET|POST /networks/{id}/remote-access-vpn`, `/vpcs/{id}/remote-access-vpn`,
+`DELETE /remote-access-vpns/{id}`; the pre-shared key encrypted, shown only to members who manage resources), for VPN
+users of the organization's account in a region (`GET|POST /vpn-users`, `DELETE /vpn-users/{id}`; passwords go to
+CloudStack only). Only networks and VPCs made in the organization's own account can have it (`provider_account`).
+Billed per hour (CloudBill `network.remote_access_vpn`) when Cloud services → Remote access VPN → vpn_hour is priced.
 
 ## Accounts: one per organization (2026-12-04)
 

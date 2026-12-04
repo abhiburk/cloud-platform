@@ -57,6 +57,50 @@ final readonly class CloudStackCloud implements CloudProvider
         return new self($this->api->withOwner($account, $this->domainId), $this->domainId, $this->settings);
     }
 
+    public function sourceNatIpId(?string $networkId, ?string $vpcId = null): ?string
+    {
+        $ip = $this->api->list('listPublicIpAddresses', 'publicipaddress', array_filter(['associatednetworkid' => $vpcId === null ? $networkId : null, 'vpcid' => $vpcId,
+            'issourcenat' => true, 'listall' => true]))[0] ?? null;
+
+        return is_array($ip) && isset($ip['id']) ? (string) $ip['id'] : null;
+    }
+
+    public function createRemoteAccessVpn(string $publicIpId, ?string $ipRange): AsyncJob
+    {
+        $r = $this->api->call('createRemoteAccessVpn', ['publicipid' => $publicIpId, 'iprange' => $ipRange, 'openfirewall' => true]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_ravpn', 'pending', null, null, (string) ($r['id'] ?? $publicIpId));
+    }
+
+    public function remoteAccessVpn(string $publicIpId): ?array
+    {
+        $v = $this->api->list('listRemoteAccessVpns', 'remoteaccessvpn', ['publicipid' => $publicIpId, 'listall' => true])[0] ?? null;
+
+        return is_array($v) ? ['preshared_key' => isset($v['presharedkey']) ? (string) $v['presharedkey'] : null, 'ip_range' => isset($v['iprange']) ? (string) $v['iprange'] : null,
+            'public_ip' => isset($v['publicip']) ? (string) $v['publicip'] : null, 'state' => (string) ($v['state'] ?? 'Running')] : null;
+    }
+
+    public function deleteRemoteAccessVpn(string $publicIpId): AsyncJob
+    {
+        $r = $this->api->call('deleteRemoteAccessVpn', ['publicipid' => $publicIpId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_ravpn', 'pending', null, null, $publicIpId);
+    }
+
+    public function addVpnUser(string $username, #[\SensitiveParameter] string $password): AsyncJob
+    {
+        $r = $this->api->call('addVpnUser', ['username' => $username, 'password' => $password], post: true);   // POST: the password stays out of URLs and logs
+
+        return new AsyncJob((string) $r['jobid'], 'add_user_ravpn', 'pending', null, null, (string) ($r['id'] ?? $username));
+    }
+
+    public function removeVpnUser(string $username): AsyncJob
+    {
+        $r = $this->api->call('removeVpnUser', ['username' => $username]);
+
+        return new AsyncJob((string) $r['jobid'], 'remove_user_ravpn', 'pending', null, null, $username);
+    }
+
     public function capabilities(): Capabilities
     {
         return new Capabilities('offerings', 'disk_offerings', true, ['isolated', 'vpc'], true, false);

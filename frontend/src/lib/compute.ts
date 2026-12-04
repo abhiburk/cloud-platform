@@ -632,3 +632,17 @@ export function nextTierAddress(vpcCidr: string, taken: string[]): { gateway: st
   }
   return null
 }
+
+/** Remote access VPN (L2TP/IPsec) on a network's or VPC's outbound address, for the organization's VPN users. */
+export interface RemoteAccessVpn { id: string; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; public_ip: string | null; ip_range: string | null; preshared_key: string | null; failure_message: string | null; billed: boolean }
+export interface RemoteAccessVpnState { offered: boolean; available: boolean; vpn: RemoteAccessVpn | null; billed: boolean; price: Price | null }
+export interface VpnUser { id: string; region_id: string; username: string; status: 'adding' | 'active' | 'removing' | 'removed' | 'failed'; busy: boolean; failure_message: string | null; created_at: string }
+export const remoteVpnApi = {
+  state: async (org: string, kind: 'networks' | 'vpcs', id: string) => (await api.get<{ data: RemoteAccessVpnState }>(`${base(org)}/${kind}/${id}/remote-access-vpn`)).data.data,
+  enable: async (org: string, kind: 'networks' | 'vpcs', id: string, ipRange: string | null) => (await api.post<{ data: RemoteAccessVpn }>(`${base(org)}/${kind}/${id}/remote-access-vpn`, { ip_range: ipRange })).data.data,
+  disable: async (org: string, id: string) => (await api.delete<{ data: RemoteAccessVpn }>(`${base(org)}/remote-access-vpns/${id}`)).data.data,
+  all: async (org: string) => (await api.get<{ data: (RemoteAccessVpn & { on: { kind: 'network' | 'vpc'; id: string; name: string; region: string } })[]; meta: { offered: boolean } }>(`${base(org)}/remote-access-vpns`)).data,
+  users: async (org: string) => (await api.get<{ data: VpnUser[] }>(`${base(org)}/vpn-users`)).data.data,
+  addUser: async (org: string, body: { region_id: string; username: string; password: string }) => (await api.post<{ data: VpnUser }>(`${base(org)}/vpn-users`, body)).data.data,
+  removeUser: async (org: string, id: string) => (await api.delete<{ data: VpnUser }>(`${base(org)}/vpn-users/${id}`)).data.data,
+}

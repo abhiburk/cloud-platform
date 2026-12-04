@@ -208,7 +208,7 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
         ->assertJsonPath('data.image.icon_url', Storage::disk('public')->url('image-icons/ubuntu.png'));
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpn_connection', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.load_balancer', 'POST /api/v1/catalog/mappings',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpn_connection', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.load_balancer', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.remote_access_vpn', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/service.account', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
@@ -228,13 +228,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(32);
+    expect(billingCalls())->toHaveCount(34);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 32))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 34))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -672,6 +672,52 @@ it('creates an organization\'s resources in its own cloud account, made once on 
         expect(DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($id)->provider_vm_id)->value('account'))->toBe($accounts[0]->provider_account);
     }
     expect(DB::table('sim_networks')->where('id', Network::query()->where('organization_id', $this->org)->value('provider_network_id'))->value('account'))->toBe($accounts[0]->provider_account);
+});
+
+it('runs remote access VPN on a network of the organization\'s own account, for its VPN users only', function (): void {
+    $machine = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
+    $network = $machine['network']['id'];
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $this->getJson("{$this->base}/networks/{$network}/remote-access-vpn")->assertOk()->assertJsonPath('data.available', true)->assertJsonPath('data.vpn', null)->assertJsonPath('data.offered', false);
+    $this->postJson("{$this->base}/networks/{$network}/remote-access-vpn")->assertConflict();   // the service is off
+
+    DB::table('cloud_services')->where('key', 'vpn_remote_access')->update(['is_enabled' => true]);
+    $hour = Extra::query()->create(['code' => 'vpn_hour', 'kind' => Extra::CLOUD_UNIT, 'name' => 'Remote access VPN', 'quantity_basis' => 'machine', 'is_enabled' => true,
+        'cloudbill_offering' => 'network.ravpn.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.ravpn.hours', 'price_unit' => 'hour']);
+    DB::table('cloud_service_charges')->where('service_key', 'vpn_remote_access')->where('unit', 'vpn_hour')->update(['extra_id' => $hour->id]);
+    $this->rates['network.ravpn.hourly|'] = '1.10';
+    $this->postJson("{$this->base}/networks/{$network}/remote-access-vpn", ['ip_range' => 'bad'])->assertUnprocessable()->assertJsonValidationErrors('ip_range');
+    $vpn = $this->postJson("{$this->base}/networks/{$network}/remote-access-vpn", ['ip_range' => '10.9.9.1-10.9.9.20'])->assertCreated()->assertJsonPath('data.status', 'creating')->json('data.id');
+    $this->travel(9)->seconds();
+    $state = $this->getJson("{$this->base}/networks/{$network}/remote-access-vpn")->assertJsonPath('data.vpn.status', 'ready')->assertJsonPath('data.vpn.ip_range', '10.9.9.1-10.9.9.20')
+        ->assertJsonPath('data.billed', true)->json('data.vpn');
+    expect($state['preshared_key'])->not->toBeEmpty()->and($state['public_ip'])->toBe(Network::query()->findOrFail($network)->source_nat_ip)
+        ->and(DB::table('remote_access_vpns')->where('id', $vpn)->value('preshared_key'))->not->toBe($state['preshared_key'])   // encrypted
+        ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.remote_access_vpn'))->toHaveCount(1);
+
+    // VPN users belong to the organization's own account.
+    $this->postJson("{$this->base}/vpn-users", ['region_id' => $mumbai, 'username' => 'alice', 'password' => 'short'])->assertUnprocessable()->assertJsonValidationErrors('password');
+    $alice = $this->postJson("{$this->base}/vpn-users", ['region_id' => $mumbai, 'username' => 'alice', 'password' => 'a-strong-secret'])->assertCreated()->assertJsonPath('data.status', 'adding')->json('data.id');
+    $this->postJson("{$this->base}/vpn-users", ['region_id' => $mumbai, 'username' => 'alice', 'password' => 'another-secret'])->assertUnprocessable()->assertJsonValidationErrors('username');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpn-users")->assertJsonPath('data.0.username', 'alice')->assertJsonPath('data.0.status', 'active')->assertJsonMissingPath('data.0.password');
+    expect(DB::table('sim_vpn_users')->where('username', 'alice')->value('account'))->toBe(DB::table('cloud_accounts')->value('provider_account'));
+    $this->getJson("{$this->base}/remote-access-vpns")->assertJsonPath('data.0.on.name', Network::query()->findOrFail($network)->name)->assertJsonPath('meta.offered', true);
+
+    $this->deleteJson("{$this->base}/vpn-users/{$alice}")->assertOk()->assertJsonPath('data.status', 'removing');
+    $this->deleteJson("{$this->base}/remote-access-vpns/{$vpn}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpn-users")->assertJsonCount(0, 'data');
+    $this->getJson("{$this->base}/networks/{$network}/remote-access-vpn")->assertJsonPath('data.vpn', null);
+    $this->artisan('platform:networks:sync')->assertSuccessful();
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_id'] === $vpn))->toHaveCount(1);
+
+    // A network made before per-organization accounts can't host it: its VPN users would be another account's.
+    Network::query()->whereKey($network)->update(['provider_account' => null]);
+    $this->getJson("{$this->base}/networks/{$network}/remote-access-vpn")->assertJsonPath('data.available', false);
+    $this->postJson("{$this->base}/networks/{$network}/remote-access-vpn")->assertUnprocessable()->assertJsonValidationErrors(['ip_range' => 'own cloud account']);
 });
 
 it('lists work in progress as tasks and says how a watched one ended', function (): void {

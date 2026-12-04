@@ -77,6 +77,16 @@ final class Connections
         return $cloud->forAccount($account);
     }
 
+    /** The organization's account name in the cloud serving a service in a region (null before its first resource there). */
+    public function accountOf(string $regionId, string $service, string $organizationId): ?string
+    {
+        $own = DB::table('region_services')->where('region_id', $regionId)->where('service_key', $service)->value('connection_id');
+        $connectionId = is_string($own) ? $own : (string) DB::table('catalog_regions')->where('id', $regionId)->value('connection_id');
+        $account = DB::table('cloud_accounts')->where('organization_id', $organizationId)->where('connection_id', $connectionId)->value('provider_account');
+
+        return is_string($account) ? $account : null;
+    }
+
     /** A service's choice in a region (e.g. the disk offering for volumes), or null. */
     public function regionSetting(string $regionId, string $service, string $key): mixed
     {
