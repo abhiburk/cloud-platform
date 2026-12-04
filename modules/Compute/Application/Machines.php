@@ -26,6 +26,7 @@ use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineEvent;
+use Modules\Compute\Domain\MachineSchedule;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Compute\Domain\SshKey;
 use Modules\Compute\Events\MachineDeployed;
@@ -441,7 +442,11 @@ final readonly class Machines
 
     public function act(Machine $machine, string $action, ?User $user): Machine
     {
-        $machine = $this->refresh($machine);
+        // Its state as the cloud has it now (it may have been started or stopped outside the portal).
+        $machine = $this->followState($this->refresh($machine), 0);
+        if (($action === 'start' && $machine->status === MachineStatus::Running) || (in_array($action, ['stop', 'force_stop'], true) && $machine->status === MachineStatus::Stopped)) {
+            return $machine;   // already so: nothing to ask the cloud
+        }
         if ($machine->pending_operation !== null && ! $machine->status->isBusy()) {
             throw new ConflictHttpException('The machine is still finishing a change. Try again in a moment.');
         }
@@ -490,6 +495,31 @@ final readonly class Machines
         $this->publicIps->releaseForMachine($machine->id);
 
         return $this->refresh($machine);
+    }
+
+    /**
+     * Follows a machine started or stopped outside the portal (in the cloud's console, or by a schedule there): its
+     * status becomes the cloud's, with an activity entry. Idle machines only; at most every $seconds.
+     */
+    public function followState(Machine $machine, int $seconds = 30): Machine
+    {
+        if ($machine->pending_operation !== null || $machine->provider_vm_id === null || ! in_array($machine->status, [MachineStatus::Running, MachineStatus::Stopped], true)
+            || ($machine->state_checked_at !== null && $machine->state_checked_at->gt(now()->subSeconds($seconds)))) {
+            return $machine;
+        }
+        $state = $this->connections->forRegion($machine->region_id)->virtualMachine($machine->provider_vm_id)?->state;
+        $now = match ($state) {
+            'Running' => MachineStatus::Running, 'Stopped' => MachineStatus::Stopped, default => null
+        };
+        $changed = $now !== null && $now !== $machine->status;
+        $machine->forceFill(['state_checked_at' => now(), ...($changed ? ['status' => $now, 'failure_message' => null,
+            ...($now === MachineStatus::Running ? ['running_since' => $machine->running_since ?? now()] : [])] : [])])->save();
+        if ($changed) {
+            $bySchedule = MachineSchedule::query()->where('machine_id', $machine->id)->where('enabled', true)->exists();
+            MachineEvent::record($machine->id, $now === MachineStatus::Running ? 'start' : 'stop', 'succeeded', $bySchedule ? 'By a schedule, or outside the portal' : 'Outside the portal (in the cloud)', '');
+        }
+
+        return $machine;
     }
 
     public function refresh(Machine $machine): Machine
@@ -589,12 +619,14 @@ final readonly class Machines
         $operation = (string) $machine->pending_operation;
         $ok = $job->status === 'succeeded';
         $vm = $machine->provider_vm_id === null ? null : $this->connections->forRegion($machine->region_id)->virtualMachine($machine->provider_vm_id);
-        $changes = ['pending_operation' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500)];
+        $already = ! $ok && (($operation === 'start' && $vm?->state === 'Running') || ($operation === 'stop' && $vm?->state === 'Stopped'));
+        $changes = ['pending_operation' => null, 'failure_message' => $ok || $already ? null : mb_substr((string) $job->error, 0, 500)];
         $changes['status'] = match (true) {
             $operation === 'deploy' => $ok ? MachineStatus::Running : MachineStatus::Failed,
             $operation === 'destroy' => $ok ? MachineStatus::Destroyed : ($vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running),
-            $operation === 'stop' => $ok ? MachineStatus::Stopped : MachineStatus::Running,
-            $operation === 'start' => $ok ? MachineStatus::Running : MachineStatus::Stopped,
+            // A failed start or stop (it was already so, changed outside the portal): whatever the cloud says it is now.
+            $operation === 'stop' => $ok || $vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running,
+            $operation === 'start' => $ok || $vm?->state === 'Running' ? MachineStatus::Running : MachineStatus::Stopped,
             $operation === 'resize', $operation === 'reset_password', $operation === 'reset_ssh_key', $operation === 'set_affinity' => MachineStatus::Stopped,
             $operation === 'reinstall', in_array($operation, ['add_nic', 'remove_nic', 'default_nic'], true) => $vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running,
             default => MachineStatus::Running,

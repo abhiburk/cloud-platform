@@ -183,3 +183,12 @@ change", a list read from CloudStack's `listDetailOptions`). `GET /virtual-machi
 their values and CloudStack's suggested values; `PUT …/settings` `{settings: {key: value|null}}` changes them while the
 machine is stopped (updateVirtualMachine details). CloudStack replaces a machine's details as a whole, so every other
 detail (staff's, or a custom size's cpuNumber/memory) is sent back as it was. None allowed: the tab says so.
+
+## Started or stopped outside the portal
+
+A machine's running/stopped state is compared with the cloud's: every minute `platform:machines:sync` checks idle
+machines not checked for 2 minutes (oldest first, up to 200), and opening a machine checks it if not checked for 30 s
+(`machines.state_checked_at`). A change made in the cloud's console, or by a CloudStack VM schedule, becomes the
+machine's status with an activity entry ("Outside the portal", or "By a schedule, or outside the portal"). Start or Stop
+on a machine the cloud already has so just catches up, without calling the cloud; a start or stop job that fails because
+it was already so leaves no error. Billing is unaffected (a stopped machine is billed like a running one).

@@ -65,6 +65,7 @@ use Modules\Organizations\Domain\Project;
  * @property string|null $failure_message
  * @property string|null $created_by
  * @property CarbonImmutable|null $running_since
+ * @property CarbonImmutable|null $state_checked_at when its state was last compared with the cloud's
  * @property string|null $billing_switch_to a billing cycle scheduled for the end of the term
  * @property CarbonImmutable|null $billing_switch_at when it is made (shortly before the term renews)
  * @property CarbonImmutable|null $billed_at
@@ -101,7 +102,7 @@ class Machine extends Model
     protected function casts(): array
     {
         return ['pending_affinity' => 'array', 'pending_nic' => 'array', 'missing_since' => 'immutable_datetime', 'bandwidth_billing' => 'array', 'backup_price_reference' => 'array', 'backups_synced_at' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'stopped_for_enforcement' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
-            'running_since' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
+            'running_since' => 'immutable_datetime', 'state_checked_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 

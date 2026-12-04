@@ -102,19 +102,13 @@ final readonly class MachineSchedules
     public function follow(): int
     {
         $changed = 0;
-        $machines = Machine::query()->whereIn('id', MachineSchedule::query()->where('enabled', true)->select('machine_id'))
-            ->whereIn('status', [MachineStatus::Running->value, MachineStatus::Stopped->value])->whereNull('pending_operation')->whereNotNull('provider_vm_id')->limit(500)->get();
+        // Every idle machine, not checked for 2 minutes (oldest first): started or stopped by a schedule or outside the portal.
+        $machines = Machine::query()->whereIn('status', [MachineStatus::Running->value, MachineStatus::Stopped->value])->whereNull('pending_operation')->whereNotNull('provider_vm_id')
+            ->where(fn ($q) => $q->whereNull('state_checked_at')->orWhere('state_checked_at', '<', now()->subMinutes(2)))->orderByRaw('state_checked_at nulls first')->limit(200)->get();
         foreach ($machines as $machine) {
             try {
-                $state = $this->connections->forRegion($machine->region_id)->virtualMachine((string) $machine->provider_vm_id)?->state;
-                $now = match ($state) {
-                    'Running' => MachineStatus::Running, 'Stopped' => MachineStatus::Stopped, default => null
-                };
-                if ($now !== null && $now !== $machine->status) {
-                    $machine->forceFill(['status' => $now, ...($now === MachineStatus::Running ? ['running_since' => $machine->running_since ?? now()] : [])])->save();
-                    MachineEvent::record($machine->id, $now === MachineStatus::Running ? 'start' : 'stop', 'succeeded', 'By a schedule', '');
-                    $changed++;
-                }
+                $before = $machine->status;
+                $changed += app(Machines::class)->followState($machine, 0)->status !== $before ? 1 : 0;
             } catch (Throwable $exception) {
                 report($exception);
             }

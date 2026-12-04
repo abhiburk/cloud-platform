@@ -88,7 +88,7 @@ final readonly class MachineController
     public function show(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $found = $this->machines->refresh($this->find($organization, $virtualMachine))->load(['region', 'image.operatingSystem', 'size']);
+        $found = $this->machines->followState($this->machines->refresh($this->find($organization, $virtualMachine)))->load(['region', 'image.operatingSystem', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }

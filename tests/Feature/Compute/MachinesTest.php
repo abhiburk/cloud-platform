@@ -246,6 +246,24 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines", order())->assertCreated();
 });
 
+it('follows a machine started or stopped outside the portal', function (): void {
+    $id = $this->postJson("{$this->base}/virtual-machines", order())->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running');
+    $vm = Machine::query()->findOrFail($id)->provider_vm_id;
+
+    // Stopped in the cloud's console: the minute sync notices (each machine every 2 minutes) and says so.
+    DB::table('sim_virtual_machines')->where('id', $vm)->update(['state' => 'Stopped']);
+    $this->travel(3)->minutes();
+    $this->artisan('platform:machines:sync')->assertSuccessful();
+    $events = $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'stopped')->json('data.events');
+    expect($events[0]['action'].':'.$events[0]['message'])->toBe('stop:Outside the portal (in the cloud)');
+
+    // Started there again; Start in the portal just catches up (no error, nothing asked of the cloud).
+    DB::table('sim_virtual_machines')->where('id', $vm)->update(['state' => 'Running']);
+    $this->postJson("{$this->base}/virtual-machines/{$id}/start")->assertOk()->assertJsonPath('data.status', 'running')->assertJsonPath('data.failure_message', null);
+});
+
 it('bills nothing for a deploy that fails, and says why', function (): void {
     app(SimulatedCloudStack::class)->failNext('deploy', 'Insufficient capacity in this zone.');
     $id = $this->postJson("{$this->base}/virtual-machines", order())->assertCreated()->json('data.id');
@@ -672,7 +690,7 @@ it('keeps machine schedules in the cloud, follows what they do, and holds start 
     DB::table('sim_virtual_machines')->where('id', $vm)->update(['state' => 'Stopped']);
     $this->artisan('platform:machines:sync')->assertSuccessful();
     $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
-    expect(DB::table('machine_events')->where('machine_id', $machine)->where('action', 'stop')->where('message', 'By a schedule')->exists())->toBeTrue();
+    expect(DB::table('machine_events')->where('machine_id', $machine)->where('action', 'stop')->where('message', 'By a schedule, or outside the portal')->exists())->toBeTrue();
 
     // A restricted account starts nothing: its start schedule is held off in the cloud, and let go once lifted.
     DB::table('billing_profiles')->update(['restricted_at' => now()]);
