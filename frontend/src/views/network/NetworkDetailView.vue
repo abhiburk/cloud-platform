@@ -3,13 +3,12 @@ import DetailHeader from '@/components/layout/DetailHeader.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Copy, FolderInput, Network as NetworkIcon } from 'lucide-vue-next'
+import { Copy, Network as NetworkIcon } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import ChangeBillingDialog from '@/components/billing/ChangeBillingDialog.vue'
-import MoveToProjectDialog from '@/components/projects/MoveToProjectDialog.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
@@ -69,25 +68,6 @@ async function changeBilling(cycle: BillingCycle, paid: boolean, timing: 'now' |
     billingBusy.value = false
   }
 }
-// Move it, with its machines and their disks, to another project.
-const moveOpen = ref(false)
-const moving = ref(false)
-const moveError = ref('')
-async function move(projectId: string): Promise<void> {
-  moving.value = true
-  moveError.value = ''
-  try {
-    const moved = await networkApi.move(org.value, id.value, projectId)
-    queries.setQueryData(['network', org.value, id.value], { ...network.value, ...moved })
-    for (const key of ['networks', 'machines', 'volumes', 'projects']) queries.invalidateQueries({ queryKey: [key, org.value] })
-    moveOpen.value = false
-    toast.success(`Moved to ${moved.project.name}`, { description: 'Its machines and their disks went with it.' })
-  } catch (e) {
-    moveError.value = fieldErrors(e)?.project_id ?? errorMessage(e)
-  } finally {
-    moving.value = false
-  }
-}
 async function keepBilling(): Promise<void> {
   try {
     queries.setQueryData(['network', org.value, id.value], { ...network.value, ...(await networkApi.cancelBillingSwitch(org.value, id.value)) })
@@ -114,7 +94,6 @@ async function copy(text: string): Promise<void> {
         <template #badges><StatusBadge :status="network.status" :busy="network.busy" /></template>
         {{ network.offering.name }} · <CountryFlag :code="network.region.country_code" size="sm" class="mr-1 inline-block align-[-1px]" />{{ network.region.name }} · {{ network.cidr }}{{ network.status === 'implemented' ? ' · router running' : '' }}
         <template v-if="auth.can('resources.manage')" #actions>
-          <Button v-if="canChangeBilling" variant="outline" class="bg-card shadow-none" @click="moveError = ''; moveOpen = true"><FolderInput class="size-4" aria-hidden="true" />Move to project</Button>
           <NetworkActions :org="org" :network="network" variant="button" />
         </template>
       </DetailHeader>
@@ -179,8 +158,6 @@ async function copy(text: string): Promise<void> {
         </ul>
       </section>
     </template>
-    <MoveToProjectDialog v-if="network" v-model:open="moveOpen" :org="org" :name="network.name" :current-project-id="network.project.id"
-      what="Its machines and their disks move with it: a project's machines are on its own networks." :busy="moving" :error="moveError" @move="move" />
     <ChangeBillingDialog v-if="network" v-model:open="billingOpen" :name="network.name" :cycle="network.billing_cycle" :paid-monthly="network.paid_monthly"
       :prices="offering?.prices" :rules="offering?.paid_monthly" :commitment="commitment" :busy="billingBusy" :error="billingError" @change="changeBilling" />
   </div>

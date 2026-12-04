@@ -300,8 +300,8 @@ must be empty) deletes its cloud projects without cleanup, so one still holding 
 refused by the cloud and kept. Portal projects are soft-deleted: records of what they held keep pointing at them. Providers without
 projects never map them. Resources record `provider_project` (null: the account itself); children
 follow their parent's project (machines their network's, volumes for a machine the machine's, IPs and tiers their
-network's or VPC's). The setting applies to new resources only. **Resources in a cloud project never move to another
-portal project**, a volume and a machine in different cloud projects can't be attached, and remote access VPN and
+network's or VPC's). The setting applies to new resources only. **Resources never move to another portal project**
+(the portal has no move: it would cross cloud accounts and projects), a volume and a machine in different cloud projects can't be attached, and remote access VPN and
 site-to-site connections stay off them (VPN users and customer gateways belong to the account).
 
 ## When the cloud loses resources

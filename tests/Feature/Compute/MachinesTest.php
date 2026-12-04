@@ -1911,9 +1911,7 @@ it('makes resources in each portal project\'s own CloudStack project when the co
     $this->patchJson("{$this->base}/projects/{$staging}", ['name' => 'Staging EU'])->assertOk();
     expect(DB::table('sim_projects')->where('id', $stagingProject)->value('name'))->toBe('staging-eu-'.substr($staging, -12));
 
-    // Nothing moves between cloud projects; account-level VPN can't reach them.
-    $this->postJson("{$this->base}/networks/{$network->id}/move", ['project_id' => $staging])->assertStatus(409);
-    $this->postJson("{$this->base}/volumes/{$spare}/move", ['project_id' => $row->project_id])->assertStatus(409);
+    // Account-level VPN can't reach them.
     $this->getJson("{$this->base}/networks/{$network->id}/remote-access-vpn")->assertJsonPath('data.available', false)->assertJsonPath('data.unavailable_reason', fn (string $r) => str_contains($r, 'cloud project'));
 
     // Switched off, new resources go back under the account; existing ones stay where they were made.
@@ -1935,32 +1933,6 @@ it('makes resources in each portal project\'s own CloudStack project when the co
         ->and(DB::table('sim_projects')->where('id', $cloudProject)->exists())->toBeTrue()
         ->and(DB::table('volumes')->where('id', $spare)->value('project_id'))->toBe($staging);   // its history keeps the deleted project
     $this->postJson("{$this->base}/projects", ['name' => 'Staging EU'])->assertCreated();   // the name is free again
-});
-
-it('moves a network to another project with its machines and their disks, and a detached volume on its own', function (): void {
-    $staging = $this->postJson("{$this->base}/projects", ['name' => 'Staging'])->assertCreated()->json('data.id');
-    $machine = runningMachine();
-    $network = Machine::query()->find($machine)->network_id;
-    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
-    $attached = $this->postJson("{$this->base}/volumes", ['name' => 'data-1', 'region_id' => $mumbai, 'size_gb' => 20, 'virtual_machine_id' => $machine])->assertCreated()->json('data.id');
-    $volume = $this->postJson("{$this->base}/volumes", ['name' => 'spare', 'region_id' => $mumbai, 'size_gb' => 20])->assertCreated()->json('data.id');
-    $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/volumes/{$attached}");
-    $this->travel(9)->seconds();
-    $this->getJson("{$this->base}/volumes/{$attached}")->assertJsonPath('data.status', 'attached');
-    $this->getJson("{$this->base}/volumes/{$volume}")->assertJsonPath('data.status', 'available');
-    $this->postJson("{$this->base}/volumes/{$attached}/move", ['project_id' => $staging])->assertStatus(409);   // attached: moves with its machine's network
-
-    $this->postJson("{$this->base}/networks/{$network}/move", ['project_id' => $staging])->assertOk()->assertJsonPath('data.project.name', 'Staging');
-    expect(Machine::query()->find($machine)->project_id)->toBe($staging)
-        ->and(Volume::query()->find($attached)->project_id)->toBe($staging);
-    $this->postJson("{$this->base}/volumes/{$volume}/move", ['project_id' => $staging])->assertOk()->assertJsonPath('data.project.name', 'Staging');
-
-    // Back to the default project: its new default network for the region took the name, so the old one can't return.
-    $default = DB::table('projects')->where('organization_id', $this->org)->where('is_default', true)->value('id');
-    $this->postJson("{$this->base}/virtual-machines", order(['name' => 'web-02']))->assertCreated();
-    $this->postJson("{$this->base}/networks/{$network}/move", ['project_id' => $default])->assertUnprocessable()->assertJsonValidationErrors(['project_id' => 'already has default-in-mum-1']);
-    $this->postJson("{$this->base}/networks/{$network}/move", ['project_id' => (string) Str::uuid()])->assertUnprocessable();
 });
 
 it('keeps a member limited to some projects to those', function (): void {

@@ -324,7 +324,6 @@ export const storageApi = {
   changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end', paidMonthly = false) =>
     (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/billing`, { billing_cycle: cycle, timing, paid_monthly: paidMonthly })).data.data,
   cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Volume }>(`${base(org)}/volumes/${id}/billing-switch`)).data.data,
-  move: async (org: string, id: string, projectId: string) => (await api.post<{ data: Volume }>(`${base(org)}/volumes/${id}/move`, { project_id: projectId })).data.data,
   estimate: async (org: string, sizeGb: number, cycle: BillingCycle, paidMonthly = false, coupon?: string, place?: { region_id: string; storage_class_id: string }) =>
     (await api.post<{ data: OptionEstimate }>(`${base(org)}/volumes/estimate`, { size_gb: sizeGb, billing_cycle: cycle, paid_monthly: paidMonthly, coupon: coupon || undefined, ...place })).data.data,
 }
@@ -562,7 +561,6 @@ export const networkApi = {
   changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end', paidMonthly = false) =>
     (await api.post<{ data: Network }>(`${base(org)}/networks/${id}/billing`, { billing_cycle: cycle, timing, paid_monthly: paidMonthly })).data.data,
   cancelBillingSwitch: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}/billing-switch`)).data.data,
-  move: async (org: string, id: string, projectId: string) => (await api.post<{ data: Network }>(`${base(org)}/networks/${id}/move`, { project_id: projectId })).data.data,
   estimate: async (org: string, offeringId: string, regionId: string, cycle: BillingCycle, projectId?: string, paidMonthly = false, coupon?: string) =>
     (await api.post<{ data: OptionEstimate & { suggested_cidr: string } }>(`${base(org)}/networks/estimate`, { offering_id: offeringId, region_id: regionId, billing_cycle: cycle, project_id: projectId || undefined, paid_monthly: paidMonthly, coupon: coupon || undefined })).data.data,
 }

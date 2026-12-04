@@ -19,7 +19,6 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         ->where(['network' => '[0-9a-f-]{36}']);
     Route::prefix('/networks/{network}')->whereUuid('network')->name('api.v1.networks.')->middleware('throttle:30,1')->group(function (): void {
         Route::post('/billing', [NetworkController::class, 'billing'])->middleware('billing.ready')->name('billing');
-        Route::post('/move', [NetworkController::class, 'move'])->name('move');
         Route::delete('/billing-switch', [NetworkController::class, 'cancelBillingSwitch'])->name('billing-switch');
     });
     // VPCs and their tiers (docs/NETWORKING.md, VPCs); a tier is deleted as a network.

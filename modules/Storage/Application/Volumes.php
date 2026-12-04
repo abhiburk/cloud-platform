@@ -211,30 +211,6 @@ final readonly class Volumes
         return $done;
     }
 
-    /** Moves a detached volume to another project of the organization (attached disks move with their machine's network). */
-    public function move(Volume $volume, string $projectId): Volume
-    {
-        self::notBoot($volume);
-        $target = DB::table('projects')->where('organization_id', $volume->organization_id)->whereNull('deleted_at')->where('id', $projectId)->first(['id', 'name'])
-            ?? throw ValidationException::withMessages(['project_id' => 'Choose one of your projects.']);
-        if ($volume->project_id === $target->id) {
-            return $volume;
-        }
-        if ($volume->provider_project !== null) {
-            throw new ConflictHttpException('This volume is in its project\'s own cloud project, so it stays in this project.');
-        }
-        if ($volume->status !== VolumeStatus::Available) {
-            throw new ConflictHttpException($volume->status === VolumeStatus::Attached ? 'Detach it first: an attached volume moves with its machine\'s network.' : "This volume is {$volume->status->value}; it can't move now.");
-        }
-        if (Volume::query()->where('project_id', $target->id)->where('name', $volume->name)->whereNotIn('status', ['deleted', 'failed'])->exists()) {
-            throw ValidationException::withMessages(['project_id' => "{$target->name} already has a volume named {$volume->name}. Rename first."]);
-        }
-        $this->quotas->check($volume->organization_id, $target->id, null, ['storage.disk_gb' => $volume->size_gb, 'storage.volumes' => $volume->kind === 'data' ? 1 : 0], 'project_id', projectOnly: true);
-        $volume->forceFill(['project_id' => $target->id])->save();
-
-        return $volume;
-    }
-
     public function delete(Volume $volume): Volume
     {
         self::notBoot($volume);
