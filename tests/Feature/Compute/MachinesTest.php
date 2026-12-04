@@ -518,6 +518,34 @@ it('renames a machine: its display name any time, its hostname only while stoppe
     $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['display_name' => null])->assertOk()->assertJsonPath('data.display_name', null);
 });
 
+it('keeps machines apart with an affinity group: created, set on a stopped machine, deleted once empty', function (): void {
+    $machine = runningMachine();
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $this->postJson("{$this->base}/affinity-groups", ['region_id' => $mumbai, 'name' => 'web', 'type' => 'stack'])->assertUnprocessable()->assertJsonValidationErrors('type');
+    $group = $this->postJson("{$this->base}/affinity-groups", ['region_id' => $mumbai, 'name' => 'web', 'type' => 'host anti-affinity'])->assertCreated()
+        ->assertJsonPath('data.status', 'creating')->assertJsonPath('data.type_label', 'Keep apart: never on the same host')->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/affinity-groups")->assertJsonPath('data.0.status', 'ready')->assertJsonPath('meta.types.host affinity', 'Keep together: always on the same host');
+
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/affinity-groups", ['affinity_group_ids' => [$group]])->assertConflict();   // running
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'stopped');
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/affinity-groups", ['affinity_group_ids' => [$group]])->assertOk()->assertJsonPath('data.busy', true);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.busy', false)->assertJsonPath('data.affinity_groups.0.name', 'web');
+    expect(DB::table('sim_vm_affinity_groups')->count())->toBe(1);
+    $this->getJson("{$this->base}/affinity-groups")->assertJsonPath('data.0.machines', 1);
+    $this->deleteJson("{$this->base}/affinity-groups/{$group}")->assertConflict();   // a machine is in it
+
+    $this->putJson("{$this->base}/virtual-machines/{$machine}/affinity-groups", ['affinity_group_ids' => []])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.affinity_groups', []);
+    $this->deleteJson("{$this->base}/affinity-groups/{$group}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/affinity-groups")->assertJsonCount(0, 'data');
+});
+
 it('adds a network to a machine, makes it the default, and removes the old one (not while it is the default)', function (): void {
     $machine = runningMachine();
     $first = Machine::query()->findOrFail($machine)->network_id;

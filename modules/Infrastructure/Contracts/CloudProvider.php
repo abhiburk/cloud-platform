@@ -88,6 +88,18 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** Creates an affinity group in the account (or project) the cloud acts for; type as CloudStack's ("host anti-affinity"…). */
+    public function createAffinityGroup(string $name, string $type, ?string $description): AsyncJob;
+
+    public function deleteAffinityGroup(string $groupId): AsyncJob;
+
+    /**
+     * Sets a stopped machine's affinity groups (all of them: an empty list leaves none).
+     *
+     * @param  list<string>  $groupIds
+     */
+    public function setAffinityGroups(string $virtualMachineId, array $groupIds): AsyncJob;
+
     /** @return list<VmNic> a machine's network interfaces, the default one first */
     public function nics(string $virtualMachineId): array;
 

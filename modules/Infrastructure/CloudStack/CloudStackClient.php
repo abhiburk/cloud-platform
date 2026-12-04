@@ -27,14 +27,14 @@ final readonly class CloudStackClient
     ) {}
 
     /** Commands creating what a project can own: given the project instead of the account when the client acts in one. */
-    private const array PROJECT_OWNED = ['deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress', 'registerSSHKeyPair', 'listSSHKeyPairs', 'resetSSHKeyForVirtualMachine'];
+    private const array PROJECT_OWNED = ['deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress', 'registerSSHKeyPair', 'listSSHKeyPairs', 'resetSSHKeyForVirtualMachine', 'createAffinityGroup'];
 
     /** Parameters naming one resource: a list by them that finds nothing looks in the domain's projects too. */
     private const array REFERENCES = ['id', 'virtualmachineid', 'networkid', 'associatednetworkid', 'vpcid', 'ipaddressid', 'publicipid', 'volumeid'];
 
     /** Commands that create something owned by an account: given the owner when the client acts for one. */
     private const array OWNED = ['deployVirtualMachine', 'createVolume', 'createNetwork', 'createVPC', 'associateIpAddress', 'createVpnCustomerGateway',
-        'addVpnUser', 'removeVpnUser', 'listVpnUsers', 'registerSSHKeyPair', 'listSSHKeyPairs', 'resetSSHKeyForVirtualMachine', 'createProject'];
+        'addVpnUser', 'removeVpnUser', 'listVpnUsers', 'registerSSHKeyPair', 'listSSHKeyPairs', 'resetSSHKeyForVirtualMachine', 'createProject', 'createAffinityGroup'];
 
     /** The same client creating resources for an account of the domain (CloudStack's account + domainid). */
     public function withOwner(string $account, string $domainId): self

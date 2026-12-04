@@ -17,6 +17,7 @@ use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Compute\Application\AffinityGroups;
 use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\MachineConsole;
 use Modules\Compute\Application\MachineIsos;
@@ -133,6 +134,16 @@ final readonly class MachineController
         $password = $this->machines->resetPassword($this->find($organization, $virtualMachine), $this->user($request));
 
         return new JsonResponse(['data' => ['password' => $password]]);
+    }
+
+    /** Sets the stopped machine's affinity groups (all of them; an empty list takes it out of every group). */
+    public function setAffinityGroups(Request $request, Organization $organization, string $virtualMachine, AffinityGroups $groups): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['affinity_group_ids' => ['present', 'array', 'max:10'], 'affinity_group_ids.*' => ['uuid']]);
+        $groups->setForMachine($this->find($organization, $virtualMachine), array_values(array_map('strval', (array) $request->input('affinity_group_ids', []))), $this->user($request));
+
+        return $this->show($request, $organization, $virtualMachine);
     }
 
     /** The machine's network interfaces, with the portal's network of each. */

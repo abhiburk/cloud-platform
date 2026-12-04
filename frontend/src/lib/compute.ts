@@ -136,6 +136,7 @@ export interface Machine {
   name: string
   /** Free text shown instead of the hostname. */
   display_name: string | null
+  affinity_groups: { id: string; name: string; type_label: string }[]
   /** The marketplace app it was made from: in full on its own page, only the id in lists. */
   app: MachineApp | { id: string } | null
   /** Its add-ons, on its own page only. */
@@ -221,6 +222,7 @@ export const computeApi = {
   /** A short-lived URL of the running machine's console. */
   console: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${base(org)}/virtual-machines/${id}/console`)).data.data.url,
   resetPassword: async (org: string, id: string) => (await api.post<{ data: { password: string } }>(`${base(org)}/virtual-machines/${id}/reset-password`)).data.data.password,
+  setAffinity: async (org: string, id: string, groupIds: string[]) => (await api.put<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/affinity-groups`, { affinity_group_ids: groupIds })).data.data,
   nics: async (org: string, id: string) => (await api.get<{ data: MachineNic[] }>(`${base(org)}/virtual-machines/${id}/nics`)).data.data,
   addNic: async (org: string, id: string, networkId: string, ip: string | null) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/nics`, { network_id: networkId, ip_address: ip })).data.data,
   removeNic: async (org: string, id: string, nicId: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/nics/${nicId}`)).data.data,
@@ -326,6 +328,14 @@ export const storageApi = {
 }
 
 /** An isolated guest network (Network). */
+/** An affinity group: a project's machines in a region kept apart, or together, on hosts. */
+export interface AffinityGroup { id: string; name: string; type: string; type_label: string; description: string | null; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null; region_id: string; project_id: string; machines: number; created_at: string }
+export const affinityApi = {
+  list: async (org: string, regionId?: string) => (await api.get<{ data: AffinityGroup[]; meta: { types: Record<string, string> } }>(`${base(org)}/affinity-groups`, { params: { region_id: regionId } })).data,
+  create: async (org: string, body: { region_id: string; name: string; type: string; description: string | null }) => (await api.post<{ data: AffinityGroup }>(`${base(org)}/affinity-groups`, body)).data.data,
+  remove: async (org: string, id: string) => (await api.delete<{ data: AffinityGroup }>(`${base(org)}/affinity-groups/${id}`)).data.data,
+}
+
 /** One of a machine's network interfaces (NICs). */
 export interface MachineNic { id: string; ip_address: string | null; mac_address: string | null; is_default: boolean; network: { id: string; name: string; kind: string; cidr: string | null } | null }
 

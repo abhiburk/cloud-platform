@@ -1274,6 +1274,42 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
     }
 
+    public function createAffinityGroup(string $name, string $type, ?string $description): AsyncJob
+    {
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_affinity_groups')->insert(['id' => $id, 'name' => $name, 'type' => $type, 'account' => $this->account, 'project_id' => $this->project,
+            'state' => 'Creating', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('add_affinity', null, $id);
+    }
+
+    public function deleteAffinityGroup(string $groupId): AsyncJob
+    {
+        if ($this->db->table('sim_vm_affinity_groups')->where('affinity_group_id', $groupId)->exists()) {
+            throw new ProviderError('The affinity group still has machines.');
+        }
+
+        return $this->startJob('delete_affinity', null, $groupId);
+    }
+
+    /** @param  list<string>  $groupIds */
+    public function setAffinityGroups(string $virtualMachineId, array $groupIds): AsyncJob
+    {
+        return $this->db->transaction(function () use ($virtualMachineId, $groupIds): AsyncJob {
+            $this->settle($this->pendingJobIds($virtualMachineId));
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown virtual machine.');
+            if ($vm->state !== 'Stopped') {
+                throw new ProviderError('Stop the machine to change its affinity groups.');
+            }
+            $this->db->table('sim_vm_affinity_groups')->where('virtual_machine_id', $virtualMachineId)->delete();
+            foreach ($groupIds as $groupId) {
+                $this->db->table('sim_vm_affinity_groups')->insert(['virtual_machine_id' => $virtualMachineId, 'affinity_group_id' => $groupId]);
+            }
+
+            return $this->startJob('set_affinity', $virtualMachineId, null, []);
+        });
+    }
+
     public function nics(string $virtualMachineId): array
     {
         $this->settle(array_values(array_map(strval(...), $this->db->table('sim_async_jobs')->where('status', 'pending')
@@ -1448,7 +1484,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     'start' => ['Running', 'Stopped'],
                     'stop' => ['Stopped', 'Running'],
                     'reboot' => ['Running', 'Running'],
-                    'scale', 'reset_password', 'reset_ssh_key', 'reinstall_stopped' => ['Stopped', 'Stopped'],
+                    'scale', 'reset_password', 'reset_ssh_key', 'reinstall_stopped', 'set_affinity' => ['Stopped', 'Stopped'],
                     'reinstall_running' => ['Running', 'Running'],
                     default => ['Destroyed', null],
                 };
@@ -1487,6 +1523,12 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if (str_ends_with($job->operation, '_affinity')) {
+            $group = $this->db->table('sim_affinity_groups')->where('id', $job->resource_id);
+            $job->operation === 'add_affinity' ? $group->update(['state' => $failed ? 'Error' : 'Ready', 'updated_at' => $now]) : ($failed ? null : $group->delete());
+
+            return;
+        }
         if (str_ends_with($job->operation, '_nic')) {
             $nic = $this->db->table('sim_vm_nics')->where('id', $job->resource_id);
             match ($job->operation) {

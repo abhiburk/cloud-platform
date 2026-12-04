@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Compute\Console;
 
 use Illuminate\Console\Command;
+use Modules\Compute\Application\AffinityGroups;
 use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\MachineBackups;
 use Modules\Compute\Application\Machines;
@@ -40,6 +41,7 @@ final class SyncMachinesCommand extends Command
             $addons->sync($addon);
         }
         $backups = app(MachineBackups::class)->settleAll();   // scheduled backups found and billed
+        app(AffinityGroups::class)->settleAll();
         $this->info("Checked {$open->count()} machines, {$openAddons->count()} add-ons and backups of {$backups} machines.");
 
         return self::SUCCESS;

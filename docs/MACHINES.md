@@ -152,3 +152,17 @@ region and its cloud account or project (shared networks: any) — addNicToVirtu
 one (not the default) — removeNicFromVirtualMachine; `POST …/nics/{nic}/default` makes one the default —
 updateDefaultNicForVirtualMachine, and that network becomes the machine's network here. One at a time, each a job and a
 task; a network's first machine implements it (its billing starts).
+
+## Affinity groups
+
+`GET|POST /affinity-groups`, `DELETE /affinity-groups/{id}` (Compute → Affinity groups): a project's groups per region,
+made in the cloud account or project of their project (createAffinityGroup), types host anti-affinity, non-strict host
+anti-affinity, host affinity, non-strict host affinity; deleted once no live machine is in them. `PUT
+/virtual-machines/{id}/affinity-groups` `{affinity_group_ids}` sets a stopped machine's groups, all at once (an empty
+list takes it out of every group; updateVMAffinityGroup), ready groups of its project, region and cloud owner. Free.
+
+Open (QA, 2026-12-04): with "one CloudStack project per portal project", CloudStack refuses the connection's Domain
+Admin keys operating on a project's affinity group ("does not have permission to operate with resource
+AffinityGroup"): creating works, deleting (and likely changing a machine's groups) doesn't. Needs a decision: the
+connection's account as a member of each project the portal makes, root admin keys, or no affinity groups in project
+mode.

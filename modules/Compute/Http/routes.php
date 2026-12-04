@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Modules\Compute\Http\Controllers\AffinityGroupController;
 use Modules\Compute\Http\Controllers\BackupController;
 use Modules\Compute\Http\Controllers\MachineController;
 use Modules\Compute\Http\Controllers\SshKeyController;
@@ -20,6 +21,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/start', [MachineController::class, 'act'])->defaults('action', 'start')->middleware(['billing.ready', 'throttle:30,1'])->name('start');
         Route::post('/stop', [MachineController::class, 'act'])->defaults('action', 'stop')->middleware('throttle:30,1')->name('stop');
         Route::post('/reboot', [MachineController::class, 'act'])->defaults('action', 'reboot')->middleware('throttle:30,1')->name('reboot');
+        Route::put('/affinity-groups', [MachineController::class, 'setAffinityGroups'])->middleware('throttle:20,1')->name('affinity-groups.update');
         Route::get('/nics', [MachineController::class, 'nics'])->name('nics.index');
         Route::post('/nics', [MachineController::class, 'addNic'])->middleware('throttle:20,1')->name('nics.store');
         Route::delete('/nics/{nic}', [MachineController::class, 'removeNic'])->middleware('throttle:20,1')->name('nics.destroy');
@@ -48,6 +50,9 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::post('/backups/{backup}/restore', [BackupController::class, 'restore'])->whereUuid('backup')->middleware('throttle:10,1')->name('api.v1.backups.restore');
     Route::delete('/backups/{backup}', [BackupController::class, 'destroy'])->whereUuid('backup')->middleware('throttle:30,1')->name('api.v1.backups.destroy');
 
+    Route::get('/affinity-groups', [AffinityGroupController::class, 'index'])->name('api.v1.affinity-groups.index');
+    Route::post('/affinity-groups', [AffinityGroupController::class, 'store'])->middleware('throttle:20,1')->name('api.v1.affinity-groups.store');
+    Route::delete('/affinity-groups/{affinity_group}', [AffinityGroupController::class, 'destroy'])->whereUuid('affinity_group')->middleware('throttle:20,1')->name('api.v1.affinity-groups.destroy');
     Route::apiResource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy'])
         ->names('api.v1.ssh-keys')->middlewareFor('store', 'throttle:30,1')->where(['ssh_key' => '[0-9a-f-]{36}']);
 });

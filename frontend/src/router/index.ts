@@ -68,6 +68,7 @@ const router = createRouter({
         { path: 'vpcs/create', name: 'vpcs.create', component: () => import('@/views/vpc/CreateVpcView.vue'), meta: { section: 'Network', title: 'New VPC' } },
         { path: 'vpcs/:vpc', name: 'vpcs.show', component: () => import('@/views/vpc/VpcDetailView.vue'), meta: { section: 'Network', title: 'VPC' } },
         { path: 'snapshots/:tab(machines|volumes)?', name: 'snapshots.index', component: () => import('@/views/storage/SnapshotsView.vue'), meta: { section: 'Compute', title: 'Snapshots' } },
+        { path: 'affinity-groups', name: 'affinity-groups.index', component: () => import('@/views/compute/AffinityGroupsView.vue'), meta: { section: 'Compute', title: 'Affinity groups' } },
         { path: 'ssh-keys', name: 'ssh-keys.index', component: () => import('@/views/compute/SshKeysView.vue'), meta: { section: 'Compute', title: 'SSH keys' } },
         { path: 'billing', name: 'billing', component: () => import('@/views/billing/BillingOverviewView.vue'), meta: { section: 'Billing', title: 'Overview' } },
         { path: 'billing/invoices', name: 'invoices.index', component: () => import('@/views/billing/InvoicesView.vue'), meta: { section: 'Billing', title: 'Invoices' } },

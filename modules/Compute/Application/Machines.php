@@ -566,7 +566,7 @@ final readonly class Machines
             $operation === 'destroy' => $ok ? MachineStatus::Destroyed : ($vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running),
             $operation === 'stop' => $ok ? MachineStatus::Stopped : MachineStatus::Running,
             $operation === 'start' => $ok ? MachineStatus::Running : MachineStatus::Stopped,
-            $operation === 'resize', $operation === 'reset_password', $operation === 'reset_ssh_key' => MachineStatus::Stopped,
+            $operation === 'resize', $operation === 'reset_password', $operation === 'reset_ssh_key', $operation === 'set_affinity' => MachineStatus::Stopped,
             $operation === 'reinstall', in_array($operation, ['add_nic', 'remove_nic', 'default_nic'], true) => $vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running,
             default => MachineStatus::Running,
         };
@@ -593,6 +593,13 @@ final readonly class Machines
         }
         if ($operation === 'reinstall') {
             $this->finishReinstall($machine, $ok);
+        }
+        if ($operation === 'set_affinity') {
+            if ($ok) {
+                $machine->affinityGroups()->sync($machine->pending_affinity ?? []);
+            }
+            $machine->forceFill(['pending_affinity' => null])->save();
+            $this->log($machine, 'set_affinity', $ok ? 'succeeded' : 'failed', $ok ? null : $job->error);
         }
         if (in_array($operation, ['add_nic', 'remove_nic', 'default_nic'], true)) {
             $pending = $machine->pending_nic;

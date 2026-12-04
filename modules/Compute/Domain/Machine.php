@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Modules\Billing\Application\PriceReference;
 use Modules\Catalog\Domain\Image;
@@ -18,6 +19,7 @@ use Modules\Organizations\Domain\Project;
 /**
  * A virtual machine an organization runs, and where it stands with the provider and with CloudBill.
  *
+ * @property list<string>|null $pending_affinity the affinity groups a change is setting
  * @property array{action: string, network_id: string|null}|null $pending_nic the NIC change its cloud job is making
  * @property string|null $reinstall_image_id the image a reinstall is putting on it
  * @property string|null $pending_ssh_key_id the key a reset is putting on it
@@ -97,7 +99,7 @@ class Machine extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['pending_nic' => 'array', 'missing_since' => 'immutable_datetime', 'bandwidth_billing' => 'array', 'backup_price_reference' => 'array', 'backups_synced_at' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'stopped_for_enforcement' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
+        return ['pending_affinity' => 'array', 'pending_nic' => 'array', 'missing_since' => 'immutable_datetime', 'bandwidth_billing' => 'array', 'backup_price_reference' => 'array', 'backups_synced_at' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'stopped_for_enforcement' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
             'running_since' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
@@ -154,5 +156,11 @@ class Machine extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class)->withTrashed();   // history keeps a deleted project
+    }
+
+    /** @return BelongsToMany<AffinityGroup, $this> */
+    public function affinityGroups(): BelongsToMany
+    {
+        return $this->belongsToMany(AffinityGroup::class, 'machine_affinity_groups');
     }
 }

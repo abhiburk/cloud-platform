@@ -2,7 +2,7 @@
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Camera, Copy, HardDrive, KeyRound, Maximize2, PenLine, Receipt, RefreshCw, RotateCcw } from 'lucide-vue-next'
+import { Camera, Copy, HardDrive, KeyRound, Maximize2, PenLine, Receipt, RefreshCw, RotateCcw, Waypoints } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -11,6 +11,7 @@ import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import ImageIcon from '@/components/catalog/ImageIcon.vue'
 import CopyButton from '@/components/compute/CopyButton.vue'
 import MachineActions from '@/components/compute/MachineActions.vue'
+import MachineAffinityDialog from '@/components/compute/MachineAffinityDialog.vue'
 import MachineNicsPanel from '@/components/compute/MachineNicsPanel.vue'
 import MachineReinstallDialog from '@/components/compute/MachineReinstallDialog.vue'
 import MachineRenameDialog from '@/components/compute/MachineRenameDialog.vue'
@@ -199,6 +200,7 @@ const billingOpen = ref(false)
 const renameOpen = ref(false)
 const keyOpen = ref(false)
 const reinstallOpen = ref(false)
+const affinityOpen = ref(false)
 const snapshotting = ref<'machine' | 'volume' | null>(null)
 // The billing choices: each cycle the size is priced for, and "<cycle>+monthly" for a long term paid monthly (where offered).
 type Choice = string
@@ -298,6 +300,9 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
           <template #more>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" @select="renameOpen = true"><PenLine class="size-4" aria-hidden="true" />Edit name…</DropdownMenuItem>
             <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" @select="reinstallOpen = true"><RotateCcw class="size-4" aria-hidden="true" />Reinstall…</DropdownMenuItem>
+            <DropdownMenuItem v-if="['running', 'stopped'].includes(machine.status)" :disabled="machine.status !== 'stopped'" @select="affinityOpen = true">
+              <Waypoints class="size-4" aria-hidden="true" /><span>Change affinity…<span v-if="machine.status !== 'stopped'" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
+            </DropdownMenuItem>
             <DropdownMenuItem v-if="machine.image.access.ssh_key_resettable && ['running', 'stopped'].includes(machine.status)" :disabled="machine.status !== 'stopped'" @select="keyOpen = true">
               <KeyRound class="size-4" aria-hidden="true" /><span>Reset SSH key…<span v-if="machine.status !== 'stopped'" class="block text-xs text-muted-foreground">Stop the machine first</span></span>
             </DropdownMenuItem>
@@ -596,6 +601,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
     <MachineRenameDialog v-if="machine" v-model:open="renameOpen" :org="org" :machine="machine" @updated="updated" />
     <MachineSshKeyDialog v-if="machine" v-model:open="keyOpen" :org="org" :machine="machine" @updated="updated" />
     <MachineReinstallDialog v-if="machine" v-model:open="reinstallOpen" :org="org" :machine="machine" @updated="updated" />
+    <MachineAffinityDialog v-if="machine" v-model:open="affinityOpen" :org="org" :machine="machine" @updated="updated" />
     <TakeSnapshotDialog v-if="machine" :open="snapshotting !== null" :org="org" :kind="snapshotting ?? 'machine'" :subject="snapshotting === 'machine' ? machine.id : null" :machine-id="machine.id"
       :project-id="machine.project.id" @update:open="(o: boolean) => { if (!o) snapshotting = null }" @taken="startTask('Taking the snapshot')" />
   </div>

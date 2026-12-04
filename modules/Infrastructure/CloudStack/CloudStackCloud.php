@@ -805,6 +805,25 @@ final readonly class CloudStackCloud implements CloudProvider
         $this->api->call('updateVirtualMachine', array_filter(['id' => $virtualMachineId, 'name' => $hostname, 'displayname' => $displayName], static fn ($v): bool => $v !== null));
     }
 
+    public function createAffinityGroup(string $name, string $type, ?string $description): AsyncJob
+    {
+        $r = $this->api->call('createAffinityGroup', ['name' => $name, 'type' => $type, 'description' => $description]);
+
+        return new AsyncJob((string) $r['jobid'], 'create_affinity_group', 'pending', null, null, isset($r['id']) ? (string) $r['id'] : null);
+    }
+
+    public function deleteAffinityGroup(string $groupId): AsyncJob
+    {
+        return $this->startJob('deleteAffinityGroup', 'delete_affinity_group', ['id' => $groupId], null, $groupId);
+    }
+
+    /** @param  list<string>  $groupIds */
+    public function setAffinityGroups(string $virtualMachineId, array $groupIds): AsyncJob
+    {
+        // An empty list clears them: CloudStack takes the parameter given empty.
+        return $this->startJob('updateVMAffinityGroup', 'set_affinity', ['id' => $virtualMachineId, 'affinitygroupids' => $groupIds === [] ? ' ' : implode(',', $groupIds)], $virtualMachineId);
+    }
+
     public function nics(string $virtualMachineId): array
     {
         $vm = $this->api->list('listVirtualMachines', 'virtualmachine', ['id' => $virtualMachineId, 'listall' => true])[0] ?? [];
