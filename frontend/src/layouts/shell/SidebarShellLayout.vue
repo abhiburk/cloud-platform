@@ -52,7 +52,7 @@ const projectScoped = computed(() => !['Billing', 'Organization', 'Account'].inc
               <BreadcrumbItem class="hidden sm:inline-flex"><BreadcrumbPage>{{ title }}</BreadcrumbPage></BreadcrumbItem>
             </BreadcrumbList>
           </Breadcrumb>
-          <div class="ml-auto flex shrink-0 items-center gap-2"><span class="hidden md:inline-flex"><QuickCreate variant="bar" /></span><TaskIndicator /><NotificationBell /><BalanceChip /></div>
+          <div class="ml-auto flex shrink-0 items-center gap-2"><span class="hidden md:inline-flex"><QuickCreate variant="bar" /></span><NotificationBell /><BalanceChip /></div>
         </div>
       </header>
       <!-- Phones: no room in the top bar, so creating is a round button at the bottom right. -->
@@ -68,6 +68,7 @@ const projectScoped = computed(() => !['Billing', 'Organization', 'Account'].inc
         <AccountStatusBanner />
         <slot />
       </div>
+      <TaskIndicator />
     </SidebarInset>
     <CommandPalette v-model:open="paletteOpen" />
   </SidebarProvider>
