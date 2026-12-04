@@ -350,6 +350,9 @@ export const affinityApi = {
 /** One of a machine's network interfaces (NICs). */
 export interface MachineNic { id: string; ip_address: string | null; mac_address: string | null; is_default: boolean; network: { id: string; name: string; kind: string; cidr: string | null } | null }
 
+/** An isolated network's egress rule: an exception to its type's default (allow all, or deny all). */
+export interface EgressRule { id: string; protocol: 'tcp' | 'udp' | 'icmp' | 'all'; start_port: number | null; end_port: number | null; cidrs: string[]; dest_cidrs: string[]; status: 'adding' | 'active' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null }
+
 export interface Network {
   /** isolated, l2 (no range), vpc_tier or shared (the provider's). */
   kind: 'isolated' | 'l2' | 'vpc_tier' | 'shared'
@@ -559,6 +562,10 @@ export const networkApi = {
   network: async (org: string, id: string) => (await api.get<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
   update: async (org: string, id: string, body: { name: string; description: string | null }) => (await api.patch<{ data: Network }>(`${base(org)}/networks/${id}`, body)).data.data,
   restart: async (org: string, id: string, cleanup: boolean) => (await api.post<{ data: Network }>(`${base(org)}/networks/${id}/restart`, { cleanup })).data.data,
+  egressRules: async (org: string, id: string) => (await api.get<{ data: EgressRule[]; meta: { default_allow: boolean } }>(`${base(org)}/networks/${id}/egress-rules`)).data,
+  addEgressRule: async (org: string, id: string, body: { protocol: string; start_port: number | null; end_port: number | null; cidrs: string[]; dest_cidrs: string[] }) =>
+    (await api.post<{ data: EgressRule }>(`${base(org)}/networks/${id}/egress-rules`, body)).data.data,
+  deleteEgressRule: async (org: string, id: string) => (await api.delete<{ data: EgressRule }>(`${base(org)}/egress-rules/${id}`)).data.data,
   create: async (org: string, body: unknown) => (await api.post<{ data: Network & { coupon: CouponOutcome } }>(`${base(org)}/networks`, body)).data.data,
   destroy: async (org: string, id: string) => (await api.delete<{ data: Network }>(`${base(org)}/networks/${id}`)).data.data,
   changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end', paidMonthly = false) =>

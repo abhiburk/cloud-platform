@@ -323,3 +323,11 @@ updateVPC); a range can't change once made. `POST …/restart` `{cleanup}` resta
 restartVPC); with cleanup it is made again, a longer outage. Isolated networks and VPCs restart; L2 networks have no
 router; shared networks are the provider's (staff change them), so customers neither edit nor restart them, and they
 have no public IPs to acquire: a shared network gives its machines their addresses itself. Jobs and tasks.
+
+## Egress rules
+
+An isolated network's Egress rules tab (`GET|POST /networks/{id}/egress-rules`, `DELETE /egress-rules/{id}`;
+createEgressFirewallRule): protocol tcp, udp, icmp or all, ports for tcp/udp, from the network's addresses (the whole
+network when none given) to destinations (anywhere when none). The network type's default decides what a rule means:
+with "allow all" a rule blocks that traffic, with "deny all" it allows it (`meta.default_allow`). VPC tiers use their
+network ACL. Jobs, settled when read and by platform:networks:sync. Verified on QA.

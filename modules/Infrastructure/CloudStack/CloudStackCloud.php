@@ -828,6 +828,22 @@ final readonly class CloudStackCloud implements CloudProvider
         $this->api->call('updateVirtualMachine', array_filter(['id' => $virtualMachineId, 'name' => $hostname, 'displayname' => $displayName], static fn ($v): bool => $v !== null));
     }
 
+    public function createEgressRule(string $networkId, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, array $destCidrs): AsyncJob
+    {
+        $r = $this->api->call('createEgressFirewallRule', ['networkid' => $networkId, 'protocol' => $protocol, 'cidrlist' => implode(',', $cidrs),
+            'destcidrlist' => $destCidrs === [] ? null : implode(',', $destCidrs),
+            ...match ($protocol) {
+                'icmp' => ['icmptype' => -1, 'icmpcode' => -1], 'all' => [], default => ['startport' => $startPort, 'endport' => $endPort ?? $startPort]
+            }]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_egress', 'pending', null, null, (string) ($r['id'] ?? ''));
+    }
+
+    public function deleteEgressRule(string $ruleId): AsyncJob
+    {
+        return $this->startJob('deleteEgressFirewallRule', 'delete_egress', ['id' => $ruleId], null, $ruleId);
+    }
+
     public function updateNetwork(string $networkId, string $name, ?string $description): AsyncJob
     {
         return $this->startJob('updateNetwork', 'update_network', ['id' => $networkId, 'name' => $name, 'displaytext' => $description ?? $name], null, $networkId);

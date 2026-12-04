@@ -94,6 +94,17 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /**
+     * An isolated network's egress rule (CloudStack's createEgressFirewallRule): protocol tcp, udp, icmp or all, ports
+     * for tcp/udp, from the network's addresses (cidrs) to destinations (destCidrs).
+     *
+     * @param  list<string>  $cidrs
+     * @param  list<string>  $destCidrs
+     */
+    public function createEgressRule(string $networkId, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, array $destCidrs): AsyncJob;
+
+    public function deleteEgressRule(string $ruleId): AsyncJob;
+
     /** Renames a network (name and display text). */
     public function updateNetwork(string $networkId, string $name, ?string $description): AsyncJob;
 

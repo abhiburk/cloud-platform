@@ -17,8 +17,10 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Compute\Domain\Machine;
+use Modules\Network\Application\EgressRules;
 use Modules\Network\Application\NetworkEdits;
 use Modules\Network\Application\Networks;
+use Modules\Network\Domain\EgressRule;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\Vpc;
 use Modules\Network\Http\Requests\NetworkRequest;
@@ -103,6 +105,53 @@ final readonly class NetworkController
         $this->authorize($request, $organization, Permission::ManageResources);
 
         return new JsonResponse(['data' => self::json($this->networks->cancelBillingSwitch($this->find($organization, $network))->load(['region', 'offering']))]);
+    }
+
+    /** Its egress rules, and the network type's default they are exceptions to. */
+    public function egressRules(Request $request, Organization $organization, string $network, EgressRules $rules): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $found = $this->find($organization, $network)->load('offering');
+
+        return new JsonResponse(['data' => array_map(self::egressJson(...), $rules->of($found)),
+            /** true: everything may go out unless a rule blocks it; false: nothing may unless a rule allows it */
+            'meta' => ['default_allow' => (bool) $found->offering->egress_default_allow]]);
+    }
+
+    public function addEgressRule(Request $request, Organization $organization, string $network, EgressRules $rules): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate([
+            'protocol' => ['required', 'in:tcp,udp,icmp,all'],
+            'start_port' => ['required_if:protocol,tcp,udp', 'nullable', 'integer', 'between:1,65535'],
+            'end_port' => ['nullable', 'integer', 'between:1,65535'],
+            /** From these addresses of the network (the whole network when empty). */
+            'cidrs' => ['sometimes', 'array', 'max:20'], 'cidrs.*' => ['string', 'regex:#^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$#'],
+            /** To these destinations (anywhere when empty). */
+            'dest_cidrs' => ['sometimes', 'array', 'max:20'], 'dest_cidrs.*' => ['string', 'regex:#^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$#'],
+        ], ['cidrs.*.regex' => 'Use a range like 10.1.1.0/24.', 'dest_cidrs.*.regex' => 'Use a range like 0.0.0.0/0.']);
+        $user = $request->user() instanceof User ? $request->user() : throw new AccessDeniedHttpException;
+        $rule = $rules->add($this->find($organization, $network), ['protocol' => $request->string('protocol')->toString(),
+            'start_port' => $request->filled('start_port') ? $request->integer('start_port') : null, 'end_port' => $request->filled('end_port') ? $request->integer('end_port') : null,
+            'cidrs' => array_values(array_map('strval', (array) $request->input('cidrs', []))), 'dest_cidrs' => array_values(array_map('strval', (array) $request->input('dest_cidrs', [])))], $user);
+
+        return new JsonResponse(['data' => self::egressJson($rule)], 201);
+    }
+
+    public function deleteEgressRule(Request $request, Organization $organization, string $egressRule, EgressRules $rules): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $rule = EgressRule::query()->with('network')->where('organization_id', $organization->id)->find($egressRule) ?? throw new NotFoundHttpException;
+        ProjectScope::check($request, $organization, $rule->network->project_id);
+
+        return new JsonResponse(['data' => self::egressJson($rules->delete($rule))]);
+    }
+
+    /** @return array<string, mixed> */
+    private static function egressJson(EgressRule $r): array
+    {
+        return ['object' => 'egress_rule', 'id' => $r->id, 'protocol' => $r->protocol, 'start_port' => $r->start_port, 'end_port' => $r->end_port, 'cidrs' => $r->cidrs,
+            'dest_cidrs' => $r->dest_cidrs, 'status' => $r->status, 'busy' => $r->provider_job_id !== null, 'failure_message' => $r->failure_message];
     }
 
     /** Renames it (name and description); its range can't change once made. */

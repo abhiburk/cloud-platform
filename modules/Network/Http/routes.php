@@ -21,7 +21,10 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/billing', [NetworkController::class, 'billing'])->middleware('billing.ready')->name('billing');
         Route::delete('/billing-switch', [NetworkController::class, 'cancelBillingSwitch'])->name('billing-switch');
         Route::post('/restart', [NetworkController::class, 'restart'])->name('restart');
+        Route::get('/egress-rules', [NetworkController::class, 'egressRules'])->name('egress-rules.index');
+        Route::post('/egress-rules', [NetworkController::class, 'addEgressRule'])->name('egress-rules.store');
     });
+    Route::delete('/egress-rules/{egress_rule}', [NetworkController::class, 'deleteEgressRule'])->whereUuid('egress_rule')->middleware('throttle:30,1')->name('api.v1.egress-rules.destroy');
     // VPCs and their tiers (docs/NETWORKING.md, VPCs); a tier is deleted as a network.
     Route::apiResource('vpcs', VpcController::class)->only(['index', 'store', 'show', 'update', 'destroy'])
         ->names('api.v1.vpcs')->middlewareFor('store', ['billing.ready', 'throttle:20,1'])->middlewareFor('destroy', 'throttle:30,1')

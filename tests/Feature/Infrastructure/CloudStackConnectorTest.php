@@ -342,6 +342,18 @@ it('makes the keys\' own account an admin of a project, and takes "already a mem
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=addAccountToProject') && str_contains($r->url(), 'account=example') && str_contains($r->url(), 'roletype=Admin'));
 });
 
+it('adds an egress rule from the network to destinations, and deletes it', function (): void {
+    Http::fake(fn (Request $r) => Http::response(answer('createEgressFirewallRule', ['jobid' => 'job-1', 'id' => 'eg-1'])));
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->createEgressRule('net-1', 'tcp', 25, null, ['10.1.1.0/24'], ['0.0.0.0/0'])->resourceId)->toBe('eg-1');
+    $cloud->createEgressRule('net-1', 'all', null, null, ['10.1.1.0/24'], []);
+    $cloud->deleteEgressRule('eg-1');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createEgressFirewallRule') && str_contains($r->url(), 'startport=25') && str_contains($r->url(), 'endport=25')
+        && str_contains($r->url(), 'destcidrlist=0.0.0.0%2F0') && str_contains($r->url(), 'cidrlist=10.1.1.0%2F24'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createEgressFirewallRule') && str_contains($r->url(), 'protocol=all') && ! str_contains($r->url(), 'startport'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=deleteEgressFirewallRule') && str_contains($r->url(), 'id=eg-1'));
+});
+
 it('creates, updates and deletes VM schedules in CloudStack', function (): void {
     Http::fake(fn (Request $r) => Http::response(answer((string) ($r['command'] ?? ''), ['vmschedule' => ['id' => 'sch-1']])));
     $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));

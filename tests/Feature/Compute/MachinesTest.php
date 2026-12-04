@@ -1306,6 +1306,22 @@ it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, fo
     expect(DB::table('sim_public_ips')->where('id', $provider)->value('network_id'))->toBe(DB::table('networks')->where('id', $web)->value('provider_network_id'));   // now the tier's
 });
 
+it('adds and deletes an isolated network\'s egress rules, against its type\'s default', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $net = $this->postJson("{$this->base}/networks", ['name' => 'out', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.70.0.0/24'])->assertCreated()->json('data.id');
+    $this->getJson("{$this->base}/networks/{$net}/egress-rules")->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.default_allow', true);
+    $this->postJson("{$this->base}/networks/{$net}/egress-rules", ['protocol' => 'tcp'])->assertUnprocessable()->assertJsonValidationErrors('start_port');
+    $rule = $this->postJson("{$this->base}/networks/{$net}/egress-rules", ['protocol' => 'tcp', 'start_port' => 25, 'dest_cidrs' => ['0.0.0.0/0']])->assertCreated()
+        ->assertJsonPath('data.status', 'adding')->assertJsonPath('data.cidrs', ['10.70.0.0/24'])->json('data.id');   // from the whole network by default
+    $this->postJson("{$this->base}/networks/{$net}/egress-rules", ['protocol' => 'tcp', 'start_port' => 25, 'dest_cidrs' => ['0.0.0.0/0']])->assertUnprocessable()->assertJsonValidationErrors(['start_port' => 'already there']);
+    $this->postJson("{$this->base}/networks/{$net}/egress-rules", ['protocol' => 'all'])->assertCreated();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$net}/egress-rules")->assertJsonCount(2, 'data')->assertJsonPath('data.0.status', 'active');
+    $this->deleteJson("{$this->base}/egress-rules/{$rule}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/networks/{$net}/egress-rules")->assertJsonCount(1, 'data')->assertJsonPath('data.0.protocol', 'all');
+});
+
 it('renames and restarts a network and a VPC in the cloud', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $net = $this->postJson("{$this->base}/networks", ['name' => 'backend', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.60.0.0/24'])->assertCreated()->json('data.id');

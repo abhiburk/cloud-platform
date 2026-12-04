@@ -1281,6 +1281,20 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
     }
 
+    public function createEgressRule(string $networkId, string $protocol, ?int $startPort, ?int $endPort, array $cidrs, array $destCidrs): AsyncJob
+    {
+        if (! $this->db->table('sim_networks')->where('id', $networkId)->exists()) {
+            throw new ProviderError('Unknown network.');
+        }
+
+        return $this->startJob('add_egress', null, (string) Str::uuid7());   // the rule itself isn't kept: the portal is the record
+    }
+
+    public function deleteEgressRule(string $ruleId): AsyncJob
+    {
+        return $this->startJob('del_egress', null, $ruleId);
+    }
+
     public function updateNetwork(string $networkId, string $name, ?string $description): AsyncJob
     {
         return $this->startJob('update_net', null, $networkId, ['name' => $name]);
@@ -1594,6 +1608,9 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if (in_array($job->operation, ['add_egress', 'del_egress'], true)) {
+            return;
+        }
         if (in_array($job->operation, ['update_net', 'restart_net', 'update_vpc_name', 'restart_vpc_router'], true)) {
             $name = json_decode((string) $job->payload, true)['name'] ?? null;
             if (! $failed && is_string($name)) {

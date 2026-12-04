@@ -13,6 +13,7 @@ import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import SpendSoFar from '@/components/billing/SpendSoFar.vue'
 import NetworkActions from '@/components/compute/NetworkActions.vue'
 import EditNetworkDialog from '@/components/network/EditNetworkDialog.vue'
+import EgressRulesPanel from '@/components/network/EgressRulesPanel.vue'
 import RestartNetworkDialog from '@/components/network/RestartNetworkDialog.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
@@ -38,10 +39,10 @@ const { data: network, error } = useQuery({
   queryFn: () => networkApi.network(org.value, id.value),
   refetchInterval: (q) => (q.state.data?.busy || q.state.data?.machines?.some((m) => m.busy) ? 3000 : false),
 })
-type Tab = 'overview' | 'machines' | 'public-ips' | 'acl'
+type Tab = 'overview' | 'machines' | 'public-ips' | 'egress' | 'acl'
 const tab = ref<Tab>('overview')
 const tabs = computed(() => [['overview', 'Overview', ''], ['machines', 'Machines', String(network.value?.machine_count ?? 0)],
-  ...(network.value?.kind === 'isolated' ? [['public-ips', 'Public IPs', '']] : []), ...(network.value?.kind === 'vpc_tier' ? [['acl', 'Network ACL', '']] : [])] as [Tab, string, string][])
+  ...(network.value?.kind === 'isolated' ? [['public-ips', 'Public IPs', ''], ['egress', 'Egress rules', '']] : []), ...(network.value?.kind === 'vpc_tier' ? [['acl', 'Network ACL', '']] : [])] as [Tab, string, string][])
 
 // Change billing: the network type's prices, CloudBill's rules for paying monthly, and its year if it is paid monthly.
 const queries = useQueryClient()
@@ -152,6 +153,7 @@ async function copy(text: string): Promise<void> {
 
       <NetworkAclPanel v-else-if="tab === 'acl'" :org="org" :network-id="network.id" :can-manage="auth.can('resources.manage')" />
       <NetworkPublicIps v-else-if="tab === 'public-ips'" :org="org" :network="network" :can-manage="auth.can('resources.manage')" />
+      <EgressRulesPanel v-else-if="tab === 'egress'" :org="org" :network="network" :can-manage="auth.can('resources.manage')" />
       <section v-else class="flex flex-col gap-2 rounded-[22px] border bg-card p-6">
         <SectionHeader title="Machines on this network" :hint="`Each has a private address from ${network.cidr}.`">
           <Button v-if="auth.can('resources.manage') && network.status !== 'deleting' && network.status !== 'deleted'" as-child variant="outline" size="sm">
