@@ -3,7 +3,7 @@ import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { HardDrive, Image as ImageIcon, Network as NetworkIcon, Server } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import SectionHeader from '@/components/layout/SectionHeader.vue'
