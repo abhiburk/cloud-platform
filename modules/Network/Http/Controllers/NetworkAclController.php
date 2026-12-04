@@ -90,6 +90,20 @@ final class NetworkAclController
         ]]);
     }
 
+    /** Every ACL list of the organization's VPCs (the Network → Network ACL lists page), with its VPC and the tiers using it. */
+    public function all(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $allowed = Membership::of($request, $organization)->projectIds();
+        $vpcIds = Vpc::query()->where('organization_id', $organization->id)->where('status', '!=', 'deleted')->when($allowed !== null, fn ($q) => $q->whereIn('project_id', $allowed ?? []))->pluck('name', 'id');
+        $lists = NetworkAclList::query()->with('vpc')->whereIn('vpc_id', $vpcIds->keys())->whereNotIn('status', ['deleted', 'failed'])->orderBy('created_at')->get()
+            ->map(fn (NetworkAclList $l): NetworkAclList => $this->acls->settleList($l))->filter(fn (NetworkAclList $l): bool => $l->status !== 'deleted');
+        $tiers = Network::query()->whereIn('vpc_id', $vpcIds->keys())->where('status', '!=', 'deleted')->whereNotNull('acl_list_id')->get(['id', 'name', 'acl_list_id']);
+
+        return new JsonResponse(['data' => array_values($lists->map(fn (NetworkAclList $l): array => [...self::list($l, array_values($tiers->where('acl_list_id', $l->id)
+            ->map(fn (Network $t): array => ['id' => $t->id, 'name' => $t->name])->all())), 'vpc' => ['id' => $l->vpc_id, 'name' => $vpcIds[$l->vpc_id] ?? null]])->all())]);
+    }
+
     public function storeList(Request $request, Organization $organization, string $vpc): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);

@@ -694,6 +694,17 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('add_cgw_vpn', null, $id);
     }
 
+    public function updateVpnCustomerGateway(string $customerGatewayId, VpnCustomerGateway $gateway): AsyncJob
+    {
+        if ($this->db->table('sim_vpn_customer_gateways')->where('id', $customerGatewayId)->value('state') !== 'Active') {
+            throw new ProviderError('Unknown customer gateway.');
+        }
+        $this->db->table('sim_vpn_customer_gateways')->where('id', $customerGatewayId)->update(['name' => $gateway->name, 'gateway' => $gateway->gateway, 'cidrs' => implode(',', $gateway->cidrs),
+            'updated_at' => $this->now()]);
+
+        return $this->startJob('update_cgw_vpn', null, $customerGatewayId);
+    }
+
     public function deleteVpnCustomerGateway(string $customerGatewayId): AsyncJob
     {
         if ($this->db->table('sim_vpn_customer_gateways')->where('id', $customerGatewayId)->value('state') !== 'Active') {
@@ -1300,13 +1311,14 @@ final readonly class SimulatedCloudStack implements CloudProvider
         if (str_ends_with($job->operation, '_vpn')) {
             [$table, $done] = match ($job->operation) {
                 'add_gw_vpn', 'delete_gw_vpn' => ['sim_vpn_gateways', 'Active'],
-                'add_cgw_vpn', 'delete_cgw_vpn' => ['sim_vpn_customer_gateways', 'Active'],
+                'add_cgw_vpn', 'delete_cgw_vpn', 'update_cgw_vpn' => ['sim_vpn_customer_gateways', 'Active'],
                 default => ['sim_vpn_connections', 'Connected'],   // a passive one waits for the other side; here it connects
             };
             $rows = $this->db->table($table)->where('id', $job->resource_id);
             match (true) {
                 str_starts_with($job->operation, 'add_') => $rows->update(['state' => $failed ? ($table === 'sim_vpn_connections' ? 'Error' : 'Removed') : $done, 'updated_at' => $now]),
                 str_starts_with($job->operation, 'reset_') => $failed ? null : $rows->update(['state' => 'Connected', 'updated_at' => $now]),
+                str_starts_with($job->operation, 'update_') => null,
                 default => $failed ? null : $rows->update(['state' => 'Removed', 'updated_at' => $now]),
             };
 

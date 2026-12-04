@@ -25,7 +25,9 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $esp_lifetime
  * @property bool $dead_peer_detection
  * @property 'ike'|'ikev1'|'ikev2' $ike_version
- * @property 'creating'|'ready'|'deleting'|'deleted'|'failed' $status
+ * @property bool $force_encapsulation
+ * @property bool $split_connections
+ * @property 'creating'|'ready'|'updating'|'deleting'|'deleted'|'failed' $status
  * @property string|null $provider_customer_gateway_id
  * @property string|null $provider_job_id
  * @property string|null $failure_message
@@ -42,7 +44,7 @@ final class VpnCustomerGateway extends Model
 
     protected function casts(): array
     {
-        return ['cidrs' => 'array', 'preshared_key' => 'encrypted', 'ike_lifetime' => 'integer', 'esp_lifetime' => 'integer', 'dead_peer_detection' => 'boolean',
+        return ['cidrs' => 'array', 'preshared_key' => 'encrypted', 'ike_lifetime' => 'integer', 'esp_lifetime' => 'integer', 'dead_peer_detection' => 'boolean', 'force_encapsulation' => 'boolean', 'split_connections' => 'boolean',
             'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 }

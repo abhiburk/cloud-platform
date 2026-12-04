@@ -111,7 +111,7 @@ final class Vpns
     }
 
     /**
-     * @param  array{name: string, gateway: string, cidrs: list<string>, preshared_key: string, ike_policy: string, esp_policy: string, ike_lifetime: int, esp_lifetime: int, dead_peer_detection: bool, ike_version: 'ike'|'ikev1'|'ikev2'}  $input
+     * @param  array{name: string, gateway: string, cidrs: list<string>, preshared_key: string, ike_policy: string, esp_policy: string, ike_lifetime: int, esp_lifetime: int, dead_peer_detection: bool, ike_version: 'ike'|'ikev1'|'ikev2', force_encapsulation: bool, split_connections: bool}  $input
      */
     public function createCustomerGateway(Organization $organization, Region $region, array $input, User $user): VpnCustomerGateway
     {
@@ -127,8 +127,7 @@ final class Vpns
                 throw ValidationException::withMessages(['name' => 'There is already a customer gateway with this name in the region.']);
             }
             try {
-                $job = $this->cloud($region->id)->createVpnCustomerGateway(new CustomerGatewaySpec("{$input['name']}-".substr((string) $organization->id, -6), $input['gateway'], $input['cidrs'],
-                    $input['preshared_key'], $input['ike_policy'], $input['esp_policy'], $input['ike_lifetime'], $input['esp_lifetime'], $input['dead_peer_detection'], $input['ike_version']));
+                $job = $this->cloud($region->id)->createVpnCustomerGateway(self::spec($organization->id, $input));
             } catch (ProviderError $error) {
                 throw ValidationException::withMessages(['gateway' => $error->getMessage()]);
             }
@@ -136,6 +135,44 @@ final class Vpns
             return VpnCustomerGateway::query()->create([...$input, 'organization_id' => $organization->id, 'region_id' => $region->id, 'status' => 'creating',
                 'provider_customer_gateway_id' => $job->resourceId ?: null, 'provider_job_id' => $job->id, 'created_by' => $user->id]);
         });
+    }
+
+    /**
+     * Changes the other side's details; the pre-shared key stays unless a new one is given. Its connections pick the
+     * change up when reset.
+     *
+     * @param  array{name: string, gateway: string, cidrs: list<string>, preshared_key: string|null, ike_policy: string, esp_policy: string, ike_lifetime: int, esp_lifetime: int, dead_peer_detection: bool, ike_version: 'ike'|'ikev1'|'ikev2', force_encapsulation: bool, split_connections: bool}  $input
+     */
+    public function updateCustomerGateway(VpnCustomerGateway $gateway, array $input): VpnCustomerGateway
+    {
+        $gateway = $this->settleCustomerGateway($gateway);
+        if ($gateway->status !== 'ready') {
+            throw new ConflictHttpException("The customer gateway is {$gateway->status}.");
+        }
+        if (VpnCustomerGateway::query()->where('organization_id', $gateway->organization_id)->where('region_id', $gateway->region_id)->where('name', $input['name'])
+            ->whereKeyNot($gateway->id)->whereNotIn('status', ['deleted', 'failed'])->exists()) {
+            throw ValidationException::withMessages(['name' => 'There is already a customer gateway with this name in the region.']);
+        }
+        $input = [...$input, 'preshared_key' => $input['preshared_key'] ?? $gateway->preshared_key];
+        try {
+            $job = $this->cloud($gateway->region_id)->updateVpnCustomerGateway((string) $gateway->provider_customer_gateway_id, self::spec($gateway->organization_id, $input));
+        } catch (ProviderError $error) {
+            throw ValidationException::withMessages(['gateway' => $error->getMessage()]);
+        }
+        $gateway->forceFill([...$input, 'status' => 'updating', 'provider_job_id' => $job->id, 'failure_message' => null])->save();
+
+        return $gateway;
+    }
+
+    /**
+     * The customer gateway as CloudStack takes it (its name made unique to the organization in the shared account).
+     *
+     * @param  array{name: string, gateway: string, cidrs: list<string>, preshared_key: string, ike_policy: string, esp_policy: string, ike_lifetime: int, esp_lifetime: int, dead_peer_detection: bool, ike_version: string, force_encapsulation: bool, split_connections: bool}  $input
+     */
+    private static function spec(string $organizationId, array $input): CustomerGatewaySpec
+    {
+        return new CustomerGatewaySpec("{$input['name']}-".substr($organizationId, -6), $input['gateway'], $input['cidrs'], $input['preshared_key'], $input['ike_policy'], $input['esp_policy'],
+            $input['ike_lifetime'], $input['esp_lifetime'], $input['dead_peer_detection'], $input['ike_version'], $input['force_encapsulation'], $input['split_connections']);
     }
 
     public function deleteCustomerGateway(VpnCustomerGateway $gateway): VpnCustomerGateway
@@ -257,6 +294,7 @@ final class Vpns
         $ok = $job->status === 'succeeded';
         $failure = $ok ? null : mb_substr((string) $job->error, 0, 500);
         $gateway->forceFill(match ($gateway->status) {
+            'updating' => ['status' => 'ready', 'provider_job_id' => null, 'failure_message' => $failure],
             'creating' => $ok ? ['status' => 'ready', 'provider_job_id' => null, 'provider_customer_gateway_id' => $gateway->provider_customer_gateway_id ?? $job->resourceId]
                 : ['status' => 'failed', 'provider_job_id' => null, 'failure_message' => $failure],
             default => $ok ? ['status' => 'deleted', 'provider_job_id' => null] : ['status' => 'ready', 'provider_job_id' => null, 'failure_message' => $failure],

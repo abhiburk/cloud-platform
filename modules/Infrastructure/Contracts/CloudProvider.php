@@ -117,6 +117,9 @@ interface CloudProvider
 
     public function deleteVpnCustomerGateway(string $customerGatewayId): AsyncJob;
 
+    /** Changes the other side's details (CloudStack wants them all again, key included). */
+    public function updateVpnCustomerGateway(string $customerGatewayId, VpnCustomerGateway $gateway): AsyncJob;
+
     /** Connects a VPC's VPN gateway to a customer gateway (passive: wait for the other side to start). */
     public function createVpnConnection(string $gatewayId, string $customerGatewayId, bool $passive): AsyncJob;
 

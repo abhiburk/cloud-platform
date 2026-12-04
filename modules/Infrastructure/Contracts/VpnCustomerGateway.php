@@ -24,5 +24,7 @@ final readonly class VpnCustomerGateway
         public int $espLifetime = 3600,
         public bool $deadPeerDetection = false,
         public string $ikeVersion = 'ike',
+        public bool $forceEncapsulation = false,
+        public bool $splitConnections = false,
     ) {}
 }

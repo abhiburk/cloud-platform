@@ -441,11 +441,24 @@ final readonly class CloudStackCloud implements CloudProvider
 
     public function createVpnCustomerGateway(VpnCustomerGateway $gateway): AsyncJob
     {
-        $r = $this->api->call('createVpnCustomerGateway', ['name' => $gateway->name, 'gateway' => $gateway->gateway, 'cidrlist' => implode(',', $gateway->cidrs),
-            'ipsecpsk' => $gateway->presharedKey, 'ikepolicy' => $gateway->ikePolicy, 'esppolicy' => $gateway->espPolicy, 'ikelifetime' => $gateway->ikeLifetime,
-            'esplifetime' => $gateway->espLifetime, 'dpd' => $gateway->deadPeerDetection, 'ikeversion' => $gateway->ikeVersion], post: true);
+        $r = $this->api->call('createVpnCustomerGateway', self::customerGatewayParams($gateway), post: true);
 
         return new AsyncJob((string) $r['jobid'], 'add_cgw_vpn', 'pending', null, null, (string) ($r['id'] ?? ''));
+    }
+
+    public function updateVpnCustomerGateway(string $customerGatewayId, VpnCustomerGateway $gateway): AsyncJob
+    {
+        $r = $this->api->call('updateVpnCustomerGateway', ['id' => $customerGatewayId, ...self::customerGatewayParams($gateway)], post: true);
+
+        return new AsyncJob((string) $r['jobid'], 'update_cgw_vpn', 'pending', null, null, $customerGatewayId);
+    }
+
+    /** @return array<string, scalar> createVpnCustomerGateway / updateVpnCustomerGateway (the key goes in the POST body) */
+    private static function customerGatewayParams(VpnCustomerGateway $gateway): array
+    {
+        return ['name' => $gateway->name, 'gateway' => $gateway->gateway, 'cidrlist' => implode(',', $gateway->cidrs), 'ipsecpsk' => $gateway->presharedKey,
+            'ikepolicy' => $gateway->ikePolicy, 'esppolicy' => $gateway->espPolicy, 'ikelifetime' => $gateway->ikeLifetime, 'esplifetime' => $gateway->espLifetime,
+            'dpd' => $gateway->deadPeerDetection, 'ikeversion' => $gateway->ikeVersion, 'forceencap' => $gateway->forceEncapsulation, 'splitconnections' => $gateway->splitConnections];
     }
 
     public function deleteVpnCustomerGateway(string $customerGatewayId): AsyncJob

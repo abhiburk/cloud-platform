@@ -878,6 +878,7 @@ it('keeps ACL lists on the VPC, switches tiers between them and the built-in def
     $simTier = fn () => DB::table('sim_networks')->where('id', Network::query()->findOrFail($web)->provider_network_id)->value('acl_list_id');
     expect($simTier())->toBe(DB::table('network_acl_lists')->where('id', $list)->value('provider_acl_list_id'));
     $this->getJson("{$this->base}/vpcs/{$vpc}/acl-lists")->assertJsonPath('data.2.tiers.0.name', 'web')->assertJsonCount(0, 'data.0.tiers');
+    $this->getJson("{$this->base}/acl-lists")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'web-in')->assertJsonPath('data.0.vpc.name', 'prod')->assertJsonPath('data.0.tiers.0.name', 'web');
 
     $this->deleteJson("{$this->base}/acl-lists/{$list}")->assertConflict();   // web uses it
     $this->putJson("{$this->base}/networks/{$web}/acl", ['acl_list_id' => 'default_deny'])->assertOk()->assertJsonPath('data.mode', 'deny_all');
@@ -921,10 +922,18 @@ it('runs a site-to-site VPN: the VPC\'s gateway, a customer gateway, and a conne
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/vpn-customer-gateways?region_id={$mumbai}")->assertJsonPath('data.0.status', 'ready')->assertJsonPath('data.0.ike_version', 'ikev2');
 
+    $key = DB::table('vpn_customer_gateways')->where('id', $office)->value('preshared_key');
+    $this->putJson("{$this->base}/vpn-customer-gateways/{$office}", ['name' => 'office', 'gateway' => '203.0.113.20', 'cidrs' => ['192.168.10.0/24'], 'force_encapsulation' => true])
+        ->assertOk()->assertJsonPath('data.status', 'updating')->assertJsonPath('data.gateway', '203.0.113.20')->assertJsonPath('data.force_encapsulation', true);
+    expect(DB::table('vpn_customer_gateways')->where('id', $office)->value('preshared_key'))->toBe($key);   // the key stays when not sent
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpn-customer-gateways")->assertJsonPath('data.0.status', 'ready');
     $connection = $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-connections", ['customer_gateway_id' => $office])->assertCreated()->assertJsonPath('data.status', 'creating')->json('data.id');
     $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-connections", ['customer_gateway_id' => $office])->assertUnprocessable()->assertJsonValidationErrors(['customer_gateway_id' => 'already connected']);
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/vpcs/{$vpc}/vpn")->assertJsonPath('data.connections.0.status', 'connected')->assertJsonPath('data.connections.0.customer_gateway.name', 'office');
+    $this->getJson("{$this->base}/site-to-site-vpn")->assertOk()->assertJsonPath('data.0.vpc.name', 'prod')->assertJsonPath('data.0.gateway.status', 'ready')
+        ->assertJsonPath('data.0.connections.0.status', 'connected')->assertJsonPath('meta.offered', true);
     expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.vpn_connection' && $r['offering_reference'] === 'network.vpn.hourly'))->toHaveCount(1);
 
     $this->deleteJson("{$this->base}/vpn-customer-gateways/{$office}")->assertConflict();   // connected

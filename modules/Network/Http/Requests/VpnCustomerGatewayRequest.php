@@ -16,7 +16,7 @@ final class VpnCustomerGatewayRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'region_id' => ['required', 'uuid'],
+            'region_id' => [$this->isMethod('POST') ? 'required' : 'prohibited', 'uuid'],
             'name' => ['required', 'string', 'max:40', 'regex:/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/D'],
             /** The public IPv4 address of the customer's VPN device. */
             'gateway' => ['required', 'ip', 'ipv4'],
@@ -28,7 +28,7 @@ final class VpnCustomerGatewayRequest extends FormRequest
                 }
             }],
             /** Shared with the other side; at least 8 characters. Never shown again. */
-            'preshared_key' => ['required', 'string', 'min:8', 'max:128'],
+            'preshared_key' => [$this->isMethod('POST') ? 'required' : 'nullable', 'string', 'min:8', 'max:128', 'not_regex:/["\r\n]/'],
             /** IKE (phase 1): encryption-hash;DH group, e.g. aes128-sha1;modp1536. */
             'ike_policy' => ['sometimes', 'string', 'regex:'.self::POLICY],
             /** ESP (phase 2): encryption-hash, optionally ;PFS group, e.g. aes128-sha1. */
@@ -37,24 +37,29 @@ final class VpnCustomerGatewayRequest extends FormRequest
             'esp_lifetime' => ['sometimes', 'integer', 'between:300,86400'],
             'dead_peer_detection' => ['sometimes', 'boolean'],
             'ike_version' => ['sometimes', 'in:ike,ikev1,ikev2'],
+            /** Force NAT-traversal encapsulation (the other side is behind NAT). */
+            'force_encapsulation' => ['sometimes', 'boolean'],
+            /** IKEv2 only: one connection per network behind the other side. */
+            'split_connections' => ['sometimes', 'boolean'],
         ];
     }
 
     /** @return array<string, string> */
     public function messages(): array
     {
-        return ['name.regex' => 'Use lowercase letters, numbers and hyphens, like office.', 'ike_policy.regex' => 'Like aes128-sha1;modp1536.', 'esp_policy.regex' => 'Like aes128-sha1, or aes128-sha1;modp1536.'];
+        return ['name.regex' => 'Use lowercase letters, numbers and hyphens, like office.', 'preshared_key.not_regex' => 'The key can\'t contain double quotes or line breaks.', 'ike_policy.regex' => 'Like aes128-sha1;modp1536.', 'esp_policy.regex' => 'Like aes128-sha1, or aes128-sha1;modp1536.'];
     }
 
-    /** @return array{name: string, gateway: string, cidrs: list<string>, preshared_key: string, ike_policy: string, esp_policy: string, ike_lifetime: int, esp_lifetime: int, dead_peer_detection: bool, ike_version: 'ike'|'ikev1'|'ikev2'} */
+    /** @return array{name: string, gateway: string, cidrs: list<string>, preshared_key: string|null, ike_policy: string, esp_policy: string, ike_lifetime: int, esp_lifetime: int, dead_peer_detection: bool, ike_version: 'ike'|'ikev1'|'ikev2', force_encapsulation: bool, split_connections: bool} the key: null on an update that keeps it */
     public function gateway(): array
     {
         /** @var 'ike'|'ikev1'|'ikev2' $version */
         $version = $this->string('ike_version', 'ike')->toString();
 
         return ['name' => $this->string('name')->toString(), 'gateway' => $this->string('gateway')->toString(), 'cidrs' => array_values(array_unique(array_map('strval', (array) $this->input('cidrs')))),
-            'preshared_key' => $this->string('preshared_key')->toString(), 'ike_policy' => $this->string('ike_policy', 'aes128-sha1;modp1536')->toString(),
+            'preshared_key' => $this->filled('preshared_key') ? $this->string('preshared_key')->toString() : null, 'ike_policy' => $this->string('ike_policy', 'aes128-sha1;modp1536')->toString(),
             'esp_policy' => $this->string('esp_policy', 'aes128-sha1')->toString(), 'ike_lifetime' => $this->integer('ike_lifetime', 86400), 'esp_lifetime' => $this->integer('esp_lifetime', 3600),
-            'dead_peer_detection' => $this->boolean('dead_peer_detection'), 'ike_version' => $version];
+            'dead_peer_detection' => $this->boolean('dead_peer_detection'), 'ike_version' => $version, 'force_encapsulation' => $this->boolean('force_encapsulation'),
+            'split_connections' => $version === 'ikev2' && $this->boolean('split_connections')];
     }
 }

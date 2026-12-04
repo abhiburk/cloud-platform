@@ -89,7 +89,39 @@ final class VpnController
         $user = $request->user() instanceof User ? $request->user() : throw new AccessDeniedHttpException;
         $region = Region::query()->offered()->find($request->string('region_id')->toString()) ?? throw new NotFoundHttpException('Choose one of the offered regions.');
 
-        return new JsonResponse(['data' => self::customer($this->vpns->createCustomerGateway($organization, $region, $request->gateway(), $user))], 201);
+        return new JsonResponse(['data' => self::customer($this->vpns->createCustomerGateway($organization, $region, [...$request->gateway(), 'preshared_key' => $request->string('preshared_key')->toString()], $user))], 201);
+    }
+
+    /** Change a customer gateway; send preshared_key only to change it. */
+    public function updateCustomerGateway(VpnCustomerGatewayRequest $request, Organization $organization, string $customerGateway): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $gateway = VpnCustomerGateway::query()->where('organization_id', $organization->id)->find($customerGateway) ?? throw new NotFoundHttpException;
+
+        return new JsonResponse(['data' => self::customer($this->vpns->updateCustomerGateway($gateway, $request->gateway()))]);
+    }
+
+    /** The organization's site-to-site VPN across its VPCs (the Network → Site-to-site VPN page): each VPN gateway with its connections. */
+    public function overview(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $allowed = Membership::of($request, $organization)->projectIds();
+        $vpcs = Vpc::query()->with('region')->where('organization_id', $organization->id)->where('status', '!=', 'deleted')
+            ->when($allowed !== null, fn ($q) => $q->whereIn('project_id', $allowed ?? []))->orderBy('name')->get();
+        $rows = [];
+        foreach ($vpcs as $vpc) {
+            $gateway = $this->vpns->gatewayOf($vpc);
+            $connections = VpnConnection::query()->with(['customerGateway', 'vpc'])->where('vpc_id', $vpc->id)->whereNotIn('status', ['deleted', 'failed'])->orderBy('created_at')->get()
+                ->map(fn (VpnConnection $c): VpnConnection => $this->vpns->settleConnection($c))->filter(fn (VpnConnection $c): bool => $c->status !== 'deleted');
+            if (($gateway === null || $gateway->status === 'deleted') && $connections->isEmpty()) {
+                continue;
+            }
+            $rows[] = ['vpc' => ['id' => $vpc->id, 'name' => $vpc->name, 'region' => ['name' => $vpc->region->name, 'country_code' => $vpc->region->country_code]],
+                'gateway' => $gateway === null || $gateway->status === 'deleted' ? null : self::gateway($gateway), 'connections' => array_values($connections->map(self::connection(...))->all())];
+        }
+
+        return new JsonResponse(['data' => $rows, 'meta' => ['offered' => Vpns::offered(), 'vpcs' => array_values($vpcs->filter(fn (Vpc $v): bool => $v->status->value === 'ready')
+            ->map(fn (Vpc $v): array => ['id' => $v->id, 'name' => $v->name])->all())]]);
     }
 
     public function deleteCustomerGateway(Request $request, Organization $organization, string $customerGateway): JsonResponse
@@ -144,13 +176,13 @@ final class VpnController
     {
         return ['object' => 'vpn_customer_gateway', 'id' => $g->id, 'region_id' => $g->region_id, 'name' => $g->name, 'gateway' => $g->gateway, 'cidrs' => $g->cidrs,
             'ike_policy' => $g->ike_policy, 'esp_policy' => $g->esp_policy, 'ike_lifetime' => $g->ike_lifetime, 'esp_lifetime' => $g->esp_lifetime,
-            'dead_peer_detection' => $g->dead_peer_detection, 'ike_version' => $g->ike_version, 'status' => $g->status, 'busy' => $g->provider_job_id !== null, 'failure_message' => $g->failure_message];
+            'dead_peer_detection' => $g->dead_peer_detection, 'ike_version' => $g->ike_version, 'force_encapsulation' => $g->force_encapsulation, 'split_connections' => $g->split_connections, 'status' => $g->status, 'busy' => $g->provider_job_id !== null, 'failure_message' => $g->failure_message];
     }
 
     /** @return array<string, mixed> */
     private static function connection(VpnConnection $c): array
     {
-        return ['object' => 'vpn_connection', 'id' => $c->id, 'status' => $c->status, 'busy' => $c->provider_job_id !== null, 'passive' => $c->passive, 'failure_message' => $c->failure_message,
+        return ['object' => 'vpn_connection', 'id' => $c->id, 'vpc' => ['id' => $c->vpc->id, 'name' => $c->vpc->name], 'status' => $c->status, 'busy' => $c->provider_job_id !== null, 'passive' => $c->passive, 'failure_message' => $c->failure_message,
             'customer_gateway' => ['id' => $c->customerGateway->id, 'name' => $c->customerGateway->name, 'gateway' => $c->customerGateway->gateway, 'cidrs' => $c->customerGateway->cidrs],
             'billed' => $c->price_reference !== null, 'created_at' => $c->created_at->toIso8601ZuluString()];
     }

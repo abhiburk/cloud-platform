@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { KeyRound, Plus, RotateCw, Router, Trash2 } from 'lucide-vue-next'
+import { KeyRound, Pencil, Plus, RotateCw, Router, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
@@ -8,13 +8,12 @@ import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import PurchaseDialog from '@/components/marketplace/PurchaseDialog.vue'
+import CustomerGatewayDialog from '@/components/network/CustomerGatewayDialog.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { errorMessage, fieldErrors } from '@/lib/api'
+import { errorMessage } from '@/lib/api'
 import { usePaymentModel } from '@/lib/billing'
 import { monthlyEstimate, rateText, usageChargedText, vpnApi, type ChargeRow, type VpnConnection, type VpnCustomerGateway, type Vpc } from '@/lib/compute'
 
@@ -83,32 +82,13 @@ async function connect() {
   }
 }
 
-// The other side: address, networks, key, policies.
+// The other side: added or changed in the shared dialog.
 const customerOpen = ref(false)
-const blank = () => ({ name: '', gateway: '', cidrs: '', key: '', ike: 'aes128-sha1;modp1536', esp: 'aes128-sha1', ikeLife: '86400', espLife: '3600', dpd: false, version: 'ike' as VpnCustomerGateway['ike_version'] })
-const cg = ref(blank())
-const cgErrors = ref<Record<string, string>>({})
-const cgBusy = ref(false)
-async function addCustomer() {
-  cgBusy.value = true
-  cgErrors.value = {}
-  try {
-    const f = cg.value
-    await vpnApi.addCustomerGateway(props.org, { region_id: props.vpc.region.id, name: f.name.trim(), gateway: f.gateway.trim(), cidrs: f.cidrs.split(/[\s,]+/).filter(Boolean), preshared_key: f.key,
-      ike_policy: f.ike.trim(), esp_policy: f.esp.trim(), ike_lifetime: Number(f.ikeLife), esp_lifetime: Number(f.espLife), dead_peer_detection: f.dpd, ike_version: f.version })
-    toast.success('Adding the customer gateway.')
-    customerOpen.value = false
-    cg.value = blank()
-    await refresh()
-  } catch (e) {
-    cgErrors.value = fieldErrors(e) ?? {}
-    if (!Object.keys(cgErrors.value).length) toast.error(errorMessage(e))
-  } finally {
-    cgBusy.value = false
-  }
+const editing = ref<VpnCustomerGateway | null>(null)
+async function customerSaved(g: VpnCustomerGateway) {
+  toast.success(editing.value ? `Saving ${g.name}. Reset its connections to apply the change.` : 'Adding the customer gateway.')
+  await refresh()
 }
-const cidrError = computed(() => cgErrors.value.cidrs ?? Object.entries(cgErrors.value).find(([k]) => k.startsWith('cidrs.'))?.[1])
-
 type Confirm = { title: string; description: string; confirm: string; go: () => Promise<unknown>; done: string }
 const confirming = ref<Confirm | null>(null)
 const askDelete = (c: VpnConnection) => { confirming.value = { title: `Delete the connection to ${c.customer_gateway.name}?`, description: 'The tunnel goes down and its charges stop.', confirm: 'Delete connection', go: () => vpnApi.disconnect(props.org, c.id), done: 'Deleting the connection.' } }
@@ -172,7 +152,7 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
       <!-- Customer gateways -->
       <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
         <SectionHeader title="Customer gateways" :hint="`Your side of a VPN: a device's address and the networks behind it, in ${vpc.region.name}.`">
-          <Button v-if="canManage" size="sm" variant="outline" class="bg-card shadow-none" @click="cgErrors = {}; customerOpen = true"><Plus class="size-4" aria-hidden="true" />Add customer gateway</Button>
+          <Button v-if="canManage" size="sm" variant="outline" class="bg-card shadow-none" @click="editing = null; customerOpen = true"><Plus class="size-4" aria-hidden="true" />Add customer gateway</Button>
         </SectionHeader>
         <p v-if="!vpn.customer_gateways.length" class="text-sm text-muted-foreground">None yet.</p>
         <ul v-else class="divide-y rounded-2xl border">
@@ -182,6 +162,7 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
             <span class="font-mono text-muted-foreground">{{ g.gateway }} · {{ g.cidrs.join(', ') }}</span>
             <span class="flex-1 text-[12px] text-muted-foreground">{{ g.ike_version.toUpperCase() }} · IKE {{ g.ike_policy }} · ESP {{ g.esp_policy }}{{ g.dead_peer_detection ? ' · DPD' : '' }}</span>
             <StatusBadge :status="g.status" :busy="g.busy" :title="g.failure_message ?? undefined" />
+            <Button v-if="canManage && g.status === 'ready'" variant="ghost" size="icon" class="size-8" :aria-label="`Edit customer gateway ${g.name}`" @click="editing = g; customerOpen = true"><Pencil class="size-4" aria-hidden="true" /></Button>
             <Button v-if="canManage && ['ready', 'failed'].includes(g.status)" variant="ghost" size="icon" class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" :aria-label="`Delete customer gateway ${g.name}`"
               @click="confirming = { title: `Delete customer gateway ${g.name}?`, description: 'Only if no connection uses it.', confirm: 'Delete', go: () => vpnApi.deleteCustomerGateway(org, g.id), done: 'Deleting the customer gateway.' }"><Trash2 class="size-4" aria-hidden="true" /></Button>
           </li>
@@ -198,36 +179,7 @@ const statusOf = (c: VpnConnection) => (c.status === 'pending' ? 'pending' : c.s
       <label class="flex items-center gap-2 text-sm"><Checkbox :model-value="passive" @update:model-value="(v) => (passive = v === true)" />Passive: wait for my device to start the tunnel</label>
     </PurchaseDialog>
 
-    <Dialog v-model:open="customerOpen">
-      <DialogContent class="sm:max-w-xl">
-        <DialogHeader><DialogTitle>Add a customer gateway</DialogTitle><DialogDescription>The other end of the tunnel. Use the same key and policies on your device.</DialogDescription></DialogHeader>
-        <form class="flex flex-col gap-4" @submit.prevent="addCustomer">
-          <div class="grid gap-4 sm:grid-cols-2">
-            <FormField id="cg-name" label="Name" :error="cgErrors.name"><Input id="cg-name" v-model="cg.name" class="h-10 font-mono" placeholder="office" spellcheck="false" /></FormField>
-            <FormField id="cg-gateway" label="Device's public IP" :error="cgErrors.gateway"><Input id="cg-gateway" v-model="cg.gateway" class="h-10 font-mono" placeholder="203.0.113.10" /></FormField>
-          </div>
-          <FormField id="cg-cidrs" label="Networks behind it" :error="cidrError"><Input id="cg-cidrs" v-model="cg.cidrs" class="h-10 font-mono" placeholder="192.168.10.0/24, 192.168.20.0/24" /></FormField>
-          <FormField id="cg-key" label="Pre-shared key" :error="cgErrors.preshared_key" hint="At least 8 characters. It isn't shown again."><Input id="cg-key" v-model="cg.key" type="password" class="h-10 font-mono" autocomplete="new-password" /></FormField>
-          <div class="grid gap-4 sm:grid-cols-[1fr_1fr_110px]">
-            <FormField id="cg-ike" label="IKE policy" :error="cgErrors.ike_policy"><Input id="cg-ike" v-model="cg.ike" class="h-10 font-mono" /></FormField>
-            <FormField id="cg-esp" label="ESP policy" :error="cgErrors.esp_policy"><Input id="cg-esp" v-model="cg.esp" class="h-10 font-mono" /></FormField>
-            <FormField id="cg-version" label="IKE version">
-              <Select v-model="cg.version"><SelectTrigger id="cg-version" class="data-[size=default]:h-10 w-full"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="ike">Auto</SelectItem><SelectItem value="ikev1">IKEv1</SelectItem><SelectItem value="ikev2">IKEv2</SelectItem></SelectContent></Select>
-            </FormField>
-          </div>
-          <div class="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-            <FormField id="cg-ike-life" label="IKE lifetime (s)" :error="cgErrors.ike_lifetime"><Input id="cg-ike-life" v-model="cg.ikeLife" class="h-10 font-mono" inputmode="numeric" /></FormField>
-            <FormField id="cg-esp-life" label="ESP lifetime (s)" :error="cgErrors.esp_lifetime"><Input id="cg-esp-life" v-model="cg.espLife" class="h-10 font-mono" inputmode="numeric" /></FormField>
-            <label class="flex h-10 items-center gap-2 text-sm"><Checkbox :model-value="cg.dpd" @update:model-value="(v) => (cg.dpd = v === true)" />Dead peer detection</label>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" @click="customerOpen = false">Cancel</Button>
-            <Button type="submit" :disabled="cgBusy || !cg.name || !cg.gateway || !cg.cidrs || cg.key.length < 8">{{ cgBusy ? 'Adding…' : 'Add customer gateway' }}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <CustomerGatewayDialog v-model:open="customerOpen" :org="org" :region-id="vpc.region.id" :gateway="editing" @saved="customerSaved" />
 
     <ConfirmDialog :open="confirming !== null" :title="confirming?.title ?? ''" :description="confirming?.description ?? ''" :confirm="confirming?.confirm ?? ''" destructive
       @update:open="(o: boolean) => { if (!o) confirming = null }" @confirmed="confirming && act(confirming.go, confirming.done)" />

@@ -255,3 +255,11 @@ default_deny), or the older `cidr` alone. The dialog prefills the next free /24.
 **Load balancer billing (2026-12-04).** Load balancers need the Load balancers cloud service on, and are billed per hour
 (CloudBill `network.load_balancer`) from active to deleted when Cloud services → Load balancers → lb_hour is priced;
 the New load balancer dialog shows the price (`GET /public-ips/{id}` carries `load_balancer_price`).
+
+**Network pages (2026-12-04).** The Network menu also lists Network ACL lists (`GET /acl-lists`, every VPC's), Site-to-site
+VPN (`GET /site-to-site-vpn`: each VPC's gateway and connections) and VPN customer gateways (add, edit with
+`PUT /vpn-customer-gateways/{id}` keeping the key unless a new one is sent, delete). Customer gateways take CloudStack's
+forceencap and IKEv2 splitconnections too.
+**VPN users / remote access VPN: not built.** CloudStack keeps VPN users per account, and all organizations share the
+connection's one CloudStack account here, so one organization's VPN users could sign in to another's VPN. It needs a
+CloudStack account (or project) per organization first.

@@ -42,7 +42,10 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::delete('/vpn-connections/{vpn_connection}', [VpnController::class, 'disconnect'])->whereUuid('vpn_connection')->middleware('throttle:20,1')->name('api.v1.vpn-connections.destroy');
     Route::get('/vpn-customer-gateways', [VpnController::class, 'customerGateways'])->name('api.v1.vpn-customer-gateways.index');
     Route::post('/vpn-customer-gateways', [VpnController::class, 'storeCustomerGateway'])->middleware('throttle:20,1')->name('api.v1.vpn-customer-gateways.store');
+    Route::put('/vpn-customer-gateways/{customer_gateway}', [VpnController::class, 'updateCustomerGateway'])->whereUuid('customer_gateway')->middleware('throttle:20,1')->name('api.v1.vpn-customer-gateways.update');
+    Route::get('/site-to-site-vpn', [VpnController::class, 'overview'])->name('api.v1.site-to-site-vpn.index');
     Route::delete('/vpn-customer-gateways/{customer_gateway}', [VpnController::class, 'deleteCustomerGateway'])->whereUuid('customer_gateway')->middleware('throttle:20,1')->name('api.v1.vpn-customer-gateways.destroy');
+    Route::get('/acl-lists', [NetworkAclController::class, 'all'])->name('api.v1.acl-lists.index');
     Route::get('/vpcs/{vpc}/acl-lists', [NetworkAclController::class, 'lists'])->whereUuid('vpc')->name('api.v1.vpcs.acl-lists.index');
     Route::post('/vpcs/{vpc}/acl-lists', [NetworkAclController::class, 'storeList'])->whereUuid('vpc')->middleware('throttle:30,1')->name('api.v1.vpcs.acl-lists.store');
     Route::delete('/acl-lists/{acl_list}', [NetworkAclController::class, 'destroyList'])->whereUuid('acl_list')->middleware('throttle:30,1')->name('api.v1.acl-lists.destroy');
