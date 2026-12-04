@@ -21,6 +21,7 @@ use Modules\Compute\Application\MachineAddons;
 use Modules\Compute\Application\MachineConsole;
 use Modules\Compute\Application\MachineIsos;
 use Modules\Compute\Application\MachineMetrics;
+use Modules\Compute\Application\MachineReinstall;
 use Modules\Compute\Application\MachineRename;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Application\MachineSshKeys;
@@ -131,6 +132,16 @@ final readonly class MachineController
         $password = $this->machines->resetPassword($this->find($organization, $virtualMachine), $this->user($request));
 
         return new JsonResponse(['data' => ['password' => $password]]);
+    }
+
+    /** Reinstalls the machine from another image: its boot disk starts over; a licence change is billed from then. */
+    public function reinstall(Request $request, Organization $organization, string $virtualMachine, MachineReinstall $reinstall): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['image_id' => ['required', 'uuid']]);
+        $reinstall->reinstall($this->find($organization, $virtualMachine), $request->string('image_id')->toString(), $this->user($request));
+
+        return $this->show($request, $organization, $virtualMachine);
     }
 
     /** Puts another SSH key on the stopped machine (images taking their key from the cloud); applies on its next start. */

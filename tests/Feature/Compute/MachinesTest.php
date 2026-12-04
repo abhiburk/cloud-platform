@@ -518,6 +518,29 @@ it('renames a machine: its display name any time, its hostname only while stoppe
     $this->patchJson("{$this->base}/virtual-machines/{$machine}", ['display_name' => null])->assertOk()->assertJsonPath('data.display_name', null);
 });
 
+it('reinstalls a machine from another image, and its licence billing follows: Linux to Windows and back', function (): void {
+    $machine = runningMachine();
+    $region = Machine::query()->findOrFail($machine)->region_id;
+    $windows = Image::query()->offered()->where('os_family', 'windows')->get()->first(fn (Image $i) => $i->offeringIn($region) !== null)?->id;
+    $ubuntu = Image::query()->offered()->where('name', 'Ubuntu 24.04 LTS')->get()->first(fn (Image $i) => $i->offeringIn($region) !== null)?->id;
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/reinstall", ['image_id' => $windows])->assertOk()->assertJsonPath('data.busy', true);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.busy', false)->assertJsonPath('data.image.os_family', 'windows');
+    $licence = collect($this->sent)->last(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'license.os');
+    expect($licence['external_resource_id'])->toBe($machine)->and(Machine::query()->findOrFail($machine)->licence_price_reference)->not->toBeNull()
+        ->and(DB::table('sim_virtual_machines')->where('id', Machine::query()->findOrFail($machine)->provider_vm_id)->value('template_id'))->toBe(Image::query()->findOrFail($windows)->offeringIn(Machine::query()->findOrFail($machine)->region_id)?->offering_id);
+
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/reinstall", ['image_id' => $ubuntu])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine}")->assertJsonPath('data.image.os_family', 'linux');
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_type'] === 'license.os'))->toHaveCount(1)
+        ->and(Machine::query()->findOrFail($machine)->licence_price_reference)->toBeNull();
+
+    // On a monthly term the licence can't change here: hourly first.
+    Machine::query()->whereKey($machine)->update(['billing_cycle' => 'monthly']);
+    $this->postJson("{$this->base}/virtual-machines/{$machine}/reinstall", ['image_id' => $windows])->assertUnprocessable()->assertJsonValidationErrors(['image_id' => 'hourly billing first']);
+});
+
 it('puts another SSH key on a stopped machine, which becomes its key once the cloud is done', function (): void {
     $machine = runningMachine();
     $office = $this->postJson("{$this->base}/ssh-keys", ['name' => 'office', 'public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBV0YfHnuQZzI2bXy4VSDT0e4CyM+38n0b1V3XvLyX8M staging'])->assertCreated()->json('data.id');

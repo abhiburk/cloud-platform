@@ -804,6 +804,11 @@ final readonly class CloudStackCloud implements CloudProvider
         $this->api->call('updateVirtualMachine', array_filter(['id' => $virtualMachineId, 'name' => $hostname, 'displayname' => $displayName], static fn ($v): bool => $v !== null));
     }
 
+    public function reinstallVirtualMachine(string $virtualMachineId, string $templateId): AsyncJob
+    {
+        return $this->startJob('restoreVirtualMachine', 'reinstall', ['virtualmachineid' => $virtualMachineId, 'templateid' => $templateId], $virtualMachineId);
+    }
+
     public function resetSshKey(string $virtualMachineId, string $publicKey): AsyncJob
     {
         return $this->vmJob('resetSSHKeyForVirtualMachine', 'reset_ssh_key', $virtualMachineId, ['keypairs' => $this->keyPair($publicKey)]);

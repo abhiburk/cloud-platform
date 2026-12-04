@@ -20,6 +20,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/start', [MachineController::class, 'act'])->defaults('action', 'start')->middleware(['billing.ready', 'throttle:30,1'])->name('start');
         Route::post('/stop', [MachineController::class, 'act'])->defaults('action', 'stop')->middleware('throttle:30,1')->name('stop');
         Route::post('/reboot', [MachineController::class, 'act'])->defaults('action', 'reboot')->middleware('throttle:30,1')->name('reboot');
+        Route::post('/reinstall', [MachineController::class, 'reinstall'])->middleware(['billing.ready', 'throttle:10,1'])->name('reinstall');
         Route::post('/ssh-key', [MachineController::class, 'resetSshKey'])->middleware('throttle:20,1')->name('ssh-key');
         Route::post('/console', [MachineController::class, 'console'])->middleware('throttle:30,1')->name('console');
         Route::post('/reset-password', [MachineController::class, 'resetPassword'])->middleware('throttle:30,1')->name('reset-password');

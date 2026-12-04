@@ -567,6 +567,7 @@ final readonly class Machines
             $operation === 'stop' => $ok ? MachineStatus::Stopped : MachineStatus::Running,
             $operation === 'start' => $ok ? MachineStatus::Running : MachineStatus::Stopped,
             $operation === 'resize', $operation === 'reset_password', $operation === 'reset_ssh_key' => MachineStatus::Stopped,
+            $operation === 'reinstall' => $vm?->state === 'Stopped' ? MachineStatus::Stopped : MachineStatus::Running,
             default => MachineStatus::Running,
         };
         if ($operation === 'deploy' && $ok) {
@@ -589,6 +590,9 @@ final readonly class Machines
         }
         if ($operation === 'resize') {
             $this->finishResize($machine, $ok);
+        }
+        if ($operation === 'reinstall') {
+            $this->finishReinstall($machine, $ok);
         }
         // The first machine implements its network (router, outbound address): bill the network from now.
         $network = $operation === 'deploy' && $ok && $machine->network_id !== null ? Network::query()->whereKey($machine->network_id)->first() : null;
@@ -659,6 +663,59 @@ final readonly class Machines
      * Sends CloudBill the events of a saved billing change (same event ids and time on every attempt, so a retry
      * replays). Returns whether it is done. A refusal from CloudBill drops the change and keeps the old billing.
      */
+    /** The licence an image would bill on this machine (its size and cycle), or null when it needs none. */
+    public function licenceFor(Machine $machine, Image $image): ?PriceReference
+    {
+        $machine->loadMissing('size');
+        $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+
+        return $this->references($machine->size, $image->loadMissing('licence'), false, BillingCycle::from($machine->billing_cycle), $profile)[2];
+    }
+
+    /**
+     * The new image is on the machine: it becomes the machine's, and its licence's billing follows from now (a licence
+     * starts, ends or changes). A failed CloudBill call is reported and in the activity (rare: the reinstall checked the
+     * price first).
+     */
+    private function finishReinstall(Machine $machine, bool $ok): void
+    {
+        $image = $machine->reinstall_image_id === null ? null : Image::query()->with('licence')->find($machine->reinstall_image_id);
+        $machine->forceFill(['reinstall_image_id' => null])->save();
+        if (! $ok || $image === null) {
+            return;
+        }
+        $old = $machine->licence_price_reference;
+        try {
+            $new = $this->licenceFor($machine, $image);
+        } catch (Throwable $exception) {
+            report($exception);
+            $new = null;
+        }
+        $machine->forceFill(['image_id' => $image->id, 'licence_name' => $image->licence?->name, 'licence_price_reference' => $new === null ? null : Machine::store($new)])->save();
+        $machine->unsetRelation('image');
+        $this->log($machine, 'reinstall', 'succeeded', "Now {$image->name}");
+        if ($machine->billed_at === null || $machine->billing_ended_at !== null) {
+            return;   // not billed yet (or any more): registration takes the new licence as it is
+        }
+        try {
+            $now = now();
+            $reference = $machine->licence_price_reference;
+            if ($old === null && $reference !== null) {
+                $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+                $this->billing->register($profile, 'license.os', $machine->id, $reference['offering'], "{$machine->name} ".($machine->licence_name ?? 'licence'), $now,
+                    ['project_id' => $machine->project_id, 'project' => (string) $machine->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1');
+            } elseif ($old !== null && $reference === null) {
+                $this->billing->terminate('license.os', $machine->id, $now);
+            } elseif ($reference !== null && ($old['offering'] !== $reference['offering'] || ($old['quantity'] ?? '1') !== ($reference['quantity'] ?? '1'))) {
+                $this->billing->change('license.os', $machine->id, "reinstall:license.os:{$machine->id}:{$now->getTimestamp()}", $now, $reference['offering'], $reference['billing_cycle'],
+                    ($old['quantity'] ?? '1') !== ($reference['quantity'] ?? '1') ? ($reference['quantity'] ?? '1') : null);
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->log($machine, 'billing', 'failed', 'CloudBill was not told about the licence change: '.$exception->getMessage());
+        }
+    }
+
     /** The new size is in place: the machine's prices follow, and CloudBill is told (retried by the sync until it agrees). */
     private function finishResize(Machine $machine, bool $ok): void
     {

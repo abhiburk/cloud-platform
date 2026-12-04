@@ -1272,6 +1272,20 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->db->table('sim_snapshots')->where('id', $snapshotId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown snapshot.');
     }
 
+    public function reinstallVirtualMachine(string $virtualMachineId, string $templateId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($virtualMachineId, $templateId): AsyncJob {
+            $this->settle($this->pendingJobIds($virtualMachineId));
+            $vm = $this->db->table('sim_virtual_machines')->where('id', $virtualMachineId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown virtual machine.');
+            if (! in_array($vm->state, ['Running', 'Stopped'], true)) {
+                throw new ProviderError("The machine is {$vm->state}.");
+            }
+
+            // It keeps its state: a running machine comes back running.
+            return $this->startJob($vm->state === 'Running' ? 'reinstall_running' : 'reinstall_stopped', $virtualMachineId, null, ['template_id' => $templateId]);
+        });
+    }
+
     public function resetSshKey(string $virtualMachineId, string $publicKey): AsyncJob
     {
         return $this->db->transaction(function () use ($virtualMachineId, $publicKey): AsyncJob {
@@ -1375,9 +1389,14 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     'start' => ['Running', 'Stopped'],
                     'stop' => ['Stopped', 'Running'],
                     'reboot' => ['Running', 'Running'],
-                    'scale', 'reset_password', 'reset_ssh_key' => ['Stopped', 'Stopped'],
+                    'scale', 'reset_password', 'reset_ssh_key', 'reinstall_stopped' => ['Stopped', 'Stopped'],
+                    'reinstall_running' => ['Running', 'Running'],
                     default => ['Destroyed', null],
                 };
+                if (str_starts_with($job->operation, 'reinstall_') && ! $failed) {
+                    $this->db->table('sim_virtual_machines')->where('id', $job->virtual_machine_id)
+                        ->update(['template_id' => json_decode((string) $job->payload, true)['template_id'], 'updated_at' => $this->now()]);
+                }
                 if ($job->operation === 'scale' && ! $failed) {
                     $this->db->table('sim_virtual_machines')->where('id', $job->virtual_machine_id)
                         ->update(['compute_offering_id' => json_decode((string) $job->payload, true)['compute_offering_id'], 'updated_at' => $this->now()]);

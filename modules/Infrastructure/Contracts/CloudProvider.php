@@ -88,6 +88,9 @@ interface CloudProvider
 
     public function virtualMachine(string $virtualMachineId): ?VirtualMachine;
 
+    /** Reinstalls a machine from another template (CloudStack's restoreVirtualMachine): its root disk starts over; it keeps its state. */
+    public function reinstallVirtualMachine(string $virtualMachineId, string $templateId): AsyncJob;
+
     /** Puts a new SSH public key on a stopped machine (CloudStack's resetSSHKeyForVirtualMachine); it applies on the next start. */
     public function resetSshKey(string $virtualMachineId, string $publicKey): AsyncJob;
 

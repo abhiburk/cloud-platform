@@ -133,3 +133,13 @@ under another name: found by its MD5 fingerprint), passed as `keypairs` at deplo
 `{ssh_key_id}` puts another key on a stopped machine (resetSSHKeyForVirtualMachine); it applies on the next start, and
 the machine shows the new key once the cloud's job is done. Images taking their key by startup script can't change it
 from the cloud.
+
+## Reinstall
+
+`POST /virtual-machines/{id}/reinstall` `{image_id}` (running or stopped; CloudStack's restoreVirtualMachine with the
+image's template in the region): the boot disk starts over, data volumes, address and size stay, and the machine keeps
+its state. The image must fit its boot disk. When it is done the image becomes the machine's and its licence billing
+follows from then: a licence starts (registered), ends (terminated) or changes (offering or quantity). A machine on a
+monthly or yearly term (or paid monthly) whose licence would change must move to hourly first. Images signing in by
+password get one with Reset password afterwards. shortcut: a failed CloudBill call here is reported and in the activity,
+not retried; move to the billing-change retry when reinstalls become common.

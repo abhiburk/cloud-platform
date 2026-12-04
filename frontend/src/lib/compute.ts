@@ -221,6 +221,7 @@ export const computeApi = {
   /** A short-lived URL of the running machine's console. */
   console: async (org: string, id: string) => (await api.post<{ data: { url: string } }>(`${base(org)}/virtual-machines/${id}/console`)).data.data.url,
   resetPassword: async (org: string, id: string) => (await api.post<{ data: { password: string } }>(`${base(org)}/virtual-machines/${id}/reset-password`)).data.data.password,
+  reinstall: async (org: string, id: string, imageId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/reinstall`, { image_id: imageId })).data.data,
   resetSshKey: async (org: string, id: string, sshKeyId: string) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/ssh-key`, { ssh_key_id: sshKeyId })).data.data,
   rename: async (org: string, id: string, body: { name?: string; display_name: string | null }) => (await api.patch<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, body)).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
