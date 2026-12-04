@@ -24,6 +24,7 @@ use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
 use Modules\Network\Domain\Vpc;
 use Modules\Network\Domain\VpcStatus;
+use Modules\Network\Domain\VpnGateway;
 use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
 use Modules\Notifications\Messages\PortalMessage;
@@ -145,6 +146,9 @@ final readonly class Vpcs
         $tiers = Network::query()->where('vpc_id', $vpc->id)->where('status', '!=', 'deleted')->count();
         if ($tiers > 0) {
             throw new ConflictHttpException("The VPC still has {$tiers} ".($tiers === 1 ? 'tier' : 'tiers').'. Delete them first.');
+        }
+        if (VpnGateway::query()->where('vpc_id', $vpc->id)->whereIn('status', ['creating', 'ready', 'deleting'])->exists()) {
+            throw new ConflictHttpException('Turn off its site-to-site VPN gateway first.');
         }
         try {
             $job = $this->connections->forRegion($vpc->region_id, 'vpc')->deleteVpc($vpc->provider_vpc_id);

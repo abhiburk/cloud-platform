@@ -7,6 +7,7 @@ use Modules\Network\Http\Controllers\NetworkAclController;
 use Modules\Network\Http\Controllers\NetworkController;
 use Modules\Network\Http\Controllers\PublicIpController;
 use Modules\Network\Http\Controllers\VpcController;
+use Modules\Network\Http\Controllers\VpnController;
 
 // Mounted under /api/v1 with the API middleware (NetworkServiceProvider); Laravel resource routes.
 Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {
@@ -27,6 +28,15 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
     Route::get('/networks/{network}/acl', [NetworkAclController::class, 'index'])->whereUuid('network')->name('api.v1.networks.acl.index');
     Route::post('/networks/{network}/acl/rules', [NetworkAclController::class, 'store'])->whereUuid('network')->middleware('throttle:30,1')->name('api.v1.networks.acl.rules.store');
     Route::put('/networks/{network}/acl', [NetworkAclController::class, 'replace'])->whereUuid('network')->middleware('throttle:30,1')->name('api.v1.networks.acl.update');
+    Route::get('/vpcs/{vpc}/vpn', [VpnController::class, 'show'])->whereUuid('vpc')->name('api.v1.vpcs.vpn.show');
+    Route::post('/vpcs/{vpc}/vpn-gateway', [VpnController::class, 'enableGateway'])->whereUuid('vpc')->middleware('throttle:20,1')->name('api.v1.vpcs.vpn-gateway.store');
+    Route::delete('/vpn-gateways/{vpn_gateway}', [VpnController::class, 'deleteGateway'])->whereUuid('vpn_gateway')->middleware('throttle:20,1')->name('api.v1.vpn-gateways.destroy');
+    Route::post('/vpcs/{vpc}/vpn-connections', [VpnController::class, 'connect'])->whereUuid('vpc')->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.vpcs.vpn-connections.store');
+    Route::post('/vpn-connections/{vpn_connection}/reset', [VpnController::class, 'reset'])->whereUuid('vpn_connection')->middleware('throttle:20,1')->name('api.v1.vpn-connections.reset');
+    Route::delete('/vpn-connections/{vpn_connection}', [VpnController::class, 'disconnect'])->whereUuid('vpn_connection')->middleware('throttle:20,1')->name('api.v1.vpn-connections.destroy');
+    Route::get('/vpn-customer-gateways', [VpnController::class, 'customerGateways'])->name('api.v1.vpn-customer-gateways.index');
+    Route::post('/vpn-customer-gateways', [VpnController::class, 'storeCustomerGateway'])->middleware('throttle:20,1')->name('api.v1.vpn-customer-gateways.store');
+    Route::delete('/vpn-customer-gateways/{customer_gateway}', [VpnController::class, 'deleteCustomerGateway'])->whereUuid('customer_gateway')->middleware('throttle:20,1')->name('api.v1.vpn-customer-gateways.destroy');
     Route::get('/vpcs/{vpc}/acl-lists', [NetworkAclController::class, 'lists'])->whereUuid('vpc')->name('api.v1.vpcs.acl-lists.index');
     Route::post('/vpcs/{vpc}/acl-lists', [NetworkAclController::class, 'storeList'])->whereUuid('vpc')->middleware('throttle:30,1')->name('api.v1.vpcs.acl-lists.store');
     Route::delete('/acl-lists/{acl_list}', [NetworkAclController::class, 'destroyList'])->whereUuid('acl_list')->middleware('throttle:30,1')->name('api.v1.acl-lists.destroy');

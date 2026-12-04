@@ -235,3 +235,10 @@ A list used by a tier can't be deleted. A tier's first rule from its own page st
 (`{tier}-acl`). Lists made per tier before became lists of their VPC (migration 2026_12_30_001800).
 **VPC public IPs.** Acquired on the VPC for a tier (`POST /networks/{tier}/public-ips`; `GET /vpcs/{id}/public-ips`
 lists them with the VPC's source NAT address); rules on them name the tier. No firewall: the tier's ACL decides.
+
+**Site-to-site VPN (2026-12-04).** As CloudStack's VPC → VPN gateway / VPN connections and VPN customer gateways:
+`POST /vpcs/{id}/vpn-gateway` (one per VPC, on its public address), `POST|GET|DELETE /vpn-customer-gateways` (per
+region: device address, networks behind it, pre-shared key stored encrypted and never returned, IKE/ESP policies),
+`POST /vpcs/{id}/vpn-connections` (reset, delete), `GET /vpcs/{id}/vpn`. Needs the Site-to-site VPN cloud service on;
+a connection is billed per hour (CloudBill `network.vpn_connection`) when its connection_hour unit is priced. A VPC
+with a VPN gateway can't be deleted.

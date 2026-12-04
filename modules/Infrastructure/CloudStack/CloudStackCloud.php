@@ -24,6 +24,7 @@ use Modules\Infrastructure\Contracts\VirtualMachine;
 use Modules\Infrastructure\Contracts\VirtualMachineMetrics;
 use Modules\Infrastructure\Contracts\Volume;
 use Modules\Infrastructure\Contracts\Vpc;
+use Modules\Infrastructure\Contracts\VpnCustomerGateway;
 use Modules\Infrastructure\Contracts\Zone;
 
 /**
@@ -415,6 +416,71 @@ final readonly class CloudStackCloud implements CloudProvider
         $r = $this->api->call('deleteNetworkACL', ['id' => $ruleId]);
 
         return new AsyncJob((string) $r['jobid'], 'delete_acl', 'pending', null, null, $ruleId);
+    }
+
+    public function createVpnGateway(string $vpcId): AsyncJob
+    {
+        $r = $this->api->call('createVpnGateway', ['vpcid' => $vpcId]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_gw_vpn', 'pending', null, null, (string) ($r['id'] ?? ''));
+    }
+
+    public function vpnGatewayAddress(string $gatewayId): ?string
+    {
+        $g = $this->api->list('listVpnGateways', 'vpngateway', ['id' => $gatewayId, 'listall' => true])[0] ?? null;
+
+        return is_array($g) && isset($g['publicip']) ? (string) $g['publicip'] : null;
+    }
+
+    public function deleteVpnGateway(string $gatewayId): AsyncJob
+    {
+        $r = $this->api->call('deleteVpnGateway', ['id' => $gatewayId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_gw_vpn', 'pending', null, null, $gatewayId);
+    }
+
+    public function createVpnCustomerGateway(VpnCustomerGateway $gateway): AsyncJob
+    {
+        $r = $this->api->call('createVpnCustomerGateway', ['name' => $gateway->name, 'gateway' => $gateway->gateway, 'cidrlist' => implode(',', $gateway->cidrs),
+            'ipsecpsk' => $gateway->presharedKey, 'ikepolicy' => $gateway->ikePolicy, 'esppolicy' => $gateway->espPolicy, 'ikelifetime' => $gateway->ikeLifetime,
+            'esplifetime' => $gateway->espLifetime, 'dpd' => $gateway->deadPeerDetection, 'ikeversion' => $gateway->ikeVersion], post: true);
+
+        return new AsyncJob((string) $r['jobid'], 'add_cgw_vpn', 'pending', null, null, (string) ($r['id'] ?? ''));
+    }
+
+    public function deleteVpnCustomerGateway(string $customerGatewayId): AsyncJob
+    {
+        $r = $this->api->call('deleteVpnCustomerGateway', ['id' => $customerGatewayId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_cgw_vpn', 'pending', null, null, $customerGatewayId);
+    }
+
+    public function createVpnConnection(string $gatewayId, string $customerGatewayId, bool $passive): AsyncJob
+    {
+        $r = $this->api->call('createVpnConnection', ['s2svpngatewayid' => $gatewayId, 's2scustomergatewayid' => $customerGatewayId, 'passive' => $passive]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_conn_vpn', 'pending', null, null, (string) ($r['id'] ?? ''));
+    }
+
+    public function vpnConnectionState(string $connectionId): ?string
+    {
+        $c = $this->api->list('listVpnConnections', 'vpnconnection', ['id' => $connectionId, 'listall' => true])[0] ?? null;
+
+        return is_array($c) && isset($c['state']) ? (string) $c['state'] : null;
+    }
+
+    public function resetVpnConnection(string $connectionId): AsyncJob
+    {
+        $r = $this->api->call('resetVpnConnection', ['id' => $connectionId]);
+
+        return new AsyncJob((string) $r['jobid'], 'reset_conn_vpn', 'pending', null, null, $connectionId);
+    }
+
+    public function deleteVpnConnection(string $connectionId): AsyncJob
+    {
+        $r = $this->api->call('deleteVpnConnection', ['id' => $connectionId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_conn_vpn', 'pending', null, null, $connectionId);
     }
 
     public function deleteNetworkAclList(string $listId): AsyncJob

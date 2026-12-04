@@ -102,6 +102,29 @@ interface CloudProvider
     /** The tier uses this ACL list from now on. */
     public function replaceNetworkAcl(string $networkId, string $listId): AsyncJob;
 
+    /** A VPC's site-to-site VPN gateway (one per VPC): the job's resourceId is the gateway. */
+    public function createVpnGateway(string $vpcId): AsyncJob;
+
+    /** The gateway's public address, or null when it is gone. */
+    public function vpnGatewayAddress(string $gatewayId): ?string;
+
+    public function deleteVpnGateway(string $gatewayId): AsyncJob;
+
+    /** The customer's side of a VPN: the job's resourceId is the customer gateway. */
+    public function createVpnCustomerGateway(VpnCustomerGateway $gateway): AsyncJob;
+
+    public function deleteVpnCustomerGateway(string $customerGatewayId): AsyncJob;
+
+    /** Connects a VPC's VPN gateway to a customer gateway (passive: wait for the other side to start). */
+    public function createVpnConnection(string $gatewayId, string $customerGatewayId, bool $passive): AsyncJob;
+
+    /** The connection's state: Pending, Connected, Disconnected or Error; null when it is gone. */
+    public function vpnConnectionState(string $connectionId): ?string;
+
+    public function resetVpnConnection(string $connectionId): AsyncJob;
+
+    public function deleteVpnConnection(string $connectionId): AsyncJob;
+
     /** Deletes a VPC's ACL list (no tier may use it) and its rules. */
     public function deleteNetworkAclList(string $listId): AsyncJob;
 

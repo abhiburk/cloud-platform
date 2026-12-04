@@ -29,6 +29,7 @@ use Modules\Infrastructure\Contracts\VirtualMachine;
 use Modules\Infrastructure\Contracts\VirtualMachineMetrics;
 use Modules\Infrastructure\Contracts\Volume;
 use Modules\Infrastructure\Contracts\Vpc;
+use Modules\Infrastructure\Contracts\VpnCustomerGateway;
 use Modules\Infrastructure\Contracts\Zone;
 use stdClass;
 
@@ -642,6 +643,111 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('delete_acl', null, $ruleId);
     }
 
+    public function createVpnGateway(string $vpcId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($vpcId): AsyncJob {
+            $vpc = $this->db->table('sim_vpcs')->where('id', $vpcId)->lockForUpdate()->first();
+            if ($vpc === null || $vpc->state !== 'Enabled') {
+                throw new ProviderError('The VPC is not enabled.');
+            }
+            if ($this->db->table('sim_vpn_gateways')->where('vpc_id', $vpcId)->whereIn('state', ['Add', 'Active'])->exists()) {
+                throw new ProviderError('The VPC already has a VPN gateway.');
+            }
+            $id = (string) Str::uuid7();
+            // The gateway uses the VPC's source NAT address, as CloudStack does.
+            $this->db->table('sim_vpn_gateways')->insert(['id' => $id, 'vpc_id' => $vpcId, 'public_ip' => (string) ($vpc->source_nat_ip ?? $this->freePublicIp($vpc->zone_id)),
+                'state' => 'Add', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('add_gw_vpn', null, $id);
+        });
+    }
+
+    public function vpnGatewayAddress(string $gatewayId): ?string
+    {
+        $this->settle($this->pendingJobIds($gatewayId, 'resource_id'));
+        $g = $this->db->table('sim_vpn_gateways')->where('id', $gatewayId)->first();
+
+        return $g === null || $g->state === 'Removed' ? null : $g->public_ip;
+    }
+
+    public function deleteVpnGateway(string $gatewayId): AsyncJob
+    {
+        if ($this->db->table('sim_vpn_gateways')->where('id', $gatewayId)->value('state') !== 'Active') {
+            throw new ProviderError('Unknown VPN gateway.');
+        }
+        if ($this->db->table('sim_vpn_connections')->where('gateway_id', $gatewayId)->where('state', '!=', 'Removed')->exists()) {
+            throw new ProviderError('The gateway has VPN connections: delete them first.');
+        }
+
+        return $this->startJob('delete_gw_vpn', null, $gatewayId);
+    }
+
+    public function createVpnCustomerGateway(VpnCustomerGateway $gateway): AsyncJob
+    {
+        if (filter_var($gateway->gateway, FILTER_VALIDATE_IP) === false || $gateway->cidrs === [] || mb_strlen($gateway->presharedKey) < 8) {
+            throw new ProviderError('A customer gateway needs a public IP, its networks and a pre-shared key.');
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_vpn_customer_gateways')->insert(['id' => $id, 'name' => $gateway->name, 'gateway' => $gateway->gateway, 'cidrs' => implode(',', $gateway->cidrs),
+            'state' => 'Add', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('add_cgw_vpn', null, $id);
+    }
+
+    public function deleteVpnCustomerGateway(string $customerGatewayId): AsyncJob
+    {
+        if ($this->db->table('sim_vpn_customer_gateways')->where('id', $customerGatewayId)->value('state') !== 'Active') {
+            throw new ProviderError('Unknown customer gateway.');
+        }
+        if ($this->db->table('sim_vpn_connections')->where('customer_gateway_id', $customerGatewayId)->where('state', '!=', 'Removed')->exists()) {
+            throw new ProviderError('The customer gateway has VPN connections: delete them first.');
+        }
+
+        return $this->startJob('delete_cgw_vpn', null, $customerGatewayId);
+    }
+
+    public function createVpnConnection(string $gatewayId, string $customerGatewayId, bool $passive): AsyncJob
+    {
+        if ($this->db->table('sim_vpn_gateways')->where('id', $gatewayId)->value('state') !== 'Active'
+            || $this->db->table('sim_vpn_customer_gateways')->where('id', $customerGatewayId)->value('state') !== 'Active') {
+            throw new ProviderError('The VPN gateway and the customer gateway must be ready.');
+        }
+        if ($this->db->table('sim_vpn_connections')->where('gateway_id', $gatewayId)->where('customer_gateway_id', $customerGatewayId)->where('state', '!=', 'Removed')->exists()) {
+            throw new ProviderError('These gateways are already connected.');
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_vpn_connections')->insert(['id' => $id, 'gateway_id' => $gatewayId, 'customer_gateway_id' => $customerGatewayId, 'passive' => $passive,
+            'state' => 'Pending', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('add_conn_vpn', null, $id);
+    }
+
+    public function vpnConnectionState(string $connectionId): ?string
+    {
+        $this->settle($this->pendingJobIds($connectionId, 'resource_id'));
+        $state = $this->db->table('sim_vpn_connections')->where('id', $connectionId)->value('state');
+
+        return $state === null || $state === 'Removed' ? null : (string) $state;
+    }
+
+    public function resetVpnConnection(string $connectionId): AsyncJob
+    {
+        if (in_array($this->db->table('sim_vpn_connections')->where('id', $connectionId)->value('state'), [null, 'Removed'], true)) {
+            throw new ProviderError('Unknown VPN connection.');
+        }
+
+        return $this->startJob('reset_conn_vpn', null, $connectionId);
+    }
+
+    public function deleteVpnConnection(string $connectionId): AsyncJob
+    {
+        if (in_array($this->db->table('sim_vpn_connections')->where('id', $connectionId)->value('state'), [null, 'Removed'], true)) {
+            throw new ProviderError('Unknown VPN connection.');
+        }
+
+        return $this->startJob('delete_conn_vpn', null, $connectionId);
+    }
+
     public function deleteNetworkAclList(string $listId): AsyncJob
     {
         if ($this->db->table('sim_network_acl_lists')->where('id', $listId)->value('state') !== 'Ready') {
@@ -1121,6 +1227,21 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 'add_acl' => $this->db->table('sim_network_acl_rules')->where('id', $job->resource_id)->update(['state' => $failed ? 'Revoked' : 'Active', 'updated_at' => $now]),
                 'delete_acl' => $failed ? null : $this->db->table('sim_network_acl_rules')->where('id', $job->resource_id)->update(['state' => 'Revoked', 'updated_at' => $now]),
                 default => $failed ? null : $this->db->table('sim_networks')->where('id', $job->resource_id)->update(['acl_list_id' => json_decode((string) $job->payload, true)['list'], 'updated_at' => $now]),
+            };
+
+            return;
+        }
+        if (str_ends_with($job->operation, '_vpn')) {
+            [$table, $done] = match ($job->operation) {
+                'add_gw_vpn', 'delete_gw_vpn' => ['sim_vpn_gateways', 'Active'],
+                'add_cgw_vpn', 'delete_cgw_vpn' => ['sim_vpn_customer_gateways', 'Active'],
+                default => ['sim_vpn_connections', 'Connected'],   // a passive one waits for the other side; here it connects
+            };
+            $rows = $this->db->table($table)->where('id', $job->resource_id);
+            match (true) {
+                str_starts_with($job->operation, 'add_') => $rows->update(['state' => $failed ? ($table === 'sim_vpn_connections' ? 'Error' : 'Removed') : $done, 'updated_at' => $now]),
+                str_starts_with($job->operation, 'reset_') => $failed ? null : $rows->update(['state' => 'Connected', 'updated_at' => $now]),
+                default => $failed ? null : $rows->update(['state' => 'Removed', 'updated_at' => $now]),
             };
 
             return;

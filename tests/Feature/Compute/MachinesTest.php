@@ -208,7 +208,7 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
         ->assertJsonPath('data.image.icon_url', Storage::disk('public')->url('image-icons/ubuntu.png'));
     expect(billingCalls())->toBe([
         'PUT /api/v1/resource-types/compute.instance', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.ip_address', 'POST /api/v1/catalog/mappings',
-        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings',
+        'PUT /api/v1/resource-types/license.os', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.volume', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.network', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpc_tier', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.snapshot', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/storage.backup', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.bandwidth', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/network.vpn_connection', 'POST /api/v1/catalog/mappings',
         'PUT /api/v1/resource-types/service.addon', 'POST /api/v1/catalog/mappings', 'PUT /api/v1/resource-types/service.account', 'POST /api/v1/catalog/mappings', 'POST /api/v1/subscriptions', 'POST /api/v1/resources', 'POST /api/v1/resources', 'POST /api/v1/resources',
     ]);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources'))->keyBy(fn (Request $r) => $r['external_resource_type']);
@@ -228,13 +228,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(28);
+    expect(billingCalls())->toHaveCount(30);
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 28))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), 30))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -874,6 +874,59 @@ it('keeps ACL lists on the VPC, switches tiers between them and the built-in def
     $this->deleteJson("{$this->base}/acl-lists/{$list}")->assertOk()->assertJsonPath('data.status', 'deleting');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/vpcs/{$vpc}/acl-lists")->assertJsonCount(2, 'data')->assertJsonPath('data.1.tiers.0.name', 'web');
+});
+
+it('runs a site-to-site VPN: the VPC\'s gateway, a customer gateway, and a connection billed per hour until deleted', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
+    $this->rates['network.vpc.hourly|'] = '1.20';
+    $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'ready');
+
+    $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-gateway")->assertConflict();   // the service is off
+    DB::table('cloud_services')->where('key', 'vpn_site_to_site')->update(['is_enabled' => true]);
+    $hour = Extra::query()->create(['code' => 'vpn_connection_hour', 'kind' => Extra::CLOUD_UNIT, 'name' => 'Site-to-site VPN connection', 'quantity_basis' => 'machine', 'is_enabled' => true,
+        'cloudbill_offering' => 'network.vpn.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpn.hours', 'price_unit' => 'hour']);
+    DB::table('cloud_service_charges')->where('service_key', 'vpn_site_to_site')->where('unit', 'connection_hour')->update(['extra_id' => $hour->id]);
+    $this->rates['network.vpn.hourly|'] = '3.50';
+
+    $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-gateway")->assertCreated()->assertJsonPath('data.status', 'creating');
+    $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-gateway")->assertConflict();
+    $this->travel(9)->seconds();
+    $vpn = $this->getJson("{$this->base}/vpcs/{$vpc}/vpn")->assertOk()->assertJsonPath('data.gateway.status', 'ready')->assertJsonPath('data.connections_billed', true)
+        ->assertJsonPath('data.connection_price.amount.amount', '3.50')->json('data');
+    expect($vpn['gateway']['public_ip'])->not->toBeNull();
+
+    $this->postJson("{$this->base}/vpn-customer-gateways", ['region_id' => $mumbai, 'name' => 'office', 'gateway' => '203.0.113.10', 'cidrs' => ['192.168.10.0/24'], 'preshared_key' => 'short', 'ike_policy' => 'aes999'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['preshared_key', 'ike_policy']);
+    $office = $this->postJson("{$this->base}/vpn-customer-gateways", ['region_id' => $mumbai, 'name' => 'office', 'gateway' => '203.0.113.10', 'cidrs' => ['192.168.10.0/24'],
+        'preshared_key' => 'a-long-shared-secret', 'ike_policy' => 'aes256-sha256;modp2048', 'ike_version' => 'ikev2'])->assertCreated()->assertJsonMissingPath('data.preshared_key')->json('data.id');
+    expect(DB::table('vpn_customer_gateways')->where('id', $office)->value('preshared_key'))->not->toBe('a-long-shared-secret');   // encrypted
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpn-customer-gateways?region_id={$mumbai}")->assertJsonPath('data.0.status', 'ready')->assertJsonPath('data.0.ike_version', 'ikev2');
+
+    $connection = $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-connections", ['customer_gateway_id' => $office])->assertCreated()->assertJsonPath('data.status', 'creating')->json('data.id');
+    $this->postJson("{$this->base}/vpcs/{$vpc}/vpn-connections", ['customer_gateway_id' => $office])->assertUnprocessable()->assertJsonValidationErrors(['customer_gateway_id' => 'already connected']);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/vpn")->assertJsonPath('data.connections.0.status', 'connected')->assertJsonPath('data.connections.0.customer_gateway.name', 'office');
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.vpn_connection' && $r['offering_reference'] === 'network.vpn.hourly'))->toHaveCount(1);
+
+    $this->deleteJson("{$this->base}/vpn-customer-gateways/{$office}")->assertConflict();   // connected
+    $this->deleteJson("{$this->base}/vpn-gateways/{$vpn['gateway']['id']}")->assertConflict();
+    $this->postJson("{$this->base}/vpn-connections/{$connection}/reset")->assertOk()->assertJsonPath('data.status', 'resetting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/vpn")->assertJsonPath('data.connections.0.status', 'connected');
+    $this->deleteJson("{$this->base}/vpn-connections/{$connection}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/vpn")->assertJsonCount(0, 'data.connections');
+    expect(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['type'] === 'terminated' && $r['external_resource_id'] === $connection))->toHaveCount(1);
+    $this->deleteJson("{$this->base}/vpn-customer-gateways/{$office}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->deleteJson("{$this->base}/vpn-gateways/{$vpn['gateway']['id']}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/vpn")->assertJsonPath('data.gateway', null)->assertJsonCount(0, 'data.customer_gateways');
 });
 
 it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, forwards ports to the tier\'s machines and leaves inbound rules to the ACL', function (): void {

@@ -567,3 +567,26 @@ export function ipKind(ip: PublicIp): { label: string; hint: string } {
   if (ip.nat === 'static') return { label: 'Static NAT', hint: `all ports to ${ip.virtual_machine?.name ?? 'its machine'}${ip.extra ? ' · billed per hour' : ' · with the machine'}` }
   return { label: 'Extra IP', hint: 'port forwarding and load balancing · billed per hour' }
 }
+
+/** Site-to-site VPN (a VPC's gateway and connections; the organization's customer gateways per region). */
+export interface VpnGateway { id: string; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; public_ip: string | null; failure_message: string | null; created_at: string }
+export interface VpnCustomerGateway {
+  id: string; region_id: string; name: string; gateway: string; cidrs: string[]; ike_policy: string; esp_policy: string; ike_lifetime: number; esp_lifetime: number
+  dead_peer_detection: boolean; ike_version: 'ike' | 'ikev1' | 'ikev2'; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null
+}
+export interface VpnConnection {
+  id: string; status: 'creating' | 'pending' | 'connected' | 'disconnected' | 'error' | 'resetting' | 'deleting' | 'deleted' | 'failed'; busy: boolean; passive: boolean
+  failure_message: string | null; customer_gateway: { id: string; name: string; gateway: string; cidrs: string[] }; billed: boolean; created_at: string
+}
+export interface VpcVpn { offered: boolean; gateway: VpnGateway | null; connections: VpnConnection[]; customer_gateways: VpnCustomerGateway[]; connection_price: Price | null; connections_billed: boolean }
+
+export const vpnApi = {
+  show: async (org: string, vpc: string) => (await api.get<{ data: VpcVpn }>(`${base(org)}/vpcs/${vpc}/vpn`)).data.data,
+  enableGateway: async (org: string, vpc: string) => (await api.post<{ data: VpnGateway }>(`${base(org)}/vpcs/${vpc}/vpn-gateway`)).data.data,
+  deleteGateway: async (org: string, id: string) => (await api.delete<{ data: VpnGateway }>(`${base(org)}/vpn-gateways/${id}`)).data.data,
+  addCustomerGateway: async (org: string, body: Record<string, unknown>) => (await api.post<{ data: VpnCustomerGateway }>(`${base(org)}/vpn-customer-gateways`, body)).data.data,
+  deleteCustomerGateway: async (org: string, id: string) => (await api.delete<{ data: VpnCustomerGateway }>(`${base(org)}/vpn-customer-gateways/${id}`)).data.data,
+  connect: async (org: string, vpc: string, body: { customer_gateway_id: string; passive: boolean }) => (await api.post<{ data: VpnConnection }>(`${base(org)}/vpcs/${vpc}/vpn-connections`, body)).data.data,
+  reset: async (org: string, id: string) => (await api.post<{ data: VpnConnection }>(`${base(org)}/vpn-connections/${id}/reset`)).data.data,
+  disconnect: async (org: string, id: string) => (await api.delete<{ data: VpnConnection }>(`${base(org)}/vpn-connections/${id}`)).data.data,
+}

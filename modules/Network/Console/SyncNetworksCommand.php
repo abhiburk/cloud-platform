@@ -10,6 +10,7 @@ use Modules\Network\Application\NetworkAcls;
 use Modules\Network\Application\Networks;
 use Modules\Network\Application\PublicIps;
 use Modules\Network\Application\Vpcs;
+use Modules\Network\Application\Vpns;
 use Modules\Network\Domain\Network;
 use Throwable;
 
@@ -34,7 +35,7 @@ final class SyncNetworksCommand extends Command
         }
         $switched = $networks->runBillingSwitches();   // billing changes scheduled for the end of a term
         $vpcCount = $vpcs->syncAll();
-        $ipCount = app(PublicIps::class)->settleAll() + app(LoadBalancers::class)->settleAll() + app(NetworkAcls::class)->settleAll();
+        $ipCount = app(PublicIps::class)->settleAll() + app(LoadBalancers::class)->settleAll() + app(NetworkAcls::class)->settleAll() + app(Vpns::class)->settleAll();
         $this->info("Checked {$open->count()} networks, {$vpcCount} VPCs and {$ipCount} public IPs; {$switched} billing changes made.");
 
         return self::SUCCESS;

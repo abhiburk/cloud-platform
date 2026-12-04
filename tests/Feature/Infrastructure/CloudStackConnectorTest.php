@@ -9,6 +9,7 @@ use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\InventoryKind;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Infrastructure\Contracts\PublicIp;
+use Modules\Infrastructure\Contracts\VpnCustomerGateway;
 use Modules\Infrastructure\Domain\Connection;
 use Modules\Infrastructure\Domain\Provider;
 
@@ -225,6 +226,22 @@ it('deletes a VPC\'s ACL list and finds the built-in lists by name', function ()
     $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
     expect($cloud->deleteNetworkAclList('acl-1')->id)->toBe('job-l')->and($cloud->defaultNetworkAclList('default_deny'))->toBe('acl-deny');
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=listNetworkACLLists') && str_contains($r->url(), 'name=default_deny'));
+});
+
+it('sets up site-to-site VPN as CloudStack expects, with the pre-shared key in a POST body', function (): void {
+    Http::fake([
+        'cs.test/*command=createVpnGateway*' => Http::response(answer('createVpnGateway', ['jobid' => 'job-g', 'id' => 'gw-1'])),
+        'cs.test/*command=listVpnConnections*' => Http::response(answer('listVpnConnections', ['count' => 1, 'vpnconnection' => [['id' => 'c-1', 'state' => 'Connected']]])),
+        'cs.test/*command=createVpnConnection*' => Http::response(answer('createVpnConnection', ['jobid' => 'job-c', 'id' => 'c-1'])),
+        'cs.test/*' => Http::response(answer('createVpnCustomerGateway', ['jobid' => 'job-cg', 'id' => 'cg-1'])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->createVpnGateway('vpc-1')->resourceId)->toBe('gw-1');
+    $cloud->createVpnCustomerGateway(new VpnCustomerGateway('office', '203.0.113.10', ['192.168.10.0/24', '192.168.20.0/24'], 'a-long-secret', 'aes128-sha1;modp1536', 'aes128-sha1'));
+    expect($cloud->createVpnConnection('gw-1', 'cg-1', true)->resourceId)->toBe('c-1')->and($cloud->vpnConnectionState('c-1'))->toBe('Connected');
+    Http::assertSent(fn (Request $r): bool => $r->method() === 'POST' && ($r['command'] ?? null) === 'createVpnCustomerGateway' && $r['ipsecpsk'] === 'a-long-secret'
+        && $r['cidrlist'] === '192.168.10.0/24,192.168.20.0/24' && ! str_contains($r->url(), 'secret'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createVpnConnection') && str_contains($r->url(), 'passive=true') && str_contains($r->url(), 's2scustomergatewayid=cg-1'));
 });
 
 it('creates a VPC without starting its router', function (): void {
