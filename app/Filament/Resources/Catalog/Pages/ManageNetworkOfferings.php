@@ -8,6 +8,7 @@ use App\Filament\Resources\Catalog\NetworkOfferingResource;
 use App\Filament\Resources\Catalog\SizeResource;
 use App\Filament\Resources\Concerns\DescribedList;
 use App\Filament\Support\FromCloud;
+use App\Filament\Support\PublishCatalog;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\Select;
@@ -40,7 +41,8 @@ class ManageNetworkOfferings extends ManageRecords
                         Notification::make()->danger()->title('The cloud could not be reached')->send();
                     }
                 }),
-            CreateAction::make()->label('New network type')->mutateDataUsing(fn (array $data): array => [...SizeResource::fromForm($data), 'services' => array_values((array) ($data['services'] ?? [])), 'kind' => $data['kind'] ?? 'isolated'])
+            PublishCatalog::action(),
+            CreateAction::make()->after(fn () => PublishCatalog::soon())->label('New network type')->mutateDataUsing(fn (array $data): array => [...SizeResource::fromForm($data), 'services' => array_values((array) ($data['services'] ?? [])), 'kind' => $data['kind'] ?? 'isolated'])
                 ->using(fn (array $data, string $model): Model => FromCloud::create($model, $data)),
         ];
     }

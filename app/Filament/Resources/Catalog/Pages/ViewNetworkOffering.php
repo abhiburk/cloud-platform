@@ -8,6 +8,7 @@ use App\Filament\Resources\Catalog\NetworkOfferingResource;
 use App\Filament\Resources\Catalog\SizeResource;
 use App\Filament\Resources\DetailRecordPage;
 use App\Filament\Support\ProductAvailability;
+use App\Filament\Support\PublishCatalog;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Notifications\Notification;
@@ -59,7 +60,7 @@ class ViewNetworkOffering extends DetailRecordPage
                     $n = ProductAvailability::networkType($this->plan())->suggest();
                     Notification::make()->success()->title($n === 0 ? 'No new matches' : "Matched in {$n} region(s)")->send();
                 }),
-            EditAction::make()->icon('heroicon-o-pencil-square')
+            EditAction::make()->after(fn () => PublishCatalog::soon())->icon('heroicon-o-pencil-square')
                 ->mutateRecordDataUsing(fn (array $data, NetworkOffering $record): array => [...$data, 'price' => $record->priceReference()?->key()])
                 ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),
         ];

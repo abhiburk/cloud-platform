@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Catalog\Pages;
 use App\Filament\Resources\Catalog\SizeResource;
 use App\Filament\Resources\Concerns\DescribedList;
 use App\Filament\Support\FromCloud;
+use App\Filament\Support\PublishCatalog;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\Select;
@@ -45,7 +46,8 @@ class ManageSizes extends ManageRecords
                         Notification::make()->danger()->title('The cloud could not be reached')->send();
                     }
                 }),
-            CreateAction::make()->label('New plan')->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data))
+            PublishCatalog::action(),
+            CreateAction::make()->after(fn () => PublishCatalog::soon())->label('New plan')->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data))
                 ->using(fn (array $data, string $model): Model => FromCloud::create($model, $data)),
         ];
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Catalog;
 
 use App\Filament\Concerns\GatedByRole;
+use App\Filament\Support\PublishCatalog;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -95,7 +96,7 @@ class ExtraResource extends Resource
             TextColumn::make('quantity_basis')->label('Per')->formatStateUsing(fn (string $state): string => ['vcpu' => 'vCPU', 'gb' => 'GB'][$state] ?? 'machine'),
             ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Extra $e) => $e->priceReference() === null && $e->term_offering === null),
         ])->recordActions([
-            EditAction::make()
+            EditAction::make()->after(fn () => PublishCatalog::soon())
                 ->mutateRecordDataUsing(fn (array $data, Extra $record): array => [...$data, 'price' => $record->priceReference()?->key()])
                 ->mutateDataUsing(fn (array $data): array => SizeResource::fromForm($data)),
         ]);
