@@ -929,6 +929,46 @@ it('runs a site-to-site VPN: the VPC\'s gateway, a customer gateway, and a conne
     $this->getJson("{$this->base}/vpcs/{$vpc}/vpn")->assertJsonPath('data.gateway', null)->assertJsonCount(0, 'data.customer_gateways');
 });
 
+it('gives a VPC a private gateway on an L2 network and routes ranges through it', function (): void {
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.vpc.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.vpc.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $type->id, 'region_id' => $mumbai, 'offering_id' => 'vpc-default', 'details' => ['name' => 'Default VPC offering']]);
+    $this->rates['network.vpc.hourly|'] = '1.20';
+    $l2 = NetworkOffering::query()->create(['kind' => NetworkOffering::L2, 'code' => 'l2', 'name' => 'L2 network', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,
+        'cloudbill_offering' => 'network.isolated.hourly', 'cloudbill_charge_type' => 'usage', 'cloudbill_meter' => 'network.network.hours', 'price_unit' => 'hour']);
+    ProductOffering::query()->create(['product_type' => ProductOffering::NETWORK_TYPE, 'product_id' => $l2->id, 'region_id' => $mumbai, 'offering_id' => DB::table('sim_network_offerings')->where('code', 'l2-standard')->value('id'), 'details' => ['name' => 'L2 network']]);
+    $vpc = $this->postJson("{$this->base}/vpcs", ['name' => 'prod', 'region_id' => $mumbai, 'type_id' => $type->id, 'cidr' => '10.10.0.0/16'])->assertCreated()->json('data.id');
+    $lan = $this->postJson("{$this->base}/networks", ['name' => 'office-link', 'region_id' => $mumbai, 'offering_id' => $l2->id])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}")->assertJsonPath('data.status', 'ready');
+
+    $this->postJson("{$this->base}/vpcs/{$vpc}/private-gateways", ['network_id' => $lan, 'ip_address' => '172.20.0.10', 'gateway' => '172.21.0.1', 'netmask' => '255.255.255.0'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['ip_address' => 'same subnet']);
+    $this->postJson("{$this->base}/vpcs/{$vpc}/private-gateways", ['network_id' => $lan, 'ip_address' => '172.20.0.10', 'gateway' => '172.20.0.1', 'netmask' => '255.0.255.0'])
+        ->assertUnprocessable()->assertJsonValidationErrors('netmask');
+    $gw = $this->postJson("{$this->base}/vpcs/{$vpc}/private-gateways", ['network_id' => $lan, 'ip_address' => '172.20.0.10', 'gateway' => '172.20.0.1', 'netmask' => '255.255.255.0', 'source_nat' => true])
+        ->assertCreated()->assertJsonPath('data.status', 'creating')->assertJsonPath('data.network.name', 'office-link')->json('data.id');
+    $this->postJson("{$this->base}/vpcs/{$vpc}/private-gateways", ['network_id' => $lan, 'ip_address' => '172.20.0.11', 'gateway' => '172.20.0.1', 'netmask' => '255.255.255.0'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['network_id' => 'already has']);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/private-gateways")->assertJsonPath('data.0.status', 'ready')->assertJsonPath('data.0.source_nat', true);
+
+    $this->postJson("{$this->base}/private-gateways/{$gw}/static-routes", ['cidr' => '10.10.5.0/24'])->assertUnprocessable()->assertJsonValidationErrors(['cidr' => 'overlaps the VPC']);
+    $route = $this->postJson("{$this->base}/private-gateways/{$gw}/static-routes", ['cidr' => '192.168.50.7/24'])->assertCreated()->assertJsonPath('data.cidr', '192.168.50.0/24')->json('data.id');
+    $this->deleteJson("{$this->base}/private-gateways/{$gw}")->assertConflict();   // routes first
+    $this->deleteJson("{$this->base}/vpcs/{$vpc}")->assertConflict();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/private-gateways")->assertJsonPath('data.0.routes.0.status', 'active');
+    expect(DB::table('sim_static_routes')->where('state', 'Active')->value('cidr'))->toBe('192.168.50.0/24');
+    $this->deleteJson("{$this->base}/static-routes/{$route}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/private-gateways")->assertJsonCount(0, 'data.0.routes');
+    $this->deleteJson("{$this->base}/private-gateways/{$gw}")->assertOk()->assertJsonPath('data.status', 'deleting');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/vpcs/{$vpc}/private-gateways")->assertJsonCount(0, 'data');
+});
+
 it('acquires a VPC public IP for a tier, lists it with the VPC\'s source NAT, forwards ports to the tier\'s machines and leaves inbound rules to the ACL', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $type = NetworkOffering::query()->create(['kind' => NetworkOffering::VPC, 'code' => 'vpc-standard', 'name' => 'Standard VPC', 'services' => [], 'egress_default_allow' => true, 'is_enabled' => true,

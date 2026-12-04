@@ -17,12 +17,14 @@ use Modules\Compute\Domain\Machine;
 use Modules\Network\Application\LoadBalancers;
 use Modules\Network\Application\NetworkAcls;
 use Modules\Network\Application\Networks;
+use Modules\Network\Application\PrivateGateways;
 use Modules\Network\Application\PublicIps;
 use Modules\Network\Application\Vpcs;
 use Modules\Network\Application\Vpns;
 use Modules\Network\Domain\LoadBalancer;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkAclList;
+use Modules\Network\Domain\PrivateGateway;
 use Modules\Network\Domain\PublicIp;
 use Modules\Network\Domain\Vpc;
 use Modules\Network\Domain\VpnConnection;
@@ -142,6 +144,9 @@ final readonly class TasksController
                 'deleting' => 'Deleting a VPN connection', 'resetting' => 'Resetting a VPN connection', default => 'Connecting a VPN'
             }, "/vpcs/{$c->vpc_id}?tab=vpn", $c->updated_at);
         }
+        foreach ($this->scoped('private_gateways', $org, $allowed, 'vpc')->whereNotNull('provider_job_id')->get(['private_gateways.id', 'private_gateways.status', 'private_gateways.vpc_id', 'private_gateways.ip_address', 'private_gateways.updated_at']) as $g) {
+            $add('private_gateway', $g->id, ($g->status === 'deleting' ? 'Deleting' : 'Adding')." private gateway {$g->ip_address}", "/vpcs/{$g->vpc_id}?tab=private-gateways", $g->updated_at);
+        }
         usort($tasks, static fn (array $a, array $b): int => strcmp($b['since'], $a['since']));
 
         return $tasks;
@@ -171,6 +176,7 @@ final readonly class TasksController
             'public_ip' => $this->scoped('public_ips', $org, $allowed, 'network')->where('public_ips.id', $id)->first(['public_ips.status', 'public_ips.failure_message']),
             'vpn_gateway' => $this->scoped('vpn_gateways', $org, $allowed, 'vpc')->where('vpn_gateways.id', $id)->first(['vpn_gateways.status', 'vpn_gateways.failure_message']),
             'vpn_connection' => $this->scoped('vpn_connections', $org, $allowed, 'vpc')->where('vpn_connections.id', $id)->first(['vpn_connections.status', 'vpn_connections.failure_message']),
+            'private_gateway' => $this->scoped('private_gateways', $org, $allowed, 'vpc')->where('private_gateways.id', $id)->first(['private_gateways.status', 'private_gateways.failure_message']),
             'acl_list' => $this->scoped('network_acl_lists', $org, $allowed, 'vpc')->where('network_acl_lists.id', $id)->first(['network_acl_lists.status', 'network_acl_lists.failure_message']),
             'load_balancer' => $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where('load_balancers.id', $id)->first(['load_balancers.status', 'load_balancers.failure_message']),
             default => null,
@@ -225,6 +231,8 @@ final readonly class TasksController
             fn (VpnGateway $g) => app(Vpns::class)->settleGateway($g));
         $each(VpnConnection::query()->whereIn('id', $this->scoped('vpn_connections', $org, $allowed, 'vpc')->whereNotNull('vpn_connections.provider_job_id')->select('vpn_connections.id'))->get(),
             fn (VpnConnection $c) => app(Vpns::class)->settleConnection($c));
+        $each(PrivateGateway::query()->whereIn('id', $this->scoped('private_gateways', $org, $allowed, 'vpc')->whereNotNull('private_gateways.provider_job_id')->select('private_gateways.id'))->get(),
+            fn (PrivateGateway $g) => app(PrivateGateways::class)->settle($g));
         $each(LoadBalancer::query()->whereIn('id', $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where(fn ($q) => $q->whereNotNull('load_balancers.provider_job_id')->orWhereNotNull('load_balancers.stickiness_job_id'))->select('load_balancers.id'))->get(),
             fn (LoadBalancer $lb) => app(LoadBalancers::class)->settle($lb));
     }

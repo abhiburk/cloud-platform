@@ -22,6 +22,7 @@ use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
+use Modules\Network\Domain\PrivateGateway;
 use Modules\Network\Domain\Vpc;
 use Modules\Network\Domain\VpcStatus;
 use Modules\Network\Domain\VpnGateway;
@@ -149,6 +150,9 @@ final readonly class Vpcs
         }
         if (VpnGateway::query()->where('vpc_id', $vpc->id)->whereIn('status', ['creating', 'ready', 'deleting'])->exists()) {
             throw new ConflictHttpException('Turn off its site-to-site VPN gateway first.');
+        }
+        if (PrivateGateway::query()->where('vpc_id', $vpc->id)->whereIn('status', ['creating', 'ready', 'deleting'])->exists()) {
+            throw new ConflictHttpException('Delete its private gateways first.');
         }
         try {
             $job = $this->connections->forRegion($vpc->region_id, 'vpc')->deleteVpc($vpc->provider_vpc_id);

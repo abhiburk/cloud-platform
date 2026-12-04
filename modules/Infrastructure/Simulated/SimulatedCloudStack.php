@@ -748,6 +748,60 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->startJob('delete_conn_vpn', null, $connectionId);
     }
 
+    public function createPrivateGateway(string $vpcId, string $networkId, string $ipAddress, string $gateway, string $netmask, bool $sourceNat, ?string $aclListId): AsyncJob
+    {
+        return $this->db->transaction(function () use ($vpcId, $networkId, $ipAddress, $gateway, $netmask, $sourceNat, $aclListId): AsyncJob {
+            $vpc = $this->db->table('sim_vpcs')->where('id', $vpcId)->lockForUpdate()->first();
+            $network = $this->db->table('sim_networks')->where('id', $networkId)->first();
+            if ($vpc === null || $vpc->state !== 'Enabled') {
+                throw new ProviderError('The VPC is not enabled.');
+            }
+            if ($network === null || $network->state === 'Destroyed' || $network->vpc_id !== null || $network->zone_id !== $vpc->zone_id || $network->guest_type === 'Shared') {
+                throw new ProviderError('A private gateway goes on one of your networks in the VPC\'s zone, outside any VPC.');
+            }
+            if ($this->db->table('sim_private_gateways')->where('network_id', $networkId)->whereIn('state', ['Add', 'Ready'])->exists()) {
+                throw new ProviderError('The network already has a private gateway.');
+            }
+            $id = (string) Str::uuid7();
+            $this->db->table('sim_private_gateways')->insert(['id' => $id, 'vpc_id' => $vpcId, 'network_id' => $networkId, 'ip_address' => $ipAddress, 'gateway' => $gateway, 'netmask' => $netmask,
+                'source_nat' => $sourceNat, 'acl_list_id' => $aclListId, 'state' => 'Add', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+            return $this->startJob('add_pgw', null, $id);
+        });
+    }
+
+    public function deletePrivateGateway(string $gatewayId): AsyncJob
+    {
+        if ($this->db->table('sim_private_gateways')->where('id', $gatewayId)->value('state') !== 'Ready') {
+            throw new ProviderError('Unknown private gateway.');
+        }
+        if ($this->db->table('sim_static_routes')->where('gateway_id', $gatewayId)->whereIn('state', ['Add', 'Active'])->exists()) {
+            throw new ProviderError('The private gateway has static routes: delete them first.');
+        }
+
+        return $this->startJob('delete_pgw', null, $gatewayId);
+    }
+
+    public function createStaticRoute(string $gatewayId, string $cidr): AsyncJob
+    {
+        if ($this->db->table('sim_private_gateways')->where('id', $gatewayId)->value('state') !== 'Ready') {
+            throw new ProviderError('The private gateway is not ready.');
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_static_routes')->insert(['id' => $id, 'gateway_id' => $gatewayId, 'cidr' => $cidr, 'state' => 'Add', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('add_route_pgw', null, $id);
+    }
+
+    public function deleteStaticRoute(string $routeId): AsyncJob
+    {
+        if ($this->db->table('sim_static_routes')->where('id', $routeId)->value('state') !== 'Active') {
+            throw new ProviderError('Unknown static route.');
+        }
+
+        return $this->startJob('delete_route_pgw', null, $routeId);
+    }
+
     public function deleteNetworkAclList(string $listId): AsyncJob
     {
         if ($this->db->table('sim_network_acl_lists')->where('id', $listId)->value('state') !== 'Ready') {
@@ -1228,6 +1282,17 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 'delete_acl' => $failed ? null : $this->db->table('sim_network_acl_rules')->where('id', $job->resource_id)->update(['state' => 'Revoked', 'updated_at' => $now]),
                 default => $failed ? null : $this->db->table('sim_networks')->where('id', $job->resource_id)->update(['acl_list_id' => json_decode((string) $job->payload, true)['list'], 'updated_at' => $now]),
             };
+
+            return;
+        }
+        if (str_ends_with($job->operation, '_pgw')) {
+            $routes = str_contains($job->operation, 'route');
+            $rows = $this->db->table($routes ? 'sim_static_routes' : 'sim_private_gateways')->where('id', $job->resource_id);
+            if (str_starts_with($job->operation, 'add_')) {
+                $rows->update(['state' => $failed ? 'Removed' : ($routes ? 'Active' : 'Ready'), 'updated_at' => $now]);
+            } elseif (! $failed) {
+                $rows->update(['state' => 'Removed', 'updated_at' => $now]);
+            }
 
             return;
         }

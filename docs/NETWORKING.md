@@ -242,3 +242,8 @@ region: device address, networks behind it, pre-shared key stored encrypted and 
 `POST /vpcs/{id}/vpn-connections` (reset, delete), `GET /vpcs/{id}/vpn`. Needs the Site-to-site VPN cloud service on;
 a connection is billed per hour (CloudBill `network.vpn_connection`) when its connection_hour unit is priced. A VPC
 with a VPN gateway can't be deleted.
+
+**Private gateways (2026-12-04).** As CloudStack's VPC → Private gateways (with `associatednetworkid`): the VPC gets an
+address on one of the organization's L2 or isolated networks in its region (`POST /vpcs/{id}/private-gateways`: address,
+gateway, netmask, optional source NAT and ACL list), and static routes send ranges through it
+(`POST /private-gateways/{id}/static-routes`, not overlapping the VPC). Free. A VPC with private gateways can't be deleted.

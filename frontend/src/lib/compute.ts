@@ -590,3 +590,17 @@ export const vpnApi = {
   reset: async (org: string, id: string) => (await api.post<{ data: VpnConnection }>(`${base(org)}/vpn-connections/${id}/reset`)).data.data,
   disconnect: async (org: string, id: string) => (await api.delete<{ data: VpnConnection }>(`${base(org)}/vpn-connections/${id}`)).data.data,
 }
+
+/** A VPC's private gateway on another network of the organization, with static routes through it. */
+export interface StaticRoute { id: string; cidr: string; status: 'adding' | 'active' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null }
+export interface PrivateGateway {
+  id: string; network: { id: string; name: string; kind: string }; ip_address: string; gateway: string; netmask: string; source_nat: boolean
+  acl_list: { id: string; name: string | null } | null; status: 'creating' | 'ready' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null; routes: StaticRoute[]; created_at: string
+}
+export const privateGatewayApi = {
+  list: async (org: string, vpc: string) => (await api.get<{ data: PrivateGateway[] }>(`${base(org)}/vpcs/${vpc}/private-gateways`)).data.data,
+  create: async (org: string, vpc: string, body: Record<string, unknown>) => (await api.post<{ data: PrivateGateway }>(`${base(org)}/vpcs/${vpc}/private-gateways`, body)).data.data,
+  remove: async (org: string, id: string) => (await api.delete<{ data: PrivateGateway }>(`${base(org)}/private-gateways/${id}`)).data.data,
+  addRoute: async (org: string, id: string, cidr: string) => (await api.post<{ data: StaticRoute }>(`${base(org)}/private-gateways/${id}/static-routes`, { cidr })).data.data,
+  removeRoute: async (org: string, id: string) => (await api.delete<{ data: StaticRoute }>(`${base(org)}/static-routes/${id}`)).data.data,
+}

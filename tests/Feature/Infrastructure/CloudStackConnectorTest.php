@@ -244,6 +244,18 @@ it('sets up site-to-site VPN as CloudStack expects, with the pre-shared key in a
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createVpnConnection') && str_contains($r->url(), 'passive=true') && str_contains($r->url(), 's2scustomergatewayid=cg-1'));
 });
 
+it('creates a private gateway on an associated network and a static route through it', function (): void {
+    Http::fake([
+        'cs.test/*command=createPrivateGateway*' => Http::response(answer('createPrivateGateway', ['jobid' => 'job-p', 'id' => 'pg-1'])),
+        'cs.test/*command=createStaticRoute*' => Http::response(answer('createStaticRoute', ['jobid' => 'job-r', 'id' => 'sr-1'])),
+    ]);
+    $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'));
+    expect($cloud->createPrivateGateway('vpc-1', 'net-9', '172.20.0.10', '172.20.0.1', '255.255.255.0', true, null)->resourceId)->toBe('pg-1')
+        ->and($cloud->createStaticRoute('pg-1', '192.168.50.0/24')->resourceId)->toBe('sr-1');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createPrivateGateway') && str_contains($r->url(), 'associatednetworkid=net-9') && str_contains($r->url(), 'sourcenatsupported=true') && ! str_contains($r->url(), 'aclid'));
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createStaticRoute') && str_contains($r->url(), 'gatewayid=pg-1') && str_contains(urldecode($r->url()), 'cidr=192.168.50.0/24'));
+});
+
 it('creates a VPC without starting its router', function (): void {
     Http::fake(['cs.test/*command=createVPC*' => Http::response(answer('createVPC', ['jobid' => 'job-v', 'id' => 'vpc-1']))]);
     expect(app(Connections::class)->for($this->connection->refresh()->load('provider'))->createVpc('web', 'zone-1', 'vo-1', '10.10.0.0/16')->resourceId)->toBe('vpc-1');

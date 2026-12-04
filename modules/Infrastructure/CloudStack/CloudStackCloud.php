@@ -483,6 +483,35 @@ final readonly class CloudStackCloud implements CloudProvider
         return new AsyncJob((string) $r['jobid'], 'delete_conn_vpn', 'pending', null, null, $connectionId);
     }
 
+    public function createPrivateGateway(string $vpcId, string $networkId, string $ipAddress, string $gateway, string $netmask, bool $sourceNat, ?string $aclListId): AsyncJob
+    {
+        $r = $this->api->call('createPrivateGateway', ['vpcid' => $vpcId, 'associatednetworkid' => $networkId, 'ipaddress' => $ipAddress, 'gateway' => $gateway, 'netmask' => $netmask,
+            'sourcenatsupported' => $sourceNat, 'aclid' => $aclListId]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_pgw', 'pending', null, null, (string) ($r['id'] ?? ''));
+    }
+
+    public function deletePrivateGateway(string $gatewayId): AsyncJob
+    {
+        $r = $this->api->call('deletePrivateGateway', ['id' => $gatewayId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_pgw', 'pending', null, null, $gatewayId);
+    }
+
+    public function createStaticRoute(string $gatewayId, string $cidr): AsyncJob
+    {
+        $r = $this->api->call('createStaticRoute', ['gatewayid' => $gatewayId, 'cidr' => $cidr]);
+
+        return new AsyncJob((string) $r['jobid'], 'add_route_pgw', 'pending', null, null, (string) ($r['id'] ?? ''));
+    }
+
+    public function deleteStaticRoute(string $routeId): AsyncJob
+    {
+        $r = $this->api->call('deleteStaticRoute', ['id' => $routeId]);
+
+        return new AsyncJob((string) $r['jobid'], 'delete_route_pgw', 'pending', null, null, $routeId);
+    }
+
     public function deleteNetworkAclList(string $listId): AsyncJob
     {
         $r = $this->api->call('deleteNetworkACLList', ['id' => $listId]);

@@ -125,6 +125,20 @@ interface CloudProvider
 
     public function deleteVpnConnection(string $connectionId): AsyncJob;
 
+    /**
+     * A VPC's private gateway (CloudStack createPrivateGateway with associatednetworkid): the VPC gets an address on
+     * another network of the account, through which static routes send traffic. $aclListId: the list on the gateway
+     * (null: default_allow). The job's resourceId is the gateway.
+     */
+    public function createPrivateGateway(string $vpcId, string $networkId, string $ipAddress, string $gateway, string $netmask, bool $sourceNat, ?string $aclListId): AsyncJob;
+
+    public function deletePrivateGateway(string $gatewayId): AsyncJob;
+
+    /** Sends traffic for $cidr through the private gateway. The job's resourceId is the route. */
+    public function createStaticRoute(string $gatewayId, string $cidr): AsyncJob;
+
+    public function deleteStaticRoute(string $routeId): AsyncJob;
+
     /** Deletes a VPC's ACL list (no tier may use it) and its rules. */
     public function deleteNetworkAclList(string $listId): AsyncJob;
 
