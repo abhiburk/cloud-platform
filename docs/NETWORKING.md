@@ -291,7 +291,9 @@ connection's **Projects** setting (admin → Connections) decides where new reso
 - **One CloudStack project per portal project**: the account's project `p-<12 hex of the portal project id>` (its
   display text is the portal project's name), created on first use and recorded in `cloud_projects`. Creates send
   `projectid` instead of `account` + `domainid`. Lists by a resource id that find nothing retry with
-  `projectid=-1`, so project resources are found wherever they are read.
+  `projectid=-1`; addresses filtered by a project's network or VPC are only listed with that very project id, so the
+  client then looks up the parent's project and asks again (verified on QA CloudStack 4.21, 2026-12-04: project made in
+  ~2 s and owned by the organization's account; network, volume, machine and IP created in it).
 
 Providers without projects never map them. Resources record `provider_project` (null: the account itself); children
 follow their parent's project (machines their network's, volumes for a machine the machine's, IPs and tiers their

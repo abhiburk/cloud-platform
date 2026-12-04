@@ -298,13 +298,17 @@ it('makes a project for the account, creates in it with projectid, and finds pro
             'createProject' => ['jobid' => 'job-p', 'id' => 'proj-1'],
             'queryAsyncJobResult' => ['jobstatus' => 1, 'cmd' => 'org.apache.cloudstack.api.command.user.project.CreateProjectCmd', 'jobresult' => []],
             'listVirtualMachines' => ($q['projectid'] ?? null) === '-1' ? ['count' => 1, 'virtualmachine' => [['id' => 'vm-1', 'name' => 'web', 'state' => 'Running', 'zoneid' => 'z1']]] : ['count' => 0],
+            // A project network's addresses are listed only by that project (not -1), as CloudStack 4.21 does.
+            'listNetworks' => ($q['projectid'] ?? null) === '-1' ? ['count' => 1, 'network' => [['id' => 'net-9', 'projectid' => 'proj-1']]] : ['count' => 0],
+            'listPublicIpAddresses' => ($q['projectid'] ?? null) === 'proj-1' ? ['count' => 1, 'publicipaddress' => [['id' => 'snat-9', 'ipaddress' => '203.0.113.9', 'issourcenat' => true]]] : ['count' => 0],
             default => ['jobid' => 'job-1', 'id' => 'vm-1'],
         }));
     });
     $cloud = app(Connections::class)->for($this->connection->refresh()->load('provider'))->forAccount('org-abc');
     expect($cloud->ensureProject('p-abc', 'Staging'))->toBe('proj-1');
     $cloud->forProject('proj-1')->deployVirtualMachine(new DeployVirtualMachine('Web 1', 'z1', 't1', 'so1', networkId: 'n1'));
-    expect(app(Connections::class)->for($this->connection)->virtualMachine('vm-1')?->id)->toBe('vm-1');
+    expect(app(Connections::class)->for($this->connection)->virtualMachine('vm-1')?->id)->toBe('vm-1')
+        ->and(app(Connections::class)->for($this->connection)->sourceNatIpId('net-9'))->toBe('snat-9');
     Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'command=createProject') && str_contains($r->url(), 'account=org-abc') && str_contains($r->url(), 'displaytext=Staging'));
     Http::assertSent(fn (Request $r): bool => ($r['command'] ?? null) === 'deployVirtualMachine' || str_contains($r->url(), 'command=deployVirtualMachine')
         ? str_contains($r->url().json_encode($r->data()), 'proj-1') && ! str_contains($r->url().json_encode($r->data()), 'org-abc') : false);

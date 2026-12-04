@@ -46,8 +46,15 @@ final readonly class CloudStackCloud implements CloudProvider
             return $name;
         }
         // A plain user account; its user can't sign in (random password, never kept) and carries no personal details.
-        $this->api->call('createAccount', ['account' => $name, 'accounttype' => 0, 'domainid' => $this->domainId, 'username' => $name, 'firstname' => 'Organization',
-            'lastname' => $name, 'email' => "{$name}@accounts.invalid", 'password' => bin2hex(random_bytes(24))], post: true);
+        try {
+            $this->api->call('createAccount', ['account' => $name, 'accounttype' => 0, 'domainid' => $this->domainId, 'username' => $name, 'firstname' => 'Organization',
+                'lastname' => $name, 'email' => "{$name}@accounts.invalid", 'password' => bin2hex(random_bytes(24))], post: true);
+        } catch (ProviderError $error) {
+            // CloudStack can take longer than the timeout and still make it (seen on QA): look before failing.
+            if ($this->api->list('listAccounts', 'account', ['name' => $name, 'domainid' => $this->domainId, 'listall' => true]) === []) {
+                throw $error;
+            }
+        }
 
         return $name;
     }

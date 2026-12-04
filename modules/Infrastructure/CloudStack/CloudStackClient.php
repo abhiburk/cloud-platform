@@ -113,9 +113,20 @@ final readonly class CloudStackClient
             }
         }
 
-        // CloudStack lists a project's resources only when asked for projects (projectid=-1: all of them).
+        // CloudStack lists a project's resources only when asked for projects: projectid=-1 (all of them) for most
+        // lists; addresses of a project's network or VPC only by that very project (seen on CloudStack 4.21).
         if ($items === [] && ! isset($params['projectid']) && array_intersect(self::REFERENCES, array_keys(array_filter($params, static fn (mixed $v): bool => $v !== null && $v !== ''))) !== []) {
-            return $this->list($command, $key, [...$params, 'projectid' => '-1']);
+            $items = $this->list($command, $key, [...$params, 'projectid' => '-1']);
+            $parent = match (true) {
+                $items !== [] => null,
+                isset($params['vpcid']) => ['listVPCs', 'vpc', (string) $params['vpcid']],
+                isset($params['associatednetworkid']) || isset($params['networkid']) => ['listNetworks', 'network', (string) ($params['associatednetworkid'] ?? $params['networkid'])],
+                default => null,
+            };
+            $project = $parent === null ? null : ($this->list($parent[0], $parent[1], ['id' => $parent[2], 'listall' => true, 'projectid' => '-1'])[0]['projectid'] ?? null);
+            if (is_string($project) && $project !== '') {
+                $items = $this->list($command, $key, [...$params, 'projectid' => $project]);
+            }
         }
 
         /** @var list<array<string, mixed>> $items */
