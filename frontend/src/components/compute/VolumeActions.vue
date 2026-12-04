@@ -38,7 +38,6 @@ const refresh = () => queries.invalidateQueries({ queryKey: ['volumes', props.or
 const auth = useAuth()
 const billingOpen = ref(false)
 const billingError = ref('')
-const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org), enabled: computed(() => billingOpen.value || growOpen.value || can.value.billing), staleTime: 5 * 60 * 1000 })
 const { data: terms } = useQuery({ queryKey: computed(() => ['billing-terms', props.org]), queryFn: () => billingApi.terms(props.org),
   enabled: computed(() => billingOpen.value && props.volume.paid_monthly && auth.can('billing.view')) })
 const commitment = computed(() => terms.value?.find((t) => t.key === `volume:${props.volume.id}`)?.commitment ?? null)
@@ -85,6 +84,8 @@ async function attach(machine: string): Promise<void> {
 }
 
 // Grow: a larger size, never smaller (CloudStack resizeVolume). The file system is extended inside the machine.
+// The catalog (plans and prices of disks): read before the dialogs that use it, and cached.
+const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', props.org]), queryFn: () => computeApi.catalog(props.org), staleTime: 5 * 60 * 1000 })
 const growOpen = ref(false)
 const growTo = ref(0)
 const growPlan = ref('')   // a plan of its class (CloudStack changeOfferingForVolume), or '' for the custom size below
