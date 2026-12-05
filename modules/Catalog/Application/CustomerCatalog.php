@@ -47,7 +47,8 @@ final readonly class CustomerCatalog
         $references = [];
         foreach ($sizes as $size) {
             foreach (BillingCycle::cases() as $cycle) {
-                $this->add($references, "{$size->id}:{$cycle->value}", $size->reference($cycle));
+                $this->add($references, "{$size->id}:{$cycle->value}", $size->reference($cycle));   // a custom plan: per vCPU
+                $this->add($references, "{$size->id}:memory:{$cycle->value}", $size->memoryReference($cycle));   // and per GB of memory
             }
         }
         foreach ($networkOfferings as $offering) {
@@ -108,6 +109,12 @@ final readonly class CustomerCatalog
         $sizeList = [];
         foreach ($sizes as $s) {
             $prices = $at($s->id, BillingCycle::cases());
+            // A custom plan (docs/CUSTOM_COMPUTE.md): sold on the cycles both its parts are priced on.
+            $memoryPrices = $s->is_custom ? $at("{$s->id}:memory", BillingCycle::cases()) : null;
+            if ($memoryPrices !== null) {
+                $prices = array_map(static fn (?array $p, ?array $m): ?array => $m === null ? null : $p, $prices, $memoryPrices);
+                $prices = array_combine(array_map(static fn (BillingCycle $c): string => $c->value, BillingCycle::cases()), $prices);
+            }
             if (array_filter($prices) === []) {
                 continue;
             }
@@ -117,7 +124,13 @@ final readonly class CustomerCatalog
                 continue;
             }
             $sizeList[] = ['id' => $s->id, 'code' => $s->code, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb, 'region_ids' => $regionIds,
-                'prices' => $prices, 'price' => array_values(array_filter($prices))[0], 'paid_monthly' => $paidMonthly($s->offeringCode(), $prices)];
+                'prices' => $prices, 'price' => array_values(array_filter($prices))[0],
+                // Yearly paid monthly on a custom plan: where both parts have it.
+                'paid_monthly' => $s->is_custom ? (($r = array_intersect_key($paidMonthly($s->offeringCode(), $prices) ?? [], $paidMonthly(str_replace('.vcpu', '.memory', (string) $s->offeringCode()), $prices) ?? [])) === [] ? null : $r)
+                    : $paidMonthly($s->offeringCode(), $prices),
+                // A custom plan: prices above are per vCPU; these per GB of memory; and the limits.
+                'custom' => ! $s->is_custom ? null : ['min_cpu' => $s->min_cpu, 'max_cpu' => $s->max_cpu, 'min_memory_gb' => $s->min_memory_gb, 'max_memory_gb' => $s->max_memory_gb,
+                    'min_memory_per_cpu_gb' => $s->min_memory_per_cpu_gb, 'max_memory_per_cpu_gb' => $s->max_memory_per_cpu_gb, 'memory_prices' => $memoryPrices]];
         }
 
         return [

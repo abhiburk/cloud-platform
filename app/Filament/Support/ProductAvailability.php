@@ -35,7 +35,7 @@ final class ProductAvailability
      * @param  Closure(list<InventoryItem>): list<InventoryItem>  $matches  candidates for Suggest matches
      */
     private function __construct(private string $type, private string $productId, private string $productName, private InventoryKind $kind, private string $service,
-        private string $noun, private Closure $describe, private Closure $status, private Closure $matches) {}
+        private string $noun, private Closure $describe, private Closure $status, private Closure $matches, private ?Closure $usable = null) {}
 
     public static function plan(Size $plan): self
     {
@@ -44,9 +44,12 @@ final class ProductAvailability
 
         return new self(ProductOffering::PLAN, $plan->id, $plan->name, InventoryKind::ComputeOfferings, 'virtual_machines', 'compute offering',
             static fn (InventoryItem $i): string => $i->name.' · '.($i->details['CPU'] ?? '?').' vCPU · '.($i->details['Memory'] ?? '?'),
-            static fn (InventoryItem $i): string => $custom($i) ? 'Ready (custom)' : ((int) ($i->details['CPU'] ?? 0) === $plan->cpu && $memory($i) === $plan->memory_mb ? 'Ready' : 'Specs differ'),
-            static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => ! $custom($i) && (int) ($i->details['CPU'] ?? 0) === $plan->cpu
-                && $memory($i) === $plan->memory_mb && (int) ($i->details['Root disk'] ?? 0) === $plan->disk_gb)));
+            // A custom plan runs only on a custom offering (the customer's vCPU and memory are sent with it).
+            static fn (InventoryItem $i): string => $plan->is_custom ? ($custom($i) ? 'Ready' : 'Fixed size (needs a custom offering)')
+                : ($custom($i) ? 'Ready (custom)' : ((int) ($i->details['CPU'] ?? 0) === $plan->cpu && $memory($i) === $plan->memory_mb ? 'Ready' : 'Specs differ')),
+            static fn (array $items): array => array_values(array_filter($items, static fn (InventoryItem $i): bool => $plan->is_custom ? $custom($i) : (! $custom($i) && (int) ($i->details['CPU'] ?? 0) === $plan->cpu
+                && $memory($i) === $plan->memory_mb && (int) ($i->details['Root disk'] ?? 0) === $plan->disk_gb))),
+            $plan->is_custom ? $custom : null);
     }
 
     /** The block for any product the admin lists (plan, storage class, backup plan, network type, OS version). */
@@ -186,7 +189,7 @@ final class ProductAvailability
                 continue;
             }
             $item = collect($this->inventory($region))->firstWhere('id', $offeringId);
-            if ($item !== null) {
+            if ($item !== null && ($this->usable === null || ($this->usable)($item))) {
                 $this->map($region, $item);
                 $set++;
             }
@@ -202,10 +205,10 @@ final class ProductAvailability
             ->modalDescription("The {$this->noun} of this zone's cloud that {$this->productName} uses here.")
             ->fillForm(fn (Region $record): array => ['offering_id' => $this->mapped($record)?->offering_id])
             ->schema(fn (Region $record): array => [Select::make('offering_id')->label(ucfirst($this->noun))->required()->native(false)->searchable()
-                ->options(fn (): array => collect($this->inventory($record))->mapWithKeys(fn (InventoryItem $i): array => [$i->id => ($this->describe)($i)])->all())])
+                ->options(fn (): array => collect($this->inventory($record))->filter(fn (InventoryItem $i): bool => $this->usable === null || ($this->usable)($i))->mapWithKeys(fn (InventoryItem $i): array => [$i->id => ($this->describe)($i)])->all())])
             ->action(function (Region $record, array $data): void {
                 $item = collect($this->inventory($record))->firstWhere('id', $data['offering_id']);
-                if ($item !== null) {
+                if ($item !== null && ($this->usable === null || ($this->usable)($item))) {
                     $this->map($record, $item);
                     Notification::make()->success()->title("{$this->productName} is available in {$record->name}")->send();
                 }

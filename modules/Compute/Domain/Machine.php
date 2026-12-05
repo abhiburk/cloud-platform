@@ -57,7 +57,10 @@ use Modules\Organizations\Domain\Project;
  * @property bool $scheduled_restart
  * @property string|null $scheduled_by
  * @property int $billing_version
- * @property array{billing_cycle: string, paid_monthly?: bool, version: int, at: string, price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}, ip_price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null, licence_price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null}|null $pending_billing_change
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $memory_price_reference a custom plan's memory, billed apart (compute.memory)
+ * @property int|null $resize_to_cpu
+ * @property int|null $resize_to_memory_mb
+ * @property array{billing_cycle: string, paid_monthly?: bool, version: int, at: string, price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}, ip_price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null, licence_price_reference: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null, memory_price_reference?: array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null}|null $pending_billing_change
  * @property MachineStatus $status
  * @property string|null $pending_operation
  * @property string|null $provider_vm_id
@@ -103,7 +106,7 @@ class Machine extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['pending_affinity' => 'array', 'pending_nic' => 'array', 'missing_since' => 'immutable_datetime', 'bandwidth_billing' => 'array', 'backup_price_reference' => 'array', 'backups_synced_at' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'stopped_for_enforcement' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
+        return ['pending_affinity' => 'array', 'pending_nic' => 'array', 'missing_since' => 'immutable_datetime', 'bandwidth_billing' => 'array', 'backup_price_reference' => 'array', 'backups_synced_at' => 'immutable_datetime', 'paid_monthly' => 'boolean', 'stopped_for_enforcement' => 'boolean', 'scheduled_resize_at' => 'immutable_datetime', 'scheduled_restart' => 'boolean', 'status' => MachineStatus::class, 'public_ipv4' => 'boolean', 'price_reference' => 'array', 'ip_price_reference' => 'array', 'licence_price_reference' => 'array', 'memory_price_reference' => 'array', 'resize_to_cpu' => 'integer', 'resize_to_memory_mb' => 'integer', 'boot_disk_price_reference' => 'array', 'extra_volumes' => 'array', 'boot_disk_gb' => 'integer', 'pending_billing_change' => 'array', 'billing_version' => 'integer', 'billing_switch_at' => 'immutable_datetime',
             'running_since' => 'immutable_datetime', 'state_checked_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'destroyed_at' => 'immutable_datetime',
             'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }

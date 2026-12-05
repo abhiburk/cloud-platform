@@ -46,6 +46,7 @@ final readonly class CatalogPublisher
         'network.vpn_connection.hours' => ['VPN connection hours', 'hour', 'duration', 'network.vpn_connection'],
         'network.bandwidth.gb' => ['Outbound traffic', 'gb', 'sum', null],
         'service.addon.hours' => ['Add-on hours', 'hour', 'duration', 'service.addon'],
+        'compute.memory.hours' => ['Memory GB-hours', 'hour', 'duration', 'compute.memory'],
     ];
 
     private const string ENSURED = 'catalog.publisher.ensured.v1';
@@ -64,9 +65,11 @@ final readonly class CatalogPublisher
         $specs = [];
         foreach ([['size', Size::query()], ['extra', Extra::query()], ['network_type', NetworkOffering::query()]] as [$type, $query]) {
             foreach ($query->orderBy('code')->get() as $product) {
-                $p = $product->published();
-                if ($p !== null && ! isset($specs[$p['code']])) {   // two traffic directions may share one offering
-                    $specs[$p['code']] = ['product_type' => $type, 'product_id' => (string) $product->id, 'name' => (string) $product->name, ...$p];
+                foreach ($product->publishedParts() as $p) {   // a custom compute plan: two
+                    if (! isset($specs[$p['code']])) {   // two traffic directions may share one offering
+                        $specs[$p['code']] = ['product_type' => $type, 'product_id' => (string) $product->id, 'code' => $p['code'], 'name' => $p['name'] ?? (string) $product->name,
+                            'service' => $p['service'], 'unit' => $p['unit'], 'meter' => $p['meter']];
+                    }
                 }
             }
         }

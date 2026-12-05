@@ -48,7 +48,7 @@ class ManageSizes extends ManageRecords
                 }),
             PublishCatalog::action(),
             CreateAction::make()->after(fn () => PublishCatalog::soon())->label('New plan')
-                ->using(fn (array $data, string $model): Model => FromCloud::create($model, $data)),
+                ->using(fn (array $data, string $model): Model => FromCloud::create($model, SizeResource::withMinimums($data))),
         ];
     }
 }

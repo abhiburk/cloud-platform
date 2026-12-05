@@ -18,6 +18,9 @@ final class MachineRequest extends FormRequest
             'region_id' => ['required', 'uuid'],
             'image_id' => ['required', 'uuid'],
             'size_id' => ['required', 'uuid'],
+            /** A custom plan: the vCPU and memory (GB) chosen, within its limits (docs/CUSTOM_COMPUTE.md). */
+            'cpu' => ['nullable', 'integer', 'between:1,512'],
+            'memory_gb' => ['nullable', 'integer', 'between:1,4096'],
             'ssh_key_id' => ['nullable', 'uuid'],
             'public_ipv4' => ['boolean'],
             'billing_cycle' => ['sometimes', BillingCycle::rule()],
@@ -47,7 +50,7 @@ final class MachineRequest extends FormRequest
         return ['name.regex' => 'Use lowercase letters, numbers and hyphens (not at the start or end), like web-prod-01.'];
     }
 
-    /** @return array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly: bool, network_id: string|null, shared_network_type_id: string|null, boot_disk_gb: int|null, volumes: list<int>, app_id: string|null, addons: list<string>} */
+    /** @return array{name: string, region_id: string, image_id: string, size_id: string, cpu: int|null, memory_gb: int|null, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly: bool, network_id: string|null, shared_network_type_id: string|null, boot_disk_gb: int|null, volumes: list<int>, app_id: string|null, addons: list<string>} */
     public function machine(): array
     {
         return ['name' => $this->string('name')->toString(), 'region_id' => $this->string('region_id')->toString(), 'image_id' => $this->string('image_id')->toString(),
@@ -56,6 +59,7 @@ final class MachineRequest extends FormRequest
             'network_id' => $this->filled('network_id') ? $this->string('network_id')->toString() : null,
             'shared_network_type_id' => $this->filled('shared_network_type_id') ? $this->string('shared_network_type_id')->toString() : null,
             'boot_disk_gb' => $this->filled('boot_disk_gb') ? $this->integer('boot_disk_gb') : null,
+            'cpu' => $this->filled('cpu') ? $this->integer('cpu') : null, 'memory_gb' => $this->filled('memory_gb') ? $this->integer('memory_gb') : null,
             'volumes' => array_values(array_map('intval', (array) $this->input('volumes', []))),
             'app_id' => $this->filled('app_id') ? $this->string('app_id')->toString() : null,
             'addons' => array_values(array_map('strval', (array) $this->input('addons', []))),

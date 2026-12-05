@@ -15,6 +15,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -57,14 +58,19 @@ class SizeResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
+        $custom = fn (?Size $record, Get $get): bool => (bool) ($record->is_custom ?? $get('is_custom'));
+
         return $schema->components([
-            // From a compute offering: its vCPU, memory and disk (locked); a custom one leaves them to choose.
+            // From a compute offering: its vCPU, memory and disk (locked); a custom one makes a custom plan.
             FromCloud::section(fn (): InventoryKind => InventoryKind::ComputeOfferings, function (InventoryItem $i, Set $set): bool {
                 $set('name', $i->name);
                 $cpu = FromCloud::number($i->details['CPU'] ?? null);
-                if ($cpu === null) {
+                if ($cpu === null) {   // a custom offering: a custom plan
+                    $set('is_custom', true);
+
                     return false;
                 }
+                $set('is_custom', false);
                 $set('cpu', (int) $cpu);
                 $set('memory_mb', (int) round((FromCloud::number($i->details['Memory'] ?? null) ?? 0) * 1024));
                 $set('disk_gb', (int) (FromCloud::number($i->details['Root disk'] ?? null) ?? 0));
@@ -77,9 +83,19 @@ class SizeResource extends Resource
                 ->helperText('Manage categories and tiers in Products → Compute plans → Plan categories.'),
             TextInput::make('name')->required()->maxLength(100),
             TextInput::make('code')->required()->maxLength(60)->regex('/^[a-z0-9][a-z0-9_.-]*$/')->unique(ignoreRecord: true)->visibleOn('create')->helperText('Never changes.'),
-            TextInput::make('cpu')->label('vCPU')->required()->integer()->minValue(1)->maxValue(512)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
-            TextInput::make('memory_mb')->label('Memory (MB)')->required()->integer()->minValue(256)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
-            TextInput::make('disk_gb')->label('Boot disk (GB, 0: chosen by the customer)')->required()->integer()->minValue(0)->default(0)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
+            Toggle::make('is_custom')->label('Custom: customers choose vCPU and memory')->live()->visibleOn('create')->columnSpanFull()
+                ->helperText('Billed per vCPU and per GB of memory (two prices in CloudBill). It runs on a CloudStack custom compute offering.'),
+            Fieldset::make('Limits')->columns(2)->columnSpanFull()->visible($custom)->schema([
+                TextInput::make('min_cpu')->label('Smallest vCPU')->integer()->minValue(1)->maxValue(512)->default(1)->required($custom),
+                TextInput::make('max_cpu')->label('Largest vCPU')->integer()->minValue(1)->maxValue(512)->default(16)->required($custom)->gte('min_cpu'),
+                TextInput::make('min_memory_gb')->label('Least memory (GB)')->integer()->minValue(1)->maxValue(4096)->default(1)->required($custom),
+                TextInput::make('max_memory_gb')->label('Most memory (GB)')->integer()->minValue(1)->maxValue(4096)->default(64)->required($custom)->gte('min_memory_gb'),
+                TextInput::make('min_memory_per_cpu_gb')->label('Least memory per vCPU (GB)')->integer()->minValue(1)->maxValue(64)->default(1)->required($custom),
+                TextInput::make('max_memory_per_cpu_gb')->label('Most memory per vCPU (GB)')->integer()->minValue(1)->maxValue(64)->default(8)->required($custom)->gte('min_memory_per_cpu_gb'),
+            ]),
+            TextInput::make('cpu')->label('vCPU')->required()->integer()->minValue(1)->maxValue(512)->hidden($custom)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
+            TextInput::make('memory_mb')->label('Memory (MB)')->required()->integer()->minValue(256)->hidden($custom)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
+            TextInput::make('disk_gb')->label('Boot disk (GB, 0: chosen by the customer)')->required()->integer()->minValue(0)->default(0)->hidden($custom)->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || FromCloud::locked($get))->dehydrated(fn (string $operation): bool => $operation === 'create'),
             TextInput::make('included_traffic_gb')->label('Included outbound traffic per month (GB)')->integer()->minValue(0)->placeholder('None'),
             TextInput::make('sort')->numeric()->default(0)->helperText('Smaller first.'),
             CloudBillPrice::entry()->columnSpanFull(),
@@ -94,17 +110,34 @@ class SizeResource extends Resource
             ->defaultGroup(Group::make('tier_id')->label('')->getTitleFromRecordUsing(fn (Size $s): string => $s->tier?->label() ?? 'No tier'))
             ->columns([
                 TextColumn::make('name')->weight('semibold')->description(fn (Size $s) => $s->code),
-                TextColumn::make('cpu')->label('vCPU'),
-                TextColumn::make('memory_mb')->label('Memory')->formatStateUsing(fn (int $state) => rtrim(rtrim(number_format($state / 1024, 1), '0'), '.').' GB'),
-                TextColumn::make('disk_gb')->label('Disk')->suffix(' GB'),
+                TextColumn::make('cpu')->label('vCPU')->formatStateUsing(fn (int $state, Size $s): string => $s->is_custom ? "{$s->min_cpu}–{$s->max_cpu}" : (string) $state),
+                TextColumn::make('memory_mb')->label('Memory')->formatStateUsing(fn (int $state, Size $s): string => $s->is_custom ? "{$s->min_memory_gb}–{$s->max_memory_gb} GB" : rtrim(rtrim(number_format($state / 1024, 1), '0'), '.').' GB'),
+                TextColumn::make('disk_gb')->label('Disk')->formatStateUsing(fn (int $state, Size $s): string => $s->is_custom ? 'Chosen' : "{$state} GB"),
                 CloudBillPrice::column(),
                 ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (Size $s) => $s->missing_at !== null || ! CloudBillPrice::priced($s)),
                 TextColumn::make('regions')->label('Regions')->badge()
                     ->state(fn (Size $s): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::PLAN)->where('product_id', $s->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
                     ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
             ])->toolbarActions([ProductBulkActions::group()])->recordActions([
-                EditAction::make()->after(fn () => PublishCatalog::soon()),
+                EditAction::make()->after(fn () => PublishCatalog::soon())->mutateDataUsing(fn (array $data, Size $record): array => self::withMinimums($data, $record)),
             ]);
+    }
+
+    /**
+     * A custom plan's own vCPU and memory are its smallest machine (its limits' minimums); a fixed plan's data as given.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function withMinimums(array $data, ?Size $record = null): array
+    {
+        if (! (bool) ($record->is_custom ?? $data['is_custom'] ?? false)) {
+            return $data;
+        }
+        $cpu = (int) ($data['min_cpu'] ?? $record->min_cpu ?? 1);
+        $memory = max((int) ($data['min_memory_gb'] ?? $record->min_memory_gb ?? 1), $cpu * (int) ($data['min_memory_per_cpu_gb'] ?? $record->min_memory_per_cpu_gb ?? 1));
+
+        return [...$data, 'cpu' => $cpu, 'memory_mb' => $memory * 1024, 'disk_gb' => 0];
     }
 
     public static function getPages(): array

@@ -16,8 +16,20 @@ use Throwable;
  */
 trait SoldInCloudBill
 {
-    /** @return array{code: string, service: string, unit: string, meter: ?string}|null its offering; null: not sold on its own */
+    /** @return array{code: string, service: string, unit: string, meter: ?string, name?: string}|null its offering; null: not sold on its own */
     abstract public function published(): ?array;
+
+    /**
+     * Every offering it is sold as: one, or a custom compute plan's two (per vCPU and per GB of memory).
+     *
+     * @return list<array{code: string, service: string, unit: string, meter: ?string, name?: string}>
+     */
+    public function publishedParts(): array
+    {
+        $p = $this->published();
+
+        return $p === null ? [] : [$p];
+    }
 
     public function offeringCode(): ?string
     {
@@ -36,20 +48,31 @@ trait SoldInCloudBill
         return $this->isFree() || $this->pricedOptions() !== [];
     }
 
-    /** @return list<string> the billing options CloudBill has a price for now ("Hourly", "Monthly"…); [] : not priced (or CloudBill unreachable) */
+    /**
+     * The billing options CloudBill has a price for now ("Hourly", "Monthly"…), for every part it is sold as (a custom
+     * plan: options both its parts are priced on); [] : not priced (or CloudBill unreachable).
+     *
+     * @return list<string>
+     */
     public function pricedOptions(): array
     {
-        $code = $this->offeringCode();
-        if ($code === null) {
+        $parts = $this->publishedParts();
+        if ($parts === []) {
             return [];
         }
         try {
-            return app(Prices::class)->pricedOfferings()[$code] ?? [];
+            $priced = app(Prices::class)->pricedOfferings();
         } catch (Throwable $exception) {
             report($exception);
 
             return [];
         }
+        $options = $priced[$parts[0]['code']] ?? [];
+        foreach (array_slice($parts, 1) as $part) {
+            $options = array_values(array_intersect($options, $priced[$part['code']] ?? []));
+        }
+
+        return $options;
     }
 
     /** Its price by use: per hour on its meter (or per GB for traffic); a one-time service's price. Null: none. */

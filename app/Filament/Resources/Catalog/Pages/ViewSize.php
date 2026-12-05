@@ -64,7 +64,8 @@ class ViewSize extends DetailRecordPage
                     $n = ProductAvailability::plan($this->plan())->suggest();
                     Notification::make()->success()->title($n === 0 ? 'No new matches' : "Matched in {$n} region(s)")->send();
                 }),
-            EditAction::make()->after(fn () => PublishCatalog::soon())->icon('heroicon-o-pencil-square'),
+            EditAction::make()->after(fn () => PublishCatalog::soon())->icon('heroicon-o-pencil-square')
+                ->mutateDataUsing(fn (array $data, Size $record): array => SizeResource::withMinimums($data, $record)),
         ];
     }
 

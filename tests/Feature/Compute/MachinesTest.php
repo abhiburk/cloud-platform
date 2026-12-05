@@ -20,6 +20,7 @@ use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\NetworkOffering;
 use Modules\Catalog\Domain\OperatingSystem;
+use Modules\Catalog\Domain\PlanTier;
 use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
@@ -234,13 +235,13 @@ it('creates a machine, bills it only once it runs, and stops billing when it is 
     $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/start")->assertOk();
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running');
-    expect(billingCalls())->toHaveCount(36);
+    expect(billingCalls())->toHaveCount(count($setUp) + 4);   // the setup, then the machine, its IPv4, its boot disk and the subscription
 
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod'])->assertUnprocessable()->assertJsonValidationErrors('confirm_name');
     $this->deleteJson("{$this->base}/virtual-machines/{$machine['id']}", ['confirm_name' => 'web-prod-01'])->assertOk()->assertJsonPath('data.status', 'destroying');
     $this->travel(9)->seconds();
     $events = $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'destroyed')->json('data.events');
-    expect(array_slice(billingCalls(), 36))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
+    expect(array_slice(billingCalls(), count($setUp) + 4))->toBe(['POST /api/v1/resource-events', 'POST /api/v1/resource-events'])
         ->and(collect($events)->map(fn ($e) => "{$e['action']}:{$e['outcome']}")->reverse()->values()->all())
         ->toBe(['create:requested', 'create:succeeded', 'stop:requested', 'stop:succeeded', 'start:requested', 'start:succeeded', 'destroy:requested', 'destroy:succeeded']);
 
@@ -2849,4 +2850,64 @@ it('takes one-time orders, charges them once when staff mark them done, and neve
     $this->deleteJson("{$this->base}/marketplace/orders/{$order['id']}")->assertUnprocessable();
     expect($charges())->toHaveCount(2)
         ->and(collect($this->getJson("{$this->base}/marketplace/orders")->assertOk()->json('data'))->pluck('status')->all())->toBe(['cancelled', 'done', 'done']);
+});
+
+/** A custom plan (docs/CUSTOM_COMPUTE.md) in Mumbai on a custom compute offering, priced per vCPU and per GB of memory. */
+function customPlan(object $test): Size
+{
+    $plan = Size::query()->create(['tier_id' => PlanTier::query()->value('id'), 'code' => 'custom', 'name' => 'Custom', 'cpu' => 1, 'memory_mb' => 1024, 'disk_gb' => 0, 'sort' => 9,
+        'is_enabled' => true, 'is_custom' => true, 'min_cpu' => 1, 'max_cpu' => 16, 'min_memory_gb' => 1, 'max_memory_gb' => 64, 'min_memory_per_cpu_gb' => 1, 'max_memory_per_cpu_gb' => 8]);
+    ProductOffering::query()->create(['product_type' => ProductOffering::PLAN, 'product_id' => $plan->id, 'region_id' => Region::query()->where('code', 'in-mum-1')->value('id'),
+        'offering_id' => DB::table('sim_compute_offerings')->where('disk_gb', 0)->value('id'), 'details' => ['name' => 'Custom offering', 'custom' => true]]);   // like CloudStack's: no disk of its own
+    $test->rates += ['cloud.compute.plan.custom.vcpu|' => '0.55', 'cloud.compute.plan.custom.vcpu|monthly' => '349.00',
+        'cloud.compute.plan.custom.memory|' => '0.25', 'cloud.compute.plan.custom.memory|monthly' => '149.00'];
+
+    return $plan;
+}
+
+it('sells a custom plan per vCPU and per GB of memory, billed as two parts that follow billing changes and resizes', function (): void {
+    $plan = customPlan($this);
+    diskSeparateSizes($this);
+    $listed = collect($this->getJson("{$this->base}/catalog")->json('data.sizes'))->firstWhere('code', 'custom');
+    expect($listed['custom'])->toMatchArray(['min_cpu' => 1, 'max_cpu' => 16, 'min_memory_gb' => 1, 'max_memory_gb' => 64, 'max_memory_per_cpu_gb' => 8])
+        ->and($listed['prices']['hourly']['amount']['amount'])->toBe('0.55')->and($listed['custom']['memory_prices']['hourly']['amount']['amount'])->toBe('0.25')
+        ->and($listed['prices']['annual'])->toBeNull();   // not priced yearly: not sold yearly
+
+    // The choice: required, and within the limits.
+    $base = order(['size_id' => $plan->id, 'boot_disk_gb' => 20, 'public_ipv4' => false]);
+    $this->postJson("{$this->base}/virtual-machines", $base)->assertUnprocessable()->assertJsonValidationErrors('cpu');   // (the limits: CatalogPublisherTest)
+    $this->postJson("{$this->base}/virtual-machines", [...$base, 'cpu' => 2, 'memory_gb' => 32])->assertUnprocessable()->assertJsonValidationErrors(['memory_gb' => 'per vCPU']);
+    $this->postJson("{$this->base}/virtual-machines/estimate", ['size_id' => $plan->id, 'cpu' => 4, 'memory_gb' => 8, 'public_ipv4' => false])->assertOk()
+        ->assertJsonPath('data.total.amount', bcadd(bcmul('2.20', '730', 2), bcmul('2.00', '730', 2), 2));   // fake CloudBill: (4 × 0.55 + 8 × 0.25) for 730 h
+
+    $machine = $this->postJson("{$this->base}/virtual-machines", [...$base, 'cpu' => 4, 'memory_gb' => 8])->assertCreated()
+        ->assertJsonPath('data.size.cpu', 4)->assertJsonPath('data.size.memory_mb', 8192)->assertJsonPath('data.size.custom', true)->json('data');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.price.amount.amount', '4.20');
+    $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_id'] === $machine['id'])->keyBy(fn (Request $r) => $r['external_resource_type']);
+    expect($registered['compute.instance']['offering_reference'])->toBe('cloud.compute.plan.custom.vcpu')->and($registered['compute.instance']['quantity'])->toBe('4')
+        ->and($registered['compute.memory']['offering_reference'])->toBe('cloud.compute.plan.custom.memory')->and($registered['compute.memory']['quantity'])->toBe('8');
+    $events = fn (string $type) => collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resource-events') && $r['external_resource_id'] === $machine['id'] && $r['external_resource_type'] === $type)->values();
+
+    // Monthly and back: both parts move.
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/billing", ['billing_cycle' => 'monthly'])->assertOk();
+    expect($events('compute.instance')->last()['billing_cycle'])->toBe('monthly')->and($events('compute.memory')->last()['billing_cycle'])->toBe('monthly');
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/billing", ['billing_cycle' => 'hourly'])->assertOk();
+    expect($events('compute.instance')->last()['billing_cycle'])->toBe('hourly')->and($events('compute.memory')->last()['billing_cycle'])->toBe('hourly');
+
+    // Resized (stopped) to 8 vCPU and 16 GB: the quantities change; then to a fixed plan: the memory part ends.
+    $this->travel(1)->minutes();   // past the actions' rate limit (10 a minute)
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/stop")->assertOk();
+    $this->travel(9)->seconds();
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => $plan->id, 'cpu' => 8, 'memory_gb' => 128])->assertUnprocessable()->assertJsonValidationErrors('memory_gb');
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => $plan->id, 'cpu' => 8, 'memory_gb' => 16])->assertOk()->assertJsonPath('data.status', 'resizing');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.size.cpu', 8)->assertJsonPath('data.size.memory_mb', 16384);
+    expect($events('compute.instance')->last()['changes'])->toBe(['quantity' => '8'])->and($events('compute.memory')->last()['changes'])->toBe(['quantity' => '16']);
+    $this->postJson("{$this->base}/virtual-machines/{$machine['id']}/resize", ['size_id' => Size::query()->where('code', 'c2-4')->value('id')])->assertOk();
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$machine['id']}")->assertJsonPath('data.size.code', 'c2-4')->assertJsonPath('data.size.cpu', 2)->assertJsonPath('data.size.custom', false);
+    expect($events('compute.instance')->last()['changes'])->toBe(['offering_reference' => 'cloud.compute.plan.c2-4', 'quantity' => '1'])
+        ->and($events('compute.memory')->last()['type'])->toBe('terminated')
+        ->and(Machine::query()->find($machine['id'])->memory_price_reference)->toBeNull();
 });

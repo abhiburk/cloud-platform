@@ -281,7 +281,7 @@ final readonly class MachineController
     public function estimate(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
-        $request->validate(['size_id' => ['required', 'uuid'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', BillingCycle::rule()], 'paid_monthly' => ['sometimes', 'boolean'],
+        $request->validate(['size_id' => ['required', 'uuid'], 'cpu' => ['nullable', 'integer', 'between:1,512'], 'memory_gb' => ['nullable', 'integer', 'between:1,4096'], 'project_id' => ['nullable', 'uuid'], 'image_id' => ['nullable', 'uuid'], 'public_ipv4' => ['boolean'], 'billing_cycle' => ['sometimes', BillingCycle::rule()], 'paid_monthly' => ['sometimes', 'boolean'],
             'network_id' => ['nullable', 'uuid'], 'shared_network_type_id' => ['nullable', 'uuid'], 'region_id' => ['nullable', 'uuid'], 'boot_disk_gb' => ['nullable', 'integer', 'between:1,2000'],
             'volumes' => ['sometimes', 'array', 'max:4'], 'volumes.*' => ['integer', 'between:10,2000'], 'coupon' => ['nullable', 'string', 'max:50'],
             'addons' => ['sometimes', 'array', 'max:10'], 'addons.*' => ['string', 'max:60']]);
@@ -293,7 +293,7 @@ final readonly class MachineController
         $estimate = $this->machines->estimate($organization, $size, $image, $request->boolean('public_ipv4', true), $cycle, $network, $region,
             $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, array_values(array_map('intval', (array) $request->input('volumes', []))), $this->project($request, $organization),
             $request->boolean('paid_monthly'), $request->filled('coupon') ? trim($request->string('coupon')->toString()) : null, array_values(array_map('strval', (array) $request->input('addons', []))),
-            $request->filled('shared_network_type_id'));
+            $request->filled('shared_network_type_id'), $request->filled('cpu') ? $request->integer('cpu') : null, $request->filled('memory_gb') ? $request->integer('memory_gb') : null);
 
         return new JsonResponse(['data' => ['object' => 'machine_estimate', 'coupon' => $estimate['coupon'] ?? null, 'total_after_coupon' => $estimate['total_after_coupon'] ?? null, 'billing_cycle' => $cycle->value, 'period' => $cycle->isHourly() ? 'month' : $cycle->unit(),
             'hours' => $cycle->isHourly() ? (int) Prices::HOURS_PER_MONTH : null, 'total' => $estimate['total'], 'wallet_covers' => $estimate['wallet_covers'], 'excludes_tax' => true,
@@ -309,11 +309,11 @@ final readonly class MachineController
     public function resize(Request $request, Organization $organization, string $virtualMachine): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $request->validate(['size_id' => ['required', 'uuid'], 'timing' => ['sometimes', 'in:now,term_end']]);
+        $request->validate(['size_id' => ['required', 'uuid'], 'timing' => ['sometimes', 'in:now,term_end'], 'cpu' => ['nullable', 'integer', 'between:1,512'], 'memory_gb' => ['nullable', 'integer', 'between:1,4096']]);
         $machine = $this->find($organization, $virtualMachine);
         $size = $request->string('size_id')->toString();
         $found = ($request->input('timing') === 'term_end' ? $this->machines->scheduleResize($machine, $size, $this->user($request))
-            : $this->machines->resize($machine, $size, $this->user($request)))->load(['region', 'image.operatingSystem', 'size']);
+            : $this->machines->resize($machine, $size, $this->user($request), $request->filled('cpu') ? $request->integer('cpu') : null, $request->filled('memory_gb') ? $request->integer('memory_gb') : null))->load(['region', 'image.operatingSystem', 'size']);
 
         return new JsonResponse(['data' => MachineJson::of($found, $this->priced($organization, [$found])[$found->id] ?? null, events: true)]);
     }
@@ -370,15 +370,38 @@ final readonly class MachineController
         foreach ($machines as $m) {
             if ($m->status->isLive() && ($reference = Machine::reference($m->price_reference)) !== null) {
                 $references[$m->id] = $reference;
+                if (($memory = Machine::reference($m->memory_price_reference)) !== null) {
+                    $references["{$m->id}:memory"] = $memory;   // a custom plan's memory, billed apart: shown as one price
+                }
             }
         }
         try {
-            return $profile === null ? [] : $this->prices->quote($profile, $references);
+            $quoted = $profile === null ? [] : $this->prices->quote($profile, $references);
+            foreach ($quoted as $key => $memory) {
+                if (! str_ends_with((string) $key, ':memory') || ! isset($quoted[$id = substr((string) $key, 0, -7)])) {
+                    continue;
+                }
+                $quoted[$id]['amount']['amount'] = self::plus($quoted[$id]['amount']['amount'], $memory['amount']['amount']);
+                if (isset($quoted[$id]['monthly'], $memory['monthly'])) {
+                    $quoted[$id]['monthly']['amount'] = self::plus($quoted[$id]['monthly']['amount'], $memory['monthly']['amount']);
+                }
+                unset($quoted[$key]);
+            }
+
+            return $quoted;
         } catch (Throwable $exception) {
             report($exception);   // the list still shows; prices come back on the next read
 
             return [];
         }
+    }
+
+    /** @return numeric-string the sum, to the finer of the two amounts' decimals (2.20 + 2.00 = 4.20; 0.011 + 0.25 = 0.261) */
+    private static function plus(string $a, string $b): string
+    {
+        $decimals = static fn (string $n): int => str_contains($n, '.') ? strlen(substr($n, strpos($n, '.') + 1)) : 0;
+
+        return bcadd(is_numeric($a) ? $a : '0', is_numeric($b) ? $b : '0', max($decimals($a), $decimals($b)));
     }
 
     /** The ISOs offered in the machine's region, and the one in its CD drive. */

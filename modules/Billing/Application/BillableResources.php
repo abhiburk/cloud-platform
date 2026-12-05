@@ -25,6 +25,7 @@ final readonly class BillableResources
      */
     public const array TYPES = [
         'compute.instance' => ['Virtual machine', 'cloud.compute'],
+        'compute.memory' => ['Machine memory (custom plans)', 'cloud.compute'],
         'network.ip_address' => ['Public IP address', 'cloud.networking'],
         'license.os' => ['Operating system licence', 'cloud.licences'],
         'storage.volume' => ['Block storage volume', 'cloud.storage'],

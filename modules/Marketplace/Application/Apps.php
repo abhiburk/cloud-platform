@@ -7,7 +7,6 @@ namespace Modules\Marketplace\Application;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Catalog\Domain\Image;
-use Modules\Catalog\Domain\Size;
 use Modules\Marketplace\Domain\App;
 use Modules\Marketplace\Domain\AppVersion;
 
@@ -74,7 +73,7 @@ final class Apps
      *
      * @return array{0: App, 1: AppVersion}
      */
-    public function forMachine(string $appId, Image $image, Size $size, ?int $bootDiskGb, bool $publicIp): array
+    public function forMachine(string $appId, Image $image, int $cpu, int $memoryMb, int $sizeDiskGb, ?int $bootDiskGb, bool $publicIp): array
     {
         $app = App::query()->where('is_enabled', true)->find($appId) ?? throw ValidationException::withMessages(['app_id' => 'Choose one of the marketplace apps on offer.']);
         $version = $app->latestVersion() ?? throw ValidationException::withMessages(['app_id' => "{$app->name} is not ready to install yet."]);
@@ -85,13 +84,13 @@ final class Apps
         if (! $image->userDataSupported()) {
             throw $refuse('needs an image that runs a startup script.');
         }
-        if ($app->min_vcpus !== null && $size->cpu < $app->min_vcpus) {
+        if ($app->min_vcpus !== null && $cpu < $app->min_vcpus) {
             throw $refuse("needs at least {$app->min_vcpus} vCPU".($app->min_vcpus === 1 ? '' : 's').'.');
         }
-        if ($app->min_memory_mb !== null && $size->memory_mb < $app->min_memory_mb) {
+        if ($app->min_memory_mb !== null && $memoryMb < $app->min_memory_mb) {
             throw $refuse('needs at least '.self::gb($app->min_memory_mb).' of memory.');
         }
-        $disk = $size->disk_gb > 0 ? $size->disk_gb : ($bootDiskGb ?? 0);
+        $disk = $sizeDiskGb > 0 ? $sizeDiskGb : ($bootDiskGb ?? 0);
         if ($app->min_disk_gb !== null && $disk < $app->min_disk_gb) {
             throw $refuse("needs a boot disk of at least {$app->min_disk_gb} GB.");
         }

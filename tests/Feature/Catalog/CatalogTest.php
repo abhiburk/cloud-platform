@@ -179,3 +179,17 @@ it('marks a region missing when its cloud no longer has its place, and never cre
     app(CatalogSync::class)->sync();
     expect(Region::query()->count())->toBe(0);
 });
+
+it('lets staff make a custom plan with limits, on custom offerings only', function (): void {
+    importCatalog();
+    $this->actingAs(Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
+    Livewire::test(ManageSizes::class)->callAction('create', data: ['tier_id' => PlanTier::query()->value('id'), 'name' => 'Custom', 'code' => 'custom', 'is_custom' => true,
+        'min_cpu' => 2, 'max_cpu' => 16, 'min_memory_gb' => 1, 'max_memory_gb' => 64, 'min_memory_per_cpu_gb' => 2, 'max_memory_per_cpu_gb' => 8, 'sort' => 9])->assertHasNoActionErrors();
+    $plan = Size::query()->where('code', 'custom')->sole();
+    // Its own vCPU and memory: its smallest machine (2 vCPU × 2 GB per vCPU).
+    expect($plan->is_custom)->toBeTrue()->and($plan->cpu)->toBe(2)->and($plan->memory_mb)->toBe(4096)->and($plan->disk_gb)->toBe(0)->and($plan->is_enabled)->toBeFalse();
+    // Limits that don't make sense are refused.
+    Livewire::test(ManageSizes::class)->callAction('create', data: ['tier_id' => PlanTier::query()->value('id'), 'name' => 'Bad', 'code' => 'bad', 'is_custom' => true,
+        'min_cpu' => 8, 'max_cpu' => 4, 'min_memory_gb' => 1, 'max_memory_gb' => 64, 'min_memory_per_cpu_gb' => 1, 'max_memory_per_cpu_gb' => 8])->assertHasActionErrors(['max_cpu']);
+    $this->get('/admin/catalog/sizes')->assertOk()->assertSee('2–16');
+});

@@ -70,7 +70,7 @@ final readonly class Machines
     public function __construct(private Connections $connections, private BillableResources $billing, private Ordering $ordering, private Networks $networks, private Commitments $commitments, private Coupons $coupons, private Quotas $quotas, private Apps $apps, private MachineAddons $addons, private PublicIps $publicIps) {}
 
     /**
-     * @param  array{name: string, region_id: string, image_id: string, size_id: string, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, shared_network_type_id?: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null, addons?: list<string>, security_group_ids?: list<string>}  $input
+     * @param  array{name: string, region_id: string, image_id: string, size_id: string, cpu?: int|null, memory_gb?: int|null, ssh_key_id: string|null, public_ipv4: bool, billing_cycle: string, paid_monthly?: bool, network_id: string|null, shared_network_type_id?: string|null, boot_disk_gb?: int|null, volumes?: list<int>, project_id: string, app_id?: string|null, addons?: list<string>, security_group_ids?: list<string>}  $input
      * @return array{0: Machine, 1: string|null} the machine, and the Windows Administrator password (shown once, never stored)
      */
     public function create(Organization $organization, User $user, array $input): array
@@ -94,15 +94,17 @@ final readonly class Machines
         if ($size->disk_gb > 0 && $image->min_disk_gb > $size->disk_gb) {
             throw ValidationException::withMessages(['size_id' => "{$image->name} needs at least {$image->min_disk_gb} GB of disk; choose a larger size."]);
         }
+        // A custom plan: the customer's vCPU and memory, within its limits (docs/CUSTOM_COMPUTE.md).
+        [$cpu, $memoryMb] = self::chosenSize($size, $input['cpu'] ?? null, $input['memory_gb'] ?? null);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
-        [$price, $ipPrice, $licencePrice] = $this->references($size, $image, $input['public_ipv4'], $cycle, $profile);
+        [$price, $ipPrice, $licencePrice, $memoryPrice] = $this->references($size, $image, $input['public_ipv4'], $cycle, $profile, $cpu, $memoryMb);
         // Sizes without a disk take a boot disk of the customer's size, billed like a volume (docs/COMPUTE_AND_DISK_PRICING.md).
         $bootGb = $size->disk_gb > 0 ? null : self::bootDiskGb($image, $input['boot_disk_gb'] ?? null);
         $volumes = $input['volumes'] ?? [];
         $diskPrices = array_map(fn (int $gb): PriceReference => $this->diskPrice($profile, $gb, $cycle, $region->id), $bootGb === null ? $volumes : [$bootGb, ...$volumes]);
         $bootPrice = $bootGb === null ? null : $diskPrices[0];
         // A marketplace app: checked against what is ordered; its script runs on first boot (docs/MARKETPLACE.md).
-        [$app, $appVersion] = ($input['app_id'] ?? null) === null ? [null, null] : $this->apps->forMachine($input['app_id'], $image, $size, $bootGb, $input['public_ipv4']);
+        [$app, $appVersion] = ($input['app_id'] ?? null) === null ? [null, null] : $this->apps->forMachine($input['app_id'], $image, $cpu, $memoryMb, $size->disk_gb, $bootGb, $input['public_ipv4']);
         // Every machine joins a network (CloudStack advanced zone): the one chosen, or the region's default one.
         $network = $input['network_id'] === null ? null : (Network::query()->where('organization_id', $organization->id)->where('project_id', $input['project_id'])->where('region_id', $region->id)
             ->whereIn('status', ['allocated', 'implemented'])->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => 'Choose one of this project\'s networks in this region.']));
@@ -136,8 +138,8 @@ final readonly class Machines
         $networkPrice = $network === null ? $this->networks->defaultPrice($organization, $region, $cycle, $input['project_id'])
             : ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null);
         // Add-ons (docs/ADDONS.md): priced with the machine, billed from when they work.
-        $addons = $this->addons->price($profile, $input['addons'] ?? [], $image->os_family, $size->cpu, $bootGb ?? $size->disk_gb, $cycle, $paidMonthly);
-        $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices, ...array_column($addons, 1)]));
+        $addons = $this->addons->price($profile, $input['addons'] ?? [], $image->os_family, $cpu, $bootGb ?? $size->disk_gb, $cycle, $paidMonthly);
+        $ordered = array_values(array_filter([$price, $memoryPrice, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices, ...array_column($addons, 1)]));
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle->isHourly() ? null : $cycle->unit());
         $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle, $input['project_id'], $paidMonthly);
         // Security groups, on a network with them: the project's, in the cloud account or project the machine goes in.
@@ -151,12 +153,12 @@ final readonly class Machines
                 $network->kind === 'shared' ? $this->connections->projectOf($region->id, 'virtual_machines', $input['project_id']) : $network->provider_project);
         }
 
-        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $price, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes, $app, $appVersion, $addons, $groups): Machine {
+        $machine = DB::transaction(function () use ($organization, $user, $input, $region, $image, $size, $cpu, $memoryMb, $price, $memoryPrice, $ipPrice, $licencePrice, $key, $cycle, $paidMonthly, $network, $bootGb, $bootPrice, $volumes, $app, $appVersion, $addons, $groups): Machine {
             // One order at a time per organization, so two at once cannot pass the limits together.
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();
             // Limits (docs/QUOTAS.md): the project's, the organization's in total and in the region.
             $this->quotas->check($organization->id, $input['project_id'], $region->id,
-                ['compute.machines' => 1, 'compute.vcpus' => $size->cpu, 'compute.memory_gb' => ComputeQuotas::memoryGb($size->memory_mb)], 'size_id');
+                ['compute.machines' => 1, 'compute.vcpus' => $cpu, 'compute.memory_gb' => ComputeQuotas::memoryGb($memoryMb)], 'size_id');
             if (Machine::query()->where('organization_id', $organization->id)->where('project_id', $input['project_id'])->where('name', $input['name'])
                 ->whereNotIn('status', ['destroyed', 'failed'])->exists()) {
                 throw ValidationException::withMessages(['name' => 'This project already has a machine with this name.']);
@@ -165,7 +167,7 @@ final readonly class Machines
             $this->quotas->check($organization->id, $input['project_id'], $region->id, ['storage.disk_gb' => ($bootGb ?? 0) + array_sum($volumes), 'storage.volumes' => count($volumes)], 'boot_disk_gb');
             $this->quotas->check($organization->id, $input['project_id'], $region->id, ['network.public_ipv4' => $input['public_ipv4'] ? 1 : 0], 'public_ipv4');
             $machine = Machine::query()->create([
-                'cpu' => $size->cpu, 'memory_mb' => $size->memory_mb, 'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
+                'cpu' => $cpu, 'memory_mb' => $memoryMb, 'memory_price_reference' => $memoryPrice === null ? null : Machine::store($memoryPrice), 'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
                 'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'public_ipv4' => $input['public_ipv4'], 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'network_id' => $network->id,
                 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
                 'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice), 'licence_name' => $image->licence?->name,
@@ -192,7 +194,7 @@ final readonly class Machines
         // which can take a while. The order shows as a task until then.
         $networkId = $network->id;
         $groupIds = $groups === null ? [] : array_values(array_map('strval', $groups->pluck('provider_group_id')->all()));
-        Background::run(function () use ($machine, $networkId, $region, $template, $offering, $size, $key, $byScript, $password, $bootGb, $userData, $groupIds, $image): void {
+        Background::run(function () use ($machine, $networkId, $region, $template, $offering, $key, $byScript, $password, $bootGb, $userData, $groupIds, $image): void {
             try {
                 $network = $this->networks->provision($networkId);
                 for ($wait = 0; $network->isProvisioning() && $wait < 30; $wait++) {   // another order is making it
@@ -207,7 +209,7 @@ final readonly class Machines
                     : $this->connections->forOwner($region->id, 'virtual_machines', $machine->organization_id, $network->provider_account, $network->provider_project);
                 $job = $cloud->deployVirtualMachine(new DeployVirtualMachine($machine->name, $region->provider_zone_id, $template->offering_id,
                     $offering->offering_id, $byScript ? null : $key?->public_key, $machine->public_ipv4, $password, $network->provider_network_id, $bootGb, $userData,
-                    $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null, $groupIds,
+                    $offering->isCustom() ? $machine->cpu : null, $offering->isCustom() ? $machine->memory_mb : null, $groupIds,
                     // From an ISO: it boots from it onto an empty boot disk of the region's custom-size disk offering.
                     $image->kind === 'iso' ? Extra::storageClass(null, $region->id)->offeringIn($region->id)?->offering_id : null,
                     $image->kind === 'iso' ? ($image->hypervisor ?? $this->connections->forRegion($region->id)->zoneHypervisor($region->provider_zone_id)) : null));
@@ -235,13 +237,15 @@ final readonly class Machines
      * @return array{total: array{amount: string, currency: string}|null, wallet_covers: bool|null, instalments?: array{first: array{amount: string, currency: string}, total: array{amount: string, currency: string}, count: int, now: array{amount: string, currency: string}}|null, coupon?: array<string, mixed>, total_after_coupon?: array{amount: string, currency: string}}
      */
     public function estimate(Organization $organization, Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, ?Network $network = null, ?Region $region = null,
-        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null, bool $paidMonthly = false, ?string $coupon = null, array $addons = [], bool $joinsShared = false): array
+        ?int $bootDiskGb = null, array $volumes = [], ?string $projectId = null, bool $paidMonthly = false, ?string $coupon = null, array $addons = [], bool $joinsShared = false,
+        ?int $cpu = null, ?int $memoryGb = null): array
     {
+        [$cpu, $memoryMb] = self::chosenSize($size, $cpu, $memoryGb);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
         if ($profile === null || ! $profile->isSetUp()) {
             return ['total' => null, 'wallet_covers' => null];
         }
-        $references = array_values(array_filter($this->references($size, $image, $publicIpv4, $cycle, $profile)));
+        $references = array_values(array_filter($this->references($size, $image, $publicIpv4, $cycle, $profile, $cpu, $memoryMb)));
         foreach ([...($size->disk_gb > 0 || $bootDiskGb === null ? [] : [$bootDiskGb]), ...$volumes] as $gb) {
             $references[] = $this->diskPrice($profile, $gb, $cycle, $region?->id);
         }
@@ -253,7 +257,7 @@ final readonly class Machines
             $references[] = $networkPrice;
         }
         if ($addons !== [] && $image !== null) {
-            $references = [...$references, ...array_column($this->addons->price($profile, $addons, $image->os_family, $size->cpu, $size->disk_gb > 0 ? $size->disk_gb : ($bootDiskGb ?? 0), $cycle, Commitments::paidMonthly($cycle, $paidMonthly)), 1)];
+            $references = [...$references, ...array_column($this->addons->price($profile, $addons, $image->os_family, $cpu, $size->disk_gb > 0 ? $size->disk_gb : ($bootDiskGb ?? 0), $cycle, Commitments::paidMonthly($cycle, $paidMonthly)), 1)];
         }
         $total = $this->ordering->total($profile, $references);
         if (Commitments::paidMonthly($cycle, $paidMonthly)) {
@@ -290,13 +294,13 @@ final readonly class Machines
             throw new ConflictHttpException("This machine is paid monthly over its term, until {$until->toFormattedDayDateString()}: change its billing when that term ends.");
         }
         $machine->loadMissing(['size', 'image.licence']);
-        [$price, $ipPrice, $licencePrice] = $this->references($machine->size, $machine->image, $machine->public_ipv4, $cycle, $profile);
-        $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice]));
+        [$price, $ipPrice, $licencePrice, $memoryPrice] = $this->references($machine->size, $machine->image, $machine->public_ipv4, $cycle, $profile, $machine->cpu, $machine->memory_mb);
+        $ordered = array_values(array_filter([$price, $memoryPrice, $ipPrice, $licencePrice]));
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle->isHourly() ? null : $cycle->unit());
 
         $machine->forceFill(['pending_billing_change' => ['billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'version' => $machine->billing_version + 1, 'at' => now()->toIso8601ZuluString(),
             'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
-            'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice)]])->save();
+            'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice), 'memory_price_reference' => $memoryPrice === null ? null : Machine::store($memoryPrice)]])->save();
         $this->log($machine, 'billing', 'requested', $paidMonthly ? "{$cycle->label()}, paid monthly" : $cycle->label(), $user);
         if (! $this->finishBillingChange($machine)) {
             throw new ConflictHttpException('CloudBill could not be reached. The change is saved and finishes automatically within a few minutes.');
@@ -370,7 +374,7 @@ final readonly class Machines
      * Moves a stopped machine to another size, bigger or smaller (CloudStack scaleVirtualMachine): CPU and memory only,
      * its disks stay. Machines whose old size included the disk keep their size. CloudBill follows once it is done.
      */
-    public function resize(Machine $machine, string $sizeId, ?User $user): Machine
+    public function resize(Machine $machine, string $sizeId, ?User $user, ?int $cpu = null, ?int $memoryGb = null): Machine
     {
         $machine = $this->refresh($machine);
         if ($machine->boot_disk_gb === null) {
@@ -387,27 +391,29 @@ final readonly class Machines
         if ($size === null || $size->disk_gb > 0) {
             throw ValidationException::withMessages(['size_id' => 'Choose one of the offered sizes.']);
         }
-        if ($size->id === $machine->size_id) {
+        [$cpu, $memoryMb] = self::chosenSize($size, $cpu, $memoryGb);
+        if ($size->id === $machine->size_id && $cpu === $machine->cpu && $memoryMb === $machine->memory_mb) {
             return $machine;
         }
         $offering = $size->offeringIn($machine->region_id) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not available in this machine's region."]);
-        $this->quotas->check($machine->organization_id, $machine->project_id, $machine->region_id, ['compute.vcpus' => $size->cpu - $machine->cpu,
-            'compute.memory_gb' => ComputeQuotas::memoryGb($size->memory_mb) - ComputeQuotas::memoryGb($machine->memory_mb)], 'size_id');
+        $this->quotas->check($machine->organization_id, $machine->project_id, $machine->region_id, ['compute.vcpus' => $cpu - $machine->cpu,
+            'compute.memory_gb' => ComputeQuotas::memoryGb($memoryMb) - ComputeQuotas::memoryGb($machine->memory_mb)], 'size_id');
         $cycle = BillingCycle::from($machine->billing_cycle);
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
-        [$price, $ipPrice, $licencePrice] = $this->references($size, $machine->image, $machine->public_ipv4, $cycle, $profile);
+        [$price, $ipPrice, $licencePrice, $memoryPrice] = $this->references($size, $machine->image, $machine->public_ipv4, $cycle, $profile, $cpu, $memoryMb);
         if ($machine->paid_monthly) {
             $this->checkCommittedResize($machine, $profile, $price);
-            $this->ordering->checkPaidMonthly($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])));
+            $this->ordering->checkPaidMonthly($profile, array_values(array_filter([$price, $memoryPrice, $ipPrice, $licencePrice])));
         } elseif (! $cycle->isHourly()) {
-            $this->ordering->check($profile, array_values(array_filter([$price, $ipPrice, $licencePrice])), $cycle->unit());
+            $this->ordering->check($profile, array_values(array_filter([$price, $memoryPrice, $ipPrice, $licencePrice])), $cycle->unit());
         }
         try {
-            $job = $this->connections->forRegion($machine->region_id)->scaleVirtualMachine((string) $machine->provider_vm_id, $offering->offering_id, $offering->isCustom() ? $size->cpu : null, $offering->isCustom() ? $size->memory_mb : null);
+            $job = $this->connections->forRegion($machine->region_id)->scaleVirtualMachine((string) $machine->provider_vm_id, $offering->offering_id, $offering->isCustom() ? $cpu : null, $offering->isCustom() ? $memoryMb : null);
         } catch (ProviderError $error) {
             throw new ConflictHttpException($error->getMessage());
         }
-        $machine->forceFill(['status' => MachineStatus::Resizing, 'pending_operation' => 'resize', 'provider_job_id' => $job->id, 'resize_to_size_id' => $size->id, 'failure_message' => null])->save();
+        $machine->forceFill(['status' => MachineStatus::Resizing, 'pending_operation' => 'resize', 'provider_job_id' => $job->id, 'resize_to_size_id' => $size->id,
+            'resize_to_cpu' => $cpu, 'resize_to_memory_mb' => $memoryMb, 'failure_message' => null])->save();
         $this->log($machine, 'resize', 'requested', "{$machine->size->name} → {$size->name}", $user);
 
         return $machine;
@@ -567,22 +573,51 @@ final readonly class Machines
      * licence at the size's vCPUs). Each option takes its first price CloudBill can quote for this account
      * (Extra::candidates: same cycle as the machine, else the monthly term).
      *
-     * @return array{0: PriceReference, 1: PriceReference|null, 2: PriceReference|null}
+     * A custom plan (docs/CUSTOM_COMPUTE.md): its vCPU price × the vCPUs, and its memory price × the GB (the 4th).
+     *
+     * @return array{0: PriceReference, 1: PriceReference|null, 2: PriceReference|null, 3: PriceReference|null}
      */
-    private function references(Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, BillingProfile $profile): array
+    private function references(Size $size, ?Image $image, bool $publicIpv4, BillingCycle $cycle, BillingProfile $profile, ?int $cpu = null, ?int $memoryMb = null): array
     {
-        $price = $this->ordering->offered($profile, $size->reference($cycle), 'billing_cycle', "{$size->name} is not offered {$cycle->label()}. Choose another billing option.");
+        $cpu ??= $size->cpu;
+        $notOffered = "{$size->name} is not offered {$cycle->label()}. Choose another billing option.";
+        $price = $this->ordering->offered($profile, $size->is_custom ? $size->reference($cycle)?->times($cpu) : $size->reference($cycle), 'billing_cycle', $notOffered);
+        $memoryPrice = $size->is_custom ? $this->ordering->offered($profile, $size->memoryReference($cycle)?->times(ComputeQuotas::memoryGb($memoryMb ?? $size->memory_mb)), 'billing_cycle', $notOffered) : null;
         $ipPrice = null;
         if ($publicIpv4) {
-            $ipPrice = $this->option(Extra::offered(Extra::PUBLIC_IPV4), $cycle, $size->cpu, $profile) ?? throw ValidationException::withMessages(['public_ipv4' => 'Public IPv4 addresses are not offered right now.']);
+            $ipPrice = $this->option(Extra::offered(Extra::PUBLIC_IPV4), $cycle, $cpu, $profile) ?? throw ValidationException::withMessages(['public_ipv4' => 'Public IPv4 addresses are not offered right now.']);
         }
         $licencePrice = null;
         if ($image?->licence_extra_id !== null) {
             $licence = $image->licence;
-            $licencePrice = ($licence?->is_enabled ? $this->option($licence, $cycle, $size->cpu, $profile) : null) ?? throw ValidationException::withMessages(['image_id' => "{$image->name} needs a licence that is not offered right now."]);
+            $licencePrice = ($licence?->is_enabled ? $this->option($licence, $cycle, $cpu, $profile) : null) ?? throw ValidationException::withMessages(['image_id' => "{$image->name} needs a licence that is not offered right now."]);
         }
 
-        return [$price, $ipPrice, $licencePrice];
+        return [$price, $ipPrice, $licencePrice, $memoryPrice];
+    }
+
+    /**
+     * The vCPU and memory (MB) of a machine on this plan: a fixed plan's own; on a custom plan the customer's choice,
+     * within its limits (docs/CUSTOM_COMPUTE.md).
+     *
+     * @return array{0: int, 1: int}
+     *
+     * @throws ValidationException
+     */
+    public static function chosenSize(Size $size, ?int $cpu, ?int $memoryGb): array
+    {
+        if (! $size->is_custom) {
+            return [$size->cpu, $size->memory_mb];
+        }
+        if ($cpu === null || $memoryGb === null) {
+            throw ValidationException::withMessages(['cpu' => "Choose the vCPU and memory for {$size->name}."]);
+        }
+        $problem = $size->customProblem($cpu, $memoryGb);
+        if ($problem !== null) {
+            throw ValidationException::withMessages([str_contains($problem, 'vCPU.') && ! str_contains($problem, 'per vCPU') ? 'cpu' : 'memory_gb' => $problem]);
+        }
+
+        return [$cpu, $memoryGb * 1024];
     }
 
     /** The boot disk asked for, within the image's minimum (and the platform's) and the largest volume. */
@@ -698,6 +733,7 @@ final readonly class Machines
     {
         return array_values(array_filter([
             ['compute.instance', $machine->price_reference],
+            $machine->memory_price_reference === null ? null : ['compute.memory', $machine->memory_price_reference],
             $machine->ip_price_reference === null ? null : ['network.ip_address', $machine->ip_price_reference],
             $machine->licence_price_reference === null ? null : ['license.os', $machine->licence_price_reference],
         ]));
@@ -716,10 +752,10 @@ final readonly class Machines
             if ($needsRegistration && $runningSince !== null) {
                 $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
                 $machine->loadMissing(['region', 'size']);
-                $names = ['compute.instance' => $machine->name, 'network.ip_address' => "{$machine->name} public IPv4", 'license.os' => "{$machine->name} ".($machine->licence_name ?? 'licence')];
+                $names = ['compute.instance' => $machine->name, 'compute.memory' => "{$machine->name} memory", 'network.ip_address' => "{$machine->name} public IPv4", 'license.os' => "{$machine->name} ".($machine->licence_name ?? 'licence')];
                 foreach (self::resources($machine) as [$type, $reference]) {
                     $this->billing->register($profile, $type, $machine->id, $reference['offering'], $names[$type], $runningSince,
-                        [...($type === 'compute.instance' ? ['region' => $machine->region->code, 'size' => $machine->size->code] : []),
+                        [...($type === 'compute.instance' ? ['region' => $machine->region->code, 'size' => $machine->size->code, 'vcpu' => (string) $machine->cpu, 'memory_mb' => (string) $machine->memory_mb] : []),
                             'project_id' => $machine->project_id, 'project' => (string) $machine->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1',
                         $this->commitments->forReference($machine->paid_monthly, $reference));
                 }
@@ -747,7 +783,7 @@ final readonly class Machines
         $machine->loadMissing('size');
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
 
-        return $this->references($machine->size, $image->loadMissing('licence'), false, BillingCycle::from($machine->billing_cycle), $profile)[2];
+        return $this->references($machine->size, $image->loadMissing('licence'), false, BillingCycle::from($machine->billing_cycle), $profile, $machine->cpu, $machine->memory_mb)[2];
     }
 
     /**
@@ -798,16 +834,17 @@ final readonly class Machines
     private function finishResize(Machine $machine, bool $ok): void
     {
         $to = $machine->resize_to_size_id === null ? null : Size::query()->find($machine->resize_to_size_id);
-        $machine->forceFill(['resize_to_size_id' => null])->save();
-        if (! $ok || $to === null) {
+        [$cpu, $memoryMb] = [$machine->resize_to_cpu ?? $to?->cpu, $machine->resize_to_memory_mb ?? $to?->memory_mb];
+        $machine->forceFill(['resize_to_size_id' => null, 'resize_to_cpu' => null, 'resize_to_memory_mb' => null])->save();
+        if (! $ok || $to === null || $cpu === null || $memoryMb === null) {
             return;
         }
         $machine->loadMissing('image.licence');
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
-        [$price, $ipPrice, $licencePrice] = $this->references($to, $machine->image, $machine->public_ipv4, BillingCycle::from($machine->billing_cycle), $profile);
-        $machine->forceFill(['size_id' => $to->id, 'cpu' => $to->cpu, 'memory_mb' => $to->memory_mb, 'pending_billing_change' => ['billing_cycle' => $machine->billing_cycle, 'paid_monthly' => $machine->paid_monthly, 'version' => $machine->billing_version + 1,
+        [$price, $ipPrice, $licencePrice, $memoryPrice] = $this->references($to, $machine->image, $machine->public_ipv4, BillingCycle::from($machine->billing_cycle), $profile, $cpu, $memoryMb);
+        $machine->forceFill(['size_id' => $to->id, 'cpu' => $cpu, 'memory_mb' => $memoryMb, 'pending_billing_change' => ['billing_cycle' => $machine->billing_cycle, 'paid_monthly' => $machine->paid_monthly, 'version' => $machine->billing_version + 1,
             'at' => now()->toIso8601ZuluString(), 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
-            'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice)]])->save();
+            'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice), 'memory_price_reference' => $memoryPrice === null ? null : Machine::store($memoryPrice)]])->save();
         $machine->unsetRelation('size');
         try {
             $this->finishBillingChange($machine);
@@ -823,11 +860,26 @@ final readonly class Machines
             return true;
         }
         $at = CarbonImmutable::parse($change['at']);
-        $old = ['compute.instance' => $machine->price_reference, 'network.ip_address' => $machine->ip_price_reference, 'license.os' => $machine->licence_price_reference];
-        $new = ['compute.instance' => $change['price_reference'], 'network.ip_address' => $change['ip_price_reference'], 'license.os' => $change['licence_price_reference']];
+        $old = ['compute.instance' => $machine->price_reference, 'network.ip_address' => $machine->ip_price_reference, 'license.os' => $machine->licence_price_reference,
+            'compute.memory' => $machine->memory_price_reference];
+        $new = ['compute.instance' => $change['price_reference'], 'network.ip_address' => $change['ip_price_reference'], 'license.os' => $change['licence_price_reference'],
+            'compute.memory' => $change['memory_price_reference'] ?? null];
         $paid = (bool) ($change['paid_monthly'] ?? false);
         try {
             foreach ($new as $type => $reference) {
+                // A custom plan's memory starts (resized onto a custom plan) or ends (off it) with the change.
+                if ($type === 'compute.memory' && $machine->billed_at !== null && ($reference === null) !== ($old[$type] === null)) {
+                    if ($reference !== null) {
+                        $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
+                        $this->billing->register($profile, $type, $machine->id, $reference['offering'], "{$machine->name} memory", $at,
+                            ['project_id' => $machine->project_id, 'project' => (string) $machine->project->name], $reference['billing_cycle'], $reference['quantity'] ?? '1',
+                            $this->commitments->forReference($paid, $reference));
+                    } else {
+                        $this->billing->terminate($type, $machine->id, $at);
+                    }
+
+                    continue;
+                }
                 if ($reference === null || $old[$type] === null) {
                     continue;
                 }
@@ -860,7 +912,8 @@ final readonly class Machines
         }
         $label = BillingCycle::from($change['billing_cycle'])->label().($paid ? ', paid monthly' : '');
         $machine->forceFill(['billing_cycle' => $change['billing_cycle'], 'paid_monthly' => $paid, 'billing_version' => $change['version'], 'pending_billing_change' => null,
-            'price_reference' => $change['price_reference'], 'ip_price_reference' => $change['ip_price_reference'], 'licence_price_reference' => $change['licence_price_reference']])->save();
+            'price_reference' => $change['price_reference'], 'ip_price_reference' => $change['ip_price_reference'], 'licence_price_reference' => $change['licence_price_reference'],
+            'memory_price_reference' => $change['memory_price_reference'] ?? null])->save();
         $this->log($machine, 'billing', 'succeeded', $label);
         // Its add-ons follow (another cycle, a resize's vCPUs).
         try {
@@ -931,6 +984,10 @@ final readonly class Machines
     public function scheduleResize(Machine $machine, string $sizeId, User $user): Machine
     {
         $size = Size::query()->offered()->find($sizeId);
+        // shortcut: a custom plan isn't scheduled for the year's end (no stored vCPU/memory for it); resize now, or add them when asked.
+        if ($size?->is_custom) {
+            throw ValidationException::withMessages(['size_id' => 'A custom size can be chosen now, not for the end of the year.']);
+        }
         if ($size === null || $size->disk_gb > 0 || $machine->boot_disk_gb === null) {
             throw ValidationException::withMessages(['size_id' => 'Choose one of the offered sizes.']);
         }

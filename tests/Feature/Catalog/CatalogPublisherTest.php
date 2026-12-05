@@ -96,3 +96,26 @@ it('records a failure and publishes it on the next run', function (): void {
         ->and($this->cb['offerings'])->toHaveKey('cloud.compute.plan.c1-2');
     $this->artisan('platform:catalog:publish')->assertSuccessful();
 });
+
+it('publishes a custom compute plan as two offerings, priced only when both are (docs/CUSTOM_COMPUTE.md)', function (): void {
+    $plan = Size::query()->create(['tier_id' => PlanTier::query()->firstOrFail()->id, 'code' => 'custom', 'name' => 'Custom', 'cpu' => 1, 'memory_mb' => 1024, 'disk_gb' => 0, 'sort' => 9,
+        'is_enabled' => false, 'is_custom' => true, 'min_cpu' => 1, 'max_cpu' => 16, 'min_memory_gb' => 1, 'max_memory_gb' => 64, 'min_memory_per_cpu_gb' => 1, 'max_memory_per_cpu_gb' => 8]);
+
+    expect(app(CatalogPublisher::class)->publishAll()['failed'])->toBe(0)
+        ->and($this->cb['offerings']['cloud.compute.plan.custom.vcpu'])->toMatchArray(['service' => 'cloud.compute', 'name' => 'Custom, per vCPU', 'unit_label' => 'vCPU', 'meter' => 'compute.instance.hours'])
+        ->and($this->cb['offerings']['cloud.compute.plan.custom.memory'])->toMatchArray(['service' => 'cloud.compute', 'name' => 'Custom, per GB of memory', 'unit_label' => 'GB memory', 'meter' => 'compute.memory.hours'])
+        ->and($this->cb['offerings'])->not->toHaveKey('cloud.compute.plan.custom')
+        ->and($this->cb['meters']['compute.memory.hours'])->toMatchArray(['aggregation' => 'duration', 'resource_type' => 'compute.memory']);
+
+    // Offered only once both parts have a price, on the options both have.
+    pricedInCloudBill(['cloud.compute.plan.custom.vcpu' => ['Hourly', 'Monthly', 'Yearly']]);
+    expect($plan->pricedOptions())->toBe([])->and($plan->sellable())->toBeFalse();
+    pricedInCloudBill(['cloud.compute.plan.custom.vcpu' => ['Hourly', 'Monthly', 'Yearly'], 'cloud.compute.plan.custom.memory' => ['Hourly', 'Monthly']]);
+    expect($plan->pricedOptions())->toBe(['Hourly', 'Monthly']);
+
+    // A customer's choice within the limits, and the memory per vCPU.
+    expect($plan->customProblem(4, 8))->toBeNull()
+        ->and($plan->customProblem(17, 32))->toContain('1 to 16 vCPU')
+        ->and($plan->customProblem(2, 128))->toContain('1 to 64 GB')
+        ->and($plan->customProblem(8, 4))->toContain('per vCPU')->and($plan->customProblem(1, 9))->toContain('per vCPU');
+});
