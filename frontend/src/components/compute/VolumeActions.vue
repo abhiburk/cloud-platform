@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { refDebounced } from '@vueuse/core'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { CalendarClock, Camera, Disc3, Expand, Link2, MoreHorizontal, Receipt, Trash2, Undo2, Unlink } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -94,14 +95,16 @@ const growError = ref('')
 const plansHere = computed(() => boot.value ? [] : (catalog.value?.storage_classes.find((c) => c.id === props.volume.storage_class?.id)?.plans ?? [])
   .filter((p) => p.region_ids.includes(props.volume.region.id)))
 const growSize = computed(() => plansHere.value.find((p) => p.id === growPlan.value)?.size_gb ?? growTo.value)
+// Priced once the typed size settles (not on every keystroke).
+const pricedGrowSize = refDebounced(growSize, 400)
 function openGrow(): void { growTo.value = props.volume.size_gb + 10; growPlan.value = ''; growError.value = ''; growOpen.value = true }
 // What it costs now and after (CloudBill's price for the size, on its billing): shown before resizing, as for a machine.
 const place = computed(() => props.volume.storage_class ? { region_id: props.volume.region.id, storage_class_id: props.volume.storage_class.id } : undefined)
 const { data: priceNow } = useQuery({ queryKey: computed(() => ['volume-estimate', props.org, props.volume.size_gb, props.volume.billing_cycle, props.volume.paid_monthly, '', props.volume.region.id, props.volume.storage_class?.id]),
   queryFn: () => storageApi.estimate(props.org, props.volume.size_gb, props.volume.billing_cycle, props.volume.paid_monthly, undefined, place.value), enabled: growOpen })
-const { data: priceAfter, isFetching: pricing } = useQuery({ queryKey: computed(() => ['volume-estimate', props.org, growSize.value, props.volume.billing_cycle, props.volume.paid_monthly, '', props.volume.region.id, props.volume.storage_class?.id]),
-  queryFn: () => storageApi.estimate(props.org, growSize.value, props.volume.billing_cycle, props.volume.paid_monthly, undefined, place.value),
-  enabled: computed(() => growOpen.value && growSize.value > props.volume.size_gb && growSize.value <= 2000) })
+const { data: priceAfter, isFetching: pricing } = useQuery({ queryKey: computed(() => ['volume-estimate', props.org, pricedGrowSize.value, props.volume.billing_cycle, props.volume.paid_monthly, '', props.volume.region.id, props.volume.storage_class?.id]),
+  queryFn: () => storageApi.estimate(props.org, pricedGrowSize.value, props.volume.billing_cycle, props.volume.paid_monthly, undefined, place.value),
+  enabled: computed(() => growOpen.value && pricedGrowSize.value > props.volume.size_gb && pricedGrowSize.value <= 2000), placeholderData: keepPreviousData })
 const period = computed(() => ({ hourly: 'About a month', monthly: 'Per month', annual: 'Per year' } as Record<string, string>)[props.volume.billing_cycle] ?? 'Per period')
 const money = (m: { amount: string; currency: string } | null | undefined) => (m ? formatMoney(m.amount, m.currency) : '—')
 const planPrice = (gb: number) => { const u = priceNow.value?.unit_price; return u ? `${formatMoney((Number(u.amount.amount) * gb).toFixed(2), u.amount.currency)}/${unitShort(u.unit)}` : '' }
@@ -196,7 +199,7 @@ async function confirmed(): Promise<void> {
           <span class="ml-auto font-mono text-sm">{{ planPrice(growTo) }}</span>
         </div>
         <!-- Now and after, side by side, with the change; amounts are CloudBill's, before tax. -->
-        <div v-if="growSize > volume.size_gb && priceNow?.total && priceAfter?.total" class="rounded-xl bg-muted p-3 text-[13px]" :class="pricing ? 'opacity-60' : ''">
+        <div v-if="growSize > volume.size_gb && priceNow?.total && priceAfter?.total" class="rounded-xl bg-muted p-3 text-[13px]" :class="pricing || pricedGrowSize !== growSize ? 'opacity-60' : ''">
           <div class="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 gap-y-2">
             <span class="text-[12px] whitespace-nowrap text-muted-foreground uppercase">Before tax</span>
             <span class="text-right text-[12px] text-muted-foreground uppercase">Now · {{ volume.size_gb }} GB</span>

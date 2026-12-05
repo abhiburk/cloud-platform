@@ -233,8 +233,8 @@ const choicePrice = (c: Choice) => sizePrices.value?.[c.replace(MONTHLY, '')]
 const billingError = ref('')
 watch(billingOpen, (open) => { if (open && machine.value) { choice.value = currentChoice.value; billingError.value = '' } })
 const { data: billingEstimate } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, machine.value?.size.id, machine.value?.public_ipv4, newCycle.value, newPaid.value, machine.value?.image.id]),
-  queryFn: () => computeApi.estimate(org.value, { size_id: machine.value!.size.id, image_id: machine.value!.image.id, public_ipv4: machine.value!.public_ipv4, billing_cycle: newCycle.value, paid_monthly: newPaid.value }),
+  queryKey: computed(() => ['machine-estimate', org.value, machine.value?.size.id, machine.value?.size.cpu, machine.value?.size.memory_mb, machine.value?.public_ipv4, newCycle.value, newPaid.value, machine.value?.image.id]),
+  queryFn: () => computeApi.estimate(org.value, { size_id: machine.value!.size.id, ...(machine.value!.size.custom ? { cpu: machine.value!.size.cpu, memory_gb: Math.round(machine.value!.size.memory_mb / 1024) } : {}), image_id: machine.value!.image.id, public_ipv4: machine.value!.public_ipv4, billing_cycle: newCycle.value, paid_monthly: newPaid.value }),
   enabled: computed(() => billingOpen.value && !!machine.value && choice.value !== currentChoice.value),
 })
 const changing = ref(false)

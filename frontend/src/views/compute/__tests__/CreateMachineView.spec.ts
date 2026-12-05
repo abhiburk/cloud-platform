@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia, setActivePinia } from 'pinia'
@@ -6,6 +6,7 @@ import { TooltipProvider } from 'reka-ui'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
+import { computeApi } from '@/lib/compute'
 import { useAuth } from '@/stores/auth'
 
 import CreateMachineView from '../CreateMachineView.vue'
@@ -44,5 +45,31 @@ describe('CreateMachineView', () => {
     expect(wrapper.find('input[aria-label="vCPU"]').exists()).toBe(true)
     expect(wrapper.find('input[aria-label="Memory in GB"]').exists()).toBe(true)
     expect(text).toContain('priced per vCPU and per GB')
+  })
+
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+  // Dragging a slider fast once asked CloudBill for every step (hundreds of requests; the page froze).
+  it('prices a slider once it settles, not on every step', async () => {
+    vi.useFakeTimers()
+    const estimate = vi.spyOn(computeApi, 'estimate').mockResolvedValue({ total: { amount: '1.00', currency: 'INR' } } as never)
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    ;(useAuth() as unknown as { user: unknown }).user = { id: 'u1', permissions: [], current_organization: { id: 'o1', name: 'Globex', role: 'owner', permissions: [] }, organization_count: 1 }
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    queryClient.setQueryData(['catalog', 'o1'], catalog)
+    for (const key of [['onboarding', 'o1'], ['private-images', 'o1', 'all']]) queryClient.setQueryData(key, key[0] === 'onboarding' ? { ready_for_service: true } : [])
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { template: '<div />' } }] })
+    const wrapper = mount(defineComponent({ render: () => h(TooltipProvider, () => h(CreateMachineView)) }), {
+      global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]], stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    await vi.advanceTimersByTimeAsync(1000)
+    const before = estimate.mock.calls.length
+    const slider = wrapper.find('input[aria-label="vCPU"]')
+    for (let cpu = 2; cpu <= 16; cpu++) await slider.setValue(String(cpu))   // a fast drag: 15 steps
+    await vi.advanceTimersByTimeAsync(1000)
+    const asked = estimate.mock.calls.slice(before)
+    expect(asked).toHaveLength(1)
+    expect(asked[0]![1]).toMatchObject({ cpu: 16 })
   })
 })

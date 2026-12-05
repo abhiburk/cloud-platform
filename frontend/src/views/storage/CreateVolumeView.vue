@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { refDebounced } from '@vueuse/core'
 import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
 import TargetProject from '@/components/projects/TargetProject.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import { useProjects } from '@/lib/projects'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -62,14 +63,17 @@ watch(machinesHere, (list) => { if (form.value.machine && !list.some((m) => m.id
 
 const cycles = computed(() => catalog.value?.billing_cycles ?? [])
 const size = computed(() => plan.value?.size_gb ?? Math.round(Number(form.value.size) || 0))
+// The size slider is priced once it settles: a drag would otherwise ask CloudBill for every step.
+const pricedSize = refDebounced(size, 400)
 // A coupon code: checked with the estimate (CloudBill), redeemed with the order.
 const coupon = ref('')
 const couponError = ref('')
 const { data: estimate, isFetching, error: estimateError } = useQuery({
-  queryKey: computed(() => ['volume-estimate', org.value, size.value, form.value.cycle, form.value.paidMonthly, coupon.value, form.value.region, form.value.storageClass]),
-  queryFn: () => storageApi.estimate(org.value, size.value, form.value.cycle, form.value.paidMonthly, coupon.value || undefined,
+  queryKey: computed(() => ['volume-estimate', org.value, pricedSize.value, form.value.cycle, form.value.paidMonthly, coupon.value, form.value.region, form.value.storageClass]),
+  queryFn: () => storageApi.estimate(org.value, pricedSize.value, form.value.cycle, form.value.paidMonthly, coupon.value || undefined,
     form.value.storageClass ? { region_id: form.value.region, storage_class_id: form.value.storageClass } : undefined),
-  enabled: computed(() => !!plan.value || (size.value >= (volumes.value?.limits.min_gb ?? 10) && size.value <= (volumes.value?.limits.max_gb ?? 2000))),
+  enabled: computed(() => !!plan.value || (pricedSize.value >= (volumes.value?.limits.min_gb ?? 10) && pricedSize.value <= (volumes.value?.limits.max_gb ?? 2000))),
+  placeholderData: keepPreviousData,
   // A refused coupon (or any validation answer) won't change on retry: show it at once.
   retry: (count, e) => !fieldErrors(e) && count < 3,
 })
@@ -183,11 +187,11 @@ async function create(): Promise<void> {
           <div class="flex gap-3"><dt class="text-muted-foreground">Size</dt><dd class="ml-auto font-mono">{{ size }} GB</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Per GB</dt><dd class="ml-auto font-mono">{{ estimate?.unit_price ? `${formatMoney(estimate.unit_price.amount.amount, estimate.unit_price.amount.currency)}/${unitShort(estimate.unit_price.unit)}` : '—' }}</dd></div>
         </dl>
-        <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching" />
+        <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching || pricedSize !== size" />
         <div v-else class="rounded-2xl bg-muted p-4">
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
           <p v-if="estimate?.coupon?.applies && estimate.total && estimate.total_after_coupon" class="font-mono text-[13px] text-muted-foreground line-through">{{ formatMoney(estimate.total.amount, estimate.total.currency) }}</p>
-          <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
+          <p class="font-mono text-2xl font-bold" :class="isFetching || pricedSize !== size ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
         </div>
         <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="isFetching" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
         <p class="text-[13px] text-muted-foreground">

@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { refDebounced } from '@vueuse/core'
 import { Server as ServerIcon } from 'lucide-vue-next'
 import NotOffered from '@/components/layout/NotOffered.vue'
 import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
 import TargetProject from '@/components/projects/TargetProject.vue'
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import { useProjects } from '@/lib/projects'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Check, Plus } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -189,6 +190,11 @@ watch(minBoot, (min) => { if (bootGb.value < min) bootGb.value = min }, { immedi
 const volumes = ref<number[]>([])
 const diskPrice = computed(() => (disk.value ? optionPrice(disk.value.prices) : null))
 const diskOrder = computed(() => ({ boot_disk_gb: separateDisk.value ? bootGb.value : null, volumes: volumes.value }))
+// Sliders (disk, vCPU, memory) are priced once they settle: a drag would otherwise ask CloudBill for every step.
+const live = computed(() => ({ ...diskOrder.value, ...customFields.value }))
+const priced = refDebounced(live, 400)
+// Still settling: the price shown is the last one (dimmed).
+const settling = computed(() => JSON.stringify(priced.value) !== JSON.stringify(live.value))
 
 // Add-ons (docs/ADDONS.md): those for this image's OS with a price for this billing (a year paid monthly takes the monthly one).
 const addonCycle = computed<BillingCycle>(() => (form.value.paidMonthly ? 'monthly' : form.value.cycle))
@@ -205,9 +211,10 @@ function toggleAddon(code: string, on: boolean): void {
 const coupon = ref('')
 const couponError = ref('')
 const { data: estimate, isFetching: estimating, error: estimateError } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, diskOrder.value, coupon.value, addons.value, customFields.value]),
-  queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, ...customFields.value, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
-    ...networkFields.value, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code) }),
+  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, coupon.value, addons.value, priced.value]),
+  queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, ...priced.value, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
+    ...networkFields.value, region_id: form.value.region, project_id: projectId.value || undefined, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code) }),
+  placeholderData: keepPreviousData,
   enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
   // A refused coupon (or any validation answer) won't change on retry: show it at once.
@@ -527,11 +534,11 @@ const appNotice = computed(() => {
           <div v-for="a in chosenAddons" :key="a.code" class="flex gap-3"><dt class="text-muted-foreground">{{ a.name }}</dt><dd class="ml-auto text-right font-mono">{{ addonPrice(a) ? per(addonPrice(a)!) : '—' }}<span v-if="a.per !== 'machine'" class="block font-sans text-[12px] text-muted-foreground">{{ addonPer(a).trim() }}</span></dd></div>
           <div v-if="ipv4 && form.ipv4" class="flex gap-3"><dt class="text-muted-foreground">Public IPv4</dt><dd class="ml-auto font-mono">{{ optionPrice(ipv4.prices) ? per(optionPrice(ipv4.prices)!) : '—' }}</dd></div>
         </dl>
-        <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="estimating" />
+        <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="estimating || settling" />
         <div v-else class="rounded-2xl bg-muted p-4">
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
           <p v-if="estimate?.coupon?.applies && estimate.total && estimate.total_after_coupon" class="font-mono text-[13px] text-muted-foreground line-through">{{ formatMoney(estimate.total.amount, estimate.total.currency) }}</p>
-          <p class="font-mono text-2xl font-bold" :class="estimating ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
+          <p class="font-mono text-2xl font-bold" :class="estimating || settling ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
           <p v-if="form.cycle !== 'hourly' && form.cycle !== 'monthly' && ipv4 && form.ipv4 && ipv4.prices[form.cycle]?.unit === 'month'" class="mt-1 text-[13px] text-muted-foreground">Includes the IPv4's first month: it is billed monthly.</p>
         </div>
         <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="estimating" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
