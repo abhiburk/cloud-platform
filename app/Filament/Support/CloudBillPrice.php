@@ -32,8 +32,21 @@ final class CloudBillPrice
     {
         return match (true) {
             method_exists($product, 'isFree') && $product->isFree() => 'Free',
-            self::options($product) !== [] => implode(' · ', self::options($product)),
+            self::options($product) !== [] => implode(' · ', self::options($product)).self::where($product),
             default => 'Not priced',
+        };
+    }
+
+    /** Which books, when not only the default one: "· also Enterprise", "· only in Enterprise" (only its customers can buy it). */
+    private static function where(Model $product): string
+    {
+        $books = method_exists($product, 'pricedBooks') ? $product->pricedBooks() : [];
+        $others = array_values(array_diff($books, ['Default']));
+
+        return match (true) {
+            $others === [] => '',
+            in_array('Default', $books, true) => ' · also '.implode(', ', $others),
+            default => ' · only in '.implode(', ', $others),
         };
     }
 

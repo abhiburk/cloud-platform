@@ -53,4 +53,5 @@ function pricedInCloudBill(array $offerings): void
         is_int($code) ? $priced[(string) $options] = ['Hourly'] : $priced[$code] = (array) $options;
     }
     Cache::put('prices.priced-offerings', $priced, 60);
+    Cache::put('prices.priced-books', array_map(static fn (): array => ['Default'], $priced), 60);
 }

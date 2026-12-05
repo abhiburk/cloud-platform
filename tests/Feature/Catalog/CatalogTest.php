@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Resources\Catalog\Pages\ManageSizes;
+use App\Filament\Support\CloudBillPrice;
 use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Http\Client\Request;
@@ -50,7 +51,16 @@ beforeEach(function (): void {
         }
 
         return match (true) {
-            str_ends_with($path, '/pricing/price-books') => Http::response(['data' => [['code' => 'list', 'is_default' => true, 'status' => 'active']]]),
+            str_ends_with($path, '/pricing/price-books') => Http::response(['data' => [['code' => 'list', 'name' => 'List prices', 'is_default' => true, 'status' => 'active'],
+                ['code' => 'enterprise', 'name' => 'Enterprise', 'is_default' => false, 'status' => 'active'], ['code' => 'old', 'name' => 'Old', 'is_default' => false, 'status' => 'archived']]]),
+            // A customer's own book: prices the basic plan (not in the default book) and the small offering again.
+            str_ends_with($path, '/pricing/price-books/enterprise/prices') => Http::response(['data' => [
+                ['code' => 'basic-hour', 'offering' => 'cloud.compute.plan.basic', 'charge_type' => 'usage', 'meter' => 'compute.instance.hours', 'billing_cycles' => [], 'status' => 'active'],
+                ['code' => 'small-month', 'offering' => 'compute.gp.small', 'charge_type' => 'recurring', 'meter' => null, 'billing_cycles' => ['monthly'], 'status' => 'active'],
+            ]]),
+            str_ends_with($path, '/pricing/price-books/old/prices') => Http::response(['data' => [
+                ['code' => 'x', 'offering' => 'never.shown', 'charge_type' => 'usage', 'meter' => 'compute.instance.hours', 'billing_cycles' => [], 'status' => 'active'],
+            ]]),
             str_ends_with($path, '/pricing/price-books/list/prices') => Http::response(['data' => [
                 ['code' => 'small-hour', 'offering' => 'compute.gp.small', 'charge_type' => 'usage', 'meter' => 'compute.instance.hours', 'billing_cycles' => [], 'status' => 'active', 'rates' => [['currency' => 'INR', 'unit_amount' => '3.5']]],
                 ['code' => 'ip-month', 'offering' => 'network.public_ip.v4', 'charge_type' => 'recurring', 'meter' => null, 'billing_cycles' => ['monthly'], 'status' => 'active', 'rates' => [['currency' => 'INR', 'billing_cycle' => 'monthly', 'unit_amount' => '300']]],
@@ -89,8 +99,15 @@ it('imports the cloud\'s places as hidden regions once, imports plans and images
         ->and(Size::query()->where('code', 'memory')->sole()->offeringIn(Region::query()->value('id')))->not->toBeNull();
 });
 
-it('knows what CloudBill has priced: the default book\'s active prices, by billing option', function (): void {
-    expect(app(Prices::class)->pricedOfferings())->toBe(['compute.gp.small' => ['Hourly'], 'network.public_ip.v4' => ['Monthly']]);   // archived: not priced
+it('knows what CloudBill has priced, in any active price book, by billing option and book', function (): void {
+    // Archived prices and archived books don't count; a customer's own book does (only its customers can buy from it).
+    expect(app(Prices::class)->pricedOfferings())->toBe(['compute.gp.small' => ['Hourly', 'Monthly'], 'network.public_ip.v4' => ['Monthly'], 'cloud.compute.plan.basic' => ['Hourly']])
+        ->and(app(Prices::class)->pricedBooks())->toBe(['compute.gp.small' => ['Default', 'Enterprise'], 'network.public_ip.v4' => ['Default'], 'cloud.compute.plan.basic' => ['Enterprise']]);
+
+    // A plan priced only in Enterprise can be offered, and the admin says where it is priced.
+    importCatalog();
+    $basic = Size::query()->where('code', 'basic')->sole();
+    expect(CloudBillPrice::priced($basic))->toBeTrue()->and(CloudBillPrice::summary($basic))->toBe('Hourly · only in Enterprise');
 });
 
 it('shows members only what staff enabled, with CloudBill\'s price for their account', function (): void {

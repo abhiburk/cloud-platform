@@ -75,6 +75,32 @@ trait SoldInCloudBill
         return $options;
     }
 
+    /**
+     * The price books it is priced in ("Default" first); a custom plan: the books both its parts are priced in.
+     *
+     * @return list<string>
+     */
+    public function pricedBooks(): array
+    {
+        $parts = $this->publishedParts();
+        if ($parts === []) {
+            return [];
+        }
+        try {
+            $priced = app(Prices::class)->pricedBooks();
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return [];
+        }
+        $books = $priced[$parts[0]['code']] ?? [];
+        foreach (array_slice($parts, 1) as $part) {
+            $books = array_values(array_intersect($books, $priced[$part['code']] ?? []));
+        }
+
+        return $books;
+    }
+
     /** Its price by use: per hour on its meter (or per GB for traffic); a one-time service's price. Null: none. */
     public function priceReference(): ?PriceReference
     {

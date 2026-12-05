@@ -119,28 +119,52 @@ final readonly class Prices
     }
 
     /**
-     * What each offering is priced on in CloudBill's default price book now (CloudBill ADR-0064): offering code → the
-     * billing options with a price ("Hourly", "By usage", "Monthly", "Yearly", "One-time"…). Cached a minute.
+     * What each offering is priced on now, in any active price book (CloudBill ADR-0064; a customer's own book may price
+     * what the default one doesn't, and only that customer can buy it): offering code → its billing options ("Hourly",
+     * "By usage", "Monthly", "Yearly", "One-time"…). Cached a minute.
      *
      * @return array<string, list<string>>
      */
     public function pricedOfferings(): array
     {
-        if (! $this->cloudBill->isConfigured()) {
-            return Cache::get('prices.priced-offerings', []);
-        }
+        return $this->pricedIndex()['options'];
+    }
 
-        return Cache::remember('prices.priced-offerings', 60, function (): array {
-            $book = null;
-            foreach ($this->cloudBill->get('pricing/price-books', ['limit' => 200])['data'] ?? [] as $candidate) {
-                if (is_array($candidate) && ($candidate['is_default'] ?? false) === true && ($candidate['status'] ?? 'active') === 'active') {
-                    $book = (string) $candidate['code'];
-                }
+    /**
+     * The price books each offering is priced in: offering code → book names, the default book as "Default", first.
+     *
+     * @return array<string, list<string>>
+     */
+    public function pricedBooks(): array
+    {
+        return $this->pricedIndex()['books'];
+    }
+
+    /** @return array{options: array<string, list<string>>, books: array<string, list<string>>} */
+    private function pricedIndex(): array
+    {
+        /** @var mixed $options */
+        $options = Cache::get('prices.priced-offerings');
+        /** @var mixed $books */
+        $books = Cache::get('prices.priced-books');
+        if (! $this->cloudBill->isConfigured() || (is_array($options) && is_array($books))) {
+            /** @var array<string, list<string>> $options */
+            $options = is_array($options) ? $options : [];
+            /** @var array<string, list<string>> $books */
+            $books = is_array($books) ? $books : [];
+
+            return ['options' => $options, 'books' => $books];
+        }
+        $options = [];
+        $books = [];
+        foreach ($this->cloudBill->get('pricing/price-books', ['limit' => 200])['data'] ?? [] as $book) {
+            if (! is_array($book) || ($book['status'] ?? 'active') !== 'active' || ! is_string($book['code'] ?? null)) {
+                continue;
             }
-            $priced = [];
+            $label = ($book['is_default'] ?? false) === true ? 'Default' : (string) ($book['name'] ?? $book['code']);
             $cursor = null;
-            while ($book !== null) {
-                $page = $this->cloudBill->get("pricing/price-books/{$book}/prices", array_filter(['limit' => 200, 'filter' => ['status' => 'active'], 'cursor' => $cursor]));
+            do {
+                $page = $this->cloudBill->get("pricing/price-books/{$book['code']}/prices", array_filter(['limit' => 200, 'filter' => ['status' => 'active'], 'cursor' => $cursor]));
                 foreach ($page['data'] ?? [] as $price) {
                     $from = is_array($price) ? ($price['effective_from'] ?? null) : null;
                     $to = is_array($price) ? ($price['effective_to'] ?? null) : null;
@@ -148,26 +172,30 @@ final readonly class Prices
                         continue;
                     }
                     $meter = is_string($price['meter'] ?? null) ? $price['meter'] : '';
-                    $options = match ($price['charge_type'] ?? null) {
+                    $found = match ($price['charge_type'] ?? null) {
                         'usage' => [str_ends_with($meter, '.hours') ? 'Hourly' : 'By usage'],
                         'one_time' => ['One-time'],
                         default => array_map(static fn (mixed $c): string => BillingCycle::tryFrom((string) $c)?->label() ?? (string) $c, is_array($price['billing_cycles'] ?? null) ? $price['billing_cycles'] : []),
                     };
-                    $priced[$price['offering']] = array_values(array_unique([...($priced[$price['offering']] ?? []), ...$options]));
+                    $options[$price['offering']] = array_values(array_unique([...($options[$price['offering']] ?? []), ...$found]));
+                    $books[$price['offering']] = array_values(array_unique([...($books[$price['offering']] ?? []), $label]));
                 }
                 $cursor = ($page['meta']['has_more'] ?? false) === true && is_string($page['meta']['next_cursor'] ?? null) ? $page['meta']['next_cursor'] : null;
-                if ($cursor === null) {
-                    break;
-                }
-            }
+            } while ($cursor !== null);
+        }
+        $order = ['Hourly' => 0, 'By usage' => 0, 'Monthly' => 1, 'Yearly' => 3, 'One-time' => 9];
+        foreach ($options as &$list) {
+            usort($list, static fn (string $a, string $b): int => [$order[$a] ?? 2, $a] <=> [$order[$b] ?? 2, $b]);
+        }
+        unset($list);
+        foreach ($books as &$names) {
+            usort($names, static fn (string $a, string $b): int => [$a !== 'Default', $a] <=> [$b !== 'Default', $b]);
+        }
+        unset($names);
+        Cache::put('prices.priced-offerings', $options, self::CACHE_SECONDS);
+        Cache::put('prices.priced-books', $books, self::CACHE_SECONDS);
 
-            $order = ['Hourly' => 0, 'By usage' => 0, 'Monthly' => 1, 'Yearly' => 3, 'One-time' => 9];
-            foreach ($priced as &$options) {
-                usort($options, static fn (string $a, string $b): int => [$order[$a] ?? 2, $a] <=> [$order[$b] ?? 2, $b]);
-            }
-
-            return $priced;
-        });
+        return ['options' => $options, 'books' => $books];
     }
 
     /**
