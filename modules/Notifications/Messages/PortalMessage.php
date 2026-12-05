@@ -38,8 +38,8 @@ final class PortalMessage extends Notification
         public readonly ?string $organizationId = null,
         public readonly bool $email = true,
         public readonly ?array $emailAction = null,
-        /** The email's key for staff's wording (Settings → Email templates), and its own variables. */
-        public readonly ?string $template = null,
+        /** The email's template (Settings → Email templates), and its own variables. */
+        public readonly string $template = 'general.notice',
         public readonly array $vars = [],
     ) {}
 
@@ -59,23 +59,16 @@ final class PortalMessage extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $portal = rtrim((string) config('app.frontend_url'), '/');
-        // Staff's wording when they wrote one for this email (docs/ADMIN_PLAN.md §7.6), else the built-in text.
-        $custom = EmailTemplates::render($this->template, [...$this->vars, 'subject' => $this->title, 'body' => $this->body,
-            'name' => $notifiable instanceof Model ? (string) ($notifiable->getAttributes()['name'] ?? '') : '',
-            'organization' => $this->organizationId === null ? '' : (string) Organization::query()->whereKey($this->organizationId)->value('name'),
-            'link' => $this->link === null ? $portal : $portal.$this->link, 'brand' => Brand::current()->name]);
-        $mail = (new MailMessage)->subject($custom['subject'] ?? $this->title);
-        foreach ($custom['lines'] ?? [$this->body] as $line) {
-            $mail->line($line);
-        }
-        if ($this->emailAction !== null) {
-            $mail->action($this->emailAction[0], $portal.$this->emailAction[1]);
-        } elseif ($this->link !== null) {
-            $mail->action('Open in '.Brand::current()->name, $portal.$this->link);
-        }
+        $organization = $this->organizationId === null ? '' : (string) Organization::query()->whereKey($this->organizationId)->value('name');
+        $button = $this->emailAction !== null ? [$this->emailAction[0], $portal.$this->emailAction[1]]
+            : ($this->link !== null ? ['Open in '.Brand::current()->name, $portal.$this->link] : null);
+        $why = $this->category === Category::Security ? null
+            : ($organization !== '' ? "You got this email because of activity in {$organization}." : 'You got this email because of activity in your account.')
+              ." Choose which emails you get in Account settings → Notifications: {$portal}/account/notifications";
 
-        return $this->category === Category::Security
-            ? $mail->line("If this wasn't you, change your password now and contact support.")
-            : $mail->line("Choose which emails you get in Account settings → Notifications: {$portal}/account/notifications");
+        // The template's wording (staff's, else the default), docs/PLATFORM_SETTINGS_PLAN.md §2.
+        return EmailTemplates::mail($this->template, [...$this->vars, 'subject' => $this->title, 'body' => $this->body,
+            'name' => $notifiable instanceof Model ? (string) ($notifiable->getAttributes()['name'] ?? '') : '',
+            'organization' => $organization, 'link' => $this->link === null ? $portal : $portal.$this->link], $button, $why);
     }
 }

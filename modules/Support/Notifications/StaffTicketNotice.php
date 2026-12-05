@@ -6,8 +6,10 @@ namespace Modules\Support\Notifications;
 
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Modules\Notifications\Application\EmailTemplates;
 
 /** An email to staff about a ticket: new, answered by the customer, due soon or overdue. */
 final class StaffTicketNotice extends Notification implements ShouldQueue
@@ -24,11 +26,7 @@ final class StaffTicketNotice extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        $mail = (new MailMessage)->subject($this->subject)->line($this->line);
-        if ($this->quote !== null) {
-            $mail->line('> '.$this->quote);
-        }
-
-        return $mail->action('Open the ticket', $this->url);
+        return EmailTemplates::mail('staff.ticket', ['subject' => $this->subject, 'body' => $this->line, 'quote' => $this->quote === null ? '' : "“{$this->quote}”",
+            'name' => $notifiable instanceof Model ? (string) ($notifiable->getAttributes()['name'] ?? '') : ''], ['Open the ticket', $this->url]);
     }
 }

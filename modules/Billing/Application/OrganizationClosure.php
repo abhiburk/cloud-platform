@@ -79,14 +79,14 @@ final readonly class OrganizationClosure
         $organization->forceFill(['close_requested_at' => now(), 'close_requested_by' => $owner->id, 'close_after' => now()->addDays(self::GRACE_DAYS)])->save();
         $when = $organization->close_after?->toFormattedDayDateString();
         $this->notifier->toMembers($organization, new PortalMessage(Category::Team, "{$organization->name} will close on {$when}",
-            "{$owner->name} asked to close {$organization->name}. On {$when} everyone loses access. The owner can cancel until then.", '/organization/settings', 'warning', $organization->id, template: 'closure.scheduled'),
+            "{$owner->name} asked to close {$organization->name}. On {$when} everyone loses access. The owner can cancel until then.", '/organization/settings', 'warning', $organization->id, template: 'closure.scheduled', vars: ['when' => $when, 'owner' => $owner->name]),
             except: $owner->id);
         // The owner's own message carries a one-click link that cancels closing, valid until the closing date.
         // Signed on the path only, so it holds whatever host the portal is reached on; only in the email (never the inbox).
         $link = URL::temporarySignedRoute('closure.cancel-from-email', $organization->close_after ?? now()->addDays(self::GRACE_DAYS), ['organization' => $organization->id], absolute: false);
         $this->notifier->toUser($owner, new PortalMessage(Category::Team, "{$organization->name} will close on {$when}",
             "On {$when} everyone loses access. Changed your mind? Cancel closing until then: with the button below, or in Organization settings.",
-            '/organization/settings/close', 'warning', $organization->id, emailAction: ['Cancel closing', $link], template: 'closure.scheduled_owner'));
+            '/organization/settings/close', 'warning', $organization->id, emailAction: ['Cancel closing', $link], template: 'closure.scheduled_owner', vars: ['when' => $when]));
 
         return $organization;
     }
@@ -98,7 +98,7 @@ final readonly class OrganizationClosure
         }
         $organization->forceFill(['close_requested_at' => null, 'close_requested_by' => null, 'close_after' => null])->save();
         $this->notifier->toMembers($organization, new PortalMessage(Category::Team, "{$organization->name} stays open",
-            "{$owner->name} cancelled closing {$organization->name}.", '/organization/settings', 'success', $organization->id, template: 'closure.cancelled'));
+            "{$owner->name} cancelled closing {$organization->name}.", '/organization/settings', 'success', $organization->id, template: 'closure.cancelled', vars: ['owner' => $owner->name]));
 
         return $organization;
     }
@@ -145,7 +145,7 @@ final readonly class OrganizationClosure
             $organization->forceFill(['close_requested_at' => null, 'close_requested_by' => null, 'close_after' => null])->save();
             if ($owner !== null) {
                 $this->notifier->toUser($owner, new PortalMessage(Category::Team, "{$organization->name} was not closed",
-                    'It could not close: '.implode(' ', $blockers).' Ask again once that is done.', '/organization/settings', 'danger', $organization->id, template: 'closure.not_closed'));
+                    'It could not close: '.implode(' ', $blockers).' Ask again once that is done.', '/organization/settings', 'danger', $organization->id, template: 'closure.not_closed', vars: ['reasons' => implode(' ', $blockers)]));
             }
 
             return false;

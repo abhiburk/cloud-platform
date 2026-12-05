@@ -4,45 +4,120 @@ declare(strict_types=1);
 
 namespace Modules\Notifications\Application;
 
+use Filament\Forms\Components\RichEditor\RichContentRenderer;
+use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\Storage;
 use Modules\Notifications\Domain\EmailTemplate;
+use Modules\Site\Domain\Brand;
+use Modules\Site\Domain\LegalDocument;
+use Modules\Site\Domain\LegalKind;
 
 /**
- * Customer emails from their templates (docs/ADMIN_PLAN.md §7.6): each sender names its email by a key and passes its
- * variables; the template (staff's wording, else EmailCatalog's default) is filled in. An email without a key keeps
- * its built-in text.
+ * Every email the portal sends, from its template (docs/PLATFORM_SETTINGS_PLAN.md §2): staff's wording (rich text)
+ * or EmailCatalog's default, its variables filled in (as text: never HTML), in the branded layout (logo, colour,
+ * button, footer with the company, support and why it was sent) with a plain-text version alongside.
  */
 final class EmailTemplates
 {
-    /**
-     * The subject and paragraphs of an email from its template (staff's wording, else the default), null for an email
-     * without one (the built-in text is sent).
-     *
-     * @param  array<string, string|int|float|null>  $vars
-     * @return array{subject: string, lines: list<string>}|null
-     */
-    public static function render(?string $key, array $vars): ?array
-    {
-        if ($key === null) {
-            return null;
-        }
-        $template = EmailTemplate::query()->whereKey($key)->first();
-        $default = EmailCatalog::all()[$key] ?? null;
-        $subject = $template->subject ?? $default['subject'] ?? null;
-        $body = $template->body ?? $default['body'] ?? null;
+    /** The theme's accent colour for buttons and the header line (themes stay curated: Branding → theme). */
+    private const array THEME_COLOURS = ['workspace' => '#0f766e'];
 
-        return $subject === null || $body === null ? null : self::fill($subject, $body, $vars);
+    /**
+     * @param  array<string, string|int|float|null>  $vars  the email's variables (STANDARD ones are added)
+     * @param  array{0: string, 1: string}|null  $button  [label, absolute URL]
+     * @param  string|null  $why  the footer's "why you got this" line (null: the template category's)
+     */
+    public static function mail(string $key, array $vars, ?array $button = null, ?string $why = null): MailMessage
+    {
+        $email = self::render($key, $vars);
+        $brand = Brand::current();
+
+        $mail = (new MailMessage)->subject($email['subject']);
+        if ($button !== null) {
+            $mail->action($button[0], $button[1]);   // the layout draws it; kept on the message for its readers
+        }
+
+        return $mail->view(['emails.branded', 'emails.branded-text'], [
+            'html' => $email['html'], 'text' => $email['text'], 'button' => $button, 'brand' => $brand,
+            'logo' => $brand->logo_path === null ? null : Storage::disk('public')->url($brand->logo_path),
+            'colour' => self::THEME_COLOURS[$brand->theme] ?? self::THEME_COLOURS['workspace'],
+            'why' => $why ?? self::why(EmailCatalog::all()[$key]['category'] ?? ''),
+            'portal' => rtrim((string) config('app.frontend_url'), '/'),
+            'legal' => array_values(array_filter(array_map(static fn (LegalDocument $d): ?array => in_array($d->kind, [LegalKind::Terms, LegalKind::Privacy], true)
+                ? [$d->title, $d->external_url ?? rtrim((string) config('app.frontend_url'), '/').'/legal/'.$d->kind->slug()] : null, LegalDocument::allCurrent()))),
+        ]);
     }
 
     /**
+     * Subject, HTML and text of an email (staff's wording, else the default) with its variables.
+     *
      * @param  array<string, string|int|float|null>  $vars
-     * @return array{subject: string, lines: list<string>}
+     * @return array{subject: string, html: string, text: string}
      */
-    public static function fill(string $subject, string $body, array $vars): array
+    public static function render(string $key, array $vars): array
     {
-        // Plain text in, plain text out: the mail layout escapes it. Unknown {{names}} are left out.
-        $put = static fn (string $text): string => (string) preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', static fn (array $m): string => (string) ($vars[$m[1]] ?? ''), $text);
-        $lines = array_values(array_filter(array_map('trim', preg_split('/\R{2,}/', $put($body)) ?: []), static fn (string $l): bool => $l !== ''));
+        $default = EmailCatalog::all()[$key] ?? throw new \InvalidArgumentException("No email template {$key}.");
+        $template = EmailTemplate::query()->whereKey($key)->first();
+        $brand = Brand::current();
+        // Every variable the email knows is set (empty when the sender has none), so no tag is left in the text.
+        $values = [...array_fill_keys(array_keys($default['variables']), ''), 'brand' => $brand->name, 'support_email' => (string) ($brand->support_email ?? ''),
+            'link' => rtrim((string) config('app.frontend_url'), '/').'/', ...array_map(static fn (mixed $v): string => (string) $v, $vars)];
+        $html = self::toHtml($template->body ?? $default['body']);
+        // Filled and sanitised by Filament's renderer; the tags' wrappers go, empty paragraphs (an empty variable) too.
+        $filled = RichContentRenderer::make($html)->mergeTags($values)->toHtml();
+        $filled = (string) preg_replace(['#<span data-type="mergeTag"[^>]*>(.*?)</span>#s', '#<p>\s*</p>#'], ['$1', ''], $filled);
 
-        return ['subject' => trim($put($subject)), 'lines' => $lines];
+        return [
+            'subject' => trim((string) preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', static fn (array $m): string => $values[$m[1]] ?? '', $template->subject ?? $default['subject'])),
+            'html' => $filled,
+            'text' => self::toText($filled),
+        ];
+    }
+
+    /**
+     * Rich-text HTML of a template's text: staff's wording is HTML already; the defaults (and wording saved before
+     * the rich editor) are plain text with blank-line paragraphs, **bold**, "- " lists and {{variables}}.
+     */
+    public static function toHtml(string $text): string
+    {
+        if (str_starts_with(ltrim($text), '<')) {
+            return $text;
+        }
+        $inline = static fn (string $line): string => (string) preg_replace(
+            ['/\*\*(.+?)\*\*/', '/\{\{\s*([a-z_]+)\s*\}\}/'],
+            ['<strong>$1</strong>', '<span data-type="mergeTag" data-id="$1"></span>'],
+            e($line));
+        $html = '';
+        foreach (preg_split('/\R{2,}/', trim($text)) ?: [] as $paragraph) {
+            $lines = preg_split('/\R/', trim($paragraph)) ?: [];
+            if ($lines !== [] && array_filter($lines, static fn (string $l): bool => ! str_starts_with(ltrim($l), '- ')) === []) {
+                $html .= '<ul>'.implode('', array_map(static fn (string $l): string => '<li><p>'.$inline(substr(ltrim($l), 2)).'</p></li>', $lines)).'</ul>';
+
+                continue;
+            }
+            $html .= '<p>'.implode('<br>', array_map($inline, $lines)).'</p>';
+        }
+
+        return $html;
+    }
+
+    /** The plain-text version: paragraphs apart, "- " list items, links as "text (url)". */
+    private static function toText(string $html): string
+    {
+        $text = (string) preg_replace(['#<a [^>]*href="([^"]*)"[^>]*>(.*?)</a>#s', '#<li[^>]*>\s*(?:<p>)?(.*?)(?:</p>)?\s*</li>#s', '#</(p|h[1-6]|ul|ol)>#', '#<br\s*/?>#'],
+            ['$2 ($1)', "- $1\n", "\n\n", "\n"], $html);
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5);
+
+        return trim((string) preg_replace(["/[ \t]+\n/", "/\n{3,}/"], ["\n", "\n\n"], $text));
+    }
+
+    private static function why(string $category): string
+    {
+        return match ($category) {
+            'Security', 'Account' => 'You got this email because it concerns your account\'s sign-in and security.',
+            'Staff' => 'You got this email as a member of the team running this portal.',
+            'Billing' => 'You got this email because you manage billing for this organization.',
+            default => 'You got this email because of activity in your organization.',
+        };
     }
 }

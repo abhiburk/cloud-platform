@@ -61,6 +61,6 @@ final readonly class AccountDeletion
             ])->save();
         });
         $this->notifier->toAddress($email, new PortalMessage(Category::Security, 'Your account was deleted',
-            "The account for {$email} and everything that was only yours (sign-ins, tokens, passkeys, notifications) were deleted. If this wasn't you, contact support at once.", template: 'account.deleted'));
+            "The account for {$email} and everything that was only yours (sign-ins, tokens, passkeys, notifications) were deleted. If this wasn't you, contact support at once.", template: 'account.deleted', vars: ['email' => $email]));
     }
 }

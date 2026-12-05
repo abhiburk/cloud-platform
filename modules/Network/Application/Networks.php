@@ -320,7 +320,8 @@ final readonly class Networks
                 $creator = $ok || $network->created_by === null ? null : User::query()->find($network->created_by);
                 if ($creator !== null) {
                     app(Notifier::class)->toUser($creator, new PortalMessage(Category::Resources, "Couldn't delete {$network->name}", $network->failure_message ?? 'The cloud reported an error.',
-                        "/networks/{$network->id}", 'danger', $network->organization_id, template: 'network.delete_failed'));
+                        "/networks/{$network->id}", 'danger', $network->organization_id, template: 'network.delete_failed',
+                        vars: ['network' => $network->name, 'error' => $network->failure_message ?? 'The cloud reported an error.']));
                 }
             }
         }

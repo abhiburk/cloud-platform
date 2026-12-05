@@ -8,8 +8,10 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification as AdminNotice;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Modules\Notifications\Application\EmailTemplates;
 
 /** Something the operations team should know (docs/ADMIN_PLAN.md §7.7): in the admin's bell and by email. */
 final class StaffAlert extends Notification implements ShouldQueue
@@ -34,6 +36,7 @@ final class StaffAlert extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        return (new MailMessage)->subject($this->title)->line($this->body)->action('Open in the admin', $this->url);
+        return EmailTemplates::mail('staff.alert', ['subject' => $this->title, 'body' => $this->body,
+            'name' => $notifiable instanceof Model ? (string) ($notifiable->getAttributes()['name'] ?? '') : ''], ['Open in the admin', $this->url]);
     }
 }

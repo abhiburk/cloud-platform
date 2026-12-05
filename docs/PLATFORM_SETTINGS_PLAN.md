@@ -1,6 +1,6 @@
 # Platform settings, emails, announcements and sign-up protection (plan)
 
-Status: **in progress (2026-12-05).** Step 1 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
+Status: **in progress (2026-12-05).** Steps 1–2 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
 (same layouts and the same Settings page pattern); only the colours differ.
 
 ## Where we are
@@ -170,7 +170,7 @@ Fix the differences found; render-check every changed page.
 | # | What | Why this order |
 |---|---|---|
 | 1 ✓ | Settings foundation + Email delivery (1, 3) | Everything else stores its settings here; test sends need the mailer. |
-| 2 | Email templates: editor, branded layout, all emails as templates, real wording (2) | The biggest customer-facing gain; announcements reuse it. |
+| 2 ✓ | Email templates: editor, branded layout, all emails as templates, real wording (2) | The biggest customer-facing gain; announcements reuse it. |
 | 3 | Sign-up protection: blocked domains, country restrictions, captcha (4–6) | Abuse protection before opening sign-ups. |
 | 4 | Announcements (7) | Needs templates and the settings. |
 | 5 | Branding additions (8) | Small. |
@@ -201,3 +201,19 @@ Do these first.
 - Email delivery: `Modules\Notifications\Infrastructure\PlatformTransport` is the default mailer (`platform`). It reads the settings on every email and otherwise uses the `.env` mailer (`mail.env_mailer`). From and reply-to are applied in `MessageSending`.
 - "Send test email" sends through the details in the form; only details that went through can be switched on (fingerprint).
 - A failure with the saved server alerts admins in the admin, at most once an hour.
+
+**Step 2 (email templates)**
+- 66 templates in `EmailCatalog`, each with real wording and its own variables. They include:
+  - verify email, password reset, welcome, the six security emails and team invitation;
+  - identity confirmed / not confirmed, billing ready / pay later unavailable;
+  - VPC failed, and the two staff emails.
+- Defaults are written as short text (paragraphs, `**bold**`, `- ` lists, `{{variables}}`) and converted to rich text.
+- `email_templates` rows hold only staff's wording; empty means the default (migration `2026_12_31_000200` emptied rows still matching the old defaults).
+- `EmailTemplates::mail()` puts every email in the branded layout (`emails.branded`):
+  - logo and theme colour, the button with its link spelled out underneath;
+  - a footer saying why it was sent, the support email, the company name and address, and the terms and privacy links;
+  - a plain-text version alongside.
+- Variables are always text: values are escaped and staff's HTML is sanitised.
+- Editor: a rich editor with a merge-tag panel, subject variables, Preview, Send test to me and Reset to default. Saving the default wording unchanged stores nothing.
+- Password reset (customers and staff), email verification, the invitation, identity check and billing status emails and staff alerts now use templates. A test fails if code builds an email by hand or names a template that doesn't exist.
+- The welcome email is sent once, at the first confirmation (`users.welcomed_at`; existing confirmed users are marked as welcomed).

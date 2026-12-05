@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Modules\Billing\Notifications;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Modules\Site\Domain\Brand;
+use Modules\Notifications\Application\EmailTemplates;
 
 /**
  * CloudBill changed the account's readiness in a way the customer waits for: ready for service (after a top-up, a saved
@@ -28,16 +29,11 @@ final class BillingStatusChanged extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $brand = Brand::current()->name;
         $portal = rtrim((string) config('app.frontend_url'), '/');
+        $vars = ['organization' => $this->organization, 'name' => $notifiable instanceof Model ? (string) ($notifiable->getAttributes()['name'] ?? '') : ''];
 
         return $this->status === 'ready'
-            ? (new MailMessage)->subject("{$this->organization} is ready on {$brand}")
-                ->line("Billing for {$this->organization} is set up. You can create machines now.")
-                ->action('Go to your dashboard', $portal.'/')
-            : (new MailMessage)->subject("Pay later isn't available for {$this->organization}")
-                ->line("We can't offer pay later by invoice to {$this->organization} at the moment.")
-                ->line('You can still start right away with a prepaid wallet.')
-                ->action('Choose prepaid', $portal.'/onboarding');
+            ? EmailTemplates::mail('billing.ready', $vars, ['Go to your dashboard', $portal.'/'])
+            : EmailTemplates::mail('billing.postpaid_unavailable', $vars, ['Choose prepaid', $portal.'/onboarding']);
     }
 }

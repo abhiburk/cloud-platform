@@ -303,7 +303,8 @@ final readonly class Vpcs
         app(Notifier::class)->toUser($creator, $ok
             ? new PortalMessage(Category::Resources, "{$vpc->name} is ready", "Your VPC {$vpc->name} ({$vpc->cidr}) is ready: add tiers for your machines.", "/vpcs/{$vpc->id}", 'success',
                 $vpc->organization_id, template: 'vpc.ready', vars: ['vpc' => $vpc->name, 'cidr' => $vpc->cidr])
-            : new PortalMessage(Category::Resources, "Couldn't create {$vpc->name}", $vpc->failure_message ?? 'The cloud reported an error.', '/vpcs', 'danger', $vpc->organization_id));
+            : new PortalMessage(Category::Resources, "Couldn't create {$vpc->name}", $vpc->failure_message ?? 'The cloud reported an error.', '/vpcs', 'danger', $vpc->organization_id,
+                template: 'vpc.failed', vars: ['vpc' => $vpc->name, 'error' => $vpc->failure_message ?? 'The cloud reported an error.']));
     }
 
     private function syncBilling(Vpc $vpc): void

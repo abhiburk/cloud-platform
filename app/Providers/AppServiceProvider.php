@@ -6,18 +6,25 @@ namespace App\Providers;
 
 use App\Models\Passkey;
 use App\Models\PersonalAccessToken;
+use App\Models\Staff;
+use App\Models\User;
 use App\Support\AdminAudit;
 use App\Support\OrganizationTeardown;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
+use Filament\Facades\Filament;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Mail;
@@ -26,8 +33,11 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Passkeys\Passkeys;
 use Laravel\Sanctum\Sanctum;
 use Modules\Billing\Contracts\ResourceTeardown;
+use Modules\Notifications\Application\EmailTemplates;
 use Modules\Notifications\Application\MailSettings;
 use Modules\Notifications\Infrastructure\PlatformTransport;
+use Modules\Notifications\Messages\TemplatedEmail;
+use Modules\Site\Domain\Brand;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 
 class AppServiceProvider extends ServiceProvider
@@ -76,5 +86,28 @@ class AppServiceProvider extends ServiceProvider
         // The reset form lives in the single-page app, not in a Laravel view.
         ResetPassword::createUrlUsing(static fn (CanResetPassword $user, string $token): string => rtrim((string) config('app.frontend_url'), '/')
             .'/reset-password?token='.$token.'&email='.urlencode($user->getEmailForPasswordReset()));
+
+        // Account emails from their templates (docs/PLATFORM_SETTINGS_PLAN.md §2). Staff's reset (Filament's notification
+        // shares this hook) links to the admin; customers' to the portal.
+        ResetPassword::toMailUsing(static function (object $notifiable, string $token): MailMessage {
+            $staff = $notifiable instanceof Staff;
+            $email = $notifiable instanceof CanResetPassword ? $notifiable->getEmailForPasswordReset() : '';
+            $panel = Filament::getPanel('admin');
+            $url = $staff && $panel !== null ? $panel->getResetPasswordUrl($token, $notifiable)
+                : rtrim((string) config('app.frontend_url'), '/').'/reset-password?token='.$token.'&email='.urlencode($email);
+
+            return EmailTemplates::mail('auth.password_reset', ['name' => (string) ($notifiable->name ?? ''), 'email' => $email,
+                'expires_minutes' => config()->integer('auth.passwords.'.($staff ? 'staff' : 'users').'.expire', 60)], ['Choose a new password', $url]);
+        });
+        VerifyEmail::toMailUsing(static fn (object $notifiable, string $url): MailMessage => EmailTemplates::mail('auth.verify_email', [
+            'name' => (string) ($notifiable->name ?? ''), 'email' => (string) ($notifiable->email ?? ''), 'expires_minutes' => config()->integer('auth.verification.expire', 60)],
+            ['Confirm email address', $url]));
+        // Welcome once, when the address is first confirmed after signing up (not after changing the sign-in email).
+        Event::listen(Verified::class, static function (Verified $event): void {
+            $user = $event->user;
+            if ($user instanceof User && DB::table('users')->where('id', $user->getKey())->whereNull('welcomed_at')->update(['welcomed_at' => now()]) === 1) {
+                $user->notify(new TemplatedEmail('account.welcome', ['name' => $user->name], ['Open '.Brand::current()->name, rtrim((string) config('app.frontend_url'), '/').'/']));
+            }
+        });
     }
 }

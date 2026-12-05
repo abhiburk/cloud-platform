@@ -81,7 +81,8 @@ final readonly class TrialCredits
                 $this->notifier->toMembers($organization, new PortalMessage(Category::Billing, 'Your trial credit ends soon',
                     "{$left['currency']} {$left['amount']} of trial credit is left until ".$profile->trial_credit_expires_at?->timezone($this->invoices->timezone($profile))->format('j M Y, H:i').
                     '. After that, charges come from your wallet: add funds to keep things running.', $profile->payment_model === 'prepaid' ? '/billing/add-funds' : '/billing', 'warning',
-                    $organization->id, true, template: 'billing.trial_ending'), Permission::ViewBilling);
+                    $organization->id, true, template: 'billing.trial_ending', vars: ['amount' => "{$left['currency']} {$left['amount']}",
+                        'ends_at' => (string) $profile->trial_credit_expires_at?->timezone($this->invoices->timezone($profile))->format('j M Y, H:i')]), Permission::ViewBilling);
             }
         }
     }

@@ -10,8 +10,8 @@ use Illuminate\Database\Eloquent\Model;
  * One customer email's subject and text (docs/ADMIN_PLAN.md §7.6): the default (EmailCatalog) until staff reword it.
  *
  * @property string $key
- * @property string $subject
- * @property string $body paragraphs separated by blank lines; {{variables}} are replaced
+ * @property string|null $subject staff's subject (null: the default)
+ * @property string|null $body staff's text as rich-text HTML, or plain text saved before 2026-12-31 (null: the default)
  * @property string $name
  * @property string $category
  * @property string|null $description when it is sent
