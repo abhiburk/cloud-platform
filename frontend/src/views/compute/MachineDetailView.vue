@@ -302,10 +302,10 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
     <Skeleton v-else-if="!machine" class="h-64 rounded-[22px]" />
 
     <template v-else>
-      <!-- One toolbar above the tabs: Refresh, then power buttons, Resize and "More" (billing, volumes, Destroy). One line,
+      <!-- One toolbar above the tabs, on the right: Refresh first, then power buttons, Resize and "More" (billing, volumes, Destroy). One line,
            scrolled sideways on phones; always a button high, so nothing below moves while actions come and go. -->
       <div class="-mx-1 flex min-h-10 items-center gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <RefreshButton class="mr-auto" :refresh="refresh" />
+        <RefreshButton class="ml-auto" :refresh="refresh" />
         <MachineActions v-if="canManage" :org="org" :machine="machine" variant="buttons" :attachments="volumes?.data.filter((v) => v.status === 'attached' && v.kind !== 'boot').length" @updated="updated">
           <template #buttons>
             <Button v-if="resizable" variant="outline" class="shrink-0 bg-card shadow-none" :disabled="blocked" @click="openResize"><Maximize2 class="size-4" aria-hidden="true" />Resize</Button>

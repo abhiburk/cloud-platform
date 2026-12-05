@@ -7,7 +7,7 @@ import { formatMoney } from '@/lib/onboarding'
  * Now → after, side by side with the change (as Resize shows a machine's): amounts before tax, exact (worked in the
  * smallest unit, never floats). `after` null: still being priced.
  */
-const props = defineProps<{ rows: { label: string; before: string | null; after: string | null }[]; currency: string; afterLabel?: string; fetching?: boolean }>()
+const props = defineProps<{ rows: { label: string; before: string | null; after: string | null }[]; currency: string; heading?: string; afterLabel?: string; fetching?: boolean }>()
 const cents = (amount: string) => {
   const [whole = '0', frac = ''] = amount.replace('-', '').split('.')
   const v = BigInt(whole) * 10000n + BigInt((frac + '0000').slice(0, 4))
@@ -26,7 +26,7 @@ const shown = computed(() => props.rows.map((r) => {
 <template>
   <div class="rounded-xl bg-muted p-3 text-[13px]" :class="fetching ? 'opacity-60' : ''">
     <div class="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 gap-y-2">
-      <span class="text-[12px] whitespace-nowrap text-muted-foreground uppercase">Before tax</span>
+      <span class="text-[12px] whitespace-nowrap text-muted-foreground uppercase">{{ heading ?? 'Before tax' }}</span>
       <span class="text-right text-[12px] text-muted-foreground uppercase">Now</span>
       <span class="text-right text-[12px] text-muted-foreground uppercase">{{ afterLabel ?? 'After' }}</span>
       <template v-for="row in shown" :key="row.label">

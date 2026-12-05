@@ -113,11 +113,10 @@ const autoRows = computed(() => {
   const max = autoMax.value as ClusterEstimate | undefined
   const minLabel = `At ${auto.value.min} worker${auto.value.min === 1 ? '' : 's'} (minimum)`
   const maxLabel = `At ${auto.value.max} worker${auto.value.max === 1 ? '' : 's'} (maximum)`
+  // Per hour only: each hour is billed at the workers running in it.
   return [
-    { label: `${minLabel}, per hour`, before: c.value.cost?.per_hour ?? null, after: min?.per_hour ?? null },
-    { label: `${minLabel}, a month`, before: c.value.cost?.per_month ?? null, after: min?.per_month ?? null },
-    { label: `${maxLabel}, per hour`, before: c.value.cost?.per_hour ?? null, after: max?.per_hour ?? null },
-    { label: `${maxLabel}, a month`, before: c.value.cost?.per_month ?? null, after: max?.per_month ?? null },
+    { label: minLabel, before: c.value.cost?.per_hour ?? null, after: min?.per_hour ?? null },
+    { label: maxLabel, before: c.value.cost?.per_hour ?? null, after: max?.per_hour ?? null },
   ]
 })
 async function saveAuto(): Promise<void> {
@@ -234,8 +233,8 @@ async function remove(): Promise<void> {
             <FormField id="auto-max" label="Maximum workers" :error="errors.max_workers"><Input id="auto-max" v-model.number="auto.max" type="number" min="1" class="h-10" /></FormField>
           </div>
           <p v-if="!auto.enabled && errors.max_workers" class="text-sm text-destructive">{{ errors.max_workers }}</p>
-          <CostChange v-if="auto.enabled && c.cost" :rows="autoRows" :currency="c.cost.currency" after-label="With autoscaling" :fetching="minPricing || maxPricing">
-            <p class="mt-2 text-[12px] text-muted-foreground">Now: {{ c.workers }} worker{{ c.workers === 1 ? '' : 's' }}. Each hour is billed at the workers running in it, between the minimum and maximum rates; a month never costs more than at the maximum. Tax is added on each invoice.</p>
+          <CostChange v-if="auto.enabled && c.cost" :rows="autoRows" :currency="c.cost.currency" heading="Per hour, before tax" after-label="With autoscaling" :fetching="minPricing || maxPricing">
+            <p class="mt-2 text-[12px] text-muted-foreground">Now: {{ c.workers }} worker{{ c.workers === 1 ? '' : 's' }}. Each hour is billed at the workers running in it, between these two rates, so it never costs more than the maximum. Tax is added on each invoice.</p>
           </CostChange>
           <p v-else-if="!auto.enabled && c.autoscaling" class="rounded-xl bg-muted p-3 text-[13px] text-muted-foreground">Off: the workers stay at {{ c.workers }} and cost {{ c.cost ? `${formatMoney(c.cost.per_hour, c.cost.currency)} an hour (about ${formatMoney(c.cost.per_month, c.cost.currency)} a month)` : 'as now' }}.</p>
           <DialogFooter>

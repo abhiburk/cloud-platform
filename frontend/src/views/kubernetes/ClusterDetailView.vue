@@ -149,9 +149,9 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
     <Skeleton v-else-if="!cluster" class="h-64 rounded-[22px]" />
 
     <template v-else>
-      <!-- One toolbar above everything, as on a machine's page: Refresh, then the cluster's actions. -->
+      <!-- One toolbar above everything, as on a machine's page: on the right, Refresh first, then the cluster's actions. -->
       <div class="-mx-1 flex min-h-10 items-center gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <RefreshButton class="mr-auto" :refresh="refresh" />
+        <RefreshButton class="ml-auto" :refresh="refresh" />
         <ClusterActions v-if="canManage" :org="org" :cluster="cluster" variant="buttons" />
       </div>
 
