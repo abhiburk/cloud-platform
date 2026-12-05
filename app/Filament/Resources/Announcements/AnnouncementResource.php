@@ -9,6 +9,7 @@ use App\Models\StaffRole;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DateTimePicker;
@@ -76,7 +77,8 @@ class AnnouncementResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        return $schema->components([
+        // One column: each section spans the form (the modal's default two columns squeezed them side by side).
+        return $schema->columns(1)->components([
             Section::make('What')->columns(2)->schema([
                 Select::make('kind')->options(Announcement::KINDS)->default('maintenance')->required()->native(false),
                 TextInput::make('title')->required()->maxLength(160)->placeholder('Network maintenance in Mumbai'),
@@ -132,14 +134,6 @@ class AnnouncementResource extends Resource
             ])
             ->filters([SelectFilter::make('kind')->options(Announcement::KINDS), SelectFilter::make('status')->options(['draft' => 'Draft', 'published' => 'Published', 'cancelled' => 'Cancelled'])])
             ->recordActions([
-                Action::make('publish')->label('Publish')->icon('heroicon-o-paper-airplane')->color('primary')->requiresConfirmation()
-                    ->visible(fn (Announcement $a): bool => $a->status === 'draft' && self::canPublish() && now()->lt($a->ends_at))
-                    ->modalDescription(fn (Announcement $a): string => 'It goes to '.app(Announcements::class)->recipients($a)->count().' people now'
-                        .($a->email ? ' by email'.($a->inbox ? ' and in their inbox' : '') : ($a->inbox ? ' in their inbox' : '')).($a->banner ? ', and the banner shows from '.$a->show_from->format('j M, H:i') : '').'.')
-                    ->action(function (Announcement $a): void {
-                        app(Announcements::class)->publish($a);
-                        Notification::make()->success()->title('Published')->send();
-                    }),
                 EditAction::make()->modalWidth('4xl')
                     ->using(function (Announcement $record, array $data): Announcement {
                         $notify = (bool) ($data['notify_change'] ?? false);
@@ -153,16 +147,27 @@ class AnnouncementResource extends Resource
 
                         return $record;
                     }),
-                Action::make('preview')->label('Preview')->icon('heroicon-o-eye')->color('gray')->modalSubmitAction(false)->modalCancelActionLabel('Close')->modalWidth('3xl')
-                    ->modalContent(fn (Announcement $a): HtmlString => self::preview($a)),
-                Action::make('cancel')->label('Cancel')->icon('heroicon-o-x-circle')->color('danger')->requiresConfirmation()
-                    ->visible(fn (Announcement $a): bool => $a->status === 'published' && self::canPublish() && now()->lt($a->ends_at))
-                    ->modalDescription('The banner goes away and everyone it reached is told it\'s cancelled.')
-                    ->action(function (Announcement $a): void {
-                        app(Announcements::class)->cancel($a);
-                        Notification::make()->success()->title('Cancelled')->send();
-                    }),
-                DeleteAction::make(),
+                ActionGroup::make([
+
+                    Action::make('publish')->label('Publish')->icon('heroicon-o-paper-airplane')->color('primary')->requiresConfirmation()
+                        ->visible(fn (Announcement $a): bool => $a->status === 'draft' && self::canPublish() && now()->lt($a->ends_at))
+                        ->modalDescription(fn (Announcement $a): string => 'It goes to '.app(Announcements::class)->recipients($a)->count().' people now'
+                            .($a->email ? ' by email'.($a->inbox ? ' and in their inbox' : '') : ($a->inbox ? ' in their inbox' : '')).($a->banner ? ', and the banner shows from '.$a->show_from->format('j M, H:i') : '').'.')
+                        ->action(function (Announcement $a): void {
+                            app(Announcements::class)->publish($a);
+                            Notification::make()->success()->title('Published')->send();
+                        }),
+                    Action::make('preview')->label('Preview')->icon('heroicon-o-eye')->color('gray')->modalSubmitAction(false)->modalCancelActionLabel('Close')->modalWidth('3xl')
+                        ->modalContent(fn (Announcement $a): HtmlString => self::preview($a)),
+                    Action::make('cancel')->label('Cancel')->icon('heroicon-o-x-circle')->color('danger')->requiresConfirmation()
+                        ->visible(fn (Announcement $a): bool => $a->status === 'published' && self::canPublish() && now()->lt($a->ends_at))
+                        ->modalDescription('The banner goes away and everyone it reached is told it\'s cancelled.')
+                        ->action(function (Announcement $a): void {
+                            app(Announcements::class)->cancel($a);
+                            Notification::make()->success()->title('Cancelled')->send();
+                        }),
+                    DeleteAction::make(),
+                ])->tooltip('More actions'),
             ]);
     }
 

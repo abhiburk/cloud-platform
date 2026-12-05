@@ -8,13 +8,15 @@ use App\Filament\Concerns\GatedByRole;
 use App\Models\Staff;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -63,19 +65,53 @@ class EmailTemplateResource extends Resource
         return false;
     }
 
+    /**
+     * As CloudBill's notification templates: the email's identity on one row, the subject, the rich-text body with merge
+     * tags (type {{ to insert one), then the variables panel (what each means, an example; click to copy).
+     */
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Text::make(fn (?EmailTemplate $record): string => ($record === null ? '' : (EmailCatalog::all()[$record->key]['when'] ?? '').' ')
-                .'Insert variables from the panel on the right of the editor; in the subject, type them as {{name}}. The button and the footer (company, support, why it was sent) are added for you.'),
-            TextInput::make('subject')->required()->maxLength(200)
-                ->helperText(fn (?EmailTemplate $record): string => 'Variables: '.implode(', ', array_map(static fn (string $v): string => '{{'.$v.'}}', array_keys(self::variables($record))))),
-            RichEditor::make('body')->label('Text')->required()
-                ->toolbarButtons([['bold', 'italic', 'link'], ['h3', 'bulletList', 'orderedList'], ['undo', 'redo']])
+            Grid::make(3)->schema([
+                TextInput::make('name')->label('Email')->disabled()->dehydrated(false)
+                    ->formatStateUsing(fn (?EmailTemplate $record): string => $record->name ?? ''),
+                TextInput::make('category')->disabled()->dehydrated(false)
+                    ->formatStateUsing(fn (?EmailTemplate $record): string => $record->category ?? ''),
+                TextInput::make('key')->disabled()->dehydrated(false)->helperText('How the portal names this email.')
+                    ->formatStateUsing(fn (?EmailTemplate $record): string => $record->key ?? ''),
+            ]),
+            TextInput::make('subject')->required()->maxLength(200)->helperText('Plain text. Type variables as {{ name }}.'),
+            RichEditor::make('body')->label('Body')->required()
+                ->toolbarButtons([['bold', 'italic', 'underline', 'strike', 'link'], ['h2', 'h3'], ['bulletList', 'orderedList', 'blockquote', 'horizontalRule'], ['undo', 'redo']])
                 ->mergeTags(fn (?EmailTemplate $record): array => array_combine(array_keys(self::variables($record)), array_map(static fn (string $v): string => self::label($v), array_keys(self::variables($record)))))
-                ->activePanel('mergeTags'),
+                ->helperText('Type {{ to insert a variable. Sent as a formatted email with a plain-text version; the button and the footer are added for you.'),
+            View::make('filament.components.template-variables')->viewData(fn (?EmailTemplate $record): array => ['groups' => self::variableGroups($record)]),
         ]);
     }
+
+    /** @return list<array{title: string, hint: string, variables: array<string, array{0: string, 1: string}>}> */
+    public static function variableGroups(?EmailTemplate $record): array
+    {
+        $all = self::variables($record);
+        $own = array_diff_key($all, EmailCatalog::STANDARD);
+        $describe = static fn (array $vars): array => array_map(static fn (string $name, string $example): array => [$name, [self::MEANINGS[$name] ?? self::label($name), $example]], array_keys($vars), $vars);
+        $groups = [];
+        if ($own !== []) {
+            $groups[] = ['title' => 'This email', 'hint' => $record === null ? '' : (EmailCatalog::all()[$record->key]['when'] ?? ''), 'variables' => array_column($describe($own), 1, 0)];
+        }
+        $groups[] = ['title' => 'Every email', 'hint' => 'Available in all emails', 'variables' => array_column($describe(EmailCatalog::STANDARD), 1, 0)];
+
+        return $groups;
+    }
+
+    /** What the common variables mean (the others are named plainly). */
+    private const array MEANINGS = [
+        'name' => 'The person\'s name', 'organization' => 'Their organization', 'brand' => 'Your product name (Branding)', 'link' => 'The portal page this is about',
+        'support_email' => 'Your support email (Branding)', 'subject' => 'The portal\'s own title for this event', 'body' => 'The portal\'s own sentence for this event (amounts, dates)',
+        'machine' => 'Machine name', 'ip' => 'IP address', 'error' => 'What the cloud reported', 'when' => 'When it happens, in the person\'s time zone',
+        'message' => 'The announcement\'s message', 'title' => 'The announcement\'s title', 'email' => 'The email address', 'role' => 'Role in the organization',
+        'expires_minutes' => 'Minutes the link works', 'expires' => 'When the invitation expires', 'ticket' => 'Ticket number', 'ticket_subject' => 'Ticket subject',
+    ];
 
     /**
      * The form shows the wording in use (staff's, else the default) as rich text.
@@ -136,39 +172,51 @@ class EmailTemplateResource extends Resource
                     ->queries(true: fn (Builder $q) => $q->whereIn('key', self::customisedKeys()), false: fn (Builder $q) => $q->whereNotIn('key', self::customisedKeys())),
                 TernaryFilter::make('is_live')->label('Sent')->trueLabel('Sent today')->falseLabel('Coming with a feature'),
             ])
-            ->recordActions([
-                EditAction::make()->slideOver()->modalWidth('4xl')->modalHeading(fn (EmailTemplate $record): string => $record->name)
-                    ->fillForm(fn (EmailTemplate $record): array => self::fill($record))
-                    ->using(function (EmailTemplate $record, array $data): EmailTemplate {
-                        $record->update(self::wording($record, $data));
-
-                        return $record;
-                    }),
-                Action::make('preview')->label('Preview')->icon('heroicon-o-eye')->color('gray')->modalSubmitAction(false)->modalCancelActionLabel('Close')->modalWidth('3xl')
-                    ->modalHeading(fn (EmailTemplate $record): string => 'Preview: '.$record->name)->modalContent(fn (EmailTemplate $record): HtmlString => self::preview($record)),
-                Action::make('test')->label('Send test to me')->icon('heroicon-o-paper-airplane')->color('gray')
-                    ->requiresConfirmation()->modalDescription(fn (): string => 'Sends this email with sample values to '.((string) auth('staff')->user()?->email ?: 'you').'.')
-                    ->action(function (EmailTemplate $record): void {
-                        $staff = auth('staff')->user();
-                        if (! $staff instanceof Staff) {
-                            return;
-                        }
-                        $staff->notify(new TemplatedEmail($record->key, self::variables($record), ['Open in '.Brand::current()->name, rtrim((string) config('app.frontend_url'), '/').'/']));
-                        Notification::make()->success()->title('Test email sent')->body("Check {$staff->email}.")->send();
-                    }),
-                Action::make('reset')->label('Reset to default')->icon('heroicon-o-arrow-uturn-left')->color('gray')->requiresConfirmation()
-                    ->visible(fn (EmailTemplate $record): bool => self::customised($record))
-                    ->modalDescription('Replaces your subject and text with the original ones.')
-                    ->action(function (EmailTemplate $record): void {
-                        $record->update(['subject' => null, 'body' => null]);
-                        Notification::make()->success()->title('Back to the default text')->send();
-                    }),
-            ]);
+            ->recordUrl(fn (EmailTemplate $record): string => self::getUrl('view', ['record' => $record]))
+            ->recordActions([self::editAction(), ActionGroup::make(self::moreActions())->tooltip('More actions')]);
     }
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ListEmailTemplates::route('/')];
+        return ['index' => Pages\ListEmailTemplates::route('/'), 'view' => Pages\ViewEmailTemplate::route('/{record}')];
+    }
+
+    /** Edit: CloudBill's layout, in a modal. What equals the default is stored as empty (later improvements apply). */
+    public static function editAction(): EditAction
+    {
+        return EditAction::make()->icon('heroicon-o-pencil-square')->modalHeading(fn (EmailTemplate $record): string => 'Edit: '.$record->name)
+            ->fillForm(fn (EmailTemplate $record): array => self::fill($record))
+            ->using(function (EmailTemplate $record, array $data): EmailTemplate {
+                $record->update(self::wording($record, $data));
+
+                return $record;
+            });
+    }
+
+    /** @return list<Action> the actions under the three dots */
+    public static function moreActions(): array
+    {
+        return [
+            Action::make('preview')->label('Preview')->icon('heroicon-o-eye')->modalSubmitAction(false)->modalCancelActionLabel('Close')->modalWidth('3xl')
+                ->modalHeading(fn (EmailTemplate $record): string => 'Preview: '.$record->name)->modalContent(fn (EmailTemplate $record): HtmlString => self::preview($record)),
+            Action::make('test')->label('Send test to me')->icon('heroicon-o-paper-airplane')
+                ->requiresConfirmation()->modalDescription(fn (): string => 'Sends this email with sample values to '.((string) auth('staff')->user()?->email ?: 'you').'.')
+                ->action(function (EmailTemplate $record): void {
+                    $staff = auth('staff')->user();
+                    if (! $staff instanceof Staff) {
+                        return;
+                    }
+                    $staff->notify(new TemplatedEmail($record->key, self::variables($record), ['Open in '.Brand::current()->name, rtrim((string) config('app.frontend_url'), '/').'/']));
+                    Notification::make()->success()->title('Test email sent')->body("Check {$staff->email}.")->send();
+                }),
+            Action::make('reset')->label('Reset to default')->icon('heroicon-o-arrow-uturn-left')->color('danger')->requiresConfirmation()
+                ->visible(fn (EmailTemplate $record): bool => self::customised($record))
+                ->modalDescription('Replaces your subject and text with the original ones.')
+                ->action(function (EmailTemplate $record): void {
+                    $record->update(['subject' => null, 'body' => null]);
+                    Notification::make()->success()->title('Back to the default text')->send();
+                }),
+        ];
     }
 
     /** The email as it is sent, with sample values. */
@@ -186,7 +234,7 @@ class EmailTemplateResource extends Resource
         return $template === null ? EmailCatalog::STANDARD : (EmailCatalog::all()[$template->key]['variables'] ?? EmailCatalog::STANDARD);
     }
 
-    private static function customised(EmailTemplate $t): bool
+    public static function customised(EmailTemplate $t): bool
     {
         return $t->subject !== null || $t->body !== null;
     }

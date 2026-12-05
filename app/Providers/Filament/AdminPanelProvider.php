@@ -80,6 +80,8 @@ class AdminPanelProvider extends PanelProvider
             ->sidebarCollapsibleOnDesktop()
             ->renderHook(PanelsRenderHook::HEAD_END, static fn (): string => view('filament.admin-styles')->render())
             // Search: a top-bar button (and ⌘K / Ctrl K) opens a modal with suggestions (App\Livewire\CommandPalette).
+            // Filament's own field stays off (it appears by itself when a resource has a title attribute).
+            ->globalSearch(false)
             ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, static fn (): string => view('filament.command-palette-trigger')->render())
             ->renderHook(PanelsRenderHook::BODY_END, static fn (): string => Filament::auth()->check() ? Blade::render('@livewire(\App\Livewire\CommandPalette::class)') : '')
             // The bell: staff alerts (cloud health and others; docs/ADMIN_PLAN.md §7.7).

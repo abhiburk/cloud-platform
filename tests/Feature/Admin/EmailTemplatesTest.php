@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Filament\Resources\Team\EmailTemplateResource;
 use App\Filament\Resources\Team\Pages\ListEmailTemplates;
+use App\Filament\Resources\Team\Pages\ViewEmailTemplate;
 use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Auth\Events\Verified;
@@ -107,4 +108,17 @@ it('renders email markdown even with Livewire\'s morph markers compiled into the
     view()->addNamespace('test-mail', base_path('tests/fixtures/mail'));
     $html = (string) app(Markdown::class)->render('test-mail::markers');
     expect($html)->toContain('<h1')->toContain('Hello!')->not->toContain('# Hello!');
+});
+
+it('opens an email\'s page like CloudBill\'s notification templates: edit first, the rest under the three dots', function (): void {
+    EmailCatalog::sync();
+    $this->actingAs(Staff::query()->create(['name' => 'Asha', 'email' => 'asha-page@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
+    $ready = EmailTemplate::query()->findOrFail('machine.ready');
+    $this->get(EmailTemplateResource::getUrl('view', ['record' => $ready]))->assertOk()
+        ->assertSee(['Machine ready', 'Your machine web-01 is ready', 'When it is sent', 'A new machine is running.', 'Text (with sample values)']);
+    Livewire::test(ViewEmailTemplate::class, ['record' => $ready->key])
+        ->assertActionVisible('edit')->assertActionExists('preview')->assertActionExists('reset');
+    expect(view('filament.components.template-variables', ['groups' => EmailTemplateResource::variableGroups($ready)])->render())
+        ->toContain('Variables you can use')->toContain('This email')->toContain('Every email')->toContain('Machine name');
+    expect(collect(EmailTemplateResource::variableGroups($ready)[0]['variables'])->keys()->all())->toBe(['machine', 'ip']);
 });
