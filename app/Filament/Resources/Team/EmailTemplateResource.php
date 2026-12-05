@@ -12,10 +12,12 @@ use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -25,11 +27,14 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Modules\Notifications\Application\EmailCatalog;
 use Modules\Notifications\Application\EmailTemplates;
 use Modules\Notifications\Domain\EmailTemplate;
+use Modules\Notifications\Domain\EmailTemplateTranslation;
 use Modules\Notifications\Messages\TemplatedEmail;
+use Modules\Site\Application\Languages;
 use Modules\Site\Domain\Brand;
 
 /**
@@ -75,8 +80,15 @@ class EmailTemplateResource extends Resource
             Grid::make(3)->schema([
                 TextInput::make('name')->label('Email')->disabled()->dehydrated(false)
                     ->formatStateUsing(fn (?EmailTemplate $record): string => $record->name ?? ''),
-                TextInput::make('category')->disabled()->dehydrated(false)
-                    ->formatStateUsing(fn (?EmailTemplate $record): string => $record->category ?? ''),
+                Select::make('language')->options(fn (): array => app(Languages::class)->offered())->default('en')->selectablePlaceholder(false)->native(false)->live()
+                    ->helperText('English is sent when a language has no translation.')
+                    ->afterStateUpdated(function (?string $state, Set $set, ?EmailTemplate $record): void {
+                        if ($record !== null) {
+                            $wording = self::fill($record, $state ?? 'en');
+                            $set('subject', $wording['subject']);
+                            $set('body', $wording['body']);
+                        }
+                    }),
                 TextInput::make('key')->disabled()->dehydrated(false)->helperText('How the portal names this email.')
                     ->formatStateUsing(fn (?EmailTemplate $record): string => $record->key ?? ''),
             ]),
@@ -116,13 +128,42 @@ class EmailTemplateResource extends Resource
     /**
      * The form shows the wording in use (staff's, else the default) as rich text.
      *
-     * @return array{subject: string, body: string}
+     * A language's translation, or the English text to translate from.
+     *
+     * @return array{subject: string, body: string, language: string}
      */
-    public static function fill(EmailTemplate $record): array
+    public static function fill(EmailTemplate $record, string $language = 'en'): array
     {
         $default = EmailCatalog::all()[$record->key];
+        $translation = $language === 'en' ? null : EmailTemplateTranslation::query()->where('key', $record->key)->where('locale', $language)->first();
 
-        return ['subject' => $record->subject ?? $default['subject'], 'body' => EmailTemplates::toHtml($record->body ?? $default['body'])];
+        return ['subject' => $translation->subject ?? $record->subject ?? $default['subject'],
+            'body' => EmailTemplates::toHtml($translation->body ?? $record->body ?? $default['body']), 'language' => $language];
+    }
+
+    /**
+     * Saves the wording for the chosen language: English as before; another language as its translation (removed when
+     * it is the English text unchanged, so that language gets English).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function save(EmailTemplate $record, array $data): void
+    {
+        $language = (string) ($data['language'] ?? 'en');
+        if ($language === 'en') {
+            $record->update(self::wording($record, $data));
+
+            return;
+        }
+        $english = self::fill($record);
+        $subject = trim((string) ($data['subject'] ?? ''));
+        $body = (string) ($data['body'] ?? '');
+        if ($subject === $english['subject'] && self::same($body, $english['body'])) {
+            EmailTemplateTranslation::query()->where('key', $record->key)->where('locale', $language)->delete();
+
+            return;
+        }
+        DB::table('email_template_translations')->updateOrInsert(['key' => $record->key, 'locale' => $language], ['subject' => $subject, 'body' => $body, 'updated_at' => now()]);
     }
 
     /**
@@ -161,6 +202,9 @@ class EmailTemplateResource extends Resource
                 TextColumn::make('subject')->state(fn (EmailTemplate $t): string => $t->subject ?? EmailCatalog::all()[$t->key]['subject'] ?? '')->limit(60)->color('gray')
                     ->formatStateUsing(fn (string $state): string => $state === '{{subject}}' ? 'The event\'s own title' : $state),
                 TextColumn::make('key')->fontFamily('mono')->searchable()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('languages')->label('Translations')->badge()->color('gray')->placeholder('—')
+                    ->state(fn (EmailTemplate $t): array => EmailTemplateTranslation::query()->where('key', $t->key)->orderBy('locale')->pluck('locale')->map(static fn (string $l): string => strtoupper($l))->all())
+                    ->visible(fn (): bool => count(app(Languages::class)->offered()) > 1),
                 TextColumn::make('wording')->label('Text')->badge()->state(fn (EmailTemplate $t): string => self::customised($t) ? 'Customised' : 'Default')
                     ->color(fn (string $state): string => $state === 'Customised' ? 'success' : 'gray'),
                 TextColumn::make('is_live')->label('Sent')->badge()->formatStateUsing(fn (bool $state): string => $state ? 'Sent' : 'Coming')->color(fn (bool $state): string => $state ? 'gray' : 'info'),
@@ -187,7 +231,7 @@ class EmailTemplateResource extends Resource
         return EditAction::make()->icon('heroicon-o-pencil-square')->modalHeading(fn (EmailTemplate $record): string => 'Edit: '.$record->name)
             ->fillForm(fn (EmailTemplate $record): array => self::fill($record))
             ->using(function (EmailTemplate $record, array $data): EmailTemplate {
-                $record->update(self::wording($record, $data));
+                self::save($record, $data);
 
                 return $record;
             });

@@ -14,6 +14,11 @@ namespace Modules\Site\Application;
 final class SettingsRegistry
 {
     /** @var array<string, array{title: string, intro: string, icon: string, settings: array<string, Setting>}> */
+    /** Languages emails can be written in (English is always there: the default and the fallback). */
+    public const array LANGUAGES = ['en' => 'English', 'hi' => 'Hindi', 'mr' => 'Marathi', 'gu' => 'Gujarati', 'ta' => 'Tamil', 'te' => 'Telugu', 'kn' => 'Kannada',
+        'ml' => 'Malayalam', 'bn' => 'Bengali', 'ar' => 'Arabic', 'de' => 'German', 'fr' => 'French', 'es' => 'Spanish', 'pt' => 'Portuguese', 'it' => 'Italian',
+        'nl' => 'Dutch', 'id' => 'Indonesian', 'ja' => 'Japanese', 'zh' => 'Chinese'];
+
     public const array GROUPS = [
         'signup' => [
             'title' => 'Sign-up and access',
@@ -35,6 +40,15 @@ final class SettingsRegistry
                 'signup.check_ip_country' => ['default' => false, 'control' => 'toggle', 'rules' => ['boolean'], 'title' => 'Also check where the visitor is',
                     'meaning' => 'Also refuse sign-ups from a country not served by the visitor\'s location, from Cloudflare\'s CF-IPCountry header.',
                     'use' => 'Only when the portal is behind Cloudflare (otherwise the header is missing and nothing is checked). VPNs can get around it.'],
+            ],
+        ],
+        'languages' => [
+            'title' => 'Languages',
+            'intro' => 'The languages customers can choose for their emails, in their profile. Write each email\'s translation in Email templates; one without a translation goes in English.',
+            'icon' => 'heroicon-o-language',
+            'settings' => [
+                'email.languages' => ['default' => [], 'control' => 'languages', 'rules' => ['array'], 'title' => 'Email languages besides English',
+                    'meaning' => 'Customers can choose one of these (or English) for their emails.', 'use' => 'When you serve customers who prefer another language, and you have translated the emails they get most.'],
             ],
         ],
         'captcha' => [

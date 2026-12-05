@@ -27,6 +27,8 @@ export interface User {
   mobile: string | null
   /** Null: dates show in the browser's time zone. */
   timezone: string | null
+  /** The language of their emails (English unless another offered one is chosen). */
+  locale?: string
   avatar_url: string | null
   /** Small portal preferences that follow the user to every device. */
   preferences: { hide_getting_started?: boolean; product_news?: boolean }

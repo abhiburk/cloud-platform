@@ -9,6 +9,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Storage;
 use Modules\Notifications\Domain\EmailTemplate;
+use Modules\Notifications\Domain\EmailTemplateTranslation;
 use Modules\Site\Domain\Brand;
 use Modules\Site\Domain\LegalDocument;
 use Modules\Site\Domain\LegalKind;
@@ -55,21 +56,24 @@ final class EmailTemplates
      * @param  array<string, string|int|float|Htmlable|null>  $vars
      * @return array{subject: string, html: string, text: string}
      */
-    public static function render(string $key, array $vars): array
+    public static function render(string $key, array $vars, ?string $locale = null): array
     {
         $default = EmailCatalog::all()[$key] ?? throw new \InvalidArgumentException("No email template {$key}.");
         $template = EmailTemplate::query()->whereKey($key)->first();
+        // The person's language (Laravel sends a notification in its notifiable's preferred locale), else English.
+        $locale = $locale ?? app()->getLocale();
+        $translation = $locale === 'en' ? null : EmailTemplateTranslation::query()->where('key', $key)->where('locale', $locale)->first();
         $brand = Brand::current();
         // Every variable the email knows is set (empty when the sender has none), so no tag is left in the text.
         $values = [...array_fill_keys(array_keys($default['variables']), ''), 'brand' => $brand->name, 'support_email' => (string) ($brand->support_email ?? ''),
             'link' => rtrim((string) config('app.frontend_url'), '/').'/', ...array_map(static fn (mixed $v): string|Htmlable => $v instanceof Htmlable ? $v : (string) $v, $vars)];
-        $html = self::toHtml($template->body ?? $default['body']);
+        $html = self::toHtml($translation->body ?? $template->body ?? $default['body']);
         // Filled and sanitised by Filament's renderer; the tags' wrappers go, empty paragraphs (an empty variable) too.
         $filled = RichContentRenderer::make($html)->mergeTags($values)->toHtml();
         $filled = (string) preg_replace(['#<span data-type="mergeTag"[^>]*>(.*?)</span>#s', '#<p>\s*</p>#'], ['$1', ''], $filled);
 
         return [
-            'subject' => trim((string) preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', static fn (array $m): string => strip_tags(($v = $values[$m[1]] ?? '') instanceof Htmlable ? $v->toHtml() : $v), $template->subject ?? $default['subject'])),
+            'subject' => trim((string) preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', static fn (array $m): string => strip_tags(($v = $values[$m[1]] ?? '') instanceof Htmlable ? $v->toHtml() : $v), $translation->subject ?? $template->subject ?? $default['subject'])),
             'html' => $filled,
             'text' => self::toText($filled),
         ];

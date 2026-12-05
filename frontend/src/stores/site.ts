@@ -26,6 +26,7 @@ export interface Brand {
 }
 /** The robot check in use (admin → Settings → Captcha); no provider: none. */
 export interface CaptchaSettings { provider: 'turnstile' | 'recaptcha_v2' | 'recaptcha_v3' | 'hcaptcha' | null; site_key: string | null; sign_in_after: number }
+export interface Language { code: string; name: string }
 export interface LegalLink { kind: string; slug: string; title: string; version: string; effective_at: string; external_url: string | null; accepted_at_sign_up: boolean }
 
 /** The operator's branding and legal documents (admin → Branding, Legal documents), loaded before the app renders. */
@@ -36,10 +37,13 @@ export const useSite = defineStore('site', () => {
   })
   const legal = ref<LegalLink[]>([])
   const captcha = ref<CaptchaSettings>({ provider: null, site_key: null, sign_in_after: 3 })
+  /** Languages offered for emails (admin → Settings → Languages), English first. */
+  const languages = ref<Language[]>([{ code: 'en', name: 'English' }])
 
   async function load(): Promise<void> {
     try {
-      const data = (await api.get<{ data: { brand: Brand; legal: LegalLink[]; captcha?: CaptchaSettings } }>('/api/v1/site')).data.data
+      const data = (await api.get<{ data: { brand: Brand; legal: LegalLink[]; captcha?: CaptchaSettings; languages?: Language[] } }>('/api/v1/site')).data.data
+      if (data.languages?.length) languages.value = data.languages
       brand.value = data.brand
       legal.value = data.legal
       if (data.captcha) captcha.value = data.captcha
@@ -58,5 +62,5 @@ export const useSite = defineStore('site', () => {
   /** The operator's own status page, else the portal's (/status). */
   const statusHref = computed(() => brand.value.status_page_url ?? '/status')
 
-  return { brand, legal, captcha, load, href, statusHref }
+  return { brand, legal, captcha, languages, load, href, statusHref }
 })

@@ -28,6 +28,8 @@ final class UserResource extends JsonResource
             'email_verified' => $this->email_verified_at !== null,
             'country_code' => $this->country_code,
             'mobile' => $this->mobile,
+            /** The language of their emails (English unless they chose another one offered). */
+            'locale' => $this->resource->locale ?? 'en',
             // Null: dates show in the browser's time zone.
             'timezone' => $this->timezone,
             'preferences' => (object) ($this->preferences ?? []),

@@ -7,8 +7,8 @@ CloudBill's list. Kubernetes comes after these.
 |---|---|---|
 | 1 | **Activity log**: who in an organization created, changed or deleted what | ✓ |
 | 2 | **Built-in status page** from announcements and cloud health | ✓ |
-| 3 | **Emails in more languages** (templates per language, the person's locale) | |
-| 4 | **Customer webhooks and a CLI / Terraform provider** | |
+| 3 | **Emails in more languages** (templates per language, the person's locale) | ✓ |
+| 4 | **Customer webhooks and a CLI / Terraform provider** | skipped (2026-12-05: not needed yet) |
 | 5 | **Finish the "coming" emails** (backups, public IP, load balancer) | |
 
 ## 1. Activity log (as built)
@@ -30,3 +30,10 @@ CloudBill's list. Kubernetes comes after these.
 - **Privacy:** announcements for named organizations never appear.
 - **API:** `GET /api/v1/status`, cached for a minute and refreshed when an announcement is saved.
 - **Links:** "Service status" in the account menu, under the sign-in pages and in every email. It goes to Branding's status page when one is set, else `/status`.
+
+## 3. Emails in more languages (as built)
+
+- **Settings → Languages:** the languages offered besides English (`SettingsRegistry::LANGUAGES`: Indian languages and the common international ones).
+- **Customers:** choose their email language in Account → Time zone and language (shown only when more than English is offered; `users.locale`). `User::preferredLocale()` gives it to Laravel, which renders a notification in it.
+- **Staff:** in Email templates, the editor's **Language** (Email · Language · Key row, as in CloudBill) loads that language's translation, or the English text to translate. Saving stores it in `email_template_translations`. Saving the English text unchanged stores nothing, and an email without a translation goes in English.
+- **List:** a Translations column shows which languages each email has.

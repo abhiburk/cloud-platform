@@ -228,6 +228,7 @@ class Settings extends Page
             'email' => TextInput::make($alias)->email(),
             'tags' => TagsInput::make($alias)->placeholder('Add a domain and press Enter')->reorderable(false)->splitKeys([',', ' ']),
             'countries' => Select::make($alias)->multiple()->searchable()->options(SignUpRules::countries())->placeholder('No countries'),
+            'languages' => Select::make($alias)->multiple()->searchable()->options(array_diff_key(SettingsRegistry::LANGUAGES, ['en' => true]))->placeholder('English only'),
             'password' => TextInput::make($alias)->password()->autocomplete('new-password')
                 ->placeholder(fn (): string => app(PlatformSettings::class)->get($key) !== '' ? 'Saved · leave empty to keep it' : 'Not set'),
             default => TextInput::make($alias),
@@ -286,7 +287,7 @@ class Settings extends Page
             'number' => is_numeric($state) ? (int) $state : $state,
             'tags' => array_values(array_unique(array_filter(array_map(static fn (mixed $d): string => ltrim(mb_strtolower(trim((string) $d)), '@'), (array) $state),
                 static fn (string $d): bool => preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)+$/', $d) === 1))),
-            'countries' => array_values(array_map('strval', (array) $state)),
+            'countries', 'languages' => array_values(array_map('strval', (array) $state)),
             default => is_string($state) ? trim($state) : ($state ?? ''),
         };
     }
