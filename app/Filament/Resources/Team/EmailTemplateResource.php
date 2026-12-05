@@ -80,7 +80,8 @@ class EmailTemplateResource extends Resource
      */
     public static function form(Schema $schema): Schema
     {
-        return $schema->components([
+        // One column: the modal's default two would put the subject beside the body.
+        return $schema->columns(1)->components([
             // As CloudBill's notification templates: Key · Channel · Language on one row, each with a one-line hint.
             Grid::make(3)->schema([
                 TextInput::make('key')->disabled()->dehydrated(false)->helperText('How the portal names this message.')
