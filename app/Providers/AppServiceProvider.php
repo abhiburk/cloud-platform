@@ -16,13 +16,19 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passkeys\Passkeys;
 use Laravel\Sanctum\Sanctum;
 use Modules\Billing\Contracts\ResourceTeardown;
+use Modules\Notifications\Application\MailSettings;
+use Modules\Notifications\Infrastructure\PlatformTransport;
+use Symfony\Component\Mailer\Transport\TransportInterface;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -36,6 +42,16 @@ class AppServiceProvider extends ServiceProvider
     {
         Model::shouldBeStrict(! $this->app->isProduction());
         AdminAudit::register();   // what staff change in the admin (docs/ADMIN_PLAN.md §7.3)
+
+        // Email delivery: the mail server in Settings overrides .env when switched on (docs/PLATFORM_SETTINGS_PLAN.md §3).
+        if (config('mail.default') !== 'platform') {
+            config(['mail.env_mailer' => config('mail.default'), 'mail.default' => 'platform', 'mail.mailers.platform' => ['transport' => 'platform']]);
+        }
+        Mail::extend('platform', static fn (): PlatformTransport => new PlatformTransport(app(MailSettings::class),
+            static fn (): TransportInterface => Mail::mailer(is_string($m = config('mail.env_mailer')) ? $m : 'log')->getSymfonyTransport()));
+        Event::listen(MessageSending::class, static function (MessageSending $event): void {
+            app(MailSettings::class)->address($event->message);
+        });
         Passkeys::usePasskeyModel(Passkey::class);
 
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);

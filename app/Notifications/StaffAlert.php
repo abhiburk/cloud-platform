@@ -17,12 +17,12 @@ final class StaffAlert extends Notification implements ShouldQueue
     use Queueable;
 
     /** @param  'danger'|'warning'|'success'|'info'  $level */
-    public function __construct(public readonly string $title, public readonly string $body, public readonly string $url, public readonly string $level = 'warning') {}
+    public function __construct(public readonly string $title, public readonly string $body, public readonly string $url, public readonly string $level = 'warning', public readonly bool $byEmail = true) {}
 
     /** @return list<string> */
     public function via(object $notifiable): array
     {
-        return ['database', 'mail'];
+        return $this->byEmail ? ['database', 'mail'] : ['database'];
     }
 
     /** @return array<string, mixed> Filament's database notification, shown in the admin's bell */

@@ -1,6 +1,6 @@
 # Platform settings, emails, announcements and sign-up protection (plan)
 
-Status: **proposed (2026-12-05).** Before Kubernetes. The portal admin should work the way CloudBill's admin does
+Status: **in progress (2026-12-05).** Step 1 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
 (same layouts and the same Settings page pattern); only the colours differ.
 
 ## Where we are
@@ -169,7 +169,7 @@ Fix the differences found; render-check every changed page.
 
 | # | What | Why this order |
 |---|---|---|
-| 1 | Settings foundation + Email delivery (1, 3) | Everything else stores its settings here; test sends need the mailer. |
+| 1 ✓ | Settings foundation + Email delivery (1, 3) | Everything else stores its settings here; test sends need the mailer. |
 | 2 | Email templates: editor, branded layout, all emails as templates, real wording (2) | The biggest customer-facing gain; announcements reuse it. |
 | 3 | Sign-up protection: blocked domains, country restrictions, captcha (4–6) | Abuse protection before opening sign-ups. |
 | 4 | Announcements (7) | Needs templates and the settings. |
@@ -191,3 +191,13 @@ Do these first.
 - **Launch needs them, Kubernetes doesn't.** Abuse protection, reliable email and maintenance notices are needed for any launch.
 - **Kubernetes builds on them.** Its cluster emails, maintenance notices and settings would use this work.
 - **Kubernetes depends on CloudStack.** It needs the CloudStack Kubernetes Service available to the Domain Admin keys, which we haven't checked yet (`listApis name=createKubernetesCluster`). A short check can run alongside this work, so the Kubernetes plan starts from facts.
+
+## As built
+
+**Step 1 (settings, email delivery)**
+- `platform_settings` (key, JSONB value, who, when). The definitions live in `Modules\Site\Application\SettingsRegistry`, and `Settings` reads and writes them. Values are cached and the cache is cleared on save. Secrets are encrypted, also in the cache.
+- Every save is one admin audit entry ("Settings"), with secrets shown as `(hidden)`.
+- Admin → Settings → Settings (admins only), built like CloudBill's page.
+- Email delivery: `Modules\Notifications\Infrastructure\PlatformTransport` is the default mailer (`platform`). It reads the settings on every email and otherwise uses the `.env` mailer (`mail.env_mailer`). From and reply-to are applied in `MessageSending`.
+- "Send test email" sends through the details in the form; only details that went through can be switched on (fingerprint).
+- A failure with the saved server alerts admins in the admin, at most once an hour.
