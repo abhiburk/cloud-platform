@@ -47,6 +47,15 @@ final readonly class Subscriptions
             foreach ($billed('networks')->get(['networks.*', 'projects.name as project_name']) as $n) {
                 $rows[] = self::row('network', $n, $n->cidr === null ? [] : [(string) $n->cidr]);
             }
+            // Kubernetes clusters (docs/KUBERNETES.md): one line each, with its nodes, their disks and its IP (billed under
+            // the cluster in CloudBill's spend, as a machine's IPv4 and licence are under the machine). Hourly only.
+            foreach ($billed('kubernetes_clusters')->join('catalog_sizes', 'catalog_sizes.id', '=', 'kubernetes_clusters.size_id')
+                ->get(['kubernetes_clusters.*', 'catalog_sizes.name as size_name', 'projects.name as project_name']) as $k) {
+                $nodes = (int) $k->control_nodes + (int) $k->workers;
+                $rows[] = self::row('kubernetes', (object) [...(array) $k, 'billing_cycle' => 'hourly', 'paid_monthly' => false], array_values(array_filter([
+                    "{$nodes} nodes · {$k->size_name}", $k->autoscaling ? "Autoscaling {$k->min_workers}–{$k->max_workers} workers" : null, $k->public_ip === null ? null : 'Public IPv4',
+                ])));
+            }
             // Machine add-ons and account services (docs/ADDONS.md): each thing bought is a line of its own.
             foreach (DB::table('machine_addons')->join('machines', 'machines.id', '=', 'machine_addons.machine_id')->leftJoin('projects', 'projects.id', '=', 'machines.project_id')
                 ->where('machine_addons.organization_id', $profile->organization_id)->whereNotNull('machine_addons.billed_at')

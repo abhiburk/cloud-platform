@@ -31,6 +31,7 @@ beforeEach(function (): void {
     config(['cloudbill.key' => 'cbk_test_key', 'infrastructure.simulated.job_seconds' => 8]);
     app()->forgetInstance(SimulatedCloudStack::class);
     $this->sent = [];
+    $this->charges = [];
     fakeKubernetesCloudBill();
     app(SimulatedCatalog::class)->seed();
     importCatalog();
@@ -214,6 +215,10 @@ it('bills the cluster fee, its IP, each node and its disk from when they run, fo
     expect($registered)->toEqual(['kubernetes.cluster' => 1, 'network.ip_address' => 1, 'compute.instance' => 3, ...($disk ? ['storage.volume' => 3] : [])])
         ->and(collect($this->sent)->firstWhere('external_resource_type', 'kubernetes.cluster')['offering_reference'])->toBe('cloud.kubernetes.cluster');
 
+    // In Subscriptions: one line for the cluster (its nodes, disks and IP included), hourly, linked by kind.
+    $sub = collect($this->getJson("/api/v1/organizations/{$this->org}/subscriptions")->assertOk()->json('data'))->firstWhere('kind', 'kubernetes');
+    expect($sub)->toMatchArray(['id' => $id, 'name' => 'prod', 'billing' => 'hourly', 'ended_at' => null])->and($sub['details'][0])->toStartWith('3 nodes');
+
     // Each plan's price per node an hour, as sizes show theirs.
     expect(collect($this->getJson("{$this->base}/options")->json('data.regions.0.plans'))->firstWhere('id', $this->plan->id)['price_per_hour'])->toBe(['amount' => '1.00', 'currency' => 'INR']);
 
@@ -268,4 +273,6 @@ it('bills the cluster fee, its IP, each node and its disk from when they run, fo
         ->toEqual(['kubernetes.cluster' => 1, 'network.ip_address' => 1, 'compute.instance' => 3, ...($disk ? ['storage.volume' => 3] : [])]);
     $this->artisan('platform:kubernetes:sync')->assertSuccessful();
     expect(KubernetesCluster::query()->find($id)->billing_ended_at)->not->toBeNull();
+    // Ended: under "Ended" in Subscriptions.
+    expect(collect($this->getJson("/api/v1/organizations/{$this->org}/subscriptions")->json('data'))->firstWhere('kind', 'kubernetes')['ended_at'])->not->toBeNull();
 });

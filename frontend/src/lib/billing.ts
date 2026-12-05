@@ -188,7 +188,7 @@ export interface Commitment {
 /** Something the organization has bought and is billed for now: a machine (with its IPv4 and licence), volume, network or plan. Before tax. */
 export interface Subscription {
   key: string
-  kind: 'machine' | 'volume' | 'network' | 'addon' | 'service' | 'other'
+  kind: 'machine' | 'volume' | 'network' | 'addon' | 'service' | 'kubernetes' | 'other'
   /** An add-on's machine. */
   machine_id?: string
   id: string | null

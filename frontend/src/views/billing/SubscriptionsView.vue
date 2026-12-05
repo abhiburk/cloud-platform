@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ChevronDown, HardDrive, Info, Network as NetworkIcon, LifeBuoy, Puzzle, Receipt, Server } from 'lucide-vue-next'
+import { Boxes, ChevronDown, HardDrive, Info, Network as NetworkIcon, LifeBuoy, Puzzle, Receipt, Server } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -37,8 +37,8 @@ const org = computed(() => auth.organization!.id)
 const { data: rows, error } = useQuery({ queryKey: computed(() => ['subscriptions', org.value]), queryFn: () => billingApi.subscriptions(org.value), enabled: computed(() => auth.can('billing.view')) })
 const { data: balance } = useBalance(computed(() => auth.organization?.id), computed(() => auth.can('billing.view')))
 
-const icon = { machine: Server, volume: HardDrive, network: NetworkIcon, addon: Puzzle, service: LifeBuoy, other: Receipt }
-const kindText = { machine: 'Virtual machine', volume: 'Volume', network: 'Network', addon: 'Add-on', service: 'Service', other: 'Other' }
+const icon = { machine: Server, volume: HardDrive, network: NetworkIcon, addon: Puzzle, service: LifeBuoy, kubernetes: Boxes, other: Receipt }
+const kindText = { machine: 'Virtual machine', volume: 'Volume', network: 'Network', addon: 'Add-on', service: 'Service', kubernetes: 'Kubernetes cluster', other: 'Other' }
 const billingText: Record<string, string> = { hourly: 'Hourly', monthly: 'Monthly', annual: 'Yearly', quarterly: 'Quarterly' }
 const days = (iso: string) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000))
 const live = computed(() => (rows.value ?? []).filter((s) => !s.ended_at))
@@ -81,13 +81,14 @@ const short = computed(() => balance.value?.wallet && Number(balance.value.walle
 
 const link = (s: Subscription) => s.id === null || s.ended_at ? null
   : s.kind === 'machine' ? { name: 'virtual-machines.show', params: { virtualMachine: s.id, tab: 'billing' } }
+    : s.kind === 'kubernetes' ? { name: 'kubernetes.show', params: { cluster: s.id, tab: 'billing' } }
     : s.kind === 'network' ? { name: 'networks.show', params: { network: s.id } }
       : s.kind === 'volume' ? { name: 'volumes.index' }
         : s.kind === 'service' ? { name: 'marketplace', query: { tab: 'services' } }
           : s.kind === 'addon' && s.machine_id ? { name: 'virtual-machines.show', params: { virtualMachine: s.machine_id, tab: 'addons' } } : null
 const badge = (s: Subscription) => s.ended_at ? 'bg-muted text-muted-foreground' : s.term?.switch ? 'bg-warning text-warning-foreground'
   : s.billing === 'hourly' ? 'bg-muted text-muted-foreground' : 'bg-secondary text-secondary-foreground'
-const canRenewal = (s: Subscription) => !!s.term && !s.ended_at && !!s.id && s.kind !== 'other' && s.kind !== 'service' && s.kind !== 'addon' && !boot(s) && auth.can('resources.manage')
+const canRenewal = (s: Subscription) => !!s.term && !s.ended_at && !!s.id && s.kind !== 'other' && s.kind !== 'service' && s.kind !== 'addon' && s.kind !== 'kubernetes' && !boot(s) && auth.can('resources.manage')
 
 const busy = ref('')
 /** Renews automatically (on), or is used until its term ends and then billed hourly — the next term never charged (off). */
