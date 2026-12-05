@@ -1,6 +1,6 @@
 # Platform settings, emails, announcements and sign-up protection (plan)
 
-Status: **in progress (2026-12-05).** Steps 1–5 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
+Status: **built (2026-12-05).** Steps 1–6 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
 (same layouts and the same Settings page pattern); only the colours differ.
 
 ## Where we are
@@ -174,7 +174,7 @@ Fix the differences found; render-check every changed page.
 | 3 ✓ | Sign-up protection: blocked domains, country restrictions, captcha (4–6) | Abuse protection before opening sign-ups. |
 | 4 ✓ | Announcements (7) | Needs templates and the settings. |
 | 5 ✓ | Branding additions (8) | Small. |
-| 6 | Consistency pass + docs (9) | Last, over everything above. |
+| 6 ✓ | Consistency pass + docs (9) | Last, over everything above. |
 
 ## Decisions (recommended defaults; change any)
 
@@ -260,3 +260,13 @@ Do these first.
 - Emails link the website and the status page in the footer.
 - The admin follows Branding: "{name} admin", the logo (and the dark logo in dark mode), and the tab icon.
 - Not added: social links, the email logo size, and free colour choice (themes stay curated).
+
+**Step 6 (consistency with CloudBill's admin)**
+- Every list already had its description.
+- New forms put long selects at full width.
+- "Needs attention" gained:
+  - announcements under way;
+  - for admins in production, "Emails are not being sent" (no mail server: `log` or `array`) and "Sign-ups have no robot check".
+- `platform:admin:notify` (every 5 minutes), as in CloudBill's `cloudbill:admin:notify`:
+  - puts new identity checks, quota requests, orders, failed machines and terminations to confirm in the bell of the staff whose role sees them;
+  - never sends history (the first run only sets the starting point). Tickets already notify on their own.

@@ -91,11 +91,11 @@ class AnnouncementResource extends Resource
                     ->helperText('Usually a few days before it starts.'),
             ])->description('In your time zone ('.config('app.timezone').'). Customers see times in their own.'),
             Section::make('Who and how')->columns(2)->schema([
-                Select::make('audience')->options(['all' => 'Every customer', 'regions' => 'Customers with resources in some regions', 'organizations' => 'Some organizations'])
+                Select::make('audience')->columnSpanFull()->options(['all' => 'Every customer', 'regions' => 'Customers with resources in some regions', 'organizations' => 'Some organizations'])
                     ->default('all')->required()->live()->native(false),
-                Select::make('region_ids')->label('Regions')->multiple()->options(fn (): array => Region::query()->orderBy('name')->pluck('name', 'id')->all())
+                Select::make('region_ids')->label('Regions')->multiple()->columnSpanFull()->options(fn (): array => Region::query()->orderBy('name')->pluck('name', 'id')->all())
                     ->visible(fn (Get $get): bool => $get('audience') === 'regions')->required(fn (Get $get): bool => $get('audience') === 'regions'),
-                Select::make('organization_ids')->label('Organizations')->multiple()->searchable()
+                Select::make('organization_ids')->label('Organizations')->multiple()->searchable()->columnSpanFull()
                     ->getSearchResultsUsing(fn (string $search): array => Organization::query()->where('name', 'ilike', '%'.addcslashes($search, '%_\\').'%')->limit(20)->pluck('name', 'id')->all())
                     ->getOptionLabelsUsing(fn (array $values): array => Organization::query()->whereIn('id', $values)->pluck('name', 'id')->all())
                     ->visible(fn (Get $get): bool => $get('audience') === 'organizations')->required(fn (Get $get): bool => $get('audience') === 'organizations'),

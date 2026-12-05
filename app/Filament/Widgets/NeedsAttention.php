@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Pages\Settings as SettingsPage;
+use App\Filament\Resources\Announcements\AnnouncementResource;
 use App\Filament\Resources\Orders\AddonOrderResource;
 use App\Filament\Resources\Orders\OneTimeOrderResource;
 use App\Filament\Resources\Orders\ServiceOrderResource;
 use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Filament\Resources\Quotas\QuotaRequestResource;
 use App\Filament\Resources\Support\TicketResource;
+use App\Models\StaffRole;
 use Filament\Widgets\Widget;
 use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
@@ -18,7 +21,10 @@ use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineStatus;
 use Modules\Marketplace\Domain\ServiceOrder;
 use Modules\Marketplace\Domain\ServiceSubscription;
+use Modules\Notifications\Application\MailSettings;
+use Modules\Notifications\Domain\Announcement;
 use Modules\Quotas\Domain\QuotaRequest;
+use Modules\Site\Application\Captcha;
 use Modules\Support\Domain\Ticket;
 
 /**
@@ -75,7 +81,17 @@ class NeedsAttention extends Widget
                 OrganizationResource::getUrl('index')],
             ['Terminations waiting', 'CloudBill asked; a person must confirm', static fn (): int => EnforcementDirective::query()->whereIn('status', ['awaiting_staff', 'deleting'])->count(), 'danger', 'heroicon-o-trash',
                 OrganizationResource::getUrl('index', ['filters' => ['termination_waiting' => ['isActive' => true]]])],
+            ['Announcements under way', 'Maintenance or incidents customers see now', static fn (): int => Announcement::query()->where('status', 'published')
+                ->where('starts_at', '<=', now())->where('ends_at', '>', now())->count(), 'warning', 'heroicon-o-megaphone', AnnouncementResource::getUrl('index')],
         ];
+        // Set-up gaps only admins can fix (Settings): emails that go nowhere, sign-ups without a robot check.
+        if (auth('staff')->user()?->role === StaffRole::Admin) {
+            $settings = SettingsPage::getUrl();
+            $candidates[] = ['Emails are not being sent', 'The mail server is the log or test one: set up Email delivery', static fn (): int => ! app(MailSettings::class)->enabled()
+                && in_array(config('mail.env_mailer'), ['log', 'array'], true) && app()->isProduction() ? 1 : 0, 'danger', 'heroicon-o-envelope', $settings];
+            $candidates[] = ['Sign-ups have no robot check', 'Choose a captcha provider in Settings', static fn (): int => app(Captcha::class)->provider() === null && app()->isProduction() ? 1 : 0,
+                'warning', 'heroicon-o-shield-exclamation', $settings];
+        }
         $items = [];
         foreach ($candidates as [$label, $hint, $count, $tone, $icon, $url]) {
             $n = $count();
