@@ -53,7 +53,7 @@ final readonly class Spend
         // Each resource's project, and the totals per project (resources of a deleted project count as "other").
         // shortcut: reads the resource tables directly; move behind contracts if those modules leave this database.
         $projectOf = [];
-        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks'] as $kind => $table) {
+        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks', 'kubernetes' => 'kubernetes_clusters'] as $kind => $table) {
             $ids = array_values(array_filter(array_map(static fn (array $g): string => (string) $g['id'], array_filter($grouped, static fn (array $g): bool => $g['kind'] === $kind)),
                 Str::isUuid(...)));   // CloudBill's references are opaque: only ours are ids
             foreach ($ids === [] ? [] : DB::table($table)->whereIn('id', $ids)->pluck('project_id', 'id')->all() as $id => $project) {
@@ -124,9 +124,42 @@ final readonly class Spend
         if ($type === 'service.account') {
             return ['service', $externalId, 'service'];
         }
+        $cluster = self::kubernetesClusterOf($type, $externalId);
+        if ($cluster !== null) {
+            return ['kubernetes', $cluster, match ($type) {
+                'kubernetes.cluster' => 'cluster', 'network.ip_address' => 'public_ipv4', 'compute.instance' => "node:{$externalId}", default => "disk:{$externalId}",
+            }];
+        }
         [$kind, $part] = self::kindOf($type);
 
         return [$kind, $externalId, $part];
+    }
+
+    /**
+     * The Kubernetes cluster a CloudBill resource bills (docs/KUBERNETES.md): its fee and IP are registered under the
+     * cluster's id, each node and its disk under the node's, so every node the autoscaler added or removed adds up
+     * under its cluster. Null for anything else.
+     *
+     * shortcut: reads the Kubernetes tables directly (one query per id, memoised), like machine add-ons above.
+     */
+    private static function kubernetesClusterOf(string $type, string $externalId): ?string
+    {
+        static $memo = [];
+        if (! in_array($type, ['kubernetes.cluster', 'network.ip_address', 'compute.instance', 'storage.volume'], true) || ! Str::isUuid($externalId)) {
+            return null;
+        }
+        if ($type === 'kubernetes.cluster') {
+            return $externalId;
+        }
+        $key = "{$type}:{$externalId}";
+        if (! array_key_exists($key, $memo)) {
+            $found = $type === 'network.ip_address'
+                ? DB::table('kubernetes_clusters')->where('id', $externalId)->value('id')
+                : DB::table('kubernetes_nodes')->where('id', $externalId)->value('kubernetes_cluster_id');
+            $memo[$key] = is_string($found) ? $found : null;
+        }
+
+        return $memo[$key];
     }
 
     /** @return numeric-string */

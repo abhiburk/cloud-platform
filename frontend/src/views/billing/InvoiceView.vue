@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
-import { Download, FileSpreadsheet, HardDrive, Network as NetworkIcon, LifeBuoy, Receipt, Server } from 'lucide-vue-next'
+import { Boxes, Download, FileSpreadsheet, HardDrive, LifeBuoy, Network as NetworkIcon, Receipt, Server } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -40,7 +40,7 @@ function taxId(id: unknown): string {
 
 // Charges by resource (default) or as the invoice lists them; the lines as CSV, money as written (never recomputed).
 const view = ref<'resource' | 'lines'>('resource')
-const kindIcon = { machine: Server, volume: HardDrive, network: NetworkIcon, service: LifeBuoy, other: Receipt }
+const kindIcon = { machine: Server, volume: HardDrive, network: NetworkIcon, service: LifeBuoy, kubernetes: Boxes, other: Receipt }
 const resources = computed(() => invoice.value?.groups.filter((g) => g.kind !== 'other').length ?? 0)
 function csv(): void {
   const inv = invoice.value!
@@ -138,6 +138,7 @@ async function pay(): Promise<void> {
                   <span class="flex flex-wrap items-center gap-2">
                     <component :is="kindIcon[g.kind]" class="size-4 text-primary" aria-hidden="true" />
                     <RouterLink v-if="g.project && g.kind === 'machine'" :to="{ name: 'virtual-machines.show', params: { virtualMachine: g.id } }" class="font-semibold hover:underline">{{ g.name }}</RouterLink>
+                    <RouterLink v-else-if="g.project && g.kind === 'kubernetes' && g.id" :to="{ name: 'kubernetes.show', params: { cluster: g.id } }" class="font-semibold hover:underline">{{ g.name }}</RouterLink>
                     <RouterLink v-else-if="g.project && g.kind === 'network'" :to="{ name: 'networks.show', params: { network: g.id } }" class="font-semibold hover:underline">{{ g.name }}</RouterLink>
                     <span v-else class="font-semibold">{{ g.kind === 'other' ? 'Other charges' : g.name ?? 'A removed resource' }}</span>
                     <span v-if="g.kind !== 'other'" class="text-[12px] text-muted-foreground capitalize">{{ g.kind }}</span>

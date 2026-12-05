@@ -8,6 +8,7 @@ use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Modules\Billing\Application\Spend;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\CloudServiceCharge;
@@ -19,6 +20,7 @@ use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
 use Modules\Kubernetes\Application\KubernetesVersions;
 use Modules\Kubernetes\Domain\KubernetesCluster;
+use Modules\Kubernetes\Domain\KubernetesNode;
 use Modules\Kubernetes\Domain\KubernetesVersion;
 use Modules\Notifications\Messages\PortalMessage;
 use Modules\Quotas\Application\Quotas;
@@ -71,6 +73,7 @@ function fakeKubernetesCloudBill(): void
 
                 return Http::response(['data' => ['currency' => 'INR', 'lines' => $lines, 'totals' => ['total' => ['amount' => $total, 'currency' => 'INR']], 'commitments' => []]]);
             })(),
+            str_ends_with($path, '/unbilled-charges') => Http::response(['data' => test()->charges ?? []]),
             str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
             str_ends_with($path, '/resource-events') => Http::response(['data' => ['object' => 'billable_resource']]),
             str_ends_with($path, '/subscriptions') => Http::response(['data' => ['id' => 'sub_1']], 201),
@@ -211,6 +214,21 @@ it('bills the cluster fee, its IP, each node and its disk from when they run, fo
     expect($registered)->toEqual(['kubernetes.cluster' => 1, 'network.ip_address' => 1, 'compute.instance' => 3, ...($disk ? ['storage.volume' => 3] : [])])
         ->and(collect($this->sent)->firstWhere('external_resource_type', 'kubernetes.cluster')['offering_reference'])->toBe('cloud.kubernetes.cluster');
 
+    // What it costs now, part by part, and with autoscaling between 1 and 4 workers.
+    $cost = $this->getJson("{$this->base}/{$id}")->json('data.cost');
+    expect($cost['per_hour'])->toBe(number_format($perHour, 2, '.', ''))->and($cost['per_month'])->toBe(number_format($perHour * 730, 2, '.', ''))
+        ->and(collect($cost['parts'])->pluck('quantity', 'part')->all())->toBe(['cluster' => 1, 'nodes' => 3, ...($disk ? ['disks' => 120] : []), 'public_ipv4' => 1])
+        ->and($cost['autoscaling'])->toBeNull();
+    $this->getJson($this->base)->assertJsonPath('data.0.cost.per_month', number_format($perHour * 730, 2, '.', ''))->assertOk();
+    $this->postJson("{$this->base}/{$id}/autoscaling", ['enabled' => true, 'min_workers' => 1, 'max_workers' => 4])->assertStatus(202);
+    $this->travel(9)->seconds();
+    $range = $this->getJson("{$this->base}/{$id}")->json('data.cost.autoscaling');
+    $at = fn (int $workers): string => number_format((5 + (1 + $workers) * (1 + $disk) + 1) * 730, 2, '.', '');
+    expect($range)->toBe(['min_workers' => 1, 'max_workers' => 4, 'min_per_month' => $at(1), 'max_per_month' => $at(4)]);
+    $this->postJson("{$this->base}/{$id}/autoscaling", ['enabled' => false])->assertStatus(202);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/{$id}")->assertOk();
+
     // A worker added: billed from now; one removed: ended.
     $this->sent = [];
     $this->postJson("{$this->base}/{$id}/scale", ['workers' => 3])->assertStatus(202);
@@ -223,6 +241,18 @@ it('bills the cluster fee, its IP, each node and its disk from when they run, fo
     $this->travel(9)->seconds();
     $this->artisan('platform:kubernetes:sync')->assertSuccessful();
     expect(collect($this->sent)->where('type', 'terminated')->pluck('external_resource_id')->unique()->all())->toBe([$worker]);
+
+    // Spend since the last invoice: the fee, IP, every node and disk (removed ones too) add up under the cluster.
+    $node = KubernetesNode::query()->where('kubernetes_cluster_id', $id)->firstOrFail();
+    $charges = [['external_resource_type' => 'kubernetes.cluster', 'external_resource_id' => $id, 'display_name' => 'Kubernetes cluster prod', 'amount' => ['amount' => '10.00']],
+        ['external_resource_type' => 'network.ip_address', 'external_resource_id' => $id, 'amount' => ['amount' => '2.00']],
+        ['external_resource_type' => 'compute.instance', 'external_resource_id' => $node->id, 'amount' => ['amount' => '3.50']],
+        ['external_resource_type' => 'compute.instance', 'external_resource_id' => $worker, 'amount' => ['amount' => '1.25']]];
+    $grouped = Spend::owner('compute.instance', $worker);
+    expect($grouped)->toBe(['kubernetes', $id, "node:{$worker}"])->and(Spend::owner('network.ip_address', $id))->toBe(['kubernetes', $id, 'public_ipv4']);
+    $this->charges = ['currency' => 'INR', 'total' => ['amount' => '16.75'], 'other' => ['amount' => '0'], 'resources' => $charges];
+    $spent = app(Spend::class)->of(BillingProfile::query()->where('organization_id', $this->org)->sole())['resources'];
+    expect($spent)->toHaveCount(1)->and($spent[0])->toMatchArray(['kind' => 'kubernetes', 'id' => $id, 'name' => 'Kubernetes cluster prod', 'amount' => ['amount' => '16.75', 'currency' => 'INR']]);
 
     // Deleted: everything still billed ends.
     $this->sent = [];

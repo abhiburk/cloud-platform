@@ -8,6 +8,7 @@ use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\BillableResources;
 use Modules\Billing\Application\Ordering;
 use Modules\Billing\Application\PriceReference;
+use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\CloudServiceCharge;
@@ -29,7 +30,7 @@ final readonly class KubernetesBilling
 {
     public const int DEFAULT_NODE_DISK_GB = 30;
 
-    public function __construct(private Ordering $ordering, private BillableResources $billing) {}
+    public function __construct(private Ordering $ordering, private BillableResources $billing, private Prices $prices) {}
 
     /**
      * The prices a new cluster is billed at: fee, node, node disk (per GB, null when the plan has a disk) and IP.
@@ -74,6 +75,74 @@ final readonly class KubernetesBilling
     public static function parts(array $prices, int $nodes, int $diskGb): array
     {
         return array_values(array_filter([$prices['fee'], $prices['node']->times($nodes), $prices['disk']?->times($nodes * $diskGb), $prices['ip']]));
+    }
+
+    /**
+     * What clusters cost at their current size, from the prices they are billed at (CloudBill's quotes for the account,
+     * one call for all): each part's hourly rate, the cluster per hour and about a month (730 h), and with autoscaling
+     * what it costs at its minimum and maximum workers. Null for a cluster not billed (deleted, failed, made before billing).
+     *
+     * @param  list<KubernetesCluster>  $clusters
+     * @return array<string, array{currency: string, per_hour: string, per_month: string, parts: list<array{part: string, quantity: int, unit: string, rate: string}>,
+     *     autoscaling: array{min_workers: int, max_workers: int, min_per_month: string, max_per_month: string}|null}|null>
+     */
+    public function costs(BillingProfile $profile, array $clusters): array
+    {
+        $refs = [];
+        foreach ($clusters as $c) {
+            foreach (['fee' => $c->price_reference, 'node' => $c->node_price_reference, 'disk' => $c->disk_price_reference, 'ip' => $c->ip_price_reference] as $part => $stored) {
+                $ref = PriceReference::fromArray($stored);
+                if ($ref !== null) {
+                    $refs["{$c->id}:{$part}"] = $ref->times(1);   // one unit: a cluster, a node, a GB, an address
+                }
+            }
+        }
+        $rates = $refs === [] ? [] : $this->prices->quote($profile, $refs);
+        $out = [];
+        foreach ($clusters as $c) {
+            if ($c->node_price_reference === null || in_array($c->status->value, ['deleted', 'failed'], true) || ! isset($rates["{$c->id}:node"])) {
+                $out[$c->id] = null;
+
+                continue;
+            }
+            $diskGb = $c->disk_price_reference === null ? 0 : (int) ($c->node_disk_gb ?? self::DEFAULT_NODE_DISK_GB);
+            $rate = static function (string $part) use ($rates, $c): ?string {
+                $amount = $rates["{$c->id}:{$part}"]['amount']['amount'] ?? null;
+
+                return is_numeric($amount) ? $amount : null;
+            };
+            $parts = [];
+            foreach ([['cluster', 'fee', 1, 'cluster'], ['nodes', 'node', $c->control_nodes + $c->workers, 'node'], ['disks', 'disk', ($c->control_nodes + $c->workers) * $diskGb, 'GB'], ['public_ipv4', 'ip', 1, 'address']] as [$name, $key, $qty, $unit]) {
+                if (($r = $rate($key)) !== null && $qty > 0) {
+                    $parts[] = ['part' => $name, 'quantity' => $qty, 'unit' => $unit, 'rate' => $r];
+                }
+            }
+            $hourly = static function (int $nodes) use ($rate, $diskGb): string {
+                $sum = '0';
+                foreach ([['fee', 1], ['node', $nodes], ['disk', $nodes * $diskGb], ['ip', 1]] as [$key, $qty]) {
+                    $r = $rate($key);
+                    $sum = $r === null ? $sum : bcadd($sum, bcmul($r, (string) $qty, 6), 6);
+                }
+
+                return $sum;
+            };
+            $month = static fn (int $nodes): string => bcadd(bcmul($hourly($nodes), Prices::HOURS_PER_MONTH, 6), '0', 2);
+            $out[$c->id] = ['currency' => (string) $rates["{$c->id}:node"]['amount']['currency'], 'per_hour' => self::trim($hourly($c->control_nodes + $c->workers)),
+                'per_month' => $month($c->control_nodes + $c->workers), 'parts' => $parts,
+                'autoscaling' => $c->autoscaling && $c->min_workers !== null && $c->max_workers !== null ? ['min_workers' => $c->min_workers, 'max_workers' => $c->max_workers,
+                    'min_per_month' => $month($c->control_nodes + $c->min_workers), 'max_per_month' => $month($c->control_nodes + $c->max_workers)] : null];
+        }
+
+        return $out;
+    }
+
+    /** "0.123400" → "0.1234": at least two decimals. */
+    private static function trim(string $decimal): string
+    {
+        $t = rtrim(rtrim($decimal, '0'), '.');
+        $dot = strpos($t, '.');
+
+        return $dot === false ? "{$t}.00" : (strlen($t) - $dot - 1 < 2 ? str_pad($t, $dot + 3, '0') : $t);
     }
 
     /** Registers what started and ends what stopped; retried by platform:kubernetes:sync until CloudBill has it. */

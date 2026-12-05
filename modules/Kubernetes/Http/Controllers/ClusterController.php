@@ -50,7 +50,9 @@ final readonly class ClusterController
             ->where(fn ($q) => $q->whereNotIn('status', ['deleted', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))->latest()->get()
             ->map(fn (KubernetesCluster $c): KubernetesCluster => $c->status->busy() ? $this->sync->refresh($c) : $c);
 
-        return new JsonResponse(['data' => array_values($list->map(static fn (KubernetesCluster $c): array => ClusterJson::of($c))->all())]);
+        $costs = $this->costs($organization, array_values($list->all()));
+
+        return new JsonResponse(['data' => array_values($list->map(static fn (KubernetesCluster $c): array => [...ClusterJson::of($c), 'cost' => $costs[$c->id] ?? null])->all())]);
     }
 
     /** What a new cluster can be made with: per offered region, its offered versions and the plans meeting their minimum. */
@@ -124,6 +126,8 @@ final readonly class ClusterController
         $upgrades = $found->status === ClusterStatus::Deleted ? [] : app(ClusterScaling::class)->upgrades($found);
 
         return new JsonResponse(['data' => [...ClusterJson::of($found, true),
+            /** At its current size, from the prices it is billed at: each part's hourly rate, per hour and month, and the autoscaling range. */
+            'cost' => $this->costs($organization, [$found])[$found->id] ?? null,
             /** Newer versions it can be upgraded to. */
             'upgrades' => array_map(static fn (KubernetesVersion $v): array => ['id' => $v->id, 'name' => $v->name], $upgrades)]]);
     }
@@ -233,6 +237,25 @@ final readonly class ClusterController
         }
 
         return new Response($config, 200, ['Content-Type' => 'application/yaml', 'Content-Disposition' => "attachment; filename=\"{$found->name}.kubeconfig\""]);
+    }
+
+    /**
+     * @param  list<KubernetesCluster>  $clusters
+     * @return array<string, mixed> by cluster id; empty when CloudBill can't be asked (the page still shows)
+     */
+    private function costs(Organization $organization, array $clusters): array
+    {
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        if ($profile === null || $clusters === []) {
+            return [];
+        }
+        try {
+            return app(KubernetesBilling::class)->costs($profile, $clusters);
+        } catch (Throwable $e) {
+            report($e);
+
+            return [];
+        }
     }
 
     private function find(Request $request, Organization $organization, string $id): KubernetesCluster

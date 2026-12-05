@@ -133,6 +133,17 @@ KubernetesVersions, TellClusterOwner); the connector's CKS calls in `CloudStackC
 address, SSH port and a Console; scaling adds or removes nodes. The Access tab walks through kubeconfig → kubectl for
 the cluster's version (Linux, macOS, Windows from dl.k8s.io) → commands, plus the dashboard and SSH.
 
+**Pages (as machines'):** the list as cards or a table (filters, search, cost a month); the cluster page with a
+toolbar, a side panel (Connect: endpoint, IP, kubeconfig · Details · Cost) and tabs Instances, Access, Billing,
+Firewall, Port forwarding, Load balancing, Activity.
+
+**What customers see about cost:** `cost` on each cluster (`KubernetesBilling::costs`, one CloudBill quote for a
+page): each part's hourly rate × quantity (cluster, nodes, node disks in GB, IP), per hour and about a month, and
+with autoscaling the cost a month at its minimum and maximum workers. The Billing tab adds what one more worker costs,
+how a plan change bills, and spend since the last invoice from CloudBill, grouped under the cluster
+(`Spend::owner`: the fee and IP under the cluster's id, nodes and disks under theirs), including nodes the autoscaler
+has since removed. Invoices and the spend card link the cluster.
+
 **Node plans need a fixed compute offering:** CloudStack's Kubernetes service refuses custom (dynamic) offerings,
 so a plan mapped to CloudStack's "Custom Offering" in a region isn't offered for clusters there. In QA only the
 "Kubernetes" plan (2 vCPU / 4 GB, QA Sim 1) is fixed.

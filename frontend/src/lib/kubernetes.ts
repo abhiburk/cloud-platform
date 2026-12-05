@@ -12,7 +12,7 @@ export interface Cluster {
   status: ClusterStatus
   pending_operation: string | null
   busy: boolean
-  region: { id: string; name: string | null }
+  region: { id: string; name: string | null; country_code?: string | null }
   version: { id: string; name: string | null; semantic_version?: string | null }
   plan: { id: string; name: string | null; cpu: number | null; memory_mb: number | null }
   control_nodes: number
@@ -26,11 +26,22 @@ export interface Cluster {
   project_id: string | null
   created_at: string
   ready_at: string | null
+  /** At its current size, from the prices it is billed at (null: not billed, or prices unavailable). */
+  cost?: ClusterCost | null
   // On the cluster's own page:
   nodes?: ClusterNode[]
   events?: ClusterEvent[]
   node_disk_gb?: number | null
   upgrades?: { id: string; name: string }[]
+}
+
+/** A cluster's cost: each part's hourly rate × quantity; with autoscaling, the cost at its minimum and maximum workers. */
+export interface ClusterCost {
+  currency: string
+  per_hour: string
+  per_month: string
+  parts: { part: 'cluster' | 'nodes' | 'disks' | 'public_ipv4'; quantity: number; unit: string; rate: string }[]
+  autoscaling: { min_workers: number; max_workers: number; min_per_month: string; max_per_month: string } | null
 }
 
 export interface ClusterVersion { id: string; name: string; min_cpu: number; min_memory_mb: number; supports_ha: boolean; supports_autoscaling: boolean }
@@ -91,6 +102,8 @@ export function kubectlDownloads(version: string): { label: string; url: string;
     { label: 'Windows', url: `${base}/windows/amd64/kubectl.exe`, note: 'x86-64' },
   ]
 }
+
+export const costPartLabel: Record<string, string> = { cluster: 'Cluster', nodes: 'Nodes', disks: 'Node disks', public_ipv4: 'Public IPv4' }
 
 export const nodeCount = (c: Pick<Cluster, 'control_nodes' | 'workers'>) => c.control_nodes + c.workers
 export const roleLabel: Record<string, string> = { control: 'Control plane', etcd: 'etcd', worker: 'Worker' }

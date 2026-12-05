@@ -22,7 +22,7 @@ final class ClusterJson
             'status' => $c->status->value,
             'pending_operation' => $c->pending_operation,
             'busy' => $c->status->busy() || $c->provider_job_id !== null,
-            'region' => ['id' => $c->region_id, 'name' => $c->region->name ?? null],
+            'region' => ['id' => $c->region_id, 'name' => $c->region->name ?? null, 'country_code' => $c->region->country_code ?? null],
             'version' => ['id' => $c->kubernetes_version_id, 'name' => $c->version->name ?? null, 'semantic_version' => $c->version->semantic_version ?? null],
             'plan' => ['id' => $c->size_id, 'name' => $c->size->name ?? null, 'cpu' => $c->size->cpu ?? null, 'memory_mb' => $c->size->memory_mb ?? null],
             'control_nodes' => $c->control_nodes,
