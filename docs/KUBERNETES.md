@@ -1,0 +1,95 @@
+# Kubernetes clusters (plan)
+
+Status: **proposed (2026-12-05).** CloudStack Kubernetes Service (CKS), CloudStack 4.21–4.23, through the connection's
+Domain Admin keys. Billing in CloudBill (ADR-0064): the platform publishes what it measures, staff price it.
+
+## Research
+
+**The API** (Kubernetes Service section, API reference 4.23). Checked on QA with the connection's Domain Admin keys
+(`listApis name=…`, 2026-12-05):
+
+| Command | Domain Admin | Used for |
+|---|---|---|
+| `listKubernetesSupportedVersions` | ✓ | versions offered (staff choose which to sell) |
+| `createKubernetesCluster` (async) | ✓ | create: name, zone, version, worker plan (`serviceofferingid`, or per node type with `nodeofferings`), `size`, `controlnodes` (HA: 3), `keypair`, `networkid`, `noderootdisksize`, `etcdnodes` |
+| `listKubernetesClusters` | ✓ | state, endpoint, `virtualmachines`, network, public IP, versions, sizes |
+| `startKubernetesCluster` / `stopKubernetesCluster` (async) | ✓ | start / stop |
+| `scaleKubernetesCluster` (async) | ✓ | workers (`size`), worker plan (`serviceofferingid`), remove chosen nodes (`nodeids`), autoscaling (`autoscalingenabled`, `minsize`, `maxsize`) |
+| `upgradeKubernetesCluster` (async) | ✓ | to a newer version |
+| `getKubernetesClusterConfig` | ✓ | the kubeconfig (Access tab: download) |
+| `deleteKubernetesCluster` (async) | ✓ | delete (its VMs, and the network and IP CloudStack made for it) |
+| `addNodesToKubernetesCluster`, `removeNodesFromKubernetesCluster`, `add/removeVirtualMachinesToKubernetesCluster` | ✓ | external / ExternalManaged clusters: **not offered** (CloudManaged only) |
+| `updateKubernetesClusterAffinityGroups` | ✗ | not offered |
+| `addKubernetesSupportedVersion` | ✗ (root) | staff add versions in CloudStack as root; the admin lists them |
+
+There is **no update/rename command**: "Edit" covers what CKS can change on a running cluster (workers, worker plan,
+autoscaling, version). Name, HA and the SSH key are chosen at create.
+
+**What a cluster is made of** (as the CloudStack UI shows it): control-plane and worker VMs; an isolated network
+(made for it unless one is chosen); a public IP (source NAT) with firewall rules for the API (6443) and SSH to the
+nodes, port-forwarding rules (SSH 2222+ to each node), and with HA a load-balancer rule (6443 across control nodes).
+The CloudStack UI's cluster page has tabs **Details, Access (kubeconfig, kubectl, dashboard), Instances, Firewall,
+Port forwarding, Load balancing**: the portal's cluster page has the same.
+
+**QA:** one version, 1.26.0 (needs 2 vCPU and 2 GB per node, HA and autoscaling supported). QA's zone fits only
+≈1 GB machines, which is why `k8s-1` failed to provision its node VM; a live end-to-end check needs a zone with room
+(or the test runs against the simulator only).
+
+## What customers get
+
+- **Kubernetes** in the menu (Containers): clusters list (name, version, state, nodes, region, created).
+- **Create** (like Create machine): name, region, version, worker plan (compute plans ≥ the version's minimum
+  vCPU/memory), workers (1–N), **HA** (3 control nodes instead of 1), **autoscaling** (min/max workers), SSH key pair,
+  network (new, or an existing isolated network), node disk size; the price shown as it changes (control plane +
+  nodes × plan + IP).
+- **Cluster page**, tabs as CloudStack's:
+  - **Overview:** state, version, endpoint, control nodes, workers (min–max when autoscaling), plan, network, IP, created; billing summary.
+  - **Access:** download kubeconfig, kubectl how-to, dashboard instructions, SSH to nodes (IP:port, user `cloud`).
+  - **Instances:** every node VM (control/worker, state, IP, plan) with links where the portal knows them.
+  - **Firewall, Port forwarding, Load balancing:** the rules on the cluster's IP (read; firewall editable like a public IP's).
+  - **Activity:** create/scale/upgrade/start/stop history.
+- **Actions:** Start, Stop, Scale (workers, worker plan, remove chosen nodes), Autoscaling (on/off, min/max),
+  Upgrade version, Delete (typed confirmation). Task toasts as other resources.
+
+## Billing (CloudBill, hourly)
+
+| What | Offering (published) | Meter / quantity |
+|---|---|---|
+| Cluster (control plane management) | `cloud.kubernetes.cluster` (+ `.ha` for HA if priced differently) | `kubernetes.cluster.hours`, 1 per cluster |
+| Each node (control and worker) | the node's compute plan (as a machine) | `compute.instance.hours`, quantity 1 per node |
+| Node disks | storage class of the node root disk | `storage.volume.hours`, GB |
+| The cluster's public IP | IPv4 | `network.ip_address.hours` |
+
+- Nodes are registered and ended as the cluster scales (manual or autoscaling): the sync sees VMs appear and go and
+  bills each from when it runs. Stopped cluster: nodes stop billing compute (disks and IP continue), as machines.
+- Hourly only (autoscaling makes monthly terms meaningless); no "a year, paid monthly".
+- Quotas: nodes count toward the organization's vCPU, memory and machine limits; a cluster counts as one cluster
+  (new quota `kubernetes_clusters`, default 3).
+
+## Admin
+
+- **Cloud services → Kubernetes** per region (already declared): on/off, its price (`cluster_hour`).
+- **Kubernetes versions** (Products): synced from the connection; staff choose which are offered, with minimum
+  vCPU/memory shown; adding a version stays in CloudStack (root).
+- Organization page and Needs attention: failed clusters; staff can open a customer's cluster page.
+
+## Steps (each tested and shipped on its own)
+
+| # | What |
+|---|---|
+| 1 | Connector: the CKS commands, cluster/version objects; simulator support for tests. |
+| 2 | Data + sync: `kubernetes_clusters`, nodes and resources discovered from CloudStack; versions synced; admin versions page. |
+| 3 | Create / delete / start / stop through the API with quotas, tasks and emails (`kubernetes.ready`). |
+| 4 | Scale, autoscaling, upgrade. |
+| 5 | Billing: publishing the offerings and meters, registering the cluster, nodes, disks and IP; prices shown. |
+| 6 | Portal: list, Create wizard, cluster page (Overview, Access, Instances, Firewall, Port forwarding, Load balancing, Activity), actions. |
+| 7 | Docs, render checks, live QA check where capacity allows. |
+
+## Decisions (recommended defaults; change any)
+
+1. CloudManaged clusters only (no external nodes).
+2. HA = 3 control nodes; chosen at create only (CKS can't change it later).
+3. Worker plans: compute plans meeting the version's minimum; control nodes use the same plan.
+4. New isolated network per cluster by default (option: an existing one).
+5. Billing as above, hourly; the cluster fee priced per hour in CloudBill.
+6. Quota: 3 clusters per organization by default.
