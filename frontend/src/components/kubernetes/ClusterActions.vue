@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import FormField from '@/components/forms/FormField.vue'
+import CostChange from '@/components/kubernetes/CostChange.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -14,7 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { memory } from '@/lib/compute'
-import { kubernetesApi, type Cluster } from '@/lib/kubernetes'
+import { kubernetesApi, type Cluster, type ClusterEstimate } from '@/lib/kubernetes'
+import { formatMoney } from '@/lib/onboarding'
 import { startTask } from '@/lib/tasks'
 
 /**
@@ -62,6 +64,20 @@ function openScale(): void {
   errors.value = {}
   scaleOpen.value = true
 }
+// What the cluster costs after scaling (CloudBill's prices for the new workers and plan), next to now.
+const estimateFor = (workers: number, plan: string) => kubernetesApi.estimate(props.org, { region_id: c.value.region.id, size_id: plan, workers, ha: c.value.ha, node_disk_gb: c.value.node_disk_gb ?? null })
+const scaleWorkers = computed(() => (c.value.autoscaling ? c.value.workers : scale.value.workers))
+const scaleChanged = computed(() => scaleWorkers.value !== c.value.workers || scale.value.plan !== c.value.plan.id)
+const { data: scaleAfter, isFetching: scalePricing } = useQuery({
+  queryKey: computed(() => ['kubernetes-estimate', props.org, c.value.id, scaleWorkers.value, scale.value.plan]),
+  queryFn: () => estimateFor(scaleWorkers.value, scale.value.plan),
+  enabled: computed(() => scaleOpen.value && scaleChanged.value && scaleWorkers.value >= 1 && !!scale.value.plan),
+  retry: false,
+})
+const scaleRows = computed(() => [
+  { label: 'Per hour', before: c.value.cost?.per_hour ?? null, after: scaleAfter.value?.per_hour ?? null },
+  { label: 'About a month', before: c.value.cost?.per_month ?? null, after: scaleAfter.value?.per_month ?? null },
+])
 async function saveScale(): Promise<void> {
   errors.value = {}
   busy.value = true
@@ -83,6 +99,19 @@ function openAuto(): void {
   errors.value = {}
   autoOpen.value = true
 }
+// Autoscaling's range: the cost a month at its minimum and maximum workers, next to now.
+const autoRange = (n: number) => useQuery({
+  queryKey: computed(() => ['kubernetes-estimate', props.org, c.value.id, n === 0 ? auto.value.min : auto.value.max, c.value.plan.id]),
+  queryFn: () => estimateFor(n === 0 ? auto.value.min : auto.value.max, c.value.plan.id),
+  enabled: computed(() => autoOpen.value && auto.value.enabled && auto.value.min >= 1 && auto.value.max >= auto.value.min),
+  retry: false,
+})
+const { data: autoMin, isFetching: minPricing } = autoRange(0)
+const { data: autoMax, isFetching: maxPricing } = autoRange(1)
+const autoRows = computed(() => [
+  { label: `At ${auto.value.min} worker${auto.value.min === 1 ? '' : 's'} (minimum)`, before: c.value.cost?.per_month ?? null, after: (autoMin.value as ClusterEstimate | undefined)?.per_month ?? null },
+  { label: `At ${auto.value.max} workers (maximum)`, before: c.value.cost?.per_month ?? null, after: (autoMax.value as ClusterEstimate | undefined)?.per_month ?? null },
+])
 async function saveAuto(): Promise<void> {
   errors.value = {}
   busy.value = true
@@ -170,9 +199,12 @@ async function remove(): Promise<void> {
           <FormField id="scale-plan" label="Node plan" :error="errors.size_id" hint="Every node (control and workers) moves to it.">
             <Select v-model="scale.plan">
               <SelectTrigger id="scale-plan" class="h-10 w-full"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem v-for="p in plans.length ? plans : [{ id: cluster.plan.id, name: cluster.plan.name ?? '', cpu: cluster.plan.cpu ?? 0, memory_mb: cluster.plan.memory_mb ?? 0 }]" :key="p.id" :value="p.id">{{ p.name }} · {{ p.cpu }} vCPU · {{ memory(p.memory_mb) }}</SelectItem></SelectContent>
+              <SelectContent><SelectItem v-for="p in plans.length ? plans : [{ id: cluster.plan.id, name: cluster.plan.name ?? '', cpu: cluster.plan.cpu ?? 0, memory_mb: cluster.plan.memory_mb ?? 0, price_per_hour: null }]" :key="p.id" :value="p.id">{{ p.name }} · {{ p.cpu }} vCPU · {{ memory(p.memory_mb) }}{{ p.price_per_hour ? ` · ${formatMoney(p.price_per_hour.amount, p.price_per_hour.currency)}/h per node` : '' }}{{ p.id === cluster.plan.id ? ' (current)' : '' }}</SelectItem></SelectContent>
             </Select>
           </FormField>
+          <CostChange v-if="scaleChanged && c.cost" :rows="scaleRows" :currency="c.cost.currency" :fetching="scalePricing">
+            <p class="mt-2 text-[12px] text-muted-foreground">Billed by the hour from when the change is done: {{ scaleWorkers > c.workers ? 'new nodes from when they join' : scaleWorkers < c.workers ? 'removed nodes stop being billed when they leave' : 'every node at the new plan\'s rate' }}. Tax is added on each invoice.</p>
+          </CostChange>
           <DialogFooter>
             <Button type="button" variant="outline" @click="scaleOpen = false">Cancel</Button>
             <Button type="submit" :disabled="busy">Scale cluster</Button>
@@ -194,6 +226,10 @@ async function remove(): Promise<void> {
             <FormField id="auto-max" label="Maximum workers" :error="errors.max_workers"><Input id="auto-max" v-model.number="auto.max" type="number" min="1" class="h-10" /></FormField>
           </div>
           <p v-if="!auto.enabled && errors.max_workers" class="text-sm text-destructive">{{ errors.max_workers }}</p>
+          <CostChange v-if="auto.enabled && c.cost" :rows="autoRows" :currency="c.cost.currency" after-label="A month" :fetching="minPricing || maxPricing">
+            <p class="mt-2 text-[12px] text-muted-foreground">Now: {{ c.workers }} worker{{ c.workers === 1 ? '' : 's' }}. You pay only for the hours each node runs, so a month costs between these, never more than at the maximum. Tax is added on each invoice.</p>
+          </CostChange>
+          <p v-else-if="!auto.enabled && c.autoscaling" class="rounded-xl bg-muted p-3 text-[13px] text-muted-foreground">Off: the workers stay at {{ c.workers }} and cost {{ c.cost ? `about ${formatMoney(c.cost.per_month, c.cost.currency)} a month` : 'as now' }}.</p>
           <DialogFooter>
             <Button type="button" variant="outline" @click="autoOpen = false">Cancel</Button>
             <Button type="submit" :disabled="busy">Save</Button>

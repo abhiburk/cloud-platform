@@ -46,7 +46,7 @@ export interface ClusterCost {
 
 export interface ClusterVersion { id: string; name: string; min_cpu: number; min_memory_mb: number; supports_ha: boolean; supports_autoscaling: boolean }
 export interface ClusterOptions {
-  regions: { id: string; name: string; country_code: string | null; versions: ClusterVersion[]; plans: { id: string; name: string; cpu: number; memory_mb: number; disk_gb: number }[] }[]
+  regions: { id: string; name: string; country_code: string | null; versions: ClusterVersion[]; plans: { id: string; name: string; cpu: number; memory_mb: number; disk_gb: number; price_per_hour?: { amount: string; currency: string } | null }[] }[]
   max_workers: number
 }
 export interface ClusterEstimate { currency: string; per_month: string; per_hour: string; nodes: number; node_disk_gb: number }

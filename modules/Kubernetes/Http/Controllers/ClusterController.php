@@ -10,7 +10,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\Ordering;
+use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
@@ -81,6 +83,30 @@ final readonly class ClusterController
                     'versions' => array_values($versions->map(static fn (KubernetesVersion $v): array => ['id' => $v->id, 'name' => $v->name, 'min_cpu' => $v->min_cpu,
                         'min_memory_mb' => $v->min_memory_mb, 'supports_ha' => $v->supports_ha, 'supports_autoscaling' => $v->supports_autoscaling])->all()),
                     'plans' => array_values($plans->map(static fn (Size $s): array => ['id' => $s->id, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb])->all())];
+                $allPlans[] = $plans;
+            }
+        }
+
+        // Each plan's hourly price per node for this account (CloudBill's quote, one call), as sizes show theirs.
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        $references = [];
+        foreach ($allPlans ?? [] as $plans) {
+            foreach ($plans as $size) {
+                if (($ref = $size->reference(BillingCycle::hourly())) !== null) {
+                    $references[(string) $size->id] = $ref;
+                }
+            }
+        }
+        try {
+            $prices = $profile === null || $references === [] ? [] : app(Prices::class)->quote($profile, $references);
+        } catch (Throwable $e) {
+            report($e);
+            $prices = [];
+        }
+        foreach ($regions as $i => $region) {
+            foreach ($region['plans'] as $j => $plan) {
+                /** CloudBill's price per node an hour, before tax; null: not priced for this account. */
+                $regions[$i]['plans'][$j]['price_per_hour'] = $prices[$plan['id']]['amount'] ?? null;
             }
         }
 

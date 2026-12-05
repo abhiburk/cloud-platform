@@ -129,6 +129,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
             <button v-for="p in plans" :key="p.id" type="button" role="radio" :aria-checked="form.plan === p.id" class="flex flex-col gap-1 rounded-2xl border p-4 text-left" :class="choice(form.plan === p.id)" @click="form.plan = p.id">
               <span class="font-semibold">{{ p.name }}</span>
               <span class="font-mono text-[13px] text-muted-foreground">{{ p.cpu }} vCPU · {{ memory(p.memory_mb) }}{{ p.disk_gb ? ` · ${p.disk_gb} GB` : '' }}</span>
+              <span v-if="p.price_per_hour" class="mt-1"><span class="font-mono font-bold">{{ formatMoney(p.price_per_hour.amount, p.price_per_hour.currency) }}</span><span class="text-[13px] text-muted-foreground">/h per node</span></span>
             </button>
           </div>
         </section>

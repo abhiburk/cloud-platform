@@ -214,6 +214,9 @@ it('bills the cluster fee, its IP, each node and its disk from when they run, fo
     expect($registered)->toEqual(['kubernetes.cluster' => 1, 'network.ip_address' => 1, 'compute.instance' => 3, ...($disk ? ['storage.volume' => 3] : [])])
         ->and(collect($this->sent)->firstWhere('external_resource_type', 'kubernetes.cluster')['offering_reference'])->toBe('cloud.kubernetes.cluster');
 
+    // Each plan's price per node an hour, as sizes show theirs.
+    expect(collect($this->getJson("{$this->base}/options")->json('data.regions.0.plans'))->firstWhere('id', $this->plan->id)['price_per_hour'])->toBe(['amount' => '1.00', 'currency' => 'INR']);
+
     // What it costs now, part by part, and with autoscaling between 1 and 4 workers.
     $cost = $this->getJson("{$this->base}/{$id}")->json('data.cost');
     expect($cost['per_hour'])->toBe(number_format($perHour, 2, '.', ''))->and($cost['per_month'])->toBe(number_format($perHour * 730, 2, '.', ''))
