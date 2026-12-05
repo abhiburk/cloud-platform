@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { addAmounts, multiplyAmount } from '@/lib/money'
 import { Briefcase as BriefcaseIcon } from 'lucide-vue-next'
 import NotOffered from '@/components/layout/NotOffered.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -45,8 +46,8 @@ function saving(s: CatalogService, c: BillingCycle): string | null {
   const t = s.prices[c]
   const months = cycleMonths(c)
   if (!m || !t || !months || months < 2) return null
-  const saved = Number(m.amount.amount) * months - Number(t.amount.amount)
-  return saved > 0 ? formatMoney(saved.toFixed(2), t.amount.currency) : null
+  const saved = addAmounts([multiplyAmount(m.amount.amount, months), `-${t.amount.amount}`])   // exact, never floats
+  return !saved.startsWith('-') && /[1-9]/.test(saved) ? formatMoney(saved, t.amount.currency) : null
 }
 /** The cycles a service is priced for, shortest first (the catalogue's order). */
 const cyclesOf = (s: CatalogService) => Object.keys(s.prices).filter((c) => s.prices[c])

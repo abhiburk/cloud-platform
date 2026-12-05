@@ -494,6 +494,10 @@ it('sells volume plans (fixed sizes of a class) besides custom sizes, and moves 
     }
     $plans = collect($this->getJson("{$this->base}/catalog")->json('data.storage_classes.0.plans'));
     expect($plans->pluck('size_gb')->all())->toBe([50, 100])->and($plans->first()['region_ids'])->toBe([$mumbai]);
+    // Each size as CloudBill prices it (the page never multiplies a per-GB price itself).
+    $this->postJson("{$this->base}/volumes/estimate", ['size_gb' => 10, 'region_id' => $mumbai, 'storage_class_id' => $ssd->id])->assertOk()
+        ->assertJsonPath("data.plan_prices.{$small->id}.amount.amount", bcmul($this->rates['cloud.storage.class.block_storage_ssd|'], '50', 2))
+        ->assertJsonPath("data.plan_prices.{$large->id}.amount.amount", bcmul($this->rates['cloud.storage.class.block_storage_ssd|'], '100', 2));
 
     $pune = Region::query()->where('code', 'in-pnq-1')->value('id');
     $this->postJson("{$this->base}/volumes", ['name' => 'p-0', 'region_id' => $pune, 'volume_plan_id' => $small->id])->assertUnprocessable()->assertJsonValidationErrors('volume_plan_id');

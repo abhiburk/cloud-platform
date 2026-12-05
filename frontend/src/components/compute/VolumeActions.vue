@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { multiplyAmount } from '@/lib/money'
 import { refDebounced } from '@vueuse/core'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { CalendarClock, Camera, Disc3, Expand, Link2, MoreHorizontal, Receipt, Trash2, Undo2, Unlink } from 'lucide-vue-next'
@@ -107,7 +108,9 @@ const { data: priceAfter, isFetching: pricing } = useQuery({ queryKey: computed(
   enabled: computed(() => growOpen.value && pricedGrowSize.value > props.volume.size_gb && pricedGrowSize.value <= 2000), placeholderData: keepPreviousData })
 const period = computed(() => ({ hourly: 'About a month', monthly: 'Per month', annual: 'Per year' } as Record<string, string>)[props.volume.billing_cycle] ?? 'Per period')
 const money = (m: { amount: string; currency: string } | null | undefined) => (m ? formatMoney(m.amount, m.currency) : '—')
-const planPrice = (gb: number) => { const u = priceNow.value?.unit_price; return u ? `${formatMoney((Number(u.amount.amount) * gb).toFixed(2), u.amount.currency)}/${unitShort(u.unit)}` : '' }
+// A ready-made size: CloudBill's quote for it; a typed size: the per-GB price × GB, exactly.
+const planPrice = (id: string) => { const p = priceNow.value?.plan_prices?.[id]; return p ? `${formatMoney(p.amount.amount, p.amount.currency)}/${unitShort(p.unit)}` : '' }
+const sizePrice = (gb: number) => { const u = priceNow.value?.unit_price; return u ? `${formatMoney(multiplyAmount(u.amount.amount, gb), u.amount.currency)}/${unitShort(u.unit)}` : '' }
 async function grow(): Promise<void> {
   busy.value = true
   growError.value = ''
@@ -189,14 +192,14 @@ async function confirmed(): Promise<void> {
             class="flex items-center gap-3 rounded-xl border p-3 text-left text-sm disabled:opacity-50" :class="growPlan === p.id ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="growPlan = p.id">
             <span class="font-semibold">{{ p.name }}</span><span class="font-mono text-muted-foreground">{{ p.size_gb }} GB</span>
             <span v-if="volume.plan?.id === p.id" class="text-[12px] text-muted-foreground">current</span>
-            <span class="ml-auto font-mono">{{ planPrice(p.size_gb) }}</span>
+            <span class="ml-auto font-mono">{{ planPrice(p.id) }}</span>
           </button>
         </div>
         <div class="flex items-center gap-3 rounded-xl border p-3" :class="growPlan === '' ? 'border-primary ring-1 ring-primary' : ''">
           <label for="grow-size" class="text-sm font-semibold">Custom size</label>
           <Input id="grow-size" v-model.number="growTo" type="number" :min="volume.size_gb + 1" max="2000" step="10" class="h-10 w-28 font-mono" :aria-invalid="!!growError" @focus="growPlan = ''" @input="growPlan = ''" />
           <span class="text-sm text-muted-foreground">GB</span>
-          <span class="ml-auto font-mono text-sm">{{ planPrice(growTo) }}</span>
+          <span class="ml-auto font-mono text-sm">{{ sizePrice(growTo) }}</span>
         </div>
         <!-- Now and after, side by side, with the change; amounts are CloudBill's, before tax. -->
         <div v-if="growSize > volume.size_gb && priceNow?.total && priceAfter?.total" class="rounded-xl bg-muted p-3 text-[13px]" :class="pricing || pricedGrowSize !== growSize ? 'opacity-60' : ''">

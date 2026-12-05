@@ -15,6 +15,19 @@ export function addAmounts(amounts: string[]): string {
   return `${negative ? '-' : ''}${digits.slice(0, -places)}.${digits.slice(-places)}`
 }
 
+/**
+ * Multiplies a decimal amount by a whole quantity exactly (never as floats): "0.022" × 5 is "0.110"; "0.1" × 3 is
+ * "0.30". The result keeps the amount's decimals, and at least two.
+ */
+export function multiplyAmount(amount: string, quantity: number): string {
+  const places = Math.max(2, (amount.split('.')[1] ?? '').length)
+  const negative = amount.startsWith('-') !== quantity < 0
+  const [whole, fraction = ''] = amount.replace('-', '').split('.')
+  const scaled = BigInt(`${whole || '0'}${fraction.padEnd(places, '0')}`) * BigInt(Math.abs(Math.trunc(quantity)))
+  const digits = scaled.toString().padStart(places + 1, '0')
+  return `${negative && scaled !== 0n ? '-' : ''}${digits.slice(0, -places)}.${digits.slice(-places)}`
+}
+
 /** In the currency's hundredths (paise), for display maths. */
 export const paise = (value: string | null | undefined): bigint => {
   const [whole = '0', frac = ''] = (value ?? '0').replace('-', '').split('.')

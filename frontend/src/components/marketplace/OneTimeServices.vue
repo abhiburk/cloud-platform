@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { multiplyAmount } from '@/lib/money'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
@@ -37,7 +38,7 @@ const error = ref('')
 const busy = ref(false)
 const totalAmount = computed(() => {
   const p = ordering.value?.price
-  return p ? { amount: (Number(p.amount.amount) * Math.max(1, quantity.value || 1)).toFixed(2), currency: p.amount.currency } : null
+  return p ? { amount: multiplyAmount(p.amount.amount, Math.max(1, quantity.value || 1)), currency: p.amount.currency } : null
 })
 const total = computed(() => (totalAmount.value ? formatMoney(totalAmount.value.amount, totalAmount.value.currency) : ''))
 const rows = computed(() => {

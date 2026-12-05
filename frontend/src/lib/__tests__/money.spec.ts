@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { addAmounts, daysAt, fromPaise, paise, percentOf } from '@/lib/money'
+import { addAmounts, daysAt, fromPaise, paise, percentOf , multiplyAmount } from '@/lib/money'
 import { formatMoney } from '@/lib/onboarding'
 
 describe('formatMoney', () => {
@@ -38,5 +38,16 @@ describe('paise helpers', () => {
     expect(daysAt('100.00', '0.00')).toBeNull()
     expect(percentOf('5612.65', '15000.00')).toBe(37)
     expect(percentOf('1', null)).toBeNull()
+  })
+})
+
+describe('multiplyAmount', () => {
+  it('multiplies exactly, keeping the amount\'s decimals', () => {
+    expect(multiplyAmount('0.022', 5)).toBe('0.110')   // a per-GB hourly rate × 5 GB (floats can drift)
+    expect(multiplyAmount('0.1', 3)).toBe('0.30')
+    expect(multiplyAmount('1.005', 3)).toBe('3.015')
+    expect(multiplyAmount('149', 12)).toBe('1788.00')
+    expect(multiplyAmount('0.007', 0)).toBe('0.000')
+    expect(multiplyAmount('-2.50', 2)).toBe('-5.00')
   })
 })

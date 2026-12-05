@@ -20,7 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { ALL_LIVE, computeApi, cycleUnit, storageApi, unitShort, type BillingCycle } from '@/lib/compute'
+import { ALL_LIVE, computeApi, cycleUnit, storageApi, unitShort, type BillingCycle, type Price } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAccountStatus } from '@/lib/billing'
 import { useAuth } from '@/stores/auth'
@@ -81,7 +81,10 @@ const { data: estimate, isFetching, error: estimateError } = useQuery({
 // A refused code: say why and price the order without it.
 watch(estimateError, (e) => { const why = fieldErrors(e)?.coupon; if (why) { couponError.value = why; coupon.value = '' } })
 // A size's price on the chosen billing (the class's per-GB price from CloudBill), shown on the plan cards.
-const priceOf = (gb: number) => { const u = estimate.value?.unit_price; return u ? `${formatMoney((Number(u.amount.amount) * gb).toFixed(2), u.amount.currency)}/${unitShort(u.unit)}` : '' }
+// Prices as CloudBill quotes them (never multiplied here): per GB, and each ready-made size.
+const shown = (p: Price | null | undefined) => (p ? `${formatMoney(p.amount.amount, p.amount.currency)}/${unitShort(p.unit)}` : '')
+const perGb = computed(() => shown(estimate.value?.unit_price))
+const planPrice = (id: string) => shown(estimate.value?.plan_prices?.[id])
 const errors = ref<FieldErrors>({})
 const failure = ref('')
 const busy = ref(false)
@@ -146,13 +149,13 @@ async function create(): Promise<void> {
               :class="form.plan === p.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.plan = p.id">
               <span class="block font-semibold">{{ p.name }}</span>
               <span class="block font-mono text-[13px] text-muted-foreground">{{ p.size_gb }} GB</span>
-              <span v-if="priceOf(p.size_gb)" class="mt-1 block font-mono text-[13px] font-semibold">{{ priceOf(p.size_gb) }}</span>
+              <span v-if="planPrice(p.id)" class="mt-1 block font-mono text-[13px] font-semibold">{{ planPrice(p.id) }}</span>
             </button>
             <button type="button" role="radio" :aria-checked="form.plan === ''" class="rounded-2xl border p-4 text-left"
               :class="form.plan === '' ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.plan = ''">
               <span class="block font-semibold">Custom size</span>
               <span class="block text-[13px] text-muted-foreground">{{ volumes?.limits.min_gb ?? 10 }}–{{ volumes?.limits.max_gb ?? 2000 }} GB</span>
-              <span v-if="priceOf(1)" class="mt-1 block font-mono text-[13px] font-semibold">{{ priceOf(1) }} per GB</span>
+              <span v-if="perGb" class="mt-1 block font-mono text-[13px] font-semibold">{{ perGb }} per GB</span>
             </button>
           </div>
           <p v-if="errors.volume_plan_id" class="text-sm text-destructive">{{ errors.volume_plan_id }}</p>

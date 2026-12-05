@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { multiplyAmount } from '@/lib/money'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
@@ -50,7 +51,7 @@ const units = (a: CatalogAddon) => (a.per === 'vcpu' ? props.machine.size.cpu : 
 const estimate = computed(() => {
   const a = buying.value
   const p = a?.prices[cycle.value]
-  return a && p ? { amount: (Number(p.amount.amount) * units(a)).toFixed(2), currency: p.amount.currency } : null
+  return a && p ? { amount: multiplyAmount(p.amount.amount, units(a)), currency: p.amount.currency } : null
 })
 const buyRows = computed(() => {
   const a = buying.value

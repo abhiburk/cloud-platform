@@ -1,3 +1,4 @@
+import { multiplyAmount } from '@/lib/money'
 import { api } from '@/lib/api'
 import { formatMoney, type Money } from '@/lib/onboarding'
 
@@ -294,7 +295,7 @@ export interface Volume {
 }
 
 /** CloudBill's figures for one volume before ordering. */
-export interface OptionEstimate extends Omit<Estimate, 'total'> { offered: boolean; unit_price: Price | null; total: Money | null }
+export interface OptionEstimate extends Omit<Estimate, 'total'> { offered: boolean; unit_price: Price | null; total: Money | null; /** Each ready-made size (volume plan id), as CloudBill prices it. */ plan_prices?: Record<string, Price> }
 
 /** A point-in-time copy of a volume, or of all a machine's disks; billed per GB-hour while kept. */
 export interface Snapshot {
@@ -705,7 +706,7 @@ export function rateText(price: Price, per?: string): string {
 /** About a month of a usage rate for a quantity (per-GB prices × GB): an estimate, CloudBill bills the actual hours. */
 export function monthlyEstimate(price: Price, quantity = 1): string | null {
   if (!price.monthly) return null
-  return formatMoney((Number(price.monthly.amount) * quantity).toFixed(2), price.monthly.currency)
+  return formatMoney(multiplyAmount(price.monthly.amount, quantity), price.monthly.currency)
 }
 
 /** When usage is charged, by how the organization pays. */

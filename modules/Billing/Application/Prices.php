@@ -13,12 +13,15 @@ use Modules\Catalog\Domain\BillingCycle;
 /**
  * Prices as CloudBill quotes them for one billing account (its price book, currency and discounts). The platform never
  * adds, multiplies or converts prices: an hourly price's monthly estimate is CloudBill's quote for 730 hours.
- * Quotes are cached per account for 10 minutes; prices change by new versions with future effective dates.
+ * Quotes are cached per account for a minute (CACHE_SECONDS).
  */
 final readonly class Prices
 {
     /** Hours in an average month (365 × 24 / 12), the basis of every "per month" estimate. */
     public const string HOURS_PER_MONTH = '730';
+
+    /** How long a quote is reused for an account. */
+    public const int CACHE_SECONDS = 60;
 
     public function __construct(private CloudBillClient $cloudBill) {}
 
@@ -39,7 +42,8 @@ final readonly class Prices
         $account = (string) $profile->cloudbill_billing_account_id;
 
         /** @var array<string, array{unit: string, amount: array{amount: string, currency: string}, monthly: array{amount: string, currency: string}|null}> $byReference */
-        $byReference = Cache::remember('prices.'.$account.'.'.hash('sha256', implode("\n", array_keys($unique))), 600, function () use ($account, $unique): array {
+        // A minute: a price staff change in CloudBill shows here within a minute (CloudBill announces no price changes).
+        $byReference = Cache::remember('prices.'.$account.'.'.hash('sha256', implode("\n", array_keys($unique))), self::CACHE_SECONDS, function () use ($account, $unique): array {
             try {
                 return $this->quoteAll($account, $unique);
             } catch (CloudBillException $exception) {

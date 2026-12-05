@@ -169,6 +169,9 @@ final readonly class VolumeController
             'coupon' => $coupon['coupon'] ?? null, 'total_after_coupon' => $coupon['total_after_coupon'] ?? null,
             'period' => $cycle->isHourly() ? 'month' : $cycle->unit(), 'hours' => $cycle->isHourly() ? (int) Prices::HOURS_PER_MONTH : null,
             'unit_price' => $price === null ? null : ($this->prices->quote($profile, ['u' => $price->times(1)])['u'] ?? null),
+            // Each of the class's sizes (volume plans), as CloudBill prices it: never multiplied here.
+            'plan_prices' => $price === null ? (object) [] : (object) $this->prices->quote($profile, VolumePlan::query()->where('storage_class_id', $class->id)
+                ->where('is_enabled', true)->get()->mapWithKeys(fn (VolumePlan $p): array => [$p->id => $price->times($p->size_gb)])->all()),
             'total' => $total, 'wallet_covers' => $total === null || $cycle->isHourly() || $profile->payment_model !== 'prepaid' ? null : $this->ordering->covers($profile, $instalments['now'] ?? $total),
             // Yearly, paid monthly (when offered): the first instalment, the year's total and how many.
             'paid_monthly' => app(Commitments::class)->rulesByCycle($class?->offeringCode()),
