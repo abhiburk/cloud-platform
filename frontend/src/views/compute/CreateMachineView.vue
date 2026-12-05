@@ -85,7 +85,7 @@ watch(noPublicIp, (off) => { if (off) form.value.ipv4 = false })
 watch([networksHere, sharedHere], ([list, shared]) => {
   if (!list.some((n) => n.id === form.value.network) && !shared.some((t) => `shared:${t.id}` === form.value.network)) form.value.network = list.find((n) => n.status === 'implemented')?.id ?? list[0]?.id ?? ''
 }, { immediate: true })
-const defaultOffering = computed(() => catalog.value?.network_offerings.find((o) => o.kind === 'isolated' && o.region_ids.includes(form.value.region) && o.prices[form.value.cycle]))
+const defaultOffering = computed(() => catalog.value?.network_offerings.find((o) => o.kind === 'isolated' && o.region_ids.includes(form.value.region) && (o.free || o.prices[form.value.cycle])))
 const imagesHere = computed(() => (catalog.value?.images ?? []).filter((i) => i.regions.some((r) => r.region_id === form.value.region)))
 // Plans with a compute offering in the chosen region (docs/ADMIN_PLAN.md S3a).
 const sizesHere = computed(() => (catalog.value?.sizes ?? []).filter((s) => s.region_ids.includes(form.value.region)))

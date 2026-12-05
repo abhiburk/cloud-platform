@@ -226,7 +226,7 @@ final readonly class NetworkController
             // A VPC tier: its VPC (billed with it; docs/NETWORKING.md, VPCs).
             'vpc' => $n->vpc_id === null ? null : ['id' => $n->vpc_id, 'name' => (string) Vpc::query()->whereKey($n->vpc_id)->value('name')],
             'billing_cycle' => $n->billing_cycle, 'paid_monthly' => $n->paid_monthly,
-            'billing_switch' => $n->billing_switch_to === null ? null : ['to' => $n->billing_switch_to, 'paid_monthly' => $n->billing_switch_paid_monthly, 'at' => $n->billing_switch_at?->toIso8601ZuluString()], 'price' => $price, 'machine_count' => $machines,
+            'billing_switch' => $n->billing_switch_to === null ? null : ['to' => $n->billing_switch_to, 'paid_monthly' => $n->billing_switch_paid_monthly, 'at' => $n->billing_switch_at?->toIso8601ZuluString()], 'price' => $price, 'free' => $n->price_reference === null && $n->vpc_id === null, 'machine_count' => $machines,
             'created_at' => $n->created_at->toIso8601ZuluString(), 'implemented_at' => $n->implemented_at?->toIso8601ZuluString(),
         ];
     }

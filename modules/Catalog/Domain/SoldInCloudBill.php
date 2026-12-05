@@ -24,6 +24,18 @@ trait SoldInCloudBill
         return $this->published()['code'] ?? null;
     }
 
+    /** Not billed at all (a network type staff made free): no offering, no price, nothing registered with CloudBill. */
+    public function isFree(): bool
+    {
+        return false;
+    }
+
+    /** It can be offered to customers: free, or priced in CloudBill. */
+    public function sellable(): bool
+    {
+        return $this->isFree() || $this->pricedOptions() !== [];
+    }
+
     /** @return list<string> the billing options CloudBill has a price for now ("Hourly", "Monthly"…); [] : not priced (or CloudBill unreachable) */
     public function pricedOptions(): array
     {

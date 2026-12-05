@@ -58,7 +58,7 @@ export interface Catalog {
   /** One-time services (docs/ADDONS.md §3): the price of one (an hour, a machine migrated…), charged once the work is done. */
   one_time: { code: string; name: string; description: string | null; details: string | null; price: Price }[]
   /** kind: isolated (own router), l2 (no router), shared (staff's network, free to join) or vpc (docs/NETWORKING.md). */
-  network_offerings: { id: string; code: string; name: string; description: string | null; kind: 'isolated' | 'l2' | 'shared' | 'vpc'; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[] }[]
+  network_offerings: { id: string; code: string; name: string; description: string | null; kind: 'isolated' | 'l2' | 'shared' | 'vpc'; /** Not billed (staff made the type free, or a shared network). */ free?: boolean; services: string[]; egress_default_allow: boolean; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[] }[]
   /** Disks: price per GB for each cycle; a size with disk_gb 0 takes a boot disk of the customer's size. */
   /** Storage classes for volumes (SSD, HDD…), per GB, in the regions with a disk offering for them. */
   storage_classes: { id: string; code: string; name: string; description: string | null; prices: CyclePrices; paid_monthly: PaidMonthlyByCycle | null; region_ids: string[]
@@ -411,6 +411,8 @@ export interface Network {
   /** A billing change scheduled for the end of its term. */
   billing_switch: { to: BillingCycle; paid_monthly: boolean; at: string | null } | null
   price: Price | null
+  /** Not billed: a free network type (or the provider's shared network). */
+  free?: boolean
   machine_count: number | null
   created_at: string
   implemented_at: string | null

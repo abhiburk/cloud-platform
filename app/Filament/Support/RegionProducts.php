@@ -103,7 +103,7 @@ final class RegionProducts
                 return 'Hidden';
             }
         }
-        $priced = $p->product_type === ProductOffering::IMAGE || ($product instanceof NetworkOffering && $product->kind === NetworkOffering::SHARED) || (method_exists($product, 'pricedOptions') && $product->pricedOptions() !== []);
+        $priced = $p->product_type === ProductOffering::IMAGE || ($product instanceof NetworkOffering && $product->kind === NetworkOffering::SHARED) || (method_exists($product, 'sellable') && $product->sellable());
 
         return $priced ? 'Sold' : 'No price';
     }

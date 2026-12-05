@@ -23,6 +23,7 @@ use Modules\Billing\Application\PriceReference;
  * @property list<string> $services
  * @property bool $egress_default_allow
  * @property bool $is_enabled
+ * @property bool $is_free not billed (no CloudBill offering)
  * @property int $sort
  * @property string|null $cloudbill_meter
  * @property CarbonImmutable|null $missing_at
@@ -51,7 +52,7 @@ class NetworkOffering extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['services' => 'array', 'egress_default_allow' => 'boolean', 'is_enabled' => 'boolean', 'missing_at' => 'immutable_datetime'];
+        return ['is_free' => 'boolean', 'services' => 'array', 'egress_default_allow' => 'boolean', 'is_enabled' => 'boolean', 'missing_at' => 'immutable_datetime'];
     }
 
     /** @param  Builder<self>  $query */
@@ -65,10 +66,15 @@ class NetworkOffering extends Model
         return $cycle->isHourly() ? $this->priceReference() : $this->termReference($cycle);
     }
 
-    /** A shared network is free (the cloud's own); every other type is an offering. */
+    /** A shared network is free (the cloud's own), and so is a type staff made free; every other type is an offering. */
+    public function isFree(): bool
+    {
+        return $this->kind === self::SHARED || $this->is_free;
+    }
+
     public function published(): ?array
     {
-        return $this->kind === self::SHARED ? null : ['code' => "cloud.network.type.{$this->code}", 'service' => 'cloud.networking',
+        return $this->isFree() ? null : ['code' => "cloud.network.type.{$this->code}", 'service' => 'cloud.networking',
             'unit' => $this->kind === self::VPC ? 'VPC' : 'network', 'meter' => $this->kind === self::VPC ? 'network.vpc.hours' : 'network.network.hours'];
     }
 

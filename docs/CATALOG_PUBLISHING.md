@@ -24,7 +24,7 @@ no migration).
 | 3 | CloudBill | Grant the CP integration `catalog:write`. **Done in dev (2026-12-05):** the integration permits it and CP's key `cloud-platform-20261204` holds it (`local-dev` revoked). Every other environment needs the same: add `catalog:write` to CP's integration in CloudBill, issue CP a key with it, put it in `CLOUDBILL_API_KEY`. |
 | 4 ✓ | CP | `CatalogPublisher`: ensure services and meters; upsert one offering per product on save (code, name, service, meter, unit), publish its version; archive on retire; "Sync all" in the admin; retried until it succeeds. |
 | 5 ✓ | Both | Products' prices follow from their published code (`SoldInCloudBill`: `<offering>` usage on its meter, recurring per cycle, one-time); the old price columns are read by nothing (kept, not dropped) and their "offered needs a price" checks are gone from the database. The admin shows each product's prices from CloudBill ("Hourly · Monthly" / "Not priced", linking to Offering prices, signed in) and offers a product only once it has a price. Ordering refuses an option CloudBill doesn't price ("… is not offered Yearly"). Resource types map to the `cloud.*` services. A switch back to hourly tells CloudBill `billing_cycle: hourly` (same offering). Add-ons are billed hourly on `service.addon.hours`; CloudBill's form gained One-time prices and "By usage" for meters that aren't hours (traffic). |
-| 6 | Both | Start fresh: archive the old offerings in CloudBill, republish from CP, price in CloudBill, check a machine, a volume, an IP and a licence end to end (hourly and monthly). |
+| 6 ✓ (dev) | Both | Old offerings inactive in CloudBill (resources already on them bill until they end); the platform's offerings priced in the default book (INR and USD list prices): machine plans, SSD storage, snapshots, backups, template/ISO storage, IPv4, VPC, load balancer, Windows licence (per vCPU), add-ons hourly/monthly/yearly, account services monthly/yearly, one-time services. "A year, paid monthly" (12 instalments) for plans, VPC, storage, the licence and the load balancer; IPv4, add-ons and services yearly upfront. Free: isolated and L2 network types (**Free** switch on the type), site-to-site VPN, outbound traffic, VPC tiers, remote access VPN. Kubernetes stays unpriced (later). |
 
 ## Codes
 
@@ -54,3 +54,10 @@ service its type maps to). Resources registered before keep their old offerings 
 
 Creating services and offerings in CloudBill before a product exists in CP; picking "Hourly price" and "Fixed term
 offering" codes, or any billing cycle, in CP's forms; keeping two offerings (hourly and term) per product.
+
+## Free products
+
+A network type can be **Free (not billed)** (admin → Network types): it has no CloudBill offering, its networks are never
+registered with CloudBill and customers see "Free" with no billing options. A cloud service's billed unit (load
+balancer, VPN, traffic…) is free or billed in Cloud services. Everything else that is sold needs a price in CloudBill.
+

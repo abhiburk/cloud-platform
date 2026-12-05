@@ -22,21 +22,28 @@ final class CloudBillPrice
         return method_exists($product, 'pricedOptions') ? $product->pricedOptions() : [];
     }
 
+    /** It can be offered: priced in CloudBill, or free (a network type staff made free). */
     public static function priced(Model $product): bool
     {
-        return self::options($product) !== [];
+        return method_exists($product, 'sellable') ? $product->sellable() : self::options($product) !== [];
     }
 
     public static function summary(Model $product): string
     {
-        return self::priced($product) ? implode(' · ', self::options($product)) : 'Not priced';
+        return match (true) {
+            method_exists($product, 'isFree') && $product->isFree() => 'Free',
+            self::options($product) !== [] => implode(' · ', self::options($product)),
+            default => 'Not priced',
+        };
     }
 
     public static function column(): TextColumn
     {
         return TextColumn::make('cloudbill_price')->label('Price')->badge()
             ->state(fn (Model $record): string => self::summary($record))
-            ->color(fn (string $state): string => $state === 'Not priced' ? 'warning' : 'success')
+            ->color(fn (string $state): string => match ($state) {
+                'Not priced' => 'warning', 'Free' => 'gray', default => 'success'
+            })
             ->url(fn (Model $record): ?string => self::link($record), shouldOpenInNewTab: true)
             ->tooltip('Prices are set in CloudBill (Offering prices)');
     }

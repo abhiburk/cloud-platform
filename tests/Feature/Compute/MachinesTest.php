@@ -1670,6 +1670,28 @@ it('creates a VPC billed once ready, adds tiers inside it, runs machines in a ti
     expect($ended['type'])->toBe('terminated')->and($ended['external_resource_id'])->toBe($vpc);
 });
 
+it('makes networks of a free type without billing them, for a machine\'s default network too', function (): void {
+    NetworkOffering::query()->whereKey(standardOffering())->update(['is_free' => true]);   // staff: networks are free
+    unset($this->rates['cloud.network.type.isolated-standard|'], $this->rates['cloud.network.type.isolated-standard|monthly'], $this->rates['cloud.network.type.isolated-standard|annual']);
+    $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
+    $type = collect($this->getJson("{$this->base}/catalog")->json('data.network_offerings'))->firstWhere('id', standardOffering());
+    expect($type['free'])->toBeTrue()->and(array_filter($type['prices']))->toBe([]);
+
+    // A machine on monthly billing: its default network is made free (hourly in name), and the order doesn't price it.
+    $id = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false, 'billing_cycle' => 'monthly']))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $network = $this->getJson("{$this->base}/virtual-machines/{$id}")->assertJsonPath('data.status', 'running')->json('data.network');
+    $shown = $this->getJson("{$this->base}/networks/{$network['id']}")->assertJsonPath('data.status', 'implemented')->assertJsonPath('data.free', true)->json('data');
+    expect($shown['price'])->toBeNull()->and(Network::query()->find($network['id']))->price_reference->toBeNull()->billing_cycle->toBe('hourly');
+    $this->artisan('platform:networks:sync')->assertSuccessful();
+    expect(collect($this->sent)->contains(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.network'))->toBeFalse();   // never billed
+    $this->postJson("{$this->base}/networks/{$network['id']}/billing", ['billing_cycle' => 'monthly'])->assertConflict();
+
+    // One of its own: free too.
+    $this->postJson("{$this->base}/networks", ['name' => 'backend', 'region_id' => $mumbai, 'offering_id' => standardOffering(), 'cidr' => '10.30.0.0/24', 'billing_cycle' => 'annual'])
+        ->assertCreated()->assertJsonPath('data.free', true)->assertJsonPath('data.billing_cycle', 'hourly');
+});
+
 it('creates networks with a private range of their own, and bills one only once a machine implements it', function (): void {
     $mumbai = Region::query()->where('code', 'in-mum-1')->value('id');
     $this->postJson("{$this->base}/networks/estimate", ['offering_id' => standardOffering(), 'region_id' => $mumbai])->assertOk()

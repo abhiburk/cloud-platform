@@ -47,7 +47,7 @@ const tabs = computed(() => [['overview', 'Overview', ''], ['machines', 'Machine
 // Change billing: the network type's prices, CloudBill's rules for paying monthly, and its year if it is paid monthly.
 const queries = useQueryClient()
 const billingOpen = ref(false)
-const canChangeBilling = computed(() => auth.can('resources.manage') && ['allocated', 'implemented'].includes(network.value?.status ?? ''))
+const canChangeBilling = computed(() => !network.value?.free && auth.can('resources.manage') && ['allocated', 'implemented'].includes(network.value?.status ?? ''))
 const billingBusy = ref(false)
 const billingError = ref('')
 const { data: catalog } = useQuery({ queryKey: computed(() => ['catalog', org.value]), queryFn: () => computeApi.catalog(org.value), enabled: computed(() => billingOpen.value || canChangeBilling.value), staleTime: 5 * 60 * 1000 })
@@ -55,7 +55,7 @@ const offering = computed(() => catalog.value?.network_offerings.find((o) => o.i
 const { data: terms } = useQuery({ queryKey: computed(() => ['billing-terms', org.value]), queryFn: () => billingApi.terms(org.value),
   enabled: computed(() => !!network.value?.paid_monthly && auth.can('billing.view')) })
 const commitment = computed(() => terms.value?.find((t) => t.key === `network:${id.value}`)?.commitment ?? null)
-const billingLabel = computed(() => (network.value?.paid_monthly ? paidMonthlyLabel(network.value.billing_cycle) : cycleLabel(network.value?.billing_cycle ?? 'hourly')))
+const billingLabel = computed(() => (network.value?.free ? 'Free' : network.value?.paid_monthly ? paidMonthlyLabel(network.value.billing_cycle) : cycleLabel(network.value?.billing_cycle ?? 'hourly')))
 async function changeBilling(cycle: BillingCycle, paid: boolean, timing: 'now' | 'term_end'): Promise<void> {
   billingBusy.value = true
   billingError.value = ''
@@ -135,7 +135,8 @@ async function copy(text: string): Promise<void> {
           </SectionHeader>
           <p v-if="network.price"><span class="font-mono text-2xl font-bold">{{ formatMoney(network.price.amount.amount, network.price.amount.currency) }}</span><span class="text-muted-foreground">/{{ network.price.unit }}</span></p>
           <p v-if="network.price?.monthly && network.billing_cycle === 'hourly'" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(network.price.monthly.amount, network.price.monthly.currency) }} for a month. Includes the router and its outbound address.</p>
-          <p class="text-[13px] text-muted-foreground">
+          <p v-if="network.free" class="text-[13px] text-muted-foreground">This network's type is free: nothing is billed for it.</p>
+          <p v-else class="text-[13px] text-muted-foreground">
             <template v-if="network.implemented_at">Billed since {{ when(network.implemented_at) }}, until you delete it.</template>
             <template v-else-if="network.status === 'allocated'">Not billed yet: billing starts with its first machine.</template>
             <template v-else>No longer billed.</template>

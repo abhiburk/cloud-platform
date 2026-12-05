@@ -43,11 +43,12 @@ watch(catalog, (c) => {
 const region = computed(() => catalog.value?.regions.find((r) => r.id === form.value.region))
 // Network types with a network offering in the chosen region (docs/ADMIN_PLAN.md S3e).
 const typesHere = computed(() => (catalog.value?.network_offerings ?? []).filter((o) => (o.kind === 'isolated' || o.kind === 'l2') && o.region_ids.includes(form.value.region)))
-watch(typesHere, (list) => { if (!list.some((o) => o.id === form.value.offering)) form.value.offering = list[0]?.id ?? '' })
+watch(typesHere, (list) => { if (!list.some((o) => o.id === form.value.offering)) form.value.offering = list[0]?.id ?? '' }, { immediate: true })   // also when the catalog was already loaded
 const offering = computed(() => typesHere.value.find((o) => o.id === form.value.offering))
 // An L2 network has no range or router: machines are addressed by the customer.
 const l2 = computed(() => offering.value?.kind === 'l2')
-const cycles = computed(() => (catalog.value?.billing_cycles ?? []).filter((c) => offering.value?.prices[c.code]))
+// A free type has no billing options (and nothing to estimate).
+const cycles = computed(() => (offering.value?.free ? [] : (catalog.value?.billing_cycles ?? []).filter((c) => offering.value?.prices[c.code])))
 watch(cycles, (list) => { if (list.length && !list.some((c) => c.code === form.value.cycle)) form.value.cycle = list[0]!.code })
 
 // It goes into the project you work in (the default one under "All projects"): names and free ranges are its own.
@@ -135,7 +136,8 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
               <span v-if="o.kind === 'l2'" class="flex flex-wrap gap-1.5"><span class="rounded-full bg-muted px-2 py-0.5 text-[12px]">L2 · no router or DHCP</span><span class="rounded-full bg-muted px-2 py-0.5 text-[12px]">You set machine addresses</span></span>
               <span v-else class="flex flex-wrap gap-1.5"><span v-for="s in o.services" :key="s" class="rounded-full bg-muted px-2 py-0.5 text-[12px]">{{ serviceLabel[s] ?? s }}</span>
                 <span class="rounded-full bg-muted px-2 py-0.5 text-[12px]">Outbound: {{ o.egress_default_allow ? 'allowed' : 'blocked by default' }}</span></span>
-              <span v-if="o.prices[form.cycle]" class="mt-1"><span class="font-mono font-bold">{{ formatMoney(o.prices[form.cycle]!.amount.amount, o.prices[form.cycle]!.amount.currency) }}</span><span class="text-[13px] text-muted-foreground">/{{ unitShort(o.prices[form.cycle]!.unit) }} · incl. outbound address</span></span>
+              <span v-if="o.free" class="mt-1 font-semibold text-success-foreground">Free</span>
+              <span v-else-if="o.prices[form.cycle]" class="mt-1"><span class="font-mono font-bold">{{ formatMoney(o.prices[form.cycle]!.amount.amount, o.prices[form.cycle]!.amount.currency) }}</span><span class="text-[13px] text-muted-foreground">/{{ unitShort(o.prices[form.cycle]!.unit) }} · incl. outbound address</span></span>
             </button>
           </div>
         </section>
@@ -156,21 +158,22 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
 
       <aside class="flex flex-col gap-4 rounded-[22px] border bg-card p-6 lg:sticky lg:top-6" aria-label="Summary">
         <h2 class="text-[17px] font-bold">Summary</h2>
-        <BillingCycleSwitch v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="offering?.paid_monthly" />
+        <BillingCycleSwitch v-if="!offering?.free" v-model="form.cycle" v-model:paid-monthly="form.paidMonthly" :cycles="cycles" :rules="offering?.paid_monthly" />
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto"><CountryFlag v-if="region" :code="region.country_code" :icon="region.icon_url" size="sm" class="mr-1 inline-block align-[-1px]" />{{ region?.name ?? '—' }}</dd></div>
-          <div class="flex gap-3"><dt class="text-muted-foreground">{{ offering?.name ?? 'Type' }}</dt><dd class="ml-auto font-mono">{{ offering?.prices[form.cycle] ? `${formatMoney(offering.prices[form.cycle]!.amount.amount, offering.prices[form.cycle]!.amount.currency)}/${unitShort(offering.prices[form.cycle]!.unit)}` : '—' }}</dd></div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">{{ offering?.name ?? 'Type' }}</dt><dd class="ml-auto font-mono">{{ offering?.free ? 'Free' : offering?.prices[form.cycle] ? `${formatMoney(offering.prices[form.cycle]!.amount.amount, offering.prices[form.cycle]!.amount.currency)}/${unitShort(offering.prices[form.cycle]!.unit)}` : '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Range</dt><dd class="ml-auto font-mono">{{ l2 ? 'none (L2)' : form.cidr || '—' }}</dd></div>
         </dl>
-        <InstalmentsBox v-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching" />
+        <p v-if="offering?.free" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">Networks of this type are free: nothing is billed for them.</p>
+        <InstalmentsBox v-else-if="form.paidMonthly && estimate?.instalments" :instalments="estimate.instalments" :fetching="isFetching" />
         <div v-else class="rounded-2xl bg-muted p-4">
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'A month' : 'A year' }}</p>
           <p v-if="estimate?.coupon?.applies && estimate.total && estimate.total_after_coupon" class="font-mono text-[13px] text-muted-foreground line-through">{{ formatMoney(estimate.total.amount, estimate.total.currency) }}</p>
           <p class="font-mono text-2xl font-bold" :class="isFetching ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
         </div>
-        <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="isFetching" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
-        <p class="text-[13px] text-muted-foreground">Plus tax. Billing starts with its first machine: an empty network costs nothing.</p>
+        <CouponField v-if="!offering?.free" v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="isFetching" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
+        <p v-if="!offering?.free" class="text-[13px] text-muted-foreground">Plus tax. Billing starts with its first machine: an empty network costs nothing.</p>
         <Button class="h-11" :disabled="busy || !ready || blocked || !form.name.trim() || !form.region || !form.offering" @click="create">{{ busy ? 'Creating…' : 'Create network' }}</Button>
       </aside>
     </div>

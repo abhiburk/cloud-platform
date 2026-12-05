@@ -157,6 +157,11 @@ final readonly class Prices
                 }
             }
 
+            $order = ['Hourly' => 0, 'By usage' => 0, 'Monthly' => 1, 'Yearly' => 3, 'One-time' => 9];
+            foreach ($priced as &$options) {
+                usort($options, static fn (string $a, string $b): int => [$order[$a] ?? 2, $a] <=> [$order[$b] ?? 2, $b]);
+            }
+
             return $priced;
         });
     }

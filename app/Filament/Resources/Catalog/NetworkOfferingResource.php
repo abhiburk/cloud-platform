@@ -82,9 +82,11 @@ class NetworkOfferingResource extends Resource
                 ->helperText('As its network offering in the cloud: customers add egress rules to limit (allowed) or open (denied) outbound traffic.'),
             Textarea::make('description')->maxLength(500)->rows(2),
             TextInput::make('sort')->numeric()->default(0),
-            CloudBillPrice::entry()->columnSpanFull()->hidden(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) === NetworkOffering::SHARED),
+            Toggle::make('is_free')->label('Free (not billed)')->live()->hidden(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) === NetworkOffering::SHARED)
+                ->helperText('Customers make networks of this type at no charge; it has no offering in CloudBill.'),
+            CloudBillPrice::entry()->columnSpanFull()->hidden(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) === NetworkOffering::SHARED || (bool) $get('is_free')),
             Toggle::make('is_enabled')->label('Offered to customers')
-                ->disabled(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) !== NetworkOffering::SHARED && ($record === null || ! CloudBillPrice::priced($record))),
+                ->disabled(fn (?NetworkOffering $record, Get $get): bool => ($record->kind ?? $get('kind')) !== NetworkOffering::SHARED && ! $get('is_free') && ($record === null || ! CloudBillPrice::priced($record))),
         ]);
     }
 
@@ -95,8 +97,8 @@ class NetworkOfferingResource extends Resource
             TextColumn::make('kind')->badge()->formatStateUsing(fn (string $state): string => NetworkOffering::KINDS[$state] ?? $state)->color(fn (string $state): string => $state === 'vpc' ? 'info' : 'gray'),
             TextColumn::make('services')->badge()->separator(',')->limitList(4),
             IconColumn::make('egress_default_allow')->label('Outbound allowed')->boolean(),
-            CloudBillPrice::column()->state(fn (NetworkOffering $o): string => $o->kind === NetworkOffering::SHARED ? 'Free' : CloudBillPrice::summary($o)),
-            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (NetworkOffering $o) => $o->kind !== NetworkOffering::SHARED && ! CloudBillPrice::priced($o)),
+            CloudBillPrice::column(),
+            ToggleColumn::make('is_enabled')->label('Offered')->disabled(fn (NetworkOffering $o) => ! CloudBillPrice::priced($o)),
             TextColumn::make('regions')->label('Regions')->badge()
                 ->state(fn (NetworkOffering $o): string => ($n = ProductOffering::query()->where('product_type', ProductOffering::NETWORK_TYPE)->where('product_id', $o->id)->count()) === 0 ? 'Not available' : "{$n} region".($n === 1 ? '' : 's'))
                 ->color(fn (string $state): string => $state === 'Not available' ? 'warning' : 'gray'),
