@@ -7,9 +7,12 @@ namespace App\Filament\Support;
 use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Filament\Resources\Support\TicketResource;
 use App\Models\Staff;
+use Filament\Facades\Filament;
 use Filament\GlobalSearch\GlobalSearchResult;
 use Filament\GlobalSearch\GlobalSearchResults;
 use Filament\GlobalSearch\Providers\Contracts\GlobalSearchProvider;
+use Filament\Navigation\NavigationItem;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
@@ -19,7 +22,7 @@ use Modules\Support\Domain\Ticket;
 use Throwable;
 
 /**
- * The admin's top-bar search (docs/ADMIN_PLAN.md §7.8): organizations (name, account number, owner email), machines
+ * The admin's top-bar search (docs/ADMIN_PLAN.md §7.8; ⌘K): pages of the menu by name or group, organizations (name, account number, owner email), machines
  * (name, public or private IP), tickets (T-number or subject) and invoices (number, from CloudBill), each only for
  * staff whose role sees it.
  */
@@ -36,6 +39,7 @@ final class AdminSearch implements GlobalSearchProvider
         }
         $like = '%'.addcslashes($query, '%_\\').'%';
         $results = GlobalSearchResults::make();
+        $results->category('Pages', $this->pages($query));
         if ($staff->role->sees('Customers')) {
             $results->category('Organizations', $this->organizations($like));
             $results->category('Machines', $this->machines($query, $like));
@@ -48,6 +52,34 @@ final class AdminSearch implements GlobalSearchProvider
         }
 
         return $results;
+    }
+
+    /**
+     * Menu items whose name (or group) matches: the menu this staff member sees, so only screens they may open.
+     *
+     * @return list<GlobalSearchResult>
+     */
+    private function pages(string $query): array
+    {
+        $found = [];
+        foreach (Filament::getNavigation() as $group) {
+            $items = $group->getItems();
+            foreach ($items instanceof Arrayable ? $items->toArray() : $items as $item) {
+                if (! $item instanceof NavigationItem) {
+                    continue;
+                }
+                $text = static fn (mixed $v): string => $v instanceof \Illuminate\Contracts\Support\Htmlable ? strip_tags($v->toHtml()) : (is_string($v) ? $v : '');
+                $label = $text($item->getLabel());
+                $groupLabel = $text($group->getLabel());
+                $url = $item->getUrl();
+                if ($url === null || $url === '#' || (mb_stripos($label, $query) === false && mb_stripos($groupLabel, $query) === false)) {
+                    continue;
+                }
+                $found[] = new GlobalSearchResult($label, $url, $groupLabel === '' ? [] : ['In' => $groupLabel]);
+            }
+        }
+
+        return array_slice($found, 0, 8);
     }
 
     /** @return list<GlobalSearchResult> */

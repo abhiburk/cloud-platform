@@ -52,3 +52,12 @@ it('finds organizations, machines by IP, tickets by number and invoices by numbe
     $this->actingAs(Staff::query()->create(['name' => 'Ravi', 'email' => 'ravi-s@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true, 'role' => StaffRole::Finance]), 'staff');
     expect(searched('Cannot reach'))->toBe([]);   // finance doesn't see support
 });
+
+it('finds pages of the menu by name, only those the staff member sees', function (): void {
+    \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('admin'));
+    $this->actingAs(Staff::query()->create(['name' => 'Asha', 'email' => 'asha-p@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
+    expect(searched('organi')['Pages'] ?? [])->toContain('Organizations')
+        ->and(searched('compute')['Pages'] ?? [])->toContain('Compute plans');
+    $this->actingAs(Staff::query()->create(['name' => 'Ravi', 'email' => 'ravi-p@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true, 'role' => StaffRole::Finance]), 'staff');
+    expect(searched('staff')['Pages'] ?? [])->toBe([]);   // finance doesn't see staff screens
+});

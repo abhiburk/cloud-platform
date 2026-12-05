@@ -48,7 +48,7 @@ it('lets active staff in and keeps portal users and inactive staff out', functio
     $this->actingAs(User::factory()->create())->get('/admin')->assertRedirect('/admin/login');
 
     $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
-    $this->actingAs($staff, 'staff')->get('/admin')->assertOk()->assertSee('Jeev Cloud admin')->assertSee('data-search-item', false)->assertSee('⌘K');   // Search at the top of the menu
+    $this->actingAs($staff, 'staff')->get('/admin')->assertOk()->assertSee('Jeev Cloud admin')->assertSee('fi-global-search-field', false)->assertSee('data-search-item', false)->assertSee('⌘K');   // the search field, and Search at the top of the menu
 
     $staff->forceFill(['is_active' => false])->save();
     $this->actingAs($staff->refresh(), 'staff')->get('/admin')->assertForbidden();
