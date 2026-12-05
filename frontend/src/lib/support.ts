@@ -25,7 +25,7 @@ export interface TicketSummary {
 }
 /** The organization's support plan and how soon we answer, by priority. */
 export interface SupportPlan { name: string; around_the_clock: boolean; answers: Record<TicketPriority, string> }
-export interface TicketMessage { id: string; from: 'customer' | 'staff'; author: string; body: string; created_at: string; attachments: { id: string; name: string; mime: string; size: number }[] }
+export interface TicketMessage { id: string; from: 'customer' | 'staff'; author: string; body: string; /** staff's Markdown as safe HTML (customers: null) */ body_html?: string | null; created_at: string; attachments: { id: string; name: string; mime: string; size: number }[] }
 export interface Ticket extends TicketSummary { messages: TicketMessage[] }
 
 export const categoryText: Record<TicketCategory, string> = { machines: 'Machines', network: 'Network', storage: 'Storage', billing: 'Billing', account: 'Account', other: 'Something else' }

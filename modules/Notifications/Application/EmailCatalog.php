@@ -43,6 +43,7 @@ final class EmailCatalog
         'enforcement.action_requested' => ['Account status changed', 'Open **Billing** to see what is due and how to restore full access.'],
         'promotional_credit.granted' => ['Credit added', 'Charges use this credit before your wallet until it runs out or expires.'],
         'promotional_credit.exhausted' => ['Trial credit used up', 'Add funds to keep things running: charges now come from your wallet.'],
+        'usage.spike_detected' => ['Unusually high usage', 'If you didn\'t expect it, check your machines for runaway processes or access you didn\'t give, and change your passwords and API keys. You can see what is costing what in **Billing → Costs**.'],
         'promotional_credit.expired' => ['Trial ended', 'Add funds to keep things running: charges now come from your wallet.'],
     ];
 

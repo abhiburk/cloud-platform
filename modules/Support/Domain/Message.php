@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 /**
  * A message on a ticket: the customer's, or staff's (an internal note is staff-only).
@@ -50,5 +51,17 @@ class Message extends Model
     public function attachments(): HasMany
     {
         return $this->hasMany(Attachment::class, 'message_id');
+    }
+
+    /** Staff's Markdown as safe HTML: HTML in it is removed, unsafe links (javascript:, data:) dropped. */
+    public static function html(string $markdown): string
+    {
+        return Str::markdown($markdown, ['html_input' => 'strip', 'allow_unsafe_links' => false]);
+    }
+
+    /** Staff's Markdown as plain text (emails, excerpts): the words without the marks. */
+    public static function plain(string $markdown): string
+    {
+        return trim(html_entity_decode(strip_tags(self::html($markdown)), ENT_QUOTES | ENT_HTML5));
     }
 }

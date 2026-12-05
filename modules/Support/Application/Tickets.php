@@ -135,7 +135,9 @@ final readonly class Tickets
         $messages = $ticket->messages()->with('attachments')->where('internal', false)->orderBy('created_at')->orderBy('id')->get();
 
         return [...self::summary($ticket), 'messages' => array_values($messages->map(static fn (Message $m): array => [
-            'id' => $m->id, 'from' => $m->author_type, 'author' => $m->author_name, 'body' => $m->body, 'created_at' => $m->created_at->toIso8601ZuluString(),
+            'id' => $m->id, 'from' => $m->author_type, 'author' => $m->author_name, 'body' => $m->body,
+            // Staff write Markdown: the safe HTML to show (customers write plain text: null).
+            'body_html' => $m->author_type === 'customer' ? null : Message::html($m->body), 'created_at' => $m->created_at->toIso8601ZuluString(),
             'attachments' => array_values($m->attachments->map(static fn (Attachment $a): array => ['id' => $a->id, 'name' => $a->name, 'mime' => $a->mime, 'size' => $a->size])->all()),
         ])->all())];
     }

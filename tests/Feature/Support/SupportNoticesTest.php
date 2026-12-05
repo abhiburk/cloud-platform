@@ -64,3 +64,14 @@ it('tells the assignee once when an answer is due soon and once when it is overd
     Notification::assertSentToTimes($this->ravi, StaffTicketNotice::class, 2);
     Notification::assertNotSentTo($this->asha, StaffTicketNotice::class);
 });
+
+it('shows staff replies formatted (Markdown, HTML removed) and emails their plain words', function (): void {
+    Notification::fake();
+    $id = $this->postJson("{$this->base}/tickets", ['subject' => 'Website down', 'category' => 'machines', 'priority' => 'high', 'body' => 'It times out **badly**.'])->json('data.id');
+    $ticket = Ticket::query()->findOrFail($id);
+    app(StaffDesk::class)->reply($ticket, $this->asha, "Please run:\n\n- `systemctl status nginx`\n- **then** reply here <script>alert(1)</script>");
+    $messages = $this->getJson("{$this->base}/tickets/{$id}")->assertOk()->json('data.messages');
+    expect($messages[0]['body_html'])->toBeNull()   // the customer's own words stay plain text
+        ->and($messages[1]['body_html'])->toContain('<li><code>systemctl status nginx</code></li>')->toContain('<strong>then</strong>')->not->toContain('<script>');
+    Notification::assertSentTo($this->owner, PortalMessage::class, fn (PortalMessage $m) => str_contains($m->body, 'systemctl status nginx') && ! str_contains($m->body, '**'));
+});

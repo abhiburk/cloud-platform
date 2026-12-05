@@ -40,17 +40,3 @@ const { data: guide, error } = useQuery({ queryKey: computed(() => ['help-guide'
     </div>
   </div>
 </template>
-
-<style scoped>
-.guide-body :deep(h1), .guide-body :deep(h2) { font-size: 1.15rem; font-weight: 700; margin: 1.4rem 0 0.5rem; }
-.guide-body :deep(h3) { font-size: 1rem; font-weight: 700; margin: 1.2rem 0 0.4rem; }
-.guide-body :deep(p) { margin: 0.6rem 0; line-height: 1.7; }
-.guide-body :deep(ul), .guide-body :deep(ol) { margin: 0.6rem 0; padding-left: 1.4rem; line-height: 1.7; }
-.guide-body :deep(ul) { list-style: disc; }
-.guide-body :deep(ol) { list-style: decimal; }
-.guide-body :deep(a) { color: var(--color-primary); text-decoration: underline; }
-.guide-body :deep(code) { font-family: var(--font-mono, monospace); font-size: 0.875em; background: var(--color-muted); border-radius: 0.375rem; padding: 0.1rem 0.35rem; }
-.guide-body :deep(pre) { background: var(--color-muted); border-radius: 0.75rem; padding: 0.9rem 1rem; overflow-x: auto; margin: 0.8rem 0; }
-.guide-body :deep(pre code) { background: none; padding: 0; }
-.guide-body :deep(blockquote) { border-left: 3px solid var(--color-border); padding-left: 0.9rem; color: var(--color-muted-foreground); margin: 0.8rem 0; }
-</style>

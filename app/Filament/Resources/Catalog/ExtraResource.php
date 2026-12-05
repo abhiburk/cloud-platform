@@ -73,12 +73,13 @@ class ExtraResource extends Resource
                 ->helperText('Lowercase letters, numbers, dots, dashes and underscores; it never changes.')->visibleOn('create'),
             TextInput::make('name')->required()->maxLength(100),
             TextInput::make('description')->label('Summary')->maxLength(255),
-            Textarea::make('details')->label('Details')->rows(4)->maxLength(5000)->visible($sold)->helperText('What it includes and how it is delivered; shown in the marketplace.'),
-            Select::make('delivery')->options(['automatic' => 'Works as soon as it is added', 'staff' => 'Staff set it up first (billed from then)'])->default('automatic')->required()->native(false)->visible($sold),
+            Textarea::make('details')->label('Details')->rows(4)->maxLength(5000)->visible($sold)->columnSpanFull()->helperText('What it includes and how it is delivered; shown in the marketplace.'),
             Select::make('os_family')->label('Only for')->options(['linux' => 'Linux machines', 'windows' => 'Windows machines'])->placeholder('Any machine')->nullable()->native(false)->visible($addon),
             TextInput::make('service_group')->label('Group')->maxLength(40)->visible($service)
                 ->helperText('Services in one group replace each other, e.g. "support" for support plans. Leave empty otherwise.'),
             TextInput::make('sort')->integer()->default(0)->visible($sold),
+            // Delivery and "Priced per" share a row.
+            Select::make('delivery')->options(['automatic' => 'Works as soon as it is added', 'staff' => 'Staff set it up first (billed from then)'])->default('automatic')->required()->native(false)->visible($sold),
             Select::make('quantity_basis')->label('Priced per')->default('machine')->visible(fn (?Extra $record, Get $get): bool => ! $service($record, $get) && ! $once($record, $get))->options(['machine' => 'Machine', 'vcpu' => 'vCPU (quantity = the machine\'s vCPUs)', 'gb' => 'GB (quantity = the volume\'s or the boot disk\'s size)'])->required()->native(false),
             Select::make('cloudbill_meter')->label('Measured as')->visible(fn (?Extra $record, Get $get): bool => $kind($record, $get) === Extra::CLOUD_UNIT)->required()->native(false)
                 ->options(fn (): array => array_map(static fn (array $m): string => $m[0], CatalogPublisher::METERS))->helperText('What the platform reports for it; CloudBill prices it per this unit.'),

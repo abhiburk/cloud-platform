@@ -13,7 +13,12 @@
     .cp-trigger kbd, .cp-hints kbd { font: inherit; font-size: .7rem; padding: .05rem .35rem; border: 1px solid var(--gray-200); border-radius: .25rem; background: white; color: var(--gray-500); }
     .dark .cp-trigger { border-color: var(--gray-700); background: var(--gray-900); color: var(--gray-400); }
     .dark .cp-trigger kbd, .dark .cp-hints kbd { border-color: var(--gray-700); background: var(--gray-800); color: var(--gray-400); }
-    @media (max-width: 640px) { .cp-trigger { min-width: 0; } .cp-trigger-label, .cp-trigger kbd { display: none; } }
+    /* Phones: the search fills the header's free space (label shown; no shortcut to show). */
+    @media (max-width: 640px) {
+        .fi-topbar-end { flex: 1 1 auto; min-width: 0; }
+        .cp-trigger { flex: 1 1 auto; min-width: 0; margin-inline-end: .25rem; }
+        .cp-trigger kbd { display: none; }
+    }
     .cp-modal .fi-modal-content { gap: .75rem; }
     .cp-results { max-height: 22rem; overflow-y: auto; margin: 0 -.5rem; }
     .cp-loading { opacity: .6; }

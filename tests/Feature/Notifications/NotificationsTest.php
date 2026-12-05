@@ -117,6 +117,11 @@ it('tells billing people about CloudBill alerts, and only them; invoices only in
     $send('wallet.balance_low', ['object' => 'wallet', 'billing_account_id' => 'ba_unknown']);   // another account: nobody here
     Notification::assertSentToTimes($this->owner, PortalMessage::class, 2);
 
+    // CloudBill saw a usage spike: the billing contacts hear it, by email too.
+    $send('usage.spike_detected', ['object' => 'usage_spike', 'billing_account_id' => 'ba_1', 'meter' => 'compute.instance.hours', 'last_24h' => '480', 'daily_average' => '48.00', 'times_usual' => '10.0']);
+    Notification::assertSentTo($this->owner, PortalMessage::class, fn (PortalMessage $n, array $channels) => $n->title === 'Unusually high usage: about 10 times your usual day'
+        && str_contains($n->body, 'your machine hours reached 480, against about 48') && $n->template === 'billing.usage_spike_detected' && $channels === ['database', 'mail']);
+
     $send('billing_account.budget_threshold_reached', ['object' => 'budget_alert', 'billing_account_id' => 'ba_1', 'month' => '2026-12', 'threshold' => '0.8',
         'budget' => ['amount' => '5000.00', 'currency' => 'INR'], 'spend' => ['amount' => '4012.50', 'currency' => 'INR']]);
     Notification::assertSentTo($this->owner, PortalMessage::class, fn (PortalMessage $n) => $n->title === "You've used 80% of your monthly budget"

@@ -27,7 +27,7 @@ final readonly class SupportNotices
 
     public function staffReplied(Ticket $ticket, Message $message): void
     {
-        $this->toCustomer($ticket, "{$ticket->reference()}: {$message->author_name} replied", self::excerpt($message->body),
+        $this->toCustomer($ticket, "{$ticket->reference()}: {$message->author_name} replied", self::excerpt(Message::plain($message->body)),
             $ticket->status === 'resolved' ? 'success' : 'info');
     }
 

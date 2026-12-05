@@ -8,6 +8,7 @@ use App\Filament\Resources\Support\TicketResource;
 use App\Models\Staff;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
@@ -45,7 +46,8 @@ class ViewTicket extends ViewRecord
                                 $set('body', StaffDesk::savedReply($saved, $this->ticket()));
                             }
                         }),
-                    Textarea::make('body')->label('Reply to the customer')->required()->rows(8)->maxLength(10000),
+                    // Markdown (bold, lists, links, code): the customer sees it formatted; HTML is removed.
+                    MarkdownEditor::make('body')->label('Reply to the customer')->required()->maxLength(10000)->toolbarButtons(['bold', 'italic', 'link', 'bulletList', 'orderedList', 'codeBlock', 'blockquote', 'undo', 'redo']),
                     $this->files(),
                     Select::make('then')->label('Then')->required()->native(false)
                         ->options(['waiting_on_customer' => 'Wait for the customer', 'resolved' => 'Mark as resolved', 'open' => 'Keep it with us']),

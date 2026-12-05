@@ -86,7 +86,9 @@ async function resolve(): Promise<void> {
         <li v-for="m in ticket.messages" :key="m.id" class="flex" :class="m.from === 'customer' ? 'justify-end' : ''">
           <div class="max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[78%]" :class="m.from === 'customer' ? 'rounded-br-sm bg-secondary' : 'rounded-bl-sm bg-muted'">
             <p class="mb-1 text-[12.5px] font-semibold text-foreground/80">{{ m.from === 'customer' ? m.author : `${m.author} (support)` }} · <span class="font-normal text-muted-foreground">{{ dateTimeText(m.created_at) }}</span></p>
-            <p class="text-[14.5px] leading-relaxed break-words whitespace-pre-line">{{ m.body }}</p>
+            <!-- eslint-disable-next-line vue/no-v-html -- staff's Markdown, rendered by the server with HTML stripped and unsafe links removed -->
+            <div v-if="m.body_html" class="guide-body text-[14.5px] leading-relaxed break-words" data-formatted v-html="m.body_html" />
+            <p v-else class="text-[14.5px] leading-relaxed break-words whitespace-pre-line">{{ m.body }}</p>
             <ul v-if="m.attachments.length" class="mt-2 flex flex-wrap gap-2">
               <li v-for="a in m.attachments" :key="a.id">
                 <a :href="supportApi.attachmentUrl(org, a.id)" class="inline-flex items-center gap-1.5 rounded-lg border bg-card px-2.5 py-1 text-[13px] hover:bg-muted"><FileText class="size-3.5" aria-hidden="true" />{{ a.name }} <span class="text-muted-foreground">{{ fileSize(a.size) }}</span></a>
