@@ -20,7 +20,7 @@ const cluster: Cluster = {
   nodes: [{ id: 'n1', name: 'prod-control-a1', role: 'control', state: 'Running', private_ip: '10.1.1.10', joined_at: '2026-12-06T10:05:00Z', disk_gb: 30 },
     { id: 'n2', name: 'prod-node-b2', role: 'worker', state: 'Running', private_ip: '10.1.1.11', joined_at: '2026-12-06T10:05:00Z', disk_gb: 30 }],
   events: [{ action: 'create', outcome: 'succeeded', message: null, at: '2026-12-06T10:05:00Z' }], node_disk_gb: null, upgrades: [{ id: 'v2', name: '1.27.3' }],
-  cost: { currency: 'INR', per_hour: '9.50', per_month: '6935.00', autoscaling: { min_workers: 2, max_workers: 5, min_per_month: '6935.00', max_per_month: '11315.00' },
+  cost: { currency: 'INR', per_hour: '9.50', per_month: '6935.00', autoscaling: { min_workers: 2, max_workers: 5, min_per_hour: '9.50', max_per_hour: '15.50', min_per_month: '6935.00', max_per_month: '11315.00' },
     parts: [{ part: 'cluster', quantity: 1, unit: 'cluster', rate: '2.00' }, { part: 'nodes', quantity: 5, unit: 'node', rate: '1.00' }, { part: 'disks', quantity: 150, unit: 'GB', rate: '0.01' },
       { part: 'public_ipv4', quantity: 1, unit: 'address', rate: '1.00' }] },
 }
@@ -101,6 +101,7 @@ describe('Kubernetes views', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Node disks')
     expect(wrapper.text()).toContain('11,315')   // the autoscaling maximum
+    expect(wrapper.text()).toContain('15.50/h')
     await router.push('/kubernetes/c1/access')
     await flushPromises()
     expect(wrapper.html()).toContain('https://dl.k8s.io/release/v1.26.0/bin/windows/amd64/kubectl.exe')

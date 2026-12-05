@@ -213,7 +213,9 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
               <h2 id="cost" class="text-[12px] font-bold tracking-wider text-muted-foreground uppercase">Cost</h2>
               <dl v-if="cluster.cost" class="flex flex-col gap-3">
                 <div><dt class="text-[12px] text-muted-foreground">Now, hourly ({{ cluster.control_nodes + cluster.workers }} nodes)</dt><dd class="font-mono font-medium">{{ money(cluster.cost.per_hour) }}/h · about {{ money(cluster.cost.per_month) }}/mo</dd></div>
-                <div v-if="cluster.cost.autoscaling"><dt class="text-[12px] text-muted-foreground">With autoscaling</dt><dd class="font-mono font-medium">{{ money(cluster.cost.autoscaling.min_per_month) }} – {{ money(cluster.cost.autoscaling.max_per_month) }}/mo</dd></div>
+                <div v-if="cluster.cost.autoscaling"><dt class="text-[12px] text-muted-foreground">With autoscaling ({{ cluster.cost.autoscaling.min_workers }}–{{ cluster.cost.autoscaling.max_workers }} workers)</dt>
+                  <dd class="font-mono font-medium">{{ money(cluster.cost.autoscaling.min_per_hour) }} – {{ money(cluster.cost.autoscaling.max_per_hour) }}/h</dd>
+                  <dd class="font-mono text-[13px] text-muted-foreground">about {{ money(cluster.cost.autoscaling.min_per_month) }} – {{ money(cluster.cost.autoscaling.max_per_month) }}/mo</dd></div>
                 <div v-if="spent"><dt class="text-[12px] text-muted-foreground">All parts, since last invoice</dt><dd class="font-mono font-medium">{{ money(spent.amount.amount) }}</dd></div>
               </dl>
               <p v-else class="text-[13px] text-muted-foreground">{{ live ? 'Prices are not available right now.' : 'No longer charged.' }}</p>
@@ -277,7 +279,7 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
               </div>
               <div class="flex flex-col gap-1.5 rounded-2xl bg-muted p-4 text-sm">
                 <p class="font-semibold">Autoscaling {{ cluster.autoscaling ? `· ${cluster.autoscaling.min} to ${cluster.autoscaling.max} workers` : '· off' }}</p>
-                <p v-if="cluster.cost?.autoscaling" class="text-muted-foreground">Kubernetes adds workers when pods can't be scheduled and removes idle ones. You pay only for the hours each node runs: between <span class="font-mono text-foreground">{{ money(cluster.cost.autoscaling.min_per_month) }}</span> at {{ cluster.cost.autoscaling.min_workers }} worker{{ cluster.cost.autoscaling.min_workers === 1 ? '' : 's' }} and <span class="font-mono text-foreground">{{ money(cluster.cost.autoscaling.max_per_month) }}</span> at {{ cluster.cost.autoscaling.max_workers }} for a full month.</p>
+                <p v-if="cluster.cost?.autoscaling" class="text-muted-foreground">Kubernetes adds workers when pods can't be scheduled and removes idle ones. You pay only for the hours each node runs: <span class="font-mono text-foreground">{{ money(cluster.cost.autoscaling.min_per_hour) }}/h</span> at {{ cluster.cost.autoscaling.min_workers }} worker{{ cluster.cost.autoscaling.min_workers === 1 ? '' : 's' }} (about {{ money(cluster.cost.autoscaling.min_per_month) }} a month) up to <span class="font-mono text-foreground">{{ money(cluster.cost.autoscaling.max_per_hour) }}/h</span> at {{ cluster.cost.autoscaling.max_workers }} (about {{ money(cluster.cost.autoscaling.max_per_month) }} a month).</p>
                 <p v-else class="text-muted-foreground">Turn it on to let Kubernetes add and remove workers between a minimum and maximum. Added workers are billed by the hour like any node{{ perWorker ? ` (${money(perWorker.hour)}/h each)` : '' }}; the maximum caps what it can cost.</p>
               </div>
             </div>

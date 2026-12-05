@@ -108,10 +108,18 @@ const autoRange = (n: number) => useQuery({
 })
 const { data: autoMin, isFetching: minPricing } = autoRange(0)
 const { data: autoMax, isFetching: maxPricing } = autoRange(1)
-const autoRows = computed(() => [
-  { label: `At ${auto.value.min} worker${auto.value.min === 1 ? '' : 's'} (minimum)`, before: c.value.cost?.per_month ?? null, after: (autoMin.value as ClusterEstimate | undefined)?.per_month ?? null },
-  { label: `At ${auto.value.max} workers (maximum)`, before: c.value.cost?.per_month ?? null, after: (autoMax.value as ClusterEstimate | undefined)?.per_month ?? null },
-])
+const autoRows = computed(() => {
+  const min = autoMin.value as ClusterEstimate | undefined
+  const max = autoMax.value as ClusterEstimate | undefined
+  const minLabel = `At ${auto.value.min} worker${auto.value.min === 1 ? '' : 's'} (minimum)`
+  const maxLabel = `At ${auto.value.max} worker${auto.value.max === 1 ? '' : 's'} (maximum)`
+  return [
+    { label: `${minLabel}, per hour`, before: c.value.cost?.per_hour ?? null, after: min?.per_hour ?? null },
+    { label: `${minLabel}, a month`, before: c.value.cost?.per_month ?? null, after: min?.per_month ?? null },
+    { label: `${maxLabel}, per hour`, before: c.value.cost?.per_hour ?? null, after: max?.per_hour ?? null },
+    { label: `${maxLabel}, a month`, before: c.value.cost?.per_month ?? null, after: max?.per_month ?? null },
+  ]
+})
 async function saveAuto(): Promise<void> {
   errors.value = {}
   busy.value = true
@@ -226,10 +234,10 @@ async function remove(): Promise<void> {
             <FormField id="auto-max" label="Maximum workers" :error="errors.max_workers"><Input id="auto-max" v-model.number="auto.max" type="number" min="1" class="h-10" /></FormField>
           </div>
           <p v-if="!auto.enabled && errors.max_workers" class="text-sm text-destructive">{{ errors.max_workers }}</p>
-          <CostChange v-if="auto.enabled && c.cost" :rows="autoRows" :currency="c.cost.currency" after-label="A month" :fetching="minPricing || maxPricing">
-            <p class="mt-2 text-[12px] text-muted-foreground">Now: {{ c.workers }} worker{{ c.workers === 1 ? '' : 's' }}. You pay only for the hours each node runs, so a month costs between these, never more than at the maximum. Tax is added on each invoice.</p>
+          <CostChange v-if="auto.enabled && c.cost" :rows="autoRows" :currency="c.cost.currency" after-label="With autoscaling" :fetching="minPricing || maxPricing">
+            <p class="mt-2 text-[12px] text-muted-foreground">Now: {{ c.workers }} worker{{ c.workers === 1 ? '' : 's' }}. Each hour is billed at the workers running in it, between the minimum and maximum rates; a month never costs more than at the maximum. Tax is added on each invoice.</p>
           </CostChange>
-          <p v-else-if="!auto.enabled && c.autoscaling" class="rounded-xl bg-muted p-3 text-[13px] text-muted-foreground">Off: the workers stay at {{ c.workers }} and cost {{ c.cost ? `about ${formatMoney(c.cost.per_month, c.cost.currency)} a month` : 'as now' }}.</p>
+          <p v-else-if="!auto.enabled && c.autoscaling" class="rounded-xl bg-muted p-3 text-[13px] text-muted-foreground">Off: the workers stay at {{ c.workers }} and cost {{ c.cost ? `${formatMoney(c.cost.per_hour, c.cost.currency)} an hour (about ${formatMoney(c.cost.per_month, c.cost.currency)} a month)` : 'as now' }}.</p>
           <DialogFooter>
             <Button type="button" variant="outline" @click="autoOpen = false">Cancel</Button>
             <Button type="submit" :disabled="busy">Save</Button>

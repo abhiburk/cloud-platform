@@ -84,7 +84,7 @@ final readonly class KubernetesBilling
      *
      * @param  list<KubernetesCluster>  $clusters
      * @return array<string, array{currency: string, per_hour: string, per_month: string, parts: list<array{part: string, quantity: int, unit: string, rate: string}>,
-     *     autoscaling: array{min_workers: int, max_workers: int, min_per_month: string, max_per_month: string}|null}|null>
+     *     autoscaling: array{min_workers: int, max_workers: int, min_per_hour: string, max_per_hour: string, min_per_month: string, max_per_month: string}|null}|null>
      */
     public function costs(BillingProfile $profile, array $clusters): array
     {
@@ -130,6 +130,7 @@ final readonly class KubernetesBilling
             $out[$c->id] = ['currency' => (string) $rates["{$c->id}:node"]['amount']['currency'], 'per_hour' => self::trim($hourly($c->control_nodes + $c->workers)),
                 'per_month' => $month($c->control_nodes + $c->workers), 'parts' => $parts,
                 'autoscaling' => $c->autoscaling && $c->min_workers !== null && $c->max_workers !== null ? ['min_workers' => $c->min_workers, 'max_workers' => $c->max_workers,
+                    'min_per_hour' => self::trim($hourly($c->control_nodes + $c->min_workers)), 'max_per_hour' => self::trim($hourly($c->control_nodes + $c->max_workers)),
                     'min_per_month' => $month($c->control_nodes + $c->min_workers), 'max_per_month' => $month($c->control_nodes + $c->max_workers)] : null];
         }
 

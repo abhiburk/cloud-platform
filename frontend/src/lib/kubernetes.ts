@@ -41,7 +41,7 @@ export interface ClusterCost {
   per_hour: string
   per_month: string
   parts: { part: 'cluster' | 'nodes' | 'disks' | 'public_ipv4'; quantity: number; unit: string; rate: string }[]
-  autoscaling: { min_workers: number; max_workers: number; min_per_month: string; max_per_month: string } | null
+  autoscaling: { min_workers: number; max_workers: number; min_per_hour: string; max_per_hour: string; min_per_month: string; max_per_month: string } | null
 }
 
 export interface ClusterVersion { id: string; name: string; min_cpu: number; min_memory_mb: number; supports_ha: boolean; supports_autoscaling: boolean }

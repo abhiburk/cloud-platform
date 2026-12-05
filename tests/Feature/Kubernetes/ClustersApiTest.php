@@ -226,8 +226,10 @@ it('bills the cluster fee, its IP, each node and its disk from when they run, fo
     $this->postJson("{$this->base}/{$id}/autoscaling", ['enabled' => true, 'min_workers' => 1, 'max_workers' => 4])->assertStatus(202);
     $this->travel(9)->seconds();
     $range = $this->getJson("{$this->base}/{$id}")->json('data.cost.autoscaling');
-    $at = fn (int $workers): string => number_format((5 + (1 + $workers) * (1 + $disk) + 1) * 730, 2, '.', '');
-    expect($range)->toBe(['min_workers' => 1, 'max_workers' => 4, 'min_per_month' => $at(1), 'max_per_month' => $at(4)]);
+    $hour = fn (int $workers): int => 5 + (1 + $workers) * (1 + $disk) + 1;
+    $at = fn (int $workers): string => number_format($hour($workers) * 730, 2, '.', '');
+    expect($range)->toBe(['min_workers' => 1, 'max_workers' => 4, 'min_per_hour' => number_format($hour(1), 2, '.', ''), 'max_per_hour' => number_format($hour(4), 2, '.', ''),
+        'min_per_month' => $at(1), 'max_per_month' => $at(4)]);
     $this->postJson("{$this->base}/{$id}/autoscaling", ['enabled' => false])->assertStatus(202);
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/{$id}")->assertOk();
