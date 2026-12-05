@@ -17,6 +17,7 @@ use Modules\Kubernetes\Application\KubernetesVersions;
 use Modules\Kubernetes\Domain\KubernetesCluster;
 use Modules\Kubernetes\Domain\KubernetesVersion;
 use Modules\Notifications\Messages\PortalMessage;
+use Modules\Quotas\Application\Quotas;
 
 /* Kubernetes step 3: creating, starting, stopping and deleting clusters through the API (docs/KUBERNETES.md). */
 
@@ -41,7 +42,7 @@ beforeEach(function (): void {
         'cloudbill_customer_id' => 'cus_1', 'cloudbill_billing_account_id' => 'ba_1', 'ready_for_service' => true, 'readiness_version' => 10]);
     $this->base = "/api/v1/organizations/{$this->org}/kubernetes";
     foreach (['compute.machines' => 50, 'compute.vcpus' => 200, 'compute.memory_gb' => 400] as $resource => $limit) {   // room for nodes (the starter tier allows 3 machines)
-        app(Modules\Quotas\Application\Quotas::class)->setOverride($this->org, $resource, null, $limit);
+        app(Quotas::class)->setOverride($this->org, $resource, null, $limit);
     }
 });
 
@@ -88,12 +89,50 @@ it('refuses plans below the version\'s minimum, HA or autoscaling the version la
     $this->postJson($this->base, newCluster(['ha' => true]))->assertUnprocessable()->assertJsonValidationErrors(['ha']);
 
     // A cluster's nodes count as machines too: past the limit, refused on workers.
-    app(Modules\Quotas\Application\Quotas::class)->setOverride($this->org, 'compute.machines', null, 3);
+    app(Quotas::class)->setOverride($this->org, 'compute.machines', null, 3);
     $this->postJson($this->base, newCluster(['workers' => 3]))->assertUnprocessable()->assertJsonValidationErrors(['workers' => 'machines']);
-    app(Modules\Quotas\Application\Quotas::class)->setOverride($this->org, 'compute.machines', null, 50);
+    app(Quotas::class)->setOverride($this->org, 'compute.machines', null, 50);
     foreach (['a', 'b', 'c'] as $name) {
         $this->postJson($this->base, newCluster(['name' => "c-{$name}", 'workers' => 1]))->assertCreated();
     }
     $this->postJson($this->base, newCluster(['name' => 'c-d', 'workers' => 1]))->assertUnprocessable()->assertJsonValidationErrors(['name']);   // 3 clusters per tier
     expect(KubernetesCluster::query()->count())->toBe(3);
+});
+
+it('scales a running cluster, removes chosen nodes, turns autoscaling on and off, and upgrades it', function (): void {
+    $this->withoutMiddleware(Illuminate\Routing\Middleware\ThrottleRequests::class);   // many changes in a minute (the limits are per user, shared)
+    $id = $this->postJson($this->base, newCluster(['workers' => 3]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'running')->assertJsonCount(0, 'data.upgrades');
+
+    $this->postJson("{$this->base}/{$id}/scale", ['workers' => 4])->assertStatus(202)->assertJsonPath('data.status', 'scaling');
+    $this->postJson("{$this->base}/{$id}/scale", ['workers' => 5])->assertConflict();   // one change at a time
+    $this->travel(9)->seconds();
+    $nodes = $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.workers', 4)->json('data.nodes');
+    $worker = collect($nodes)->firstWhere('role', 'worker')['id'];
+    $control = collect($nodes)->firstWhere('role', 'control')['id'];
+    $this->postJson("{$this->base}/{$id}/scale", ['remove_node_ids' => [$control]])->assertUnprocessable()->assertJsonValidationErrors(['remove_node_ids']);
+    $this->postJson("{$this->base}/{$id}/scale", ['remove_node_ids' => [$worker]])->assertStatus(202);
+    $this->travel(9)->seconds();
+    $after = $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.workers', 3)->json('data.nodes');
+    expect(collect($after)->pluck('id'))->not->toContain($worker);
+
+    $this->postJson("{$this->base}/{$id}/autoscaling", ['enabled' => true, 'min_workers' => 2, 'max_workers' => 6])->assertStatus(202);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.autoscaling', ['min' => 2, 'max' => 6]);
+    $this->postJson("{$this->base}/{$id}/scale", ['workers' => 4])->assertUnprocessable()->assertJsonValidationErrors(['workers' => 'Autoscaling']);
+    $this->postJson("{$this->base}/{$id}/autoscaling", ['enabled' => false])->assertStatus(202);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.autoscaling', null);
+
+    // A newer version appears in the cloud; staff offer it; the cluster upgrades.
+    DB::table('sim_kubernetes_versions')->insert(['id' => (string) Str::uuid7(), 'name' => '1.27.3', 'semantic_version' => '1.27.3', 'min_cpu' => 2, 'min_memory_mb' => 2048,
+        'supports_ha' => true, 'supports_autoscaling' => true, 'state' => 'Enabled']);
+    app(KubernetesVersions::class)->syncAll();
+    KubernetesVersion::query()->update(['is_enabled' => true]);
+    $newer = $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.upgrades.0.name', '1.27.3')->json('data.upgrades.0.id');
+    $this->postJson("{$this->base}/{$id}/upgrade", ['kubernetes_version_id' => $this->version->id])->assertUnprocessable();   // not newer
+    $this->postJson("{$this->base}/{$id}/upgrade", ['kubernetes_version_id' => $newer])->assertStatus(202)->assertJsonPath('data.status', 'upgrading');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.version.name', '1.27.3')->assertJsonCount(0, 'data.upgrades');
 });

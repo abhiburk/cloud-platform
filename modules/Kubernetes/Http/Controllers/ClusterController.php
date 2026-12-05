@@ -14,6 +14,7 @@ use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Kubernetes\Application\Clusters;
+use Modules\Kubernetes\Application\ClusterScaling;
 use Modules\Kubernetes\Application\ClusterSync;
 use Modules\Kubernetes\Domain\ClusterStatus;
 use Modules\Kubernetes\Domain\KubernetesCluster;
@@ -95,7 +96,12 @@ final readonly class ClusterController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
 
-        return new JsonResponse(['data' => ClusterJson::of($this->sync->refresh($this->find($request, $organization, $cluster))->load(['region', 'version', 'size']), true)]);
+        $found = $this->sync->refresh($this->find($request, $organization, $cluster))->load(['region', 'version', 'size']);
+        $upgrades = $found->status === ClusterStatus::Deleted ? [] : app(ClusterScaling::class)->upgrades($found);
+
+        return new JsonResponse(['data' => [...ClusterJson::of($found, true),
+            /** Newer versions it can be upgraded to. */
+            'upgrades' => array_map(static fn (KubernetesVersion $v): array => ['id' => $v->id, 'name' => $v->name], $upgrades)]]);
     }
 
     public function act(Request $request, Organization $organization, string $cluster, string $action): JsonResponse
@@ -115,6 +121,36 @@ final readonly class ClusterController
         }
 
         return new JsonResponse(['data' => ClusterJson::of($this->clusters->act($found, 'delete', $this->user($request))->load(['region', 'version', 'size']), true)], 202);
+    }
+
+    public function scale(Request $request, Organization $organization, string $cluster, ClusterScaling $scaling): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['workers' => ['nullable', 'integer', 'between:1,50'], 'size_id' => ['nullable', 'uuid'], 'remove_node_ids' => ['sometimes', 'array', 'max:50'], 'remove_node_ids.*' => ['uuid']]);
+        $found = $scaling->scale($this->find($request, $organization, $cluster), $request->filled('workers') ? $request->integer('workers') : null,
+            $request->filled('size_id') ? $request->string('size_id')->toString() : null, array_values(array_map('strval', (array) $request->input('remove_node_ids', []))), $this->user($request));
+
+        return new JsonResponse(['data' => ClusterJson::of($found->load(['region', 'version', 'size']), true)], 202);
+    }
+
+    public function autoscale(Request $request, Organization $organization, string $cluster, ClusterScaling $scaling): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['enabled' => ['required', 'boolean'], 'min_workers' => ['nullable', 'required_if:enabled,true', 'integer', 'between:1,50'],
+            'max_workers' => ['nullable', 'required_if:enabled,true', 'integer', 'between:1,50']]);
+        $found = $scaling->autoscale($this->find($request, $organization, $cluster), $request->boolean('enabled'), $request->filled('min_workers') ? $request->integer('min_workers') : null,
+            $request->filled('max_workers') ? $request->integer('max_workers') : null, $this->user($request));
+
+        return new JsonResponse(['data' => ClusterJson::of($found->load(['region', 'version', 'size']), true)], 202);
+    }
+
+    public function upgrade(Request $request, Organization $organization, string $cluster, ClusterScaling $scaling): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $request->validate(['kubernetes_version_id' => ['required', 'uuid']]);
+        $found = $scaling->upgrade($this->find($request, $organization, $cluster), $request->string('kubernetes_version_id')->toString(), $this->user($request));
+
+        return new JsonResponse(['data' => ClusterJson::of($found->load(['region', 'version', 'size']), true)], 202);
     }
 
     /** The cluster's kubeconfig, as a file. */
