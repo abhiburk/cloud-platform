@@ -260,6 +260,7 @@ it('bills the cluster fee, its IP, each node and its disk from when they run, fo
         ['external_resource_type' => 'compute.instance', 'external_resource_id' => $worker, 'amount' => ['amount' => '1.25']]];
     $grouped = Spend::owner('compute.instance', $worker);
     expect($grouped)->toBe(['kubernetes', $id, "node:{$worker}"])->and(Spend::owner('network.ip_address', $id))->toBe(['kubernetes', $id, 'public_ipv4']);
+    Illuminate\Support\Facades\Cache::forget('billing.spend.ba_1');   // Subscriptions read it (empty) a moment ago
     $this->charges = ['currency' => 'INR', 'total' => ['amount' => '16.75'], 'other' => ['amount' => '0'], 'resources' => $charges];
     $spent = app(Spend::class)->of(BillingProfile::query()->where('organization_id', $this->org)->sole())['resources'];
     expect($spent)->toHaveCount(1)->and($spent[0])->toMatchArray(['kind' => 'kubernetes', 'id' => $id, 'name' => 'Kubernetes cluster prod', 'amount' => ['amount' => '16.75', 'currency' => 'INR']]);
