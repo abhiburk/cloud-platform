@@ -1,0 +1,21 @@
+# Portal improvements after the settings work (plan)
+
+Status: **in progress (2026-12-05).** Suggested after docs/PLATFORM_SETTINGS_PLAN.md; built one at a time, then
+CloudBill's list. Kubernetes comes after these.
+
+| # | What | Status |
+|---|---|---|
+| 1 | **Activity log**: who in an organization created, changed or deleted what | ✓ |
+| 2 | **Built-in status page** from announcements and cloud health | |
+| 3 | **Emails in more languages** (templates per language, the person's locale) | |
+| 4 | **Customer webhooks and a CLI / Terraform provider** | |
+| 5 | **Finish the "coming" emails** (backups, public IP, load balancer) | |
+
+## 1. Activity log (as built)
+
+- **What's recorded:** create, change and delete of an organization's resources, members, invitations, projects, API tokens, orders, tickets and billing profile. `Modules\Organizations\Application\ActivityLog` listens on those models.
+- **Only people:** a signed-in member, an API token (named), or staff acting as the customer ("Asha (staff, as Ravi)"). Background work (syncs, schedules, CloudBill) isn't recorded.
+- **Changes:** old → new values for plain fields (name, status, role, size, ports…). Other fields show only that they changed, and secrets never appear.
+- **Storage:** `organization_activity`, pruned after a year (`model:prune`, daily).
+- **API:** `GET /api/v1/organizations/{id}/activity` (owners and admins: `members.manage`), newest first, 50 at a time with a cursor. Filters: `type` (kind of item), `user`, `q` (item name).
+- **Portal:** Organization → Activity (shown only with that permission). A table on desktop and blocks on phones, with a filter by kind, a search, and "Show older activity".

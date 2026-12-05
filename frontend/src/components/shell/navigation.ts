@@ -2,7 +2,7 @@ import type { Component } from 'vue'
 import { CreditCard, HardDrive, LayoutGrid, LifeBuoy, Network, Server, Store, Users, Disc3 } from 'lucide-vue-next'
 
 /** `model`: shown only to organizations billed that way (prepaid tops up a wallet; pay later saves a card). */
-export interface NavLink { title: string; to?: string; model?: 'prepaid' | 'postpaid' }
+export interface NavLink { title: string; to?: string; model?: 'prepaid' | 'postpaid'; /** shown only with this permission */ permission?: string }
 export interface NavSection { title: string; icon: Component; to?: string; items?: NavLink[] }
 
 /**
@@ -19,5 +19,5 @@ export const navigation: NavSection[] = [
   { title: 'Marketplace', icon: Store, to: '/marketplace' },
   { title: 'Billing', icon: CreditCard, items: [{ title: 'Overview', to: '/billing' }, { title: 'Invoices', to: '/billing/invoices' }, { title: 'Payments', to: '/billing/payments' }, { title: 'Subscriptions', to: '/billing/subscriptions' }, { title: 'Costs', to: '/billing/costs' }, { title: 'Discounts & credits', to: '/billing/offers' }, { title: 'Wallet', to: '/billing/wallet', model: 'prepaid' }, { title: 'Add funds', to: '/billing/add-funds', model: 'prepaid' }, { title: 'Payment methods', to: '/billing/payment-methods', model: 'postpaid' }] },
   { title: 'Support', icon: LifeBuoy, to: '/support' },
-  { title: 'Organization', icon: Users, items: [{ title: 'Projects', to: '/projects' }, { title: 'Team', to: '/team' }, { title: 'Limits', to: '/organization/limits' }, { title: 'Billing profile', to: '/organization/billing-profile' }, { title: 'Developers', to: '/developers' }, { title: 'Settings', to: '/organization/settings' }] },
+  { title: 'Organization', icon: Users, items: [{ title: 'Projects', to: '/projects' }, { title: 'Team', to: '/team' }, { title: 'Activity', to: '/organization/activity', permission: 'members.manage' }, { title: 'Limits', to: '/organization/limits' }, { title: 'Billing profile', to: '/organization/billing-profile' }, { title: 'Developers', to: '/developers' }, { title: 'Settings', to: '/organization/settings' }] },
 ]

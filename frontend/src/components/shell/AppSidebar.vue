@@ -34,7 +34,7 @@ function openSearch(): void {
   if (isMobile.value) setOpenMobile(false)
   emit('search')
 }
-const sections = computed(() => navigation.map((s) => ({ ...s, items: s.items?.filter((i) => !i.model || i.model === balance.value?.payment_model) })))
+const sections = computed(() => navigation.map((s) => ({ ...s, items: s.items?.filter((i) => (!i.model || i.model === balance.value?.payment_model) && (!i.permission || auth.can(i.permission))) })))
 </script>
 
 <template>

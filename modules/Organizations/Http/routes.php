@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Modules\Organizations\Http\Controllers\ActivityController;
 use Modules\Organizations\Http\Controllers\ApiTokenController;
 use Modules\Organizations\Http\Controllers\InvitationController;
 use Modules\Organizations\Http\Controllers\MemberController;
@@ -17,6 +18,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function (): void {
     Route::post('/invitations/{token}/accept', [InvitationController::class, 'accept'])->middleware('throttle:10,1')->name('api.v1.invitations.accept');
 
     Route::get('/organizations', [OrganizationController::class, 'index'])->name('api.v1.organizations.index');
+    Route::get('/organizations/{organization}/activity', [ActivityController::class, 'index'])->whereUuid('organization')->middleware('throttle:60,1')->name('api.v1.organizations.activity');
     Route::post('/organizations', [OrganizationController::class, 'store'])->middleware('throttle:10,1')->name('api.v1.organizations.store');
 
     Route::prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {

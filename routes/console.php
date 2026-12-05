@@ -3,6 +3,7 @@
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+use Modules\Organizations\Domain\Activity;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
@@ -24,6 +25,7 @@ Schedule::command('platform:billing:renewal-reminders')->dailyAt('04:30')->witho
 Schedule::command('platform:volumes:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:networks:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:cloud:health')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('model:prune', ['--model' => [Activity::class]])->daily();   // activity older than a year
 Schedule::command('platform:admin:notify')->everyFiveMinutes()->withoutOverlapping();   // staff's bell: new work since the last check
 Schedule::command('platform:announcements:send')->everyFiveMinutes()->withoutOverlapping();   // announcement reminders (Settings plan §7)
 Schedule::command('platform:catalog:publish')->everyFiveMinutes()->withoutOverlapping();   // CloudBill ADR-0064: offerings for CloudBill to price
