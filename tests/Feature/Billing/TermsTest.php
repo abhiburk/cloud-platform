@@ -86,7 +86,7 @@ it('lists everything billed now as subscriptions, newest first: hourly ones too,
     importCatalog();
     $project = DB::table('projects')->where('organization_id', $this->org)->value('id');
     $machine = fn (string $name, string $cycle, ?string $ended, int $daysOld = 0) => DB::table('machines')->insertGetId(['id' => $id = (string) Str::uuid7(), 'organization_id' => $this->org, 'project_id' => $project,
-        'name' => $name, 'region_id' => DB::table('catalog_regions')->value('id'), 'image_id' => DB::table('catalog_images')->value('id'), 'size_id' => DB::table('catalog_sizes')->value('id'),
+        'name' => $name, 'region_id' => DB::table('catalog_regions')->value('id'), 'image_id' => DB::table('catalog_images')->value('id'), 'size_id' => DB::table('catalog_sizes')->value('id'), 'cpu' => 1, 'memory_mb' => 1024,
         'public_ipv4' => true, 'price_reference' => '{}', 'status' => 'running', 'billing_cycle' => $cycle, 'billed_at' => now(), 'billing_ended_at' => $ended, 'created_at' => now()->subDays($daysOld), 'updated_at' => now()]) ?: $id;
     $web = $machine('web-01', 'monthly', null);
     $machine('batch', 'hourly', null, 3);   // older: after web-01

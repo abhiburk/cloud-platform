@@ -36,7 +36,7 @@ it('finds organizations, machines by IP, tickets by number and invoices by numbe
     importCatalog();
     DB::table('machines')->insert(['id' => (string) Str::uuid7(), 'organization_id' => $org->id, 'project_id' => DB::table('projects')->where('organization_id', $org->id)->value('id'),
         'name' => 'web-01', 'region_id' => Region::query()->value('id'), 'image_id' => Image::query()->value('id'),
-        'size_id' => Size::query()->value('id'), 'status' => 'running', 'public_ip' => '203.0.113.7', 'billing_cycle' => 'hourly',
+        'size_id' => Size::query()->value('id'), 'cpu' => 1, 'memory_mb' => 1024, 'status' => 'running', 'public_ip' => '203.0.113.7', 'billing_cycle' => 'hourly',
         'price_reference' => json_encode(['offering' => 'x']), 'created_at' => now(), 'updated_at' => now()]);
     Notification::fake();
     $ticket = app(Tickets::class)->open($org, $owner, ['subject' => 'Cannot reach my machine', 'category' => array_key_first(Ticket::CATEGORIES), 'priority' => array_key_first(Ticket::PRIORITIES), 'body' => 'It times out.'], []);

@@ -18,11 +18,9 @@ final class ComputeQuotas
         $registry->register(new QuotaResource('compute.machines', 'Machines', 'machines', QuotaUnit::Count, 'Compute', true,
             fn (string $org, ?string $project, ?string $region): int => self::live($org, $project, $region)->count(), 10));
         $registry->register(new QuotaResource('compute.vcpus', 'vCPUs', 'vCPUs', QuotaUnit::Cores, 'Compute', true,
-            fn (string $org, ?string $project, ?string $region): int => (int) self::live($org, $project, $region)->join('catalog_sizes', 'catalog_sizes.id', '=', 'machines.size_id')
-                ->sum('catalog_sizes.cpu'), 20));
+            fn (string $org, ?string $project, ?string $region): int => (int) self::live($org, $project, $region)->sum('machines.cpu'), 20));
         $registry->register(new QuotaResource('compute.memory_gb', 'Memory', 'GB of memory', QuotaUnit::Gigabytes, 'Compute', true,
-            fn (string $org, ?string $project, ?string $region): int => (int) self::live($org, $project, $region)->join('catalog_sizes', 'catalog_sizes.id', '=', 'machines.size_id')
-                ->sum(DB::raw('ceil(catalog_sizes.memory_mb / 1024.0)')), 30));
+            fn (string $org, ?string $project, ?string $region): int => (int) self::live($org, $project, $region)->sum(DB::raw('ceil(machines.memory_mb / 1024.0)')), 30));
     }
 
     /** Machines that exist, in the organization (and project, and region). */

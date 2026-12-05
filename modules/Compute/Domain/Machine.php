@@ -36,6 +36,8 @@ use Modules\Organizations\Domain\Project;
  * @property string $region_id
  * @property string $image_id
  * @property string $size_id
+ * @property int $cpu its vCPUs (its plan's, or chosen on a custom plan)
+ * @property int $memory_mb its memory (its plan's, or chosen on a custom plan)
  * @property string|null $ssh_key_id
  * @property string|null $ssh_key_name
  * @property string|null $network_id

@@ -51,7 +51,7 @@ final readonly class MachineAddons
      * @param  list<string>  $codes
      * @return list<array{0: Extra, 1: PriceReference}>
      */
-    public function price(BillingProfile $profile, array $codes, string $osFamily, Size $size, ?int $bootDiskGb, BillingCycle $cycle, bool $paidMonthly, string $field = 'addons'): array
+    public function price(BillingProfile $profile, array $codes, string $osFamily, int $vcpus, int $diskGb, BillingCycle $cycle, bool $paidMonthly, string $field = 'addons'): array
     {
         $priced = [];
         foreach (array_values(array_unique($codes)) as $code) {
@@ -61,8 +61,8 @@ final readonly class MachineAddons
                 throw ValidationException::withMessages([$field => "{$extra->name} is only for ".ucfirst($extra->os_family).' machines.']);
             }
             $units = match ($extra->quantity_basis) {
-                'vcpu' => $size->cpu,
-                'gb' => $bootDiskGb ?? $size->disk_gb,
+                'vcpu' => $vcpus,
+                'gb' => $diskGb,
                 default => 1,
             };
             $reference = $this->ordering->first($profile, $extra->candidates($paidMonthly ? BillingCycle::monthly() : $cycle, $units))
@@ -93,7 +93,7 @@ final readonly class MachineAddons
         }
         $machine->loadMissing(['size', 'image']);
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
-        [[$extra, $reference]] = $this->price($profile, [$code], $machine->image->os_family, $machine->size, $machine->boot_disk_gb,
+        [[$extra, $reference]] = $this->price($profile, [$code], $machine->image->os_family, $machine->cpu, $machine->boot_disk_gb ?? $machine->size->disk_gb,
             BillingCycle::from($machine->billing_cycle), $machine->paid_monthly, 'code');
         $this->ordering->check($profile, [$reference], $reference->chargeType === 'recurring' ? $reference->unit : null);
         $addon = DB::transaction(function () use ($machine, $extra, $reference, $user): MachineAddon {
@@ -164,7 +164,7 @@ final readonly class MachineAddons
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         foreach (MachineAddon::query()->with('extra')->where('machine_id', $machine->id)->whereIn('status', ['pending', 'active'])->get() as $addon) {
             try {
-                [[, $reference]] = $this->price($profile, [$addon->extra->code], $machine->image->os_family, $machine->size, $machine->boot_disk_gb,
+                [[, $reference]] = $this->price($profile, [$addon->extra->code], $machine->image->os_family, $machine->cpu, $machine->boot_disk_gb ?? $machine->size->disk_gb,
                     BillingCycle::from($machine->billing_cycle), $machine->paid_monthly);
             } catch (ValidationException $exception) {
                 report($exception);   // no longer offered or priced: it keeps its billing

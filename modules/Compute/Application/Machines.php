@@ -136,7 +136,7 @@ final readonly class Machines
         $networkPrice = $network === null ? $this->networks->defaultPrice($organization, $region, $cycle, $input['project_id'])
             : ($network->status === NetworkStatus::Allocated ? PriceReference::fromArray($network->price_reference) : null);
         // Add-ons (docs/ADDONS.md): priced with the machine, billed from when they work.
-        $addons = $this->addons->price($profile, $input['addons'] ?? [], $image->os_family, $size, $bootGb, $cycle, $paidMonthly);
+        $addons = $this->addons->price($profile, $input['addons'] ?? [], $image->os_family, $size->cpu, $bootGb ?? $size->disk_gb, $cycle, $paidMonthly);
         $ordered = array_values(array_filter([$price, $ipPrice, $licencePrice, $networkPrice, ...$diskPrices, ...array_column($addons, 1)]));
         $paidMonthly ? $this->ordering->checkPaidMonthly($profile, $ordered) : $this->ordering->check($profile, $ordered, $cycle->isHourly() ? null : $cycle->unit());
         $network ??= $this->networks->defaultFor($organization, $user, $region, $cycle, $input['project_id'], $paidMonthly);
@@ -165,7 +165,7 @@ final readonly class Machines
             $this->quotas->check($organization->id, $input['project_id'], $region->id, ['storage.disk_gb' => ($bootGb ?? 0) + array_sum($volumes), 'storage.volumes' => count($volumes)], 'boot_disk_gb');
             $this->quotas->check($organization->id, $input['project_id'], $region->id, ['network.public_ipv4' => $input['public_ipv4'] ? 1 : 0], 'public_ipv4');
             $machine = Machine::query()->create([
-                'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
+                'cpu' => $size->cpu, 'memory_mb' => $size->memory_mb, 'organization_id' => $organization->id, 'project_id' => $input['project_id'], 'name' => $input['name'], 'region_id' => $region->id, 'image_id' => $image->id, 'size_id' => $size->id,
                 'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'public_ipv4' => $input['public_ipv4'], 'billing_cycle' => $cycle->value, 'paid_monthly' => $paidMonthly, 'network_id' => $network->id,
                 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
                 'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice), 'licence_name' => $image->licence?->name,
@@ -253,7 +253,7 @@ final readonly class Machines
             $references[] = $networkPrice;
         }
         if ($addons !== [] && $image !== null) {
-            $references = [...$references, ...array_column($this->addons->price($profile, $addons, $image->os_family, $size, $size->disk_gb > 0 ? null : $bootDiskGb, $cycle, Commitments::paidMonthly($cycle, $paidMonthly)), 1)];
+            $references = [...$references, ...array_column($this->addons->price($profile, $addons, $image->os_family, $size->cpu, $size->disk_gb > 0 ? $size->disk_gb : ($bootDiskGb ?? 0), $cycle, Commitments::paidMonthly($cycle, $paidMonthly)), 1)];
         }
         $total = $this->ordering->total($profile, $references);
         if (Commitments::paidMonthly($cycle, $paidMonthly)) {
@@ -391,8 +391,8 @@ final readonly class Machines
             return $machine;
         }
         $offering = $size->offeringIn($machine->region_id) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not available in this machine's region."]);
-        $this->quotas->check($machine->organization_id, $machine->project_id, $machine->region_id, ['compute.vcpus' => $size->cpu - $machine->size->cpu,
-            'compute.memory_gb' => ComputeQuotas::memoryGb($size->memory_mb) - ComputeQuotas::memoryGb($machine->size->memory_mb)], 'size_id');
+        $this->quotas->check($machine->organization_id, $machine->project_id, $machine->region_id, ['compute.vcpus' => $size->cpu - $machine->cpu,
+            'compute.memory_gb' => ComputeQuotas::memoryGb($size->memory_mb) - ComputeQuotas::memoryGb($machine->memory_mb)], 'size_id');
         $cycle = BillingCycle::from($machine->billing_cycle);
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         [$price, $ipPrice, $licencePrice] = $this->references($size, $machine->image, $machine->public_ipv4, $cycle, $profile);
@@ -805,7 +805,7 @@ final readonly class Machines
         $machine->loadMissing('image.licence');
         $profile = BillingProfile::query()->where('organization_id', $machine->organization_id)->firstOrFail();
         [$price, $ipPrice, $licencePrice] = $this->references($to, $machine->image, $machine->public_ipv4, BillingCycle::from($machine->billing_cycle), $profile);
-        $machine->forceFill(['size_id' => $to->id, 'pending_billing_change' => ['billing_cycle' => $machine->billing_cycle, 'paid_monthly' => $machine->paid_monthly, 'version' => $machine->billing_version + 1,
+        $machine->forceFill(['size_id' => $to->id, 'cpu' => $to->cpu, 'memory_mb' => $to->memory_mb, 'pending_billing_change' => ['billing_cycle' => $machine->billing_cycle, 'paid_monthly' => $machine->paid_monthly, 'version' => $machine->billing_version + 1,
             'at' => now()->toIso8601ZuluString(), 'price_reference' => Machine::store($price), 'ip_price_reference' => $ipPrice === null ? null : Machine::store($ipPrice),
             'licence_price_reference' => $licencePrice === null ? null : Machine::store($licencePrice)]])->save();
         $machine->unsetRelation('size');

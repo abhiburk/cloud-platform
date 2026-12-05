@@ -70,7 +70,7 @@ final readonly class MachineController
         $live = Machine::query()->where('organization_id', $organization->id)->whereNotIn('status', $gone)->with('size')->get();
 
         return new JsonResponse(['data' => array_values($list->map(fn (Machine $m): array => MachineJson::of($m, $prices[$m->id] ?? null))->all()), 'meta' => $page->meta,
-            'limits' => [...self::limits($organization->id), 'machines' => $live->count(), 'vcpus' => $live->sum(fn (Machine $m): int => $m->size->cpu)]]);
+            'limits' => [...self::limits($organization->id), 'machines' => $live->count(), 'vcpus' => $live->sum(fn (Machine $m): int => $m->cpu)]]);
     }
 
     /** Orders a machine (runs only while CloudBill says the account is ready: `billing.ready`). */

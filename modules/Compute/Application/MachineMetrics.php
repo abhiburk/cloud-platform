@@ -107,7 +107,7 @@ final readonly class MachineMetrics
             'range' => $range, 'bucket' => $bucket,
             'latest' => ! $fresh ? null : [
                 'sampled_at' => CarbonImmutable::parse($latest->sampled_at)->toIso8601ZuluString(),
-                'cpu_percent' => (float) $latest->cpu_percent, 'cpu_count' => $machine->size->cpu,
+                'cpu_percent' => (float) $latest->cpu_percent, 'cpu_count' => $machine->cpu,
                 'memory_used_mb' => (int) $latest->memory_used_mb, 'memory_total_mb' => (int) $latest->memory_total_mb,
                 'boot_disk_used_gb' => $number($latest->boot_disk_used_gb), 'boot_disk_gb' => $machine->boot_disk_gb ?? $machine->size->disk_gb,
                 'disk_read_kbps' => $number($latest->disk_read_kbps), 'disk_write_kbps' => $number($latest->disk_write_kbps),

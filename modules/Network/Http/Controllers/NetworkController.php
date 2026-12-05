@@ -85,7 +85,7 @@ final readonly class NetworkController
 
         return new JsonResponse(['data' => [...self::json($found, $this->priced($organization, [$found])[$found->id] ?? null, $live),
             'machines' => array_values($machines->map(static fn (Machine $m): array => ['id' => $m->id, 'name' => $m->name, 'status' => $m->status->value, 'busy' => $m->status->isBusy(),
-                'private_ip' => $m->private_ip, 'public_ip' => $m->public_ip, 'image' => $m->image->name, 'size' => "{$m->size->name} · {$m->size->cpu} vCPU"])->all())]]);
+                'private_ip' => $m->private_ip, 'public_ip' => $m->public_ip, 'image' => $m->image->name, 'size' => "{$m->size->name} · {$m->cpu} vCPU"])->all())]]);
     }
 
     /** Changes its billing: now (prorated; unused prepaid time credited) or when its term ends; `paid_monthly` for a year paid monthly. */

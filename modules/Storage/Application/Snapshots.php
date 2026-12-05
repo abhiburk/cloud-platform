@@ -86,7 +86,7 @@ final class Snapshots
             if ($machine->status !== MachineStatus::Running) {
                 throw ValidationException::withMessages(['snapshot_memory' => 'Memory is snapshotted only while the machine runs.']);
             }
-            $sizeGb += (int) ceil($machine->loadMissing('size')->size->memory_mb / 1024);
+            $sizeGb += (int) ceil($machine->memory_mb / 1024);
         }
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $price = $this->price($profile, $sizeGb) ?? throw ValidationException::withMessages(['name' => 'Snapshots are not offered right now.']);
