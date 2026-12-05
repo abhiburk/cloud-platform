@@ -7,6 +7,8 @@ namespace Modules\Kubernetes\Application;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
@@ -33,7 +35,7 @@ final readonly class Clusters
 {
     public const int MAX_WORKERS = 50;
 
-    public function __construct(private Connections $connections, private Quotas $quotas, private ClusterSync $sync) {}
+    public function __construct(private Connections $connections, private Quotas $quotas, private ClusterSync $sync, private KubernetesBilling $billing, private Ordering $ordering) {}
 
     /**
      * @param  array{name: string, region_id: string, kubernetes_version_id: string, size_id: string, workers: int, ha: bool, autoscaling?: bool,
@@ -71,8 +73,13 @@ final readonly class Clusters
             ->where(fn ($q) => $q->whereNull('project_id')->orWhere('project_id', $input['project_id']))->find($input['ssh_key_id'])
             ?? throw ValidationException::withMessages(['ssh_key_id' => 'Choose one of the SSH keys of this project or the whole organization.']));
         $controlNodes = $input['ha'] ? 3 : 1;
+        // Billed hourly: the fee, each node as a machine on the plan, its disk (plans without one) and the IP.
+        $diskGb = $size->disk_gb > 0 ? null : (int) ($input['node_disk_gb'] ?? KubernetesBilling::DEFAULT_NODE_DISK_GB);
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
+        $prices = $this->billing->prices($profile, $size, $region->id, $diskGb ?? 0);
+        $this->ordering->check($profile, KubernetesBilling::parts($prices, $controlNodes + $workers, $diskGb ?? 0), null);
 
-        $cluster = DB::transaction(function () use ($organization, $user, $input, $region, $version, $size, $workers, $controlNodes, $autoscaling, $min, $max, $key): KubernetesCluster {
+        $cluster = DB::transaction(function () use ($organization, $user, $input, $region, $version, $size, $workers, $controlNodes, $autoscaling, $min, $max, $key, $diskGb, $prices): KubernetesCluster {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time, so two can't pass the limits together
             $nodes = $controlNodes + $workers;
             $this->quotas->check($organization->id, $input['project_id'], $region->id, ['kubernetes.clusters' => 1], 'name');
@@ -84,7 +91,8 @@ final readonly class Clusters
             $cluster = KubernetesCluster::query()->create(['organization_id' => $organization->id, 'project_id' => $input['project_id'], 'region_id' => $region->id, 'name' => $input['name'],
                 'status' => ClusterStatus::Provisioning, 'pending_operation' => 'create', 'kubernetes_version_id' => $version->id, 'size_id' => $size->id, 'workers' => $workers,
                 'control_nodes' => $controlNodes, 'autoscaling' => $autoscaling, 'min_workers' => $min, 'max_workers' => $max, 'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name,
-                'node_disk_gb' => $input['node_disk_gb'] ?? null, 'created_by' => $user->id]);
+                'node_disk_gb' => $diskGb, 'created_by' => $user->id, 'price_reference' => $prices['fee']?->toArray(), 'node_price_reference' => $prices['node']->toArray(),
+                'disk_price_reference' => $prices['disk']?->toArray(), 'ip_price_reference' => $prices['ip']?->toArray()]);
             KubernetesClusterEvent::record($cluster, 'create', 'requested', null, $user->id);
 
             return $cluster;

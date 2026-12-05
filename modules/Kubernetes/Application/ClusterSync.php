@@ -22,7 +22,7 @@ use Throwable;
  */
 final readonly class ClusterSync
 {
-    public function __construct(private Connections $connections) {}
+    public function __construct(private Connections $connections, private KubernetesBilling $billing) {}
 
     public function cloud(KubernetesCluster $cluster): CloudProvider
     {
@@ -53,11 +53,13 @@ final readonly class ClusterSync
         if ($remote === null) {
             if ($cluster->status === ClusterStatus::Deleting || $cluster->provider_job_id === null) {
                 $this->gone($cluster);
+                $this->billing->sync($cluster);
             }
 
             return $cluster;
         }
         $this->copy($cluster, $remote);
+        $this->billing->sync($cluster);
 
         return $cluster;
     }

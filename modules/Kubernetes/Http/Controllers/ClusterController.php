@@ -9,6 +9,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
@@ -16,6 +18,7 @@ use Modules\Infrastructure\Application\Connections;
 use Modules\Kubernetes\Application\Clusters;
 use Modules\Kubernetes\Application\ClusterScaling;
 use Modules\Kubernetes\Application\ClusterSync;
+use Modules\Kubernetes\Application\KubernetesBilling;
 use Modules\Kubernetes\Domain\ClusterStatus;
 use Modules\Kubernetes\Domain\KubernetesCluster;
 use Modules\Kubernetes\Domain\KubernetesVersion;
@@ -76,6 +79,23 @@ final readonly class ClusterController
         }
 
         return new JsonResponse(['data' => ['regions' => $regions, 'max_workers' => Clusters::MAX_WORKERS]]);
+    }
+
+    /** What a cluster would cost, hourly: per hour and about a month (730 h), the fee, nodes, their disks and the IP together. */
+    public function estimate(Request $request, Organization $organization, KubernetesBilling $billing, Ordering $ordering): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $request->validate(['region_id' => ['required', 'uuid'], 'size_id' => ['required', 'uuid'], 'workers' => ['required', 'integer', 'between:1,50'], 'ha' => ['sometimes', 'boolean'],
+            'node_disk_gb' => ['nullable', 'integer', 'between:10,500']]);
+        $size = Size::query()->offered()->find($request->string('size_id')->toString()) ?? throw new NotFoundHttpException;
+        $region = Region::query()->offered()->find($request->string('region_id')->toString()) ?? throw new NotFoundHttpException;
+        $profile = BillingProfile::for($organization);
+        $diskGb = $size->disk_gb > 0 ? 0 : ($request->filled('node_disk_gb') ? $request->integer('node_disk_gb') : KubernetesBilling::DEFAULT_NODE_DISK_GB);
+        $nodes = ($request->boolean('ha') ? 3 : 1) + $request->integer('workers');
+        $month = $ordering->total($profile, KubernetesBilling::parts($billing->prices($profile, $size, $region->id, $diskGb), $nodes, $diskGb));
+
+        return new JsonResponse(['data' => ['currency' => $month['currency'], 'per_month' => $month['amount'], 'per_hour' => bcdiv($month['amount'], '730', 4), 'nodes' => $nodes,
+            'node_disk_gb' => $size->disk_gb > 0 ? $size->disk_gb : $diskGb]]);
     }
 
     /** Creates a cluster (only while CloudBill says the account is ready: `billing.ready`). */

@@ -21,6 +21,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $private_ip
  * @property CarbonImmutable $joined_at
  * @property CarbonImmutable|null $removed_at
+ * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $price_reference
+ * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $billing_ended_at
  */
 final class KubernetesNode extends Model
 {
@@ -31,7 +34,7 @@ final class KubernetesNode extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['joined_at' => 'immutable_datetime', 'removed_at' => 'immutable_datetime'];
+        return ['joined_at' => 'immutable_datetime', 'removed_at' => 'immutable_datetime', 'price_reference' => 'array', 'billed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<KubernetesCluster, $this> */

@@ -29,7 +29,7 @@ final readonly class CatalogPublisher
      * require attributes the platform doesn't send). Resource types move onto them when the platform bills by these
      * offerings (docs/CATALOG_PUBLISHING.md step 5).
      */
-    public const array SERVICES = ['cloud.compute' => 'Compute', 'cloud.storage' => 'Storage', 'cloud.networking' => 'Networking', 'cloud.licences' => 'Licences', 'cloud.addons' => 'Add-ons and services'];
+    public const array SERVICES = ['cloud.compute' => 'Compute', 'cloud.storage' => 'Storage', 'cloud.networking' => 'Networking', 'cloud.licences' => 'Licences', 'cloud.addons' => 'Add-ons and services', 'cloud.containers' => 'Containers'];
 
     /** Meters the platform reports, by code: [name, unit, aggregation, resource type or null]. Duration meters count hours. */
     public const array METERS = [
@@ -47,6 +47,7 @@ final readonly class CatalogPublisher
         'network.bandwidth.gb' => ['Outbound traffic', 'gb', 'sum', null],
         'service.addon.hours' => ['Add-on hours', 'hour', 'duration', 'service.addon'],
         'compute.memory.hours' => ['Memory GB-hours', 'hour', 'duration', 'compute.memory'],
+        'kubernetes.cluster.hours' => ['Kubernetes cluster hours', 'hour', 'duration', 'kubernetes.cluster'],
     ];
 
     /** Checked once a day per set of types, services and meters: one added in a release is created on the next run. */

@@ -9,6 +9,7 @@ use Modules\Kubernetes\Http\Controllers\ClusterController;
 // only while CloudBill says the account is ready.
 Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {
     Route::get('/kubernetes/options', [ClusterController::class, 'options'])->name('api.v1.kubernetes.options');
+    Route::post('/kubernetes/estimate', [ClusterController::class, 'estimate'])->middleware('throttle:60,1')->name('api.v1.kubernetes.estimate');
     Route::get('/kubernetes', [ClusterController::class, 'index'])->name('api.v1.kubernetes.index');
     Route::post('/kubernetes', [ClusterController::class, 'store'])->middleware(['billing.ready', 'throttle:10,1'])->name('api.v1.kubernetes.store');
     Route::prefix('/kubernetes/{cluster}')->whereUuid('cluster')->name('api.v1.kubernetes.')->group(function (): void {

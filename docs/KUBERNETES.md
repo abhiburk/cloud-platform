@@ -1,6 +1,6 @@
 # Kubernetes clusters (plan)
 
-Status: **in progress (2026-12-05).** Steps 1–4 ✓. CloudStack Kubernetes Service (CKS), CloudStack 4.21–4.23, through the connection's
+Status: **in progress (2026-12-05).** Steps 1–5 ✓. CloudStack Kubernetes Service (CKS), CloudStack 4.21–4.23, through the connection's
 Domain Admin keys. Billing in CloudBill (ADR-0064): the platform publishes what it measures, staff price it.
 
 ## Research
@@ -55,13 +55,18 @@ Port forwarding, Load balancing**: the portal's cluster page has the same.
 
 | What | Offering (published) | Meter / quantity |
 |---|---|---|
-| Cluster (control plane management) | `cloud.kubernetes.cluster` (+ `.ha` for HA if priced differently) | `kubernetes.cluster.hours`, 1 per cluster |
-| Each node (control and worker) | the node's compute plan (as a machine) | `compute.instance.hours`, quantity 1 per node |
-| Node disks | storage class of the node root disk | `storage.volume.hours`, GB |
-| The cluster's public IP | IPv4 | `network.ip_address.hours` |
+| Cluster fee | `cloud.kubernetes.cluster` (service `cloud.containers`), type `kubernetes.cluster` | `kubernetes.cluster.hours`, 1 per cluster |
+| Each node (control and worker) | the cluster's compute plan, type `compute.instance` under the node's id | `compute.instance.hours`, 1 per node |
+| Node disks (plans without a disk) | the region's storage class, type `storage.volume` under the node's id | `storage.volume.hours`, GB (default 30 GB) |
+| The cluster's public IP | IPv4, type `network.ip_address` under the cluster's id | `network.ip_address.hours` |
 
-- Nodes are registered and ended as the cluster scales (manual or autoscaling): the sync sees VMs appear and go and
-  bills each from when it runs. Stopped cluster: nodes stop billing compute (disks and IP continue), as machines.
+- **As built:** the fee is priced in Cloud services → Kubernetes (`cluster_hour`: a priced item measured as
+  "Kubernetes cluster hours"); unpriced, clusters have no fee. The prices are chosen at create (and the node price
+  again when the plan changes) and checked with CloudBill; `KubernetesBilling` registers the fee and IP when the
+  cluster first runs, each node (and disk) as it joins, ends each as it leaves, and moves nodes to a new plan
+  (`change`). `platform:kubernetes:sync` retries anything CloudBill didn't take. `POST …/kubernetes/estimate` gives
+  the price per hour and month for the Create form.
+- A stopped cluster stays billed, as stopped machines do (its VMs, disks and IP stay reserved).
 - Hourly only (autoscaling makes monthly terms meaningless); no "a year, paid monthly".
 - Quotas: nodes count toward the organization's vCPU, memory and machine limits; a cluster counts as one cluster
   (new quota `kubernetes_clusters`, default 3).
@@ -81,7 +86,7 @@ Port forwarding, Load balancing**: the portal's cluster page has the same.
 | 2 ✓ | Data + sync: `kubernetes_clusters`, nodes and resources discovered from CloudStack; versions synced; admin versions page. |
 | 3 ✓ | Create / delete / start / stop through the API with quotas, tasks and emails (`kubernetes.ready`). |
 | 4 ✓ | Scale, autoscaling, upgrade. |
-| 5 | Billing: publishing the offerings and meters, registering the cluster, nodes, disks and IP; prices shown. |
+| 5 ✓ | Billing: publishing the offerings and meters, registering the cluster, nodes, disks and IP; prices shown. |
 | 6 | Portal: list, Create wizard, cluster page (Overview, Access, Instances, Firewall, Port forwarding, Load balancing, Activity), actions. |
 | 7 | Docs, render checks, live QA check where capacity allows. |
 

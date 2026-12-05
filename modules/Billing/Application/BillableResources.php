@@ -41,6 +41,7 @@ final readonly class BillableResources
         'network.remote_access_vpn' => ['Remote access VPN', 'cloud.networking'],
         'service.addon' => ['Machine add-on', 'cloud.addons'],
         'service.account' => ['Account service', 'cloud.addons'],
+        'kubernetes.cluster' => ['Kubernetes cluster', 'cloud.containers'],
     ];
 
     public function __construct(private CloudBillClient $cloudBill) {}

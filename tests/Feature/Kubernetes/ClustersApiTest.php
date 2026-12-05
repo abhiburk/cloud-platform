@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Illuminate\Http\Client\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\CloudService;
+use Modules\Catalog\Domain\CloudServiceCharge;
+use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
@@ -24,8 +27,8 @@ use Modules\Quotas\Application\Quotas;
 beforeEach(function (): void {
     config(['cloudbill.key' => 'cbk_test_key', 'infrastructure.simulated.job_seconds' => 8]);
     app()->forgetInstance(SimulatedCloudStack::class);
-    Http::fake(fn (Request $request) => str_ends_with(parse_url($request->url(), PHP_URL_PATH) ?? '', '/readiness')
-        ? Http::response(['data' => ['billing_account_id' => 'ba_1', 'ready_for_service' => true, 'reason' => null]]) : Http::response(['data' => []]));
+    $this->sent = [];
+    fakeKubernetesCloudBill();
     app(SimulatedCatalog::class)->seed();
     importCatalog();
     Region::query()->update(['is_enabled' => true]);
@@ -45,6 +48,39 @@ beforeEach(function (): void {
         app(Quotas::class)->setOverride($this->org, $resource, null, $limit);
     }
 });
+
+/** CloudBill for these tests: ready, every offering priced (₹1 per unit-hour, the cluster fee ₹5), registrations recorded in `$this->sent`. */
+function fakeKubernetesCloudBill(): void
+{
+    Http::fake(function (Request $request) {
+        $path = (string) parse_url($request->url(), PHP_URL_PATH);
+        if (in_array($request->method(), ['POST', 'PATCH'], true) && preg_match('#/(resources|resource-events)$#', $path)) {
+            test()->sent = [...test()->sent, $request->data()];
+        }
+
+        return match (true) {
+            str_ends_with($path, '/readiness') => Http::response(['data' => ['billing_account_id' => 'ba_1', 'ready_for_service' => true, 'reason' => null]]),
+            str_ends_with($path, '/pricing/quotes') => (function () use ($request) {
+                [$lines, $total] = [[], '0'];
+                foreach ($request['items'] as $i) {
+                    $amount = bcmul($i['offering'] === 'cloud.kubernetes.cluster' ? '5' : '1', $i['quantity'], 2);
+                    $lines[] = ['total' => ['amount' => $amount, 'currency' => 'INR']];
+                    $total = bcadd($total, $amount, 2);
+                }
+
+                return Http::response(['data' => ['currency' => 'INR', 'lines' => $lines, 'totals' => ['total' => ['amount' => $total, 'currency' => 'INR']], 'commitments' => []]]);
+            })(),
+            str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
+            str_ends_with($path, '/resource-events') => Http::response(['data' => ['object' => 'billable_resource']]),
+            str_ends_with($path, '/subscriptions') => Http::response(['data' => ['id' => 'sub_1']], 201),
+            str_contains($path, '/resource-types/') => Http::response(['data' => ['object' => 'resource_type']]),
+            (bool) preg_match('#/catalog/(services|meters)/[^/]+$#', $path) => Http::response(['data' => ['object' => 'catalog_item']]),
+            $request->method() === 'GET' && str_ends_with($path, '/catalog/mappings') => Http::response(['data' => [], 'meta' => ['has_more' => false]]),
+            str_ends_with($path, '/catalog/mappings') => Http::response(['data' => ['object' => 'catalog_mapping']], 201),
+            default => Http::response(['data' => []]),
+        };
+    });
+}
 
 function newCluster(array $overrides = []): array
 {
@@ -100,7 +136,7 @@ it('refuses plans below the version\'s minimum, HA or autoscaling the version la
 });
 
 it('scales a running cluster, removes chosen nodes, turns autoscaling on and off, and upgrades it', function (): void {
-    $this->withoutMiddleware(Illuminate\Routing\Middleware\ThrottleRequests::class);   // many changes in a minute (the limits are per user, shared)
+    $this->withoutMiddleware(ThrottleRequests::class);   // many changes in a minute (the limits are per user, shared)
     $id = $this->postJson($this->base, newCluster(['workers' => 3]))->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'running')->assertJsonCount(0, 'data.upgrades');
@@ -135,4 +171,50 @@ it('scales a running cluster, removes chosen nodes, turns autoscaling on and off
     $this->postJson("{$this->base}/{$id}/upgrade", ['kubernetes_version_id' => $newer])->assertStatus(202)->assertJsonPath('data.status', 'upgrading');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.version.name', '1.27.3')->assertJsonCount(0, 'data.upgrades');
+});
+
+it('bills the cluster fee, its IP, each node and its disk from when they run, following scaling, until deleted', function (): void {
+    $this->withoutMiddleware(ThrottleRequests::class);
+    $fee = Extra::query()->create(['kind' => 'cloud_unit', 'code' => 'k8s-cluster', 'name' => 'Kubernetes cluster', 'is_enabled' => true,
+        'cloudbill_meter' => 'kubernetes.cluster.hours']);
+    CloudServiceCharge::query()->updateOrCreate(['service_key' => 'kubernetes', 'unit' => 'cluster_hour'], ['extra_id' => $fee->id]);
+    expect($fee->offeringCode())->toBe('cloud.kubernetes.cluster');
+    Modules\Catalog\Domain\Extra::query()->where('kind', 'public_ipv4')->update(['is_enabled' => true]);
+    $disk = $this->plan->disk_gb > 0 ? 0 : 40;
+
+    // ₹5 fee + 3 nodes × ₹1 + 3 × 40 GB × ₹1 (plans without a disk) + IP ₹1, per hour; × 730 a month.
+    $perHour = 5 + 3 + 3 * $disk + 1;
+    $this->postJson("{$this->base}/estimate", ['region_id' => $this->region->id, 'size_id' => $this->plan->id, 'workers' => 2, 'node_disk_gb' => 40])->assertOk()
+        ->assertJsonPath('data.per_month', number_format($perHour * 730, 2, '.', ''))->assertJsonPath('data.nodes', 3);
+
+    $id = $this->postJson($this->base, newCluster(['node_disk_gb' => 40]))->assertCreated()->json('data.id');
+    expect($this->sent)->toBe([]);   // nothing billed until it runs
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'running');
+    $registered = collect($this->sent)->whereNotNull('external_resource_type')->countBy('external_resource_type')->all();
+    expect($registered)->toEqual(['kubernetes.cluster' => 1, 'network.ip_address' => 1, 'compute.instance' => 3, ...($disk ? ['storage.volume' => 3] : [])])
+        ->and(collect($this->sent)->firstWhere('external_resource_type', 'kubernetes.cluster')['offering_reference'])->toBe('cloud.kubernetes.cluster');
+
+    // A worker added: billed from now; one removed: ended.
+    $this->sent = [];
+    $this->postJson("{$this->base}/{$id}/scale", ['workers' => 3])->assertStatus(202);
+    $this->travel(9)->seconds();
+    $this->artisan('platform:kubernetes:sync')->assertSuccessful();
+    expect(collect($this->sent)->where('external_resource_type', 'compute.instance')->count())->toBe(1);
+    $worker = collect($this->getJson("{$this->base}/{$id}")->json('data.nodes'))->firstWhere('role', 'worker')['id'];
+    $this->sent = [];
+    $this->postJson("{$this->base}/{$id}/scale", ['remove_node_ids' => [$worker]])->assertStatus(202);
+    $this->travel(9)->seconds();
+    $this->artisan('platform:kubernetes:sync')->assertSuccessful();
+    expect(collect($this->sent)->where('type', 'terminated')->pluck('external_resource_id')->unique()->all())->toBe([$worker]);
+
+    // Deleted: everything still billed ends.
+    $this->sent = [];
+    $this->deleteJson("{$this->base}/{$id}", ['confirm_name' => 'prod'])->assertStatus(202);
+    $this->travel(9)->seconds();
+    $this->artisan('platform:kubernetes:sync')->assertSuccessful();
+    expect(collect($this->sent)->where('type', 'terminated')->countBy('external_resource_type')->all())
+        ->toEqual(['kubernetes.cluster' => 1, 'network.ip_address' => 1, 'compute.instance' => 3, ...($disk ? ['storage.volume' => 3] : [])]);
+    $this->artisan('platform:kubernetes:sync')->assertSuccessful();
+    expect(KubernetesCluster::query()->find($id)->billing_ended_at)->not->toBeNull();
 });

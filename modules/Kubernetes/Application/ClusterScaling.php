@@ -7,6 +7,8 @@ namespace Modules\Kubernetes\Application;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\Ordering;
+use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -26,7 +28,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 final readonly class ClusterScaling
 {
-    public function __construct(private ClusterSync $sync, private Quotas $quotas) {}
+    public function __construct(private ClusterSync $sync, private Quotas $quotas, private KubernetesBilling $billing, private Ordering $ordering) {}
 
     /** @param  list<string>  $removeNodeIds  portal node ids, removed first when going down */
     public function scale(KubernetesCluster $cluster, ?int $workers, ?string $sizeId, array $removeNodeIds, User $user): KubernetesCluster
@@ -56,10 +58,13 @@ final readonly class ClusterScaling
             throw ValidationException::withMessages(['workers' => 'Nothing to change.']);
         }
         $this->checkLimits($cluster, $target, $size ?? $cluster->size);
+        $profile = BillingProfile::query()->where('organization_id', $cluster->organization_id)->firstOrFail();
+        $prices = $this->billing->prices($profile, $size ?? $cluster->size, $cluster->region_id, $cluster->node_disk_gb ?? 0);
+        $this->ordering->check($profile, KubernetesBilling::parts($prices, $cluster->control_nodes + $target, $cluster->node_disk_gb ?? 0), null);
 
         return $this->run($cluster, 'scale', $user, fn () => $this->sync->cloud($cluster)->scaleKubernetesCluster((string) $cluster->provider_cluster_id,
             $target === $cluster->workers && $remove === [] ? null : $target, $offering?->offering_id, array_values(array_map('strval', $remove))),
-            $size === null ? [] : ['size_id' => $size->id]);
+            $size === null ? [] : ['size_id' => $size->id, 'node_price_reference' => $prices['node']->toArray()]);
     }
 
     public function autoscale(KubernetesCluster $cluster, bool $enabled, ?int $min, ?int $max, User $user): KubernetesCluster
