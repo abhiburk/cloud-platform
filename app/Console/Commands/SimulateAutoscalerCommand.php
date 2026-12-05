@@ -43,8 +43,10 @@ final class SimulateAutoscalerCommand extends Command
             $words = "Autoscaler (simulated load): {$change['from']} → {$change['to']} workers.";
             KubernetesClusterEvent::record($cluster, 'autoscale', 'succeeded', $words);
             $sync->refresh($cluster);   // nodes join or leave, and their billing starts or ends, now
-            Log::build(['driver' => 'single', 'path' => storage_path('logs/autoscale-simulation.log')])
-                ->info("{$cluster->name}: {$words}", ['cluster_id' => $cluster->id, 'nodes' => $cluster->control_nodes + $change['to']]);
+            if (! app()->runningUnitTests()) {   // the log is for people watching a dev run
+                Log::build(['driver' => 'single', 'path' => storage_path('logs/autoscale-simulation.log')])
+                    ->info("{$cluster->name}: {$words}", ['cluster_id' => $cluster->id, 'nodes' => $cluster->control_nodes + $change['to']]);
+            }
             $this->line("{$cluster->name}: {$words}");
         }
 
