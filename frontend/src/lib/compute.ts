@@ -49,7 +49,8 @@ export interface Catalog {
   images: { name: string; os_family: string; os_name: string; os_version: string | null; icon_url: string | null; min_disk_gb: number; access: ImageAccess; licence: { code: string; name: string; per: 'machine' | 'vcpu'; prices: CyclePrices } | null; regions: { region_id: string; image_id: string }[] }[]
   /** `paid_monthly`: CloudBill's rules for paying its yearly price monthly (null: not offered). */
   /** region_ids: the regions where the plan has a compute offering. */
-  sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; region_ids: string[]; prices: CyclePrices; price: Price; paid_monthly: PaidMonthlyByCycle | null }[]
+  /** A custom plan: `prices` are per vCPU, `custom.memory_prices` per GB of memory (docs/CUSTOM_COMPUTE.md). */
+  sizes: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; region_ids: string[]; prices: CyclePrices; price: Price; paid_monthly: PaidMonthlyByCycle | null; custom?: CustomPlan | null }[]
   extras: { code: string; name: string; description: string | null; per: 'machine' | 'vcpu'; prices: CyclePrices }[]
   /** Machine add-ons (docs/ADDONS.md): price per machine, vCPU or GB of boot disk, for each machine cycle. */
   addons: CatalogAddon[]
@@ -156,7 +157,7 @@ export interface Machine {
   failure_message: string | null
   region: { id: string; code: string; name: string; location: string | null; country_code: string | null }
   image: { id: string; name: string; os_family: string; icon_url: string | null; access: ImageAccess }
-  size: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number }
+  size: { id: string; code: string; name: string; cpu: number; memory_mb: number; disk_gb: number; custom?: boolean }
   network: { id: string; name: string; cidr: string } | null
   billing_cycle: BillingCycle
   /** Yearly, collected in 12 monthly instalments (a one-year commitment). */
@@ -219,7 +220,7 @@ export const computeApi = {
   create: async (org: string, body: unknown) => (await api.post<{ data: Machine & { initial_password: string | null; coupon: CouponOutcome } }>(`${base(org)}/virtual-machines`, body)).data.data,
   addAddon: async (org: string, id: string, code: string) => (await api.post<{ data: MachineAddon }>(`${base(org)}/virtual-machines/${id}/addons`, { code })).data.data,
   removeAddon: async (org: string, id: string, addon: string) => (await api.delete<{ data: MachineAddon }>(`${base(org)}/virtual-machines/${id}/addons/${addon}`)).data.data,
-  resize: async (org: string, id: string, sizeId: string, timing: 'now' | 'term_end' = 'now') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId, timing })).data.data,
+  resize: async (org: string, id: string, sizeId: string, timing: 'now' | 'term_end' = 'now', custom?: { cpu: number; memory_gb: number }) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/resize`, { size_id: sizeId, timing, ...custom })).data.data,
   resizePreview: async (org: string, id: string, sizeId: string) => (await api.get<{ data: ResizePreview }>(`${base(org)}/virtual-machines/${id}/resize-preview`, { params: { size_id: sizeId } })).data.data,
   cancelScheduledResize: async (org: string, id: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/scheduled-resize`)).data.data,
   changeBilling: async (org: string, id: string, cycle: BillingCycle, timing: 'now' | 'term_end' = 'now', paidMonthly = false) => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/billing`, { billing_cycle: cycle, paid_monthly: paidMonthly, timing })).data.data,
@@ -240,7 +241,7 @@ export const computeApi = {
   rename: async (org: string, id: string, body: { name?: string; display_name: string | null }) => (await api.patch<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, body)).data.data,
   act: async (org: string, id: string, action: 'start' | 'stop' | 'reboot') => (await api.post<{ data: Machine }>(`${base(org)}/virtual-machines/${id}/${action}`)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Machine }>(`${base(org)}/virtual-machines/${id}`, { data: { confirm_name: confirmName } })).data.data,
-  estimate: async (org: string, body: { size_id: string; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; paid_monthly?: boolean; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string; coupon?: string; addons?: string[] }) =>
+  estimate: async (org: string, body: { size_id: string; cpu?: number; memory_gb?: number; image_id?: string; public_ipv4: boolean; billing_cycle: BillingCycle; paid_monthly?: boolean; network_id?: string | null; region_id?: string; boot_disk_gb?: number | null; volumes?: number[]; project_id?: string; coupon?: string; addons?: string[] }) =>
     (await api.post<{ data: Estimate }>(`${base(org)}/virtual-machines/estimate`, body)).data.data,
   sshKeys: async (org: string, projectId?: string) => (await api.get<{ data: SshKey[] }>(`${base(org)}/ssh-keys`, { params: { project_id: projectId || undefined } })).data.data,
   addSshKey: async (org: string, name: string, publicKey: string, projectId: string | null = null) => (await api.post<{ data: SshKey }>(`${base(org)}/ssh-keys`, { name, public_key: publicKey, project_id: projectId })).data.data,
@@ -386,6 +387,17 @@ export interface MachineNic { id: string; ip_address: string | null; mac_address
 
 /** An isolated network's egress rule: an exception to its type's default (allow all, or deny all). */
 export interface EgressRule { id: string; protocol: 'tcp' | 'udp' | 'icmp' | 'all'; start_port: number | null; end_port: number | null; cidrs: string[]; dest_cidrs: string[]; status: 'adding' | 'active' | 'deleting' | 'deleted' | 'failed'; busy: boolean; failure_message: string | null }
+
+/** A custom compute plan's limits and memory prices (docs/CUSTOM_COMPUTE.md). */
+export interface CustomPlan {
+  min_cpu: number
+  max_cpu: number
+  min_memory_gb: number
+  max_memory_gb: number
+  min_memory_per_cpu_gb: number
+  max_memory_per_cpu_gb: number
+  memory_prices: CyclePrices
+}
 
 export interface Network {
   /** isolated, l2 (no range), vpc_tier or shared (the provider's). */

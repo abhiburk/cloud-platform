@@ -13,6 +13,7 @@ import { toast } from 'vue-sonner'
 
 import AddSshKeyDialog from '@/components/compute/AddSshKeyDialog.vue'
 import BillingCycleSwitch from '@/components/compute/BillingCycleSwitch.vue'
+import CustomSizePicker from '@/components/compute/CustomSizePicker.vue'
 import InstalmentsBox from '@/components/compute/InstalmentsBox.vue'
 import CouponField from '@/components/billing/CouponField.vue'
 import FormField from '@/components/forms/FormField.vue'
@@ -27,7 +28,7 @@ import { Switch } from '@/components/ui/switch'
 import AppTile from '@/components/marketplace/AppTile.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { ALL_LIVE, computeApi, imagesApi, networkApi, securityGroupApi, cycleLabel, cycleUnit, memory, unitShort, type BillingCycle, type CyclePrices, type CatalogAddon, type Price, type SshKey } from '@/lib/compute'
+import { ALL_LIVE, computeApi, imagesApi, networkApi, securityGroupApi, cycleLabel, cycleUnit, memory, unitShort, type BillingCycle, type CyclePrices, type CatalogAddon, type Price, type SshKey, type CustomPlan } from '@/lib/compute'
 import { formatMoney, onboardingApi, scrollToTop } from '@/lib/onboarding'
 import { useAccountStatus } from '@/lib/billing'
 import { quotaAmount, useQuotas } from '@/lib/quotas'
@@ -126,7 +127,7 @@ const imageTabs = computed(() => [['os', 'Operating systems'] as const, ...(apps
   ...((privateImages.value?.data ?? []).some((p) => p.status === 'ready') ? [['mine', 'My images'] as const] : [])])
 const appsHere = computed(() => (apps.value ?? []).filter((a) => a.images.some((n) => imagesHere.value.some((i) => i.name === n))))
 const app = computed(() => appsHere.value.find((a) => a.slug === form.value.app) ?? null)
-const fitsApp = (s: { cpu: number; memory_mb: number }) => !app.value || ((app.value.requirements.vcpus ?? 0) <= s.cpu && (app.value.requirements.memory_mb ?? 0) <= s.memory_mb)
+const fitsApp = (s: { cpu: number; memory_mb: number; custom?: CustomPlan | null }) => !app.value || ((app.value.requirements.vcpus ?? 0) <= (s.custom?.max_cpu ?? s.cpu) && (app.value.requirements.memory_mb ?? 0) <= (s.custom ? s.custom.max_memory_gb * 1024 : s.memory_mb))
 function pickApp(slug: string): void {
   const before = app.value
   form.value.app = slug
@@ -143,6 +144,12 @@ function pickApp(slug: string): void {
 watch(appsHere, (list) => { if (route.query.app && !form.value.app && list.some((a) => a.slug === route.query.app)) pickApp(String(route.query.app)) }, { immediate: true })
 watch(imageTab, (t) => { if (t === 'os') form.value.app = '' })
 const size = computed(() => catalog.value?.sizes.find((s) => s.id === form.value.size))
+// A custom plan (docs/CUSTOM_COMPUTE.md): the customer's vCPU and memory, sent with the estimate and the order.
+const customCpu = ref(2)
+const customMemoryGb = ref(4)
+const customFields = computed(() => (size.value?.custom ? { cpu: customCpu.value, memory_gb: customMemoryGb.value } : {}))
+// What the machine will have: the plan's, or the custom choice.
+const machineCpu = computed(() => (size.value?.custom ? customCpu.value : size.value?.cpu ?? 0))
 const ipv4 = computed(() => catalog.value?.extras.find((e) => e.code === 'public_ipv4'))
 // How one signs in: a password set now and shown once, or an SSH key (the template's settings).
 const passwordLogin = computed(() => image.value?.access.password === true && !isIso.value)
@@ -198,8 +205,8 @@ function toggleAddon(code: string, on: boolean): void {
 const coupon = ref('')
 const couponError = ref('')
 const { data: estimate, isFetching: estimating, error: estimateError } = useQuery({
-  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, diskOrder.value, coupon.value, addons.value]),
-  queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
+  queryKey: computed(() => ['machine-estimate', org.value, projectId.value, form.value.size, form.value.ipv4, form.value.cycle, form.value.paidMonthly, regionImageId.value, form.value.network, form.value.region, diskOrder.value, coupon.value, addons.value, customFields.value]),
+  queryFn: () => computeApi.estimate(org.value, { size_id: form.value.size, ...customFields.value, image_id: regionImageId.value, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
     ...networkFields.value, region_id: form.value.region, project_id: projectId.value || undefined, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code) }),
   enabled: computed(() => !!form.value.size && cycles.value.some((c) => c.code === form.value.cycle)),
   staleTime: 5 * 60 * 1000,
@@ -224,7 +231,7 @@ async function create(): Promise<void> {
   failure.value = ''
   try {
     const machine = await computeApi.create(org.value, {
-      name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size,
+      name: form.value.name.trim(), region_id: form.value.region, image_id: regionImageId.value, size_id: form.value.size, ...customFields.value,
       app_id: app.value?.id ?? null, ssh_key_id: passwordLogin.value || isIso.value ? null : form.value.key || null, public_ipv4: form.value.ipv4, billing_cycle: form.value.cycle, paid_monthly: form.value.paidMonthly,
       ...networkFields.value, project_id: projectId.value || null, ...diskOrder.value, coupon: coupon.value || undefined, addons: chosenAddons.value.map((a) => a.code),
     })
@@ -367,14 +374,19 @@ const appNotice = computed(() => {
               @click="form.size = s.id"
             >
               <span class="font-semibold">{{ s.name }}</span>
-              <span class="flex gap-3 font-mono text-[13px] text-muted-foreground"><span>{{ s.cpu }} vCPU</span><span>{{ memory(s.memory_mb) }}</span><span v-if="s.disk_gb">{{ s.disk_gb }} GB SSD</span></span>
-              <template v-if="s.prices[form.cycle]">
+              <span v-if="s.custom" class="flex gap-3 font-mono text-[13px] text-muted-foreground"><span>{{ s.custom.min_cpu }}–{{ s.custom.max_cpu }} vCPU</span><span>{{ s.custom.min_memory_gb }}–{{ s.custom.max_memory_gb }} GB</span></span>
+              <span v-else class="flex gap-3 font-mono text-[13px] text-muted-foreground"><span>{{ s.cpu }} vCPU</span><span>{{ memory(s.memory_mb) }}</span><span v-if="s.disk_gb">{{ s.disk_gb }} GB SSD</span></span>
+              <span v-if="s.custom && s.prices[form.cycle]" class="mt-1 text-[13px]"><span class="font-mono font-bold">{{ formatMoney(s.prices[form.cycle]!.amount.amount, s.prices[form.cycle]!.amount.currency) }}</span> per vCPU
+                <template v-if="s.custom.memory_prices[form.cycle]">+ <span class="font-mono font-bold">{{ formatMoney(s.custom.memory_prices[form.cycle]!.amount.amount, s.custom.memory_prices[form.cycle]!.amount.currency) }}</span> per GB</template>
+                <span class="text-muted-foreground">/{{ unitShort(s.prices[form.cycle]!.unit) }}</span></span>
+              <template v-else-if="s.prices[form.cycle]">
                 <span class="mt-1"><span class="font-mono text-lg font-bold">{{ formatMoney(s.prices[form.cycle]!.amount.amount, s.prices[form.cycle]!.amount.currency) }}</span><span class="text-sm text-muted-foreground">/{{ unitShort(s.prices[form.cycle]!.unit) }}</span></span>
                 <span v-if="form.cycle === 'hourly' && s.prices.hourly?.monthly" class="text-[13px] text-muted-foreground">≈ {{ formatMoney(s.prices.hourly.monthly.amount, s.prices.hourly.monthly.currency) }}/mo</span>
               </template>
               <span v-else class="mt-1 text-[13px] text-muted-foreground">Not offered {{ cycleLabel(form.cycle).toLowerCase() }}</span>
             </button>
           </div>
+          <CustomSizePicker v-if="size?.custom" v-model:cpu="customCpu" v-model:memory-gb="customMemoryGb" :plan="size.custom" :vcpu-price="size.prices[form.cycle] ?? null" :cycle="form.cycle" />
         </section>
 
         <section v-if="disk" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
@@ -497,13 +509,14 @@ const appNotice = computed(() => {
           <div class="flex gap-3"><dt class="text-muted-foreground">Image</dt><dd class="ml-auto text-right">{{ image?.name ?? '—' }}</dd></div>
           <div class="flex gap-3">
             <dt class="text-muted-foreground">{{ size?.name ?? 'Size' }}</dt>
-            <dd class="ml-auto font-mono">{{ size?.prices[form.cycle] ? per(size.prices[form.cycle]!) : '—' }}</dd>
+            <dd v-if="size?.custom" class="ml-auto text-right font-mono">{{ customCpu }} vCPU · {{ customMemoryGb }} GB<span class="block font-sans text-[12px] text-muted-foreground">priced per vCPU and per GB</span></dd>
+            <dd v-else class="ml-auto font-mono">{{ size?.prices[form.cycle] ? per(size.prices[form.cycle]!) : '—' }}</dd>
           </div>
           <div v-if="image?.licence" class="flex gap-3">
             <dt class="text-muted-foreground">{{ image.licence.name }}</dt>
             <dd class="ml-auto text-right font-mono">
               {{ optionPrice(image.licence.prices) ? per(optionPrice(image.licence.prices)!) : '—' }}
-              <span v-if="image.licence.per === 'vcpu' && size" class="block font-sans text-[12px] text-muted-foreground">per vCPU × {{ size.cpu }}</span>
+              <span v-if="image.licence.per === 'vcpu' && size" class="block font-sans text-[12px] text-muted-foreground">per vCPU × {{ machineCpu }}</span>
             </dd>
           </div>
           <div v-if="separateDisk" class="flex gap-3"><dt class="text-muted-foreground">Boot disk</dt><dd class="ml-auto text-right font-mono">{{ bootGb }} GB

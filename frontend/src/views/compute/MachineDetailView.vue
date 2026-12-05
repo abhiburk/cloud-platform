@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SectionTabs from '@/components/layout/SectionTabs.vue'
+import CustomSizePicker from '@/components/compute/CustomSizePicker.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Camera, Copy, HardDrive, KeyRound, Maximize2, PenLine, Receipt, RotateCcw, Waypoints, ShieldCheck } from 'lucide-vue-next'
@@ -80,7 +81,17 @@ const resizeTo = ref('')
 const resizeError = ref('')
 // Plans available in the machine's region (a compute offering there; docs/ADMIN_PLAN.md S3a).
 const resizeChoices = computed(() => (catalog.value?.sizes ?? []).filter((s) => s.disk_gb === 0 && s.prices[machine.value?.billing_cycle ?? 'hourly'] && s.region_ids.includes(machine.value?.region.id ?? '')))
-function openResize(): void { resizeTo.value = ''; resizeError.value = ''; resizeOpen.value = true }
+function openResize(): void {
+  resizeTo.value = ''; resizeError.value = ''; resizeOpen.value = true
+  resizeCpu.value = machine.value?.size.cpu ?? 1; resizeMemoryGb.value = Math.max(1, Math.round((machine.value?.size.memory_mb ?? 1024) / 1024))
+}
+// A custom plan (docs/CUSTOM_COMPUTE.md): the new vCPU and memory, starting from the machine's own.
+const resizeCpu = ref(1)
+const resizeMemoryGb = ref(1)
+const resizePlan = computed(() => resizeChoices.value.find((s) => s.id === resizeTo.value))
+// Unchanged: the same fixed plan, or the same custom plan with the same values.
+const resizeSame = computed(() => resizeTo.value === machine.value?.size.id && (!resizePlan.value?.custom
+  || (resizeCpu.value === machine.value?.size.cpu && resizeMemoryGb.value * 1024 === machine.value?.size.memory_mb)))
 // Paid monthly for a year: what the chosen size does to the instalments (CloudBill's preview), or that it waits for the year's end.
 const { data: resizePreview, isFetching: previewing } = useQuery({
   queryKey: computed(() => ['resize-preview', org.value, id.value, resizeTo.value]),
@@ -107,12 +118,12 @@ async function resize(): Promise<void> {
   resizing.value = true
   resizeError.value = ''
   try {
-    updated(await computeApi.resize(org.value, id.value, resizeTo.value, resizeLater.value ? 'term_end' : 'now'))
+    updated(await computeApi.resize(org.value, id.value, resizeTo.value, resizeLater.value ? 'term_end' : 'now', resizePlan.value?.custom ? { cpu: resizeCpu.value, memory_gb: resizeMemoryGb.value } : undefined))
     resizeOpen.value = false
     if (resizeLater.value) toast.success('Scheduled for the end of the year', { description: 'It will be stopped, resized and started again.' })
     else startTask(`Resizing ${machine.value?.name ?? 'the machine'}`)
   } catch (e) {
-    resizeError.value = fieldErrors(e)?.size_id ?? errorMessage(e)
+    resizeError.value = fieldErrors(e)?.size_id ?? fieldErrors(e)?.cpu ?? fieldErrors(e)?.memory_gb ?? errorMessage(e)
   } finally {
     resizing.value = false
   }
@@ -578,13 +589,16 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
           </DialogHeader>
           <Alert v-if="machine.status !== 'stopped' && !resizeLater"><AlertDescription>Stop the machine first: its size changes while it is stopped.</AlertDescription></Alert>
           <div role="radiogroup" aria-label="New size" class="grid gap-2">
-            <button v-for="s in resizeChoices" :key="s.id" type="button" role="radio" :aria-checked="resizeTo === s.id" :disabled="s.id === machine.size.id"
+            <button v-for="s in resizeChoices" :key="s.id" type="button" role="radio" :aria-checked="resizeTo === s.id" :disabled="s.id === machine.size.id && !s.custom"
               class="flex items-center gap-3 rounded-xl border p-3 text-left text-sm disabled:opacity-50" :class="resizeTo === s.id ? 'border-primary bg-accent ring-1 ring-primary' : 'hover:bg-muted'" @click="resizeTo = s.id">
-              <span class="font-semibold">{{ s.name }}</span><span class="font-mono text-muted-foreground">{{ s.cpu }} vCPU · {{ memory(s.memory_mb) }}</span>
+              <span class="font-semibold">{{ s.name }}</span>
+              <span v-if="s.custom" class="font-mono text-muted-foreground">{{ s.custom.min_cpu }}–{{ s.custom.max_cpu }} vCPU · {{ s.custom.min_memory_gb }}–{{ s.custom.max_memory_gb }} GB</span>
+              <span v-else class="font-mono text-muted-foreground">{{ s.cpu }} vCPU · {{ memory(s.memory_mb) }}</span>
               <span v-if="s.id === machine.size.id" class="text-[12px] text-muted-foreground">current</span>
-              <span class="ml-auto font-mono">{{ s.prices[machine.billing_cycle] ? `${formatMoney(s.prices[machine.billing_cycle]!.amount.amount, s.prices[machine.billing_cycle]!.amount.currency)}/${unitShort(s.prices[machine.billing_cycle]!.unit)}` : '' }}</span>
+              <span class="ml-auto font-mono">{{ s.prices[machine.billing_cycle] ? `${formatMoney(s.prices[machine.billing_cycle]!.amount.amount, s.prices[machine.billing_cycle]!.amount.currency)}${s.custom ? ' per vCPU' : ''}/${unitShort(s.prices[machine.billing_cycle]!.unit)}` : '' }}</span>
             </button>
           </div>
+          <CustomSizePicker v-if="resizePlan?.custom" v-model:cpu="resizeCpu" v-model:memory-gb="resizeMemoryGb" :plan="resizePlan.custom" :vcpu-price="resizePlan.prices[machine.billing_cycle] ?? null" :cycle="machine.billing_cycle" />
           <div v-if="resizeTo && machine.paid_monthly && resizePreview?.committed" class="rounded-xl bg-muted p-3 text-[13px]" :class="previewing ? 'opacity-60' : ''">
             <template v-if="resizeLater">
               A smaller size can be chosen when the year ends<template v-if="resizePreview.until"> on {{ dateText(resizePreview.until) }}</template>. Schedule it now: just before then the machine is stopped, resized and started again.
@@ -609,7 +623,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
           <p v-if="resizeError" class="text-sm text-destructive">{{ resizeError }}</p>
           <DialogFooter>
             <Button variant="outline" @click="resizeOpen = false">Cancel</Button>
-            <Button :disabled="resizing || !resizeTo || (machine.status !== 'stopped' && !resizeLater)" @click="resize">{{ resizing ? 'Saving…' : resizeLater ? 'Resize when the year ends' : 'Resize' }}</Button>
+            <Button :disabled="resizing || !resizeTo || resizeSame || (machine.status !== 'stopped' && !resizeLater)" @click="resize">{{ resizing ? 'Saving…' : resizeLater ? 'Resize when the year ends' : 'Resize' }}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
