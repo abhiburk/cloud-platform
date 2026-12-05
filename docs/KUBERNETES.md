@@ -1,6 +1,6 @@
 # Kubernetes clusters (plan)
 
-Status: **in progress (2026-12-05).** Steps 1–5 ✓. CloudStack Kubernetes Service (CKS), CloudStack 4.21–4.23, through the connection's
+Status: **in progress (2026-12-05).** Steps 1–6 ✓. CloudStack Kubernetes Service (CKS), CloudStack 4.21–4.23, through the connection's
 Domain Admin keys. Billing in CloudBill (ADR-0064): the platform publishes what it measures, staff price it.
 
 ## Research
@@ -87,7 +87,7 @@ Port forwarding, Load balancing**: the portal's cluster page has the same.
 | 3 ✓ | Create / delete / start / stop through the API with quotas, tasks and emails (`kubernetes.ready`). |
 | 4 ✓ | Scale, autoscaling, upgrade. |
 | 5 ✓ | Billing: publishing the offerings and meters, registering the cluster, nodes, disks and IP; prices shown. |
-| 6 | Portal: list, Create wizard, cluster page (Overview, Access, Instances, Firewall, Port forwarding, Load balancing, Activity), actions. |
+| 6 ✓ | Portal: list, Create wizard, cluster page (Overview, Access, Instances, Firewall, Port forwarding, Load balancing, Activity), actions. |
 | 7 | Docs, render checks, live QA check where capacity allows. |
 
 ## Decisions (recommended defaults; change any)

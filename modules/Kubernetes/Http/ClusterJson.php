@@ -15,6 +15,7 @@ final class ClusterJson
     public static function of(KubernetesCluster $c, bool $detail = false): array
     {
         $json = [
+            'object' => 'kubernetes_cluster',
             'id' => $c->id,
             'name' => $c->name,
             /** provisioning, running, stopping, stopped, starting, scaling, upgrading, deleting, deleted, failed, alert */

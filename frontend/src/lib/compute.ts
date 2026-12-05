@@ -257,6 +257,7 @@ const statusWords: Record<string, string> = {
   rebooting: 'Rebooting', destroying: 'Destroying', destroyed: 'Destroyed', failed: 'Failed', available: 'Available', attaching: 'Attaching',
   attached: 'Attached', detaching: 'Detaching', deleting: 'Deleting', deleted: 'Deleted', implemented: 'Active', allocated: 'Not in use', resizing: 'Resizing', ready: 'Ready', reverting: 'Reverting', open: 'Due', paid: 'Paid', succeeded: 'Succeeded', pending: 'Processing', requires_action: 'Not completed', canceled: 'Cancelled', refunded: 'Refunded', partially_refunded: 'Partly refunded', void: 'Void', uncollectible: 'Written off',
   active: 'Active', adding: 'Adding', removing: 'Leaving', waiting: 'Waiting', applying: 'Applying',
+  scaling: 'Scaling', upgrading: 'Upgrading', alert: 'Needs attention',
 }
 export const statusText = (status: string) => statusWords[status] ?? status
 

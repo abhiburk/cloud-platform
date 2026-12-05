@@ -74,7 +74,7 @@ final readonly class ClusterController
                 $regions[] = ['id' => $region->id, 'name' => $region->name, 'country_code' => $region->country_code,
                     'versions' => array_values($versions->map(static fn (KubernetesVersion $v): array => ['id' => $v->id, 'name' => $v->name, 'min_cpu' => $v->min_cpu,
                         'min_memory_mb' => $v->min_memory_mb, 'supports_ha' => $v->supports_ha, 'supports_autoscaling' => $v->supports_autoscaling])->all()),
-                    'plans' => array_values($plans->map(static fn (Size $s): array => ['id' => $s->id, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb])->all())];
+                    'plans' => array_values($plans->map(static fn (Size $s): array => ['id' => $s->id, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb, 'disk_gb' => $s->disk_gb])->all())];
             }
         }
 

@@ -14,6 +14,8 @@ use Modules\Compute\Application\MachineBackups;
 use Modules\Compute\Application\MachineIsos;
 use Modules\Compute\Application\Machines;
 use Modules\Compute\Domain\Machine;
+use Modules\Kubernetes\Application\ClusterSync;
+use Modules\Kubernetes\Domain\KubernetesCluster;
 use Modules\Network\Application\LoadBalancers;
 use Modules\Network\Application\NetworkAcls;
 use Modules\Network\Application\Networks;
@@ -167,6 +169,12 @@ final readonly class TasksController
         foreach (DB::table('vpn_users')->where('organization_id', $org)->whereNotNull('provider_job_id')->get(['id', 'username', 'status', 'updated_at']) as $u) {
             $add('vpn_user', $u->id, ($u->status === 'removing' ? 'Removing VPN user ' : 'Adding VPN user ').$u->username, '/vpn-users', $u->updated_at);
         }
+        foreach ($this->scoped('kubernetes_clusters', $org, $allowed)->where(fn ($q) => $q->whereNotNull('provider_job_id')->orWhere(fn ($p) => $p->where('status', 'provisioning')->whereNull('provider_cluster_id')))
+            ->get(['id', 'name', 'pending_operation', 'updated_at']) as $c) {
+            $add('kubernetes', $c->id, match ($c->pending_operation) {
+                'start' => 'Starting', 'stop' => 'Stopping', 'delete' => 'Deleting', 'scale', 'autoscale' => 'Scaling', 'upgrade' => 'Upgrading', default => 'Creating',
+            }." cluster {$c->name}", "/kubernetes/{$c->id}", $c->updated_at);
+        }
         usort($tasks, static fn (array $a, array $b): int => strcmp($b['since'], $a['since']));
 
         return $tasks;
@@ -201,6 +209,7 @@ final readonly class TasksController
             'vpn_user' => DB::table('vpn_users')->where('organization_id', $org)->where('id', $id)->first(['status', 'failure_message']),
             'acl_list' => $this->scoped('network_acl_lists', $org, $allowed, 'vpc')->where('network_acl_lists.id', $id)->first(['network_acl_lists.status', 'network_acl_lists.failure_message']),
             'load_balancer' => $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where('load_balancers.id', $id)->first(['load_balancers.status', 'load_balancers.failure_message']),
+            'kubernetes' => $this->scoped('kubernetes_clusters', $org, $allowed)->where('id', $id)->first(['status', 'failure_message']),
             default => null,
         };
         if ($row === null) {
@@ -260,6 +269,8 @@ final readonly class TasksController
         $each(VpnUser::query()->where('organization_id', $org)->whereNotNull('provider_job_id')->get(), fn (VpnUser $u) => app(RemoteAccessVpns::class)->settleUser($u));
         $each(LoadBalancer::query()->whereIn('id', $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where(fn ($q) => $q->whereNotNull('load_balancers.provider_job_id')->orWhereNotNull('load_balancers.stickiness_job_id'))->select('load_balancers.id'))->get(),
             fn (LoadBalancer $lb) => app(LoadBalancers::class)->settle($lb));
+        $each(KubernetesCluster::query()->whereIn('id', $this->scoped('kubernetes_clusters', $org, $allowed)->whereNotNull('provider_job_id')->select('id'))->get(),
+            fn (KubernetesCluster $c) => app(ClusterSync::class)->refresh($c));
     }
 
     /** @param  list<string>|null  $allowed */
