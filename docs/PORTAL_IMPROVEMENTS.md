@@ -1,6 +1,6 @@
 # Portal improvements after the settings work (plan)
 
-Status: **in progress (2026-12-05).** Suggested after docs/PLATFORM_SETTINGS_PLAN.md; built one at a time, then
+Status: **built (2026-12-05)**, item 4 skipped. Suggested after docs/PLATFORM_SETTINGS_PLAN.md; built one at a time, then
 CloudBill's list. Kubernetes comes after these.
 
 | # | What | Status |
@@ -9,7 +9,7 @@ CloudBill's list. Kubernetes comes after these.
 | 2 | **Built-in status page** from announcements and cloud health | ✓ |
 | 3 | **Emails in more languages** (templates per language, the person's locale) | ✓ |
 | 4 | **Customer webhooks and a CLI / Terraform provider** | skipped (2026-12-05: not needed yet) |
-| 5 | **Finish the "coming" emails** (backups, public IP, load balancer) | |
+| 5 | **Finish the "coming" emails** (backups, public IP, load balancer) | ✓ |
 
 ## 1. Activity log (as built)
 
@@ -37,3 +37,11 @@ CloudBill's list. Kubernetes comes after these.
 - **Customers:** choose their email language in Account → Time zone and language (shown only when more than English is offered; `users.locale`). `User::preferredLocale()` gives it to Laravel, which renders a notification in it.
 - **Staff:** in Email templates, the editor's **Language** (Email · Language · Key row, as in CloudBill) loads that language's translation, or the English text to translate. Saving stores it in `email_template_translations`. Saving the English text unchanged stores nothing, and an email without a translation goes in English.
 - **List:** a Translations column shows which languages each email has.
+
+## 5. The "coming" emails (as built)
+
+- **Backup completed:** sent to the machine's creator for each backup found on a daily, weekly or monthly plan (never hourly: an email an hour helps nobody), and after "Back up now".
+- **Backup failed:** sent when "Back up now" fails.
+- **Public IP assigned:** sent to whoever acquired an extra IP. A machine's own IP is already in its "machine ready" email.
+- **Load balancer:** "ready" when it is created, and a new "Load balancer not created" when that fails. Both are sent to whoever created it, with a link to its public IP's page.
+- **Kubernetes ready** stays "coming" until Kubernetes is built.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Compute\Application;
 
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -21,6 +22,9 @@ use Modules\Compute\Domain\MachineStatus;
 use Modules\Infrastructure\Application\Connections;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ProviderError;
+use Modules\Notifications\Application\Notifier;
+use Modules\Notifications\Domain\Category;
+use Modules\Notifications\Messages\PortalMessage;
 use Modules\Storage\Application\Volumes;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
@@ -226,6 +230,9 @@ final class MachineBackups
             MachineEvent::record($machine->id, match ($was) {
                 'enabling' => 'backups_on', 'disabling' => 'backups_off', default => 'backup'
             }, $ok ? 'succeeded' : 'failed', $failure, '');
+            if (! $ok && ! in_array($was, ['enabling', 'disabling'], true)) {   // "Back up now" failed
+                $this->tell($machine, 'backup.failed', "Backup of {$machine->name} failed", (string) $failure, 'danger', ['error' => (string) $failure]);
+            }
             if ($ok && $was === 'enabling') {
                 $this->schedule($machine);
             }
@@ -289,11 +296,12 @@ final class MachineBackups
     private function look(Machine $machine): void
     {
         $remote = collect($this->cloud($machine)->backups((string) $machine->provider_vm_id))->keyBy('id');
-        DB::transaction(function () use ($machine, $remote): void {
+        $taken = [];
+        DB::transaction(function () use ($machine, $remote, &$taken): void {
             $known = Backup::query()->where('machine_id', $machine->id)->lockForUpdate()->get()->keyBy('provider_backup_id');
             foreach ($remote as $id => $b) {
                 if (! $known->has($id) && $b->status === 'BackedUp' && $machine->backup_price_reference !== null) {
-                    Backup::query()->create(['organization_id' => $machine->organization_id, 'machine_id' => $machine->id, 'provider_backup_id' => $id, 'size_gb' => max(1, $b->sizeGb),
+                    $taken[] = Backup::query()->create(['organization_id' => $machine->organization_id, 'machine_id' => $machine->id, 'provider_backup_id' => $id, 'size_gb' => max(1, $b->sizeGb),
                         'status' => 'ready', 'price_reference' => $machine->backup_price_reference, 'taken_at' => $b->takenAt]);
                 }
             }
@@ -304,6 +312,29 @@ final class MachineBackups
             }
             $machine->forceFill(['backups_synced_at' => now()])->save();
         });
+        // A backup finished: tell whoever made the machine (not for hourly plans: an email an hour helps nobody).
+        if ($taken !== [] && ! str_contains($this->planName($machine), 'hour')) {
+            $last = end($taken);
+            $this->tell($machine, 'backup.completed', "Backup of {$machine->name} completed", 'A new backup was taken.', 'success', ['time' => $last->taken_at->format('j M Y, H:i').' UTC']);
+        }
+    }
+
+    private function planName(Machine $machine): string
+    {
+        return Str::lower((string) Extra::query()->whereKey($machine->backup_plan_id)->value('name'));
+    }
+
+    /**
+     * @param  'info'|'success'|'warning'|'danger'  $level
+     * @param  array<string, string>  $vars
+     */
+    private function tell(Machine $machine, string $template, string $title, string $body, string $level, array $vars): void
+    {
+        $user = $machine->created_by === null ? null : User::query()->find($machine->created_by);
+        if ($user !== null) {
+            app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, $title, $body, "/virtual-machines/{$machine->id}", $level, $machine->organization_id,
+                template: $template, vars: ['machine' => $machine->name, 'plan' => ucfirst($this->planName($machine)) ?: 'Scheduled', ...$vars]));
+        }
     }
 
     /** Each backup is billed per GB from when it was taken until it is deleted. */

@@ -23,6 +23,9 @@ use Modules\Network\Domain\NetworkStatus;
 use Modules\Network\Domain\PortForwardingRule;
 use Modules\Network\Domain\PublicIp;
 use Modules\Network\Events\PublicIpReady;
+use Modules\Notifications\Application\Notifier;
+use Modules\Notifications\Domain\Category;
+use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Organization;
 use Modules\Quotas\Application\Quotas;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -491,6 +494,11 @@ final class PublicIps
     private function ready(PublicIp $ip): PublicIp
     {
         $ip->forceFill(['status' => 'ready', 'address' => $this->cloud($ip->network)->publicIp((string) $ip->provider_ip_id)?->address])->save();
+        $user = $ip->created_by === null ? null : User::query()->find($ip->created_by);
+        if ($user !== null && $ip->address !== null) {
+            app(Notifier::class)->toUser($user, new PortalMessage(Category::Resources, "New public IP {$ip->address}", 'It is yours and billed until you release it.', "/public-ips/{$ip->id}", 'success',
+                $ip->organization_id, template: 'public_ip.assigned', vars: ['ip' => $ip->address, 'ip_target' => '']));
+        }
 
         return $ip;
     }

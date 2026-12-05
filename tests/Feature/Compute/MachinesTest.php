@@ -934,6 +934,8 @@ it('acquires extra public IPs on a network, billed per IP, forwards their ports 
     $ip = $this->postJson("{$this->base}/networks/{$network}/public-ips")->assertCreated()->assertJsonPath('data.extra', true)->assertJsonPath('data.status', 'acquiring')->json('data.id');
     $this->travel(9)->seconds();
     $shown = $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.status', 'ready')->json('data');
+    // Its requester hears it is theirs (an extra IP; a machine's own comes in the machine's email).
+    expect($this->owner->notifications()->where('data->title', "New public IP {$shown['address']}")->count())->toBe(1);
     expect($shown['address'])->toStartWith('103.21.58.')
         ->and(collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'network.ip_address' && $r['external_resource_id'] === $ip))->toHaveCount(1);
     // The network's source NAT address comes first (read-only), then its IPs.
@@ -1022,6 +1024,7 @@ it('load balances a public port of an extra IP between machines of the network, 
         ->assertUnprocessable()->assertJsonValidationErrors(['public_port' => 'already in use']);
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers.0.status', 'active');   // active; its machines are being assigned
+    expect($this->owner->notifications()->where('data->title', 'Load balancer web is ready')->count())->toBe(1);
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.load_balancers.0.machines.0.status', 'active')->assertJsonPath('data.load_balancers.0.machines.1.status', 'active');
     expect(DB::table('sim_load_balancer_members')->count())->toBe(2);
@@ -1183,6 +1186,8 @@ it('backs a machine up on a plan, finds and bills each backup per GB, restores o
     $this->travel(MachineBackups::SYNC_MINUTES + 1)->minutes();
     $this->artisan('platform:machines:sync')->assertSuccessful();
     $this->getJson("{$this->base}/virtual-machines/{$id}/backups")->assertJsonCount(2, 'data.backups');
+    // Each one found (a daily plan): the machine's creator hears it completed.
+    expect($this->owner->notifications()->where('data->title', 'Backup of web-prod-01 completed')->count())->toBe(2);
     $registered = collect($this->sent)->filter(fn (Request $r) => str_ends_with($r->url(), '/resources') && $r['external_resource_type'] === 'storage.backup');
     expect($registered)->toHaveCount(2)->and($registered->pluck('quantity')->map(fn ($q) => (int) $q)->sort()->values()->all())->toBe([$taken['size_gb'], 25]);
 

@@ -89,7 +89,7 @@ it('lists every email in a searchable, filterable table, edits, previews and res
     $ready = EmailTemplate::query()->findOrFail('machine.ready');
     Livewire::test(ListEmailTemplates::class)->assertCanSeeTableRecords([$ready])->assertSee('Machine ready')->assertSee('Wallet running low')
         ->searchTable('VPC ready')->assertCanSeeTableRecords([EmailTemplate::query()->findOrFail('vpc.ready')])->assertCanNotSeeTableRecords([$ready])
-        ->searchTable('')->filterTable('is_live', false)->assertCanSeeTableRecords([EmailTemplate::query()->findOrFail('backup.completed')])->assertCanNotSeeTableRecords([$ready])
+        ->searchTable('')->filterTable('is_live', false)->assertCanSeeTableRecords([EmailTemplate::query()->findOrFail('kubernetes.ready')])->assertCanNotSeeTableRecords([$ready])
         ->removeTableFilters()
         ->callTableAction('edit', $ready, data: ['subject' => 'Ready: {{machine}}', 'body' => '<p><span data-type="mergeTag" data-id="machine"></span> is up.</p>'])->assertHasNoTableActionErrors()
         ->filterTable('customised', true)->assertCanSeeTableRecords([$ready->refresh()]);

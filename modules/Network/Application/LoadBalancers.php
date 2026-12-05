@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Network\Application;
 
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Billing\Application\BillableResources;
@@ -21,6 +22,9 @@ use Modules\Network\Domain\LoadBalancer;
 use Modules\Network\Domain\LoadBalancerMember;
 use Modules\Network\Domain\PortForwardingRule;
 use Modules\Network\Domain\PublicIp;
+use Modules\Notifications\Application\Notifier;
+use Modules\Notifications\Domain\Category;
+use Modules\Notifications\Messages\PortalMessage;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
@@ -254,6 +258,15 @@ final class LoadBalancers
             $lb->forceFill(['provider_job_id' => null, 'failure_message' => $ok ? null : mb_substr((string) $job->error, 0, 500),
                 'status' => $was === 'adding' ? ($ok ? 'active' : 'failed') : ($ok ? 'deleted' : 'active'),
                 ...($ok && $was === 'adding' ? ['active_at' => now()] : []), ...($ok && $was === 'deleting' ? ['removed_at' => now()] : [])])->save();
+            $user = $was !== 'adding' || $lb->created_by === null ? null : User::query()->find($lb->created_by);
+            if ($user !== null) {
+                $address = (string) $lb->publicIp->address;
+                app(Notifier::class)->toUser($user, $ok
+                    ? new PortalMessage(Category::Resources, "Load balancer {$lb->name} is ready", "It spreads traffic on {$address} across its machines.", "/public-ips/{$lb->public_ip_id}", 'success',
+                        $lb->organization_id, template: 'load_balancer.ready', vars: ['load_balancer' => $lb->name, 'ip' => $address])
+                    : new PortalMessage(Category::Resources, "Couldn't create load balancer {$lb->name}", (string) $lb->failure_message, "/public-ips/{$lb->public_ip_id}", 'danger',
+                        $lb->organization_id, template: 'load_balancer.failed', vars: ['load_balancer' => $lb->name, 'error' => (string) $lb->failure_message]));
+            }
             if (in_array($lb->status, ['deleted', 'failed'], true)) {
                 $lb->members()->whereNotIn('status', ['removed', 'failed'])->update(['status' => 'removed', 'provider_job_id' => null]);
             }
