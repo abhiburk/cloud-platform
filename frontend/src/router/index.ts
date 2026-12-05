@@ -32,6 +32,7 @@ const router = createRouter({
     { path: '/verify-email', name: 'verify-email', component: () => import('@/views/auth/VerifyEmailView.vue'), meta: { signedIn: true } },
     { path: '/organizations/create', name: 'organizations.create', component: () => import('@/views/organization/CreateOrganizationView.vue'), meta: { auth: true } },
     { path: '/onboarding', name: 'onboarding', component: () => import('@/views/onboarding/OnboardingView.vue'), meta: { auth: true, organization: true } },
+    { path: '/status', name: 'status', component: () => import('@/views/StatusView.vue') },
     { path: '/legal/:slug', name: 'legal', component: () => import('@/views/legal/LegalDocumentView.vue') },
     { path: '/legal-updates', name: 'legal-updates', component: () => import('@/views/legal/AcceptLegalView.vue'), meta: { auth: true } },
     { path: '/invitations/:token', name: 'invitation', component: () => import('@/views/organization/InvitationView.vue') },

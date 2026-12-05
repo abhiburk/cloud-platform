@@ -6,7 +6,7 @@ CloudBill's list. Kubernetes comes after these.
 | # | What | Status |
 |---|---|---|
 | 1 | **Activity log**: who in an organization created, changed or deleted what | ✓ |
-| 2 | **Built-in status page** from announcements and cloud health | |
+| 2 | **Built-in status page** from announcements and cloud health | ✓ |
 | 3 | **Emails in more languages** (templates per language, the person's locale) | |
 | 4 | **Customer webhooks and a CLI / Terraform provider** | |
 | 5 | **Finish the "coming" emails** (backups, public IP, load balancer) | |
@@ -19,3 +19,14 @@ CloudBill's list. Kubernetes comes after these.
 - **Storage:** `organization_activity`, pruned after a year (`model:prune`, daily).
 - **API:** `GET /api/v1/organizations/{id}/activity` (owners and admins: `members.manage`), newest first, 50 at a time with a cursor. Filters: `type` (kind of item), `user`, `q` (item name).
 - **Portal:** Organization → Activity (shown only with that permission). A table on desktop and blocks on phones, with a filter by kind, a search, and "Show older activity".
+
+## 2. Status page (as built)
+
+- **Public page:** `/status` in the portal, no sign-in needed. It shows the overall state, each enabled region, what's under way, what's planned (next 30 days) and the past 14 days. It refreshes every minute.
+- **Region state** (`Modules\Site\Application\StatusPage`):
+  - **Incident** or **Maintenance**: a published announcement for everyone or for that region is in progress.
+  - **Degraded**: the portal can't reach the region's cloud (cloud health). Running resources aren't affected.
+  - **Operational** otherwise.
+- **Privacy:** announcements for named organizations never appear.
+- **API:** `GET /api/v1/status`, cached for a minute and refreshed when an announcement is saved.
+- **Links:** "Service status" in the account menu, under the sign-in pages and in every email. It goes to Branding's status page when one is set, else `/status`.

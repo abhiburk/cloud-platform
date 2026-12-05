@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import { api } from '@/lib/api'
 
@@ -55,6 +55,8 @@ export const useSite = defineStore('site', () => {
 
   /** Where a legal document is read: our page, or the operator's own site. */
   const href = (doc: LegalLink) => doc.external_url ?? `/legal/${doc.slug}`
+  /** The operator's own status page, else the portal's (/status). */
+  const statusHref = computed(() => brand.value.status_page_url ?? '/status')
 
-  return { brand, legal, captcha, load, href }
+  return { brand, legal, captcha, load, href, statusHref }
 })

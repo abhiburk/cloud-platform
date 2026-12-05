@@ -52,7 +52,7 @@ async function signOut(): Promise<void> {
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem as-child><RouterLink :to="{ name: 'account' }"><UserRound />Account settings</RouterLink></DropdownMenuItem>
-            <DropdownMenuItem v-if="site.brand.status_page_url" as-child><a :href="site.brand.status_page_url" target="_blank" rel="noopener"><Activity />Service status</a></DropdownMenuItem>
+            <DropdownMenuItem as-child><a :href="site.statusHref" target="_blank" rel="noopener"><Activity />Service status</a></DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuLabel class="text-xs font-normal text-muted-foreground">Theme</DropdownMenuLabel>

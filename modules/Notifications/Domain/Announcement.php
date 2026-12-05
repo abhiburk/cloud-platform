@@ -7,6 +7,7 @@ namespace Modules\Notifications\Domain;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Modules\Site\Application\StatusPage;
 
 /**
  * A notice staff schedule for customers (docs/PLATFORM_SETTINGS_PLAN.md §7): planned maintenance, an incident or
@@ -39,6 +40,11 @@ final class Announcement extends Model
     public const array KINDS = ['maintenance' => 'Planned maintenance', 'incident' => 'Incident', 'info' => 'Information'];
 
     protected $guarded = ['id'];
+
+    protected static function booted(): void
+    {
+        self::saved(static fn () => StatusPage::forget());   // the public status page shows it at once
+    }
 
     protected $attributes = ['region_ids' => '[]', 'organization_ids' => '[]'];
 

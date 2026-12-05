@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Site\Application\Legal;
 use Modules\Site\Application\SiteInfo;
+use Modules\Site\Application\StatusPage;
 use Modules\Site\Domain\LegalDocument;
 use Modules\Site\Domain\LegalKind;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -47,5 +48,11 @@ final readonly class SiteController
         $this->legal->accept($user, $legal, $request);
 
         return new JsonResponse(['data' => ['pending' => count($this->legal->pending($user))]]);
+    }
+
+    /** The public status page: regions, what is under way, what is coming, the last 14 days. */
+    public function status(StatusPage $status): JsonResponse
+    {
+        return new JsonResponse(['data' => $status->get()]);
     }
 }
