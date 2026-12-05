@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Billing\Application\BillingAlerts;
 use Modules\Billing\Application\Enforcement;
+use Modules\Billing\Application\Prices;
 use Modules\Billing\Application\Readiness;
 use Modules\Billing\Domain\CloudBillEvent;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
@@ -39,6 +40,9 @@ final readonly class CloudBillWebhookController
         $object = $event['data']['object'] ?? null;
         if ($event['type'] === 'billing_account.readiness_changed' && is_array($object)) {
             $this->readiness->apply($object);
+        }
+        if (in_array($event['type'], Prices::EVENTS, true)) {
+            Prices::forget(is_array($object) && is_string($object['customer_id'] ?? null) ? $object['customer_id'] : null);
         }
         if ($event['type'] === 'enforcement.action_requested' && is_array($object)) {
             $this->enforcement->receive($object);

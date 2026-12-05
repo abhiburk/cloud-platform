@@ -6,6 +6,7 @@ namespace Modules\Billing\Console;
 
 use Illuminate\Console\Command;
 use Modules\Billing\Application\BillingAlerts;
+use Modules\Billing\Application\Prices;
 use Modules\Billing\CloudBill\CloudBillClient;
 
 /**
@@ -31,7 +32,7 @@ final class SubscribeWebhooksCommand extends Command
             return self::FAILURE;
         }
         $current = array_values(array_filter(is_array($endpoint['event_types'] ?? null) ? $endpoint['event_types'] : [], 'is_string'));
-        $missing = array_values(array_diff(BillingAlerts::EVENTS, $current));
+        $missing = array_values(array_diff([...BillingAlerts::EVENTS, ...Prices::EVENTS], $current));
         if ($missing === []) {
             $this->info('Already subscribed to every event the portal handles.');
 

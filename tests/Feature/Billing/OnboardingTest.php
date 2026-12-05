@@ -6,11 +6,14 @@ use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 use Modules\Billing\Application\BillingRequirements;
+use Modules\Billing\Application\Prices;
 use Modules\Billing\Application\Readiness;
 use Modules\Billing\Application\Verification;
 use Modules\Billing\CloudBill\CloudBillClient;
@@ -453,4 +456,18 @@ it('keeps setup finished once the account was ready: an empty wallet later asks 
         ->toBe('https://cloud-platform.test/billing/add-funds?returned=top-up');
     $apply(true, 4);
     Notification::assertSentTimes(BillingStatusChanged::class, 1);
+});
+
+it('drops cached prices when CloudBill announces a price or book change', function (): void {
+    Cache::put('prices.priced-offerings', ['x' => true], 60);
+    Cache::put('prices.book.cus_1', ['code' => 'list'], 60);
+    $generation = Cache::get('prices.generation', 0);
+    $body = json_encode(['id' => (string) Str::uuid(), 'type' => 'price_book.assignment_changed',
+        'data' => ['object' => ['object' => 'price_book_assignment', 'customer_id' => 'cus_1', 'billing_account_id' => null, 'price_book' => 'wholesale']]], JSON_THROW_ON_ERROR);
+    $this->call('POST', '/api/v1/webhooks/cloudbill', [], [], [], collect(signed($body))->mapWithKeys(fn ($v, $k) => ['HTTP_'.strtoupper(str_replace('-', '_', $k)) => $v])->all(), $body)
+        ->assertOk();
+    expect(Cache::get('prices.priced-offerings'))->toBeNull()
+        ->and(Cache::get('prices.book.cus_1'))->toBeNull()
+        ->and(Cache::get('prices.generation'))->toBe($generation + 1)
+        ->and(Prices::EVENTS)->toContain('price.activated');   // the endpoint subscribes to it
 });

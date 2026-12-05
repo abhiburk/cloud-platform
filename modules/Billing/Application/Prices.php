@@ -23,6 +23,23 @@ final readonly class Prices
     /** How long a quote is reused for an account. */
     public const int CACHE_SECONDS = 60;
 
+    /** CloudBill events that drop the cached prices (the webhook endpoint subscribes to them too). */
+    public const array EVENTS = ['price.activated', 'price.archived', 'price_book.assignment_changed'];
+
+    /**
+     * CloudBill changed a price or a customer's book (its price.* / price_book.assignment_changed webhooks): drop
+     * every cached quote (keyed under a generation), what is offered, and the customer's book.
+     */
+    public static function forget(?string $cloudBillCustomerId = null): void
+    {
+        Cache::increment('prices.generation');
+        Cache::forget('prices.priced-offerings');
+        Cache::forget('prices.priced-books');
+        if ($cloudBillCustomerId !== null) {
+            Cache::forget("prices.book.{$cloudBillCustomerId}");
+        }
+    }
+
     public function __construct(private CloudBillClient $cloudBill) {}
 
     /**
@@ -43,7 +60,7 @@ final readonly class Prices
 
         /** @var array<string, array{unit: string, amount: array{amount: string, currency: string}, monthly: array{amount: string, currency: string}|null}> $byReference */
         // A minute: a price staff change in CloudBill shows here within a minute (CloudBill announces no price changes).
-        $byReference = Cache::remember('prices.'.$account.'.'.hash('sha256', implode("\n", array_keys($unique))), self::CACHE_SECONDS, function () use ($account, $unique): array {
+        $byReference = Cache::remember('prices.'.Cache::get('prices.generation', 0).'.'.$account.'.'.hash('sha256', implode("\n", array_keys($unique))), self::CACHE_SECONDS, function () use ($account, $unique): array {
             try {
                 return $this->quoteAll($account, $unique);
             } catch (CloudBillException $exception) {
