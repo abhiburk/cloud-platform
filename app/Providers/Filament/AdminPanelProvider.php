@@ -69,7 +69,7 @@ class AdminPanelProvider extends PanelProvider
             // The bell: staff alerts (cloud health and others; docs/ADMIN_PLAN.md §7.7).
             ->databaseNotifications()->databaseNotificationsPolling('60s')
             // Top-bar search: organizations, machines (name or IP), tickets, invoices (docs/ADMIN_PLAN.md §7.8).
-            ->globalSearch(AdminSearch::class)->globalSearchKeyBindings(['command+k', 'ctrl+k'])
+            ->globalSearch(AdminSearch::class)->globalSearchKeyBindings(['command+k', 'ctrl+k'])->globalSearchFieldKeyBindingSuffix()
             ->navigationGroups([
                 // Daily work first; what is sold, then where it runs; billing and settings last.
                 NavigationGroup::make('Customers'),
@@ -82,6 +82,9 @@ class AdminPanelProvider extends PanelProvider
                 NavigationGroup::make('Settings')->collapsed(),
             ])
             ->navigationItems([
+                // Search at the top of the menu, as in the portal: focuses the top-bar search (also ⌘K / Ctrl+K).
+                NavigationItem::make('Search')->icon('heroicon-o-magnifying-glass')->badge('⌘K', 'gray')->sort(-100)->url('#')
+                    ->extraAttributes(['x-on:click.prevent' => "document.querySelector('.fi-global-search-field input')?.focus()", 'data-search-item' => true]),
                 // Deep links and one-time sign-in come with A3 (docs/ADMIN_PLAN.md §6).
                 NavigationItem::make('Open CloudBill')->group('Billing')->icon(Heroicon::OutlinedArrowTopRightOnSquare)
                     ->url(static fn (): string => CloudBillLinks::home(), shouldOpenInNewTab: true)
