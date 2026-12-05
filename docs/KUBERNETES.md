@@ -1,6 +1,6 @@
-# Kubernetes clusters (plan)
+# Kubernetes clusters
 
-Status: **in progress (2026-12-05).** Steps 1–6 ✓. CloudStack Kubernetes Service (CKS), CloudStack 4.21–4.23, through the connection's
+Status: **built (2026-12-06).** Steps 1–7 ✓. CloudStack Kubernetes Service (CKS), CloudStack 4.21–4.23, through the connection's
 Domain Admin keys. Billing in CloudBill (ADR-0064): the platform publishes what it measures, staff price it.
 
 ## Research
@@ -76,7 +76,8 @@ Port forwarding, Load balancing**: the portal's cluster page has the same.
 - **Cloud services → Kubernetes** per region (already declared): on/off, its price (`cluster_hour`).
 - **Kubernetes versions** (Products): synced from the connection; staff choose which are offered, with minimum
   vCPU/memory shown; adding a version stays in CloudStack (root).
-- Organization page and Needs attention: failed clusters; staff can open a customer's cluster page.
+- Organization page → **Kubernetes** tab (clusters, nodes, status, failure reason); **Needs attention** counts
+  failed clusters of the last 7 days.
 
 ## Steps (each tested and shipped on its own)
 
@@ -88,7 +89,7 @@ Port forwarding, Load balancing**: the portal's cluster page has the same.
 | 4 ✓ | Scale, autoscaling, upgrade. |
 | 5 ✓ | Billing: publishing the offerings and meters, registering the cluster, nodes, disks and IP; prices shown. |
 | 6 ✓ | Portal: list, Create wizard, cluster page (Overview, Access, Instances, Firewall, Port forwarding, Load balancing, Activity), actions. |
-| 7 | Docs, render checks, live QA check where capacity allows. |
+| 7 ✓ | Docs, render checks, live QA check where capacity allows. |
 
 ## Decisions (recommended defaults; change any)
 
@@ -98,3 +99,35 @@ Port forwarding, Load balancing**: the portal's cluster page has the same.
 4. New isolated network per cluster by default (option: an existing one).
 5. Billing as above, hourly; the cluster fee priced per hour in CloudBill.
 6. Quota: 3 clusters per organization by default.
+
+## As built
+
+**Turning it on (staff):** Cloud services → Kubernetes: switch it on and, for a fee, price `cluster_hour` with a
+priced item measured as "Kubernetes cluster hours" (CloudBill offering `cloud.kubernetes.cluster`); without one,
+clusters have no fee (nodes, disks and IP are still billed). Products → Kubernetes versions: switch on the versions
+to offer (synced hourly from each cloud; "Sync from the clouds" for now). Node plans need an hourly price.
+
+**API** (`/api/v1/organizations/{org}/kubernetes`, in the OpenAPI document):
+
+| | |
+|---|---|
+| `GET /options` | per region: offered versions and the plans meeting their minimum |
+| `POST /estimate` | price per hour and month for region, plan, workers, HA, node disk |
+| `GET /`, `POST /` | list; create (`billing.ready`) |
+| `GET /{cluster}` | details, nodes, activity, newer versions (`upgrades`) |
+| `POST /{cluster}/start` · `/stop` · `DELETE /{cluster}` (typed name) | life cycle |
+| `POST /{cluster}/scale` | `workers`, `size_id`, `remove_node_ids` |
+| `POST /{cluster}/autoscaling` | `enabled`, `min_workers`, `max_workers` |
+| `POST /{cluster}/upgrade` | `kubernetes_version_id` |
+| `GET /{cluster}/rules` | firewall, port forwarding, load balancing on its IP (read only) |
+| `GET /{cluster}/kubeconfig` | the kubeconfig file |
+
+**Code:** `modules/Kubernetes` (Clusters, ClusterScaling, ClusterSync, KubernetesBilling, KubernetesQuotas,
+KubernetesVersions, TellClusterOwner); the connector's CKS calls in `CloudStackCloud`; the simulator's clusters in
+`SimulatedCloudStack`. `platform:kubernetes:sync` every minute (`--versions` hourly). Portal: `views/kubernetes`,
+`components/kubernetes/ClusterActions.vue`, `lib/kubernetes.ts`. Emails `kubernetes.ready`, `kubernetes.failed`.
+
+**Checked live (QA, 2026-12-06):** versions sync (1.26.0: 2 vCPU / 2 GB, HA and autoscaling). Creating a cluster
+needs a zone that fits 2 GB nodes: QA's doesn't (the same reason `k8s-1` failed), so create, scale and delete are
+tested against the simulator.
+

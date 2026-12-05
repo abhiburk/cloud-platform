@@ -32,6 +32,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Billing\Domain\EnforcementDirective;
 use Modules\Billing\Domain\KycCheck;
 use Modules\Compute\Domain\Machine;
+use Modules\Kubernetes\Domain\KubernetesCluster;
 use Modules\Network\Domain\Network;
 use Modules\Organizations\Application\Impersonation;
 use Modules\Organizations\Domain\Member;
@@ -63,6 +64,7 @@ class ViewOrganization extends ProfileRecordPage
             ['organization.machines', 'Machines', $count(Machine::class, 'destroyed_at')],
             ['organization.volumes', 'Volumes', $count(Volume::class, 'removed_at')],
             ['organization.networks', 'Networks', $count(Network::class, 'removed_at')],
+            ['organization.kubernetes', 'Kubernetes', KubernetesCluster::query()->where('organization_id', $id)->where('status', '!=', 'deleted')->count()],
             ['organization.members', 'Members', $count(Member::class)],
             ['organization.addons', 'Add-ons'],
             ['organization.services', 'Services'],

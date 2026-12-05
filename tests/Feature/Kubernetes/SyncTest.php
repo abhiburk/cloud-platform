@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Filament\Resources\Catalog\Pages\ManageKubernetesVersions;
+use App\Filament\Widgets\NeedsAttention;
+use App\Filament\Widgets\RelatedRecordsTable;
 use App\Models\Staff;
 use App\Models\User;
 use Filament\Facades\Filament;
@@ -81,4 +83,20 @@ it('follows a cluster: its job, state, endpoint and nodes joining and leaving, u
     $this->travel(9)->seconds();
     $this->artisan('platform:kubernetes:sync')->assertSuccessful();
     expect($cluster->refresh()->status)->toBe(ClusterStatus::Deleted)->and($cluster->nodes()->count())->toBe(0);
+});
+
+it('shows staff an organization\'s clusters and the failed ones under Needs attention', function (): void {
+    app(KubernetesVersions::class)->syncAll();
+    $owner = User::factory()->create()->fresh();
+    $org = app(OrganizationService::class)->create($owner, 'Globex');
+    $base = ['organization_id' => $org->id, 'region_id' => Region::query()->firstOrFail()->id, 'kubernetes_version_id' => KubernetesVersion::query()->sole()->id,
+        'size_id' => Size::query()->firstOrFail()->id, 'workers' => 2];
+    KubernetesCluster::query()->create([...$base, 'name' => 'prod', 'status' => ClusterStatus::Running, 'public_ip' => '203.0.113.9']);
+    KubernetesCluster::query()->create([...$base, 'name' => 'broken', 'status' => ClusterStatus::Failed, 'failure_message' => 'Not enough capacity for the nodes.']);
+
+    $this->actingAs(Staff::query()->create(['name' => 'Asha', 'email' => 'asha-k8s2@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    Livewire::test(RelatedRecordsTable::class, ['scope' => 'organization.kubernetes', 'ownerId' => $org->id])
+        ->assertSee(['prod', 'broken', 'Not enough capacity for the nodes.', '1 control · 2 workers', '203.0.113.9']);
+    expect(collect((new NeedsAttention)->items())->firstWhere('label', 'Failed Kubernetes clusters (7 days)')['count'] ?? 0)->toBe(1);
 });

@@ -19,6 +19,7 @@ use Modules\Billing\Domain\KycCheck;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineStatus;
+use Modules\Kubernetes\Domain\KubernetesCluster;
 use Modules\Marketplace\Domain\ServiceOrder;
 use Modules\Marketplace\Domain\ServiceSubscription;
 use Modules\Notifications\Application\MailSettings;
@@ -79,6 +80,8 @@ class NeedsAttention extends Widget
             ['One-time services to do', 'Ordered and not done yet', static fn (): int => ServiceOrder::query()->where('status', 'requested')->count(), 'info', 'heroicon-o-clipboard-document-check', OneTimeOrderResource::getUrl('index')],
             ['Failed machines (7 days)', 'The cloud could not create or change them', static fn (): int => Machine::query()->where('status', MachineStatus::Failed)->where('updated_at', '>=', $week)->count(), 'danger', 'heroicon-o-exclamation-triangle',
                 OrganizationResource::getUrl('index')],
+            ['Failed Kubernetes clusters (7 days)', 'Not created, or the cloud reports a problem', static fn (): int => KubernetesCluster::query()->whereIn('status', ['failed', 'alert'])
+                ->where('updated_at', '>=', $week)->count(), 'danger', 'heroicon-o-cube-transparent', OrganizationResource::getUrl('index')],
             ['Terminations waiting', 'CloudBill asked; a person must confirm', static fn (): int => EnforcementDirective::query()->whereIn('status', ['awaiting_staff', 'deleting'])->count(), 'danger', 'heroicon-o-trash',
                 OrganizationResource::getUrl('index', ['filters' => ['termination_waiting' => ['isActive' => true]]])],
             ['Announcements under way', 'Maintenance or incidents customers see now', static fn (): int => Announcement::query()->where('status', 'published')

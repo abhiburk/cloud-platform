@@ -21,6 +21,7 @@ use Modules\Catalog\Domain\VolumePlan;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineEvent;
+use Modules\Kubernetes\Domain\KubernetesCluster;
 use Modules\Marketplace\Domain\ServiceOrder;
 use Modules\Marketplace\Domain\ServiceSubscription;
 use Modules\Network\Domain\Network;
@@ -59,6 +60,15 @@ final class RelatedTables
                 TextColumn::make('name')->weight('semibold'), TextColumn::make('region.name')->label('Region'), TextColumn::make('cidr')->label('CIDR')->fontFamily('mono'),
                 self::status('status'), self::date('created_at', 'Created'),
             ], 'empty' => 'No networks'],
+            // Clusters (docs/KUBERNETES.md): failed ones show their reason; nodes count as machines in Limits.
+            'organization.kubernetes' => ['query' => fn (): Builder => KubernetesCluster::query()->with(['region', 'version', 'size'])->where('organization_id', $owner)->where('status', '!=', 'deleted'),
+                'sort' => 'created_at', 'columns' => [
+                    TextColumn::make('name')->weight('semibold')->fontFamily('mono')->searchable()->description(fn (KubernetesCluster $c): ?string => $c->failure_message),
+                    TextColumn::make('version.name')->label('Version'), TextColumn::make('region.name')->label('Region'),
+                    TextColumn::make('workers')->label('Nodes')->state(fn (KubernetesCluster $c): string => "{$c->control_nodes} control · {$c->workers} workers".($c->autoscaling ? " (auto {$c->min_workers}–{$c->max_workers})" : ''))
+                        ->description(fn (KubernetesCluster $c): string => (string) $c->size->name),
+                    self::status('status'), TextColumn::make('public_ip')->label('Public IP')->fontFamily('mono')->placeholder('—'), self::date('created_at', 'Created'),
+                ], 'empty' => 'No Kubernetes clusters'],
             'organization.addons' => ['query' => fn (): Builder => MachineAddon::query()->with('machine')->where('organization_id', $owner), 'sort' => 'created_at', 'columns' => [
                 TextColumn::make('name')->label('Add-on')->weight('semibold'), TextColumn::make('machine.name')->label('Machine')->placeholder('—'),
                 self::status('status'), self::date('created_at', 'Ordered'),
