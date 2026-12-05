@@ -153,8 +153,12 @@ final readonly class CatalogPublisher
             return;
         }
         $this->cloudBill->patch("catalog/offerings/{$spec['code']}", ['unit_label' => $spec['unit'], 'meter' => $spec['meter'], 'status' => 'active']);
-        if (($current['name'] ?? null) !== $spec['name']) {   // its name lives in a version: a new one with the new name
-            $draft = $this->cloudBill->post("catalog/offerings/{$spec['code']}/versions", ['name' => $spec['name']], 'offering-'.$spec['code'].'-'.hash('crc32b', $spec['name']));
+        // Its name lives in its current version: a new version with the new name (keyed by the version it follows, so a
+        // name used before is a new request, not a replay).
+        $version = is_array($current['current_version'] ?? null) ? $current['current_version'] : [];
+        if (($version['name'] ?? null) !== $spec['name']) {
+            $after = (int) ($version['version_number'] ?? 0);
+            $draft = $this->cloudBill->post("catalog/offerings/{$spec['code']}/versions", ['name' => $spec['name']], "offering-{$spec['code']}-after-{$after}-".hash('crc32b', $spec['name']));
             $number = (int) ($draft['data']['version_number'] ?? 0);
             if ($number > 0) {
                 $this->cloudBill->post("catalog/offerings/{$spec['code']}/versions/{$number}/publish");

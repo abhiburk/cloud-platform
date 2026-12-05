@@ -30,7 +30,14 @@ beforeEach(function (): void {
             $kind = $m[1];
             $found = $this->cb[$kind][$m[2]] ?? null;
 
-            return $found === null ? Http::response(['code' => 'not_found'], 404) : Http::response(['data' => is_array($found) ? $found : ['code' => $m[2]]]);
+            if ($found === null) {
+                return Http::response(['code' => 'not_found'], 404);
+            }
+
+            // Like CloudBill: an offering's name is its current version's.
+            return Http::response(['data' => $kind === 'offerings' && is_array($found)
+                ? [...array_diff_key($found, ['name' => 1]), 'current_version' => ['version_number' => $found['version'] ?? 1, 'name' => $found['name']]]
+                : (is_array($found) ? $found : ['code' => $m[2]])]);
         }
         if ($r->method() === 'POST' && preg_match('#^catalog/(services|meters|offerings)$#', $path, $m)) {
             $this->cb[$m[1]][$r['code']] = $r->data();
@@ -44,8 +51,9 @@ beforeEach(function (): void {
         }
         if ($r->method() === 'POST' && preg_match('#^catalog/offerings/([^/]+)/versions$#', $path, $m)) {
             $this->cb['offerings'][$m[1]]['name'] = $r['name'];
+            $this->cb['offerings'][$m[1]]['version'] = ($this->cb['offerings'][$m[1]]['version'] ?? 1) + 1;
 
-            return Http::response(['data' => ['version_number' => 2]], 201);
+            return Http::response(['data' => ['version_number' => $this->cb['offerings'][$m[1]]['version']]], 201);
         }
 
         return Http::response(['data' => []]);   // publishing a version
@@ -72,10 +80,12 @@ it('publishes every product as one offering under its service, with the unit and
         ->and(json_encode($this->cb['offerings']))->not->toContain('price')->not->toContain('billing_cycle');
     expect(DB::table('catalog_publications')->where('offering_code', 'cloud.compute.plan.c2-4')->value('published_at'))->not->toBeNull();
 
-    // Unchanged: nothing sent again. Renamed: the offering gets a version with the new name.
+    // Unchanged: nothing sent again; sent again anyway (Publish to CloudBill): no new version, the name is the same.
     $this->calls = [];
     expect(app(CatalogPublisher::class)->publishAll())->toMatchArray(['published' => 0, 'failed' => 0]);
     expect(collect($this->calls)->filter(fn (string $c) => ! str_starts_with($c, 'GET'))->all())->toBe([]);
+    expect(app(CatalogPublisher::class)->publishAll(force: true)['failed'])->toBe(0)
+        ->and(collect($this->calls)->filter(fn (string $c) => str_contains($c, '/versions'))->all())->toBe([]);   // Renamed: a version with the new name.
     $size->forceFill(['name' => 'Compute 2 vCPU 4 GB'])->save();
     app(CatalogPublisher::class)->publishAll();
     expect($this->cb['offerings']['cloud.compute.plan.c2-4']['name'])->toBe('Compute 2 vCPU 4 GB')
