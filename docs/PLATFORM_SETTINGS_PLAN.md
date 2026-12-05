@@ -1,6 +1,6 @@
 # Platform settings, emails, announcements and sign-up protection (plan)
 
-Status: **in progress (2026-12-05).** Steps 1–4 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
+Status: **in progress (2026-12-05).** Steps 1–5 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
 (same layouts and the same Settings page pattern); only the colours differ.
 
 ## Where we are
@@ -173,7 +173,7 @@ Fix the differences found; render-check every changed page.
 | 2 ✓ | Email templates: editor, branded layout, all emails as templates, real wording (2) | The biggest customer-facing gain; announcements reuse it. |
 | 3 ✓ | Sign-up protection: blocked domains, country restrictions, captcha (4–6) | Abuse protection before opening sign-ups. |
 | 4 ✓ | Announcements (7) | Needs templates and the settings. |
-| 5 | Branding additions (8) | Small. |
+| 5 ✓ | Branding additions (8) | Small. |
 | 6 | Consistency pass + docs (9) | Last, over everything above. |
 
 ## Decisions (recommended defaults; change any)
@@ -253,3 +253,10 @@ Do these first.
   - `GET /api/v1/organizations/{id}/announcements` returns the banners showing now;
   - `components/notifications/AnnouncementBanner.vue` shows them on every page, colour by kind, with details;
   - a banner can be dismissed per version, except an incident in progress.
+
+**Step 5 (branding)**
+- Branding has three new fields: **Logo on dark backgrounds**, **Website** and **Status page**.
+- The portal shows the dark logo in dark mode and on the dark sign-in panel. "Service status" is in the account menu, and website and status links are under the sign-in pages.
+- Emails link the website and the status page in the footer.
+- The admin follows Branding: "{name} admin", the logo (and the dark logo in dark mode), and the tab icon.
+- Not added: social links, the email logo size, and free colour choice (themes stay curated).

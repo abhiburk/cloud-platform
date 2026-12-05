@@ -25,7 +25,8 @@ final class SiteInfo
             return [
                 'object' => 'site',
                 'brand' => [
-                    'name' => $brand->name, 'theme' => $brand->theme, 'default_country' => $brand->default_country, 'logo_url' => $url($brand->logo_path), 'favicon_url' => $url($brand->favicon_path),
+                    'name' => $brand->name, 'theme' => $brand->theme, 'default_country' => $brand->default_country, 'logo_url' => $url($brand->logo_path), 'logo_dark_url' => $url($brand->logo_dark_path),
+                    'website_url' => $brand->website_url, 'status_page_url' => $brand->status_page_url, 'favicon_url' => $url($brand->favicon_path),
                     'headline' => $brand->headline, 'pitch' => $brand->pitch, 'highlights' => $brand->highlights, 'footer_line' => $brand->footer_line,
                     'support_email' => $brand->support_email, 'support_phone' => $brand->support_phone,
                     'company_legal_name' => $brand->company_legal_name, 'company_address' => $brand->company_address,

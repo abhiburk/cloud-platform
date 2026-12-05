@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronsUpDown, LogOut, Monitor, Moon, Sun, UserRound } from 'lucide-vue-next'
+import { Activity, ChevronsUpDown, LogOut, Monitor, Moon, Sun, UserRound } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
@@ -8,9 +8,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar'
 import { colorMode } from '@/lib/theme'
 import { useAuth } from '@/stores/auth'
+import { useSite } from '@/stores/site'
 
 const { isMobile } = useSidebar()
 const auth = useAuth()
+const site = useSite()
 const router = useRouter()
 const initials = computed(() => (auth.user?.name ?? '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase())
 
@@ -50,6 +52,7 @@ async function signOut(): Promise<void> {
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem as-child><RouterLink :to="{ name: 'account' }"><UserRound />Account settings</RouterLink></DropdownMenuItem>
+            <DropdownMenuItem v-if="site.brand.status_page_url" as-child><a :href="site.brand.status_page_url" target="_blank" rel="noopener"><Activity />Service status</a></DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuLabel class="text-xs font-normal text-muted-foreground">Theme</DropdownMenuLabel>

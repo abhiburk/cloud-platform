@@ -34,6 +34,9 @@
                 <p style="margin:0 0 6px">Questions? <a href="mailto:{{ $brand->support_email }}" style="color:#6b7280">{{ $brand->support_email }}</a></p>
             @endif
             <p style="margin:0 0 6px">{{ $brand->company_legal_name ?: $brand->name }}@if ($brand->company_address) · {{ $brand->company_address }}@endif</p>
+            @if ($brand->website_url || $brand->status_page_url)
+                <p style="margin:0 0 6px">@if ($brand->website_url)<a href="{{ $brand->website_url }}" style="color:#6b7280">Website</a>@endif @if ($brand->website_url && $brand->status_page_url) · @endif @if ($brand->status_page_url)<a href="{{ $brand->status_page_url }}" style="color:#6b7280">Service status</a>@endif</p>
+            @endif
             @if ($legal !== [])
                 <p style="margin:0">@foreach ($legal as [$title, $url])<a href="{{ $url }}" style="color:#6b7280">{{ $title }}</a>@unless ($loop->last) · @endunless @endforeach</p>
             @endif

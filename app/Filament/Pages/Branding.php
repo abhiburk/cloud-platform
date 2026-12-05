@@ -59,6 +59,8 @@ class Branding extends Page
                     ->helperText('Sign-up starts with this country and its mobile code. Customers can still pick any other.'),
                 FileUpload::make('logo_path')->label('Logo')->image()->disk('public')->directory('branding')->visibility('public')->maxSize(1024)
                     ->helperText('Square works best (at least 128 × 128). PNG or SVG.'),
+                FileUpload::make('logo_dark_path')->label('Logo on dark backgrounds')->image()->disk('public')->directory('branding')->visibility('public')->maxSize(1024)
+                    ->helperText('Optional: shown in dark mode. Without it, the logo above is used everywhere.'),
                 FileUpload::make('favicon_path')->label('Browser tab icon')->image()->disk('public')->directory('branding')->visibility('public')->maxSize(256),
             ]),
             Section::make('Sign-in panel')->description('The panel beside sign-in and sign-up. Write it for your market: region, tax and data centres.')->columns(2)->schema([
@@ -75,6 +77,10 @@ class Branding extends Page
                 TextInput::make('support_phone')->tel()->maxLength(30),
                 TextInput::make('company_legal_name')->maxLength(200),
                 TextInput::make('company_address')->maxLength(400),
+                TextInput::make('website_url')->label('Website')->url()->maxLength(500)->placeholder('https://example.com')
+                    ->helperText('Linked from emails and the sign-in page.'),
+                TextInput::make('status_page_url')->label('Status page')->url()->maxLength(500)->placeholder('https://status.example.com')
+                    ->helperText('Where customers check for outages: linked from the account menu, emails and announcements.'),
             ]),
         ]);
     }

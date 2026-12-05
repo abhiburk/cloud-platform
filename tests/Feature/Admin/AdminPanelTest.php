@@ -33,6 +33,7 @@ use Modules\Billing\Notifications\IdentityCheckReviewed;
 use Modules\Catalog\Domain\Region;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
 use Modules\Marketplace\Domain\App;
+use Modules\Notifications\Application\EmailTemplates;
 use Modules\Organizations\Application\OrganizationService;
 use Modules\Quotas\Application\QuotaRequests;
 use Modules\Quotas\Application\Quotas;
@@ -311,4 +312,13 @@ it('opens CloudBill signed in as the same staff member, or the plain page when C
     $this->app['auth']->forgetGuards();
     $this->flushSession();
     $this->get(CloudBillLinks::home())->assertRedirect('/admin/login');
+});
+
+it('follows Branding: the admin\'s name, the site info and the emails\' footer', function (): void {
+    Brand::current()->update(['name' => 'Acme Cloud', 'website_url' => 'https://acme.example', 'status_page_url' => 'https://status.acme.example']);
+    $staff = Staff::query()->create(['name' => 'Ops', 'email' => 'ops-brand@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]);
+    $this->actingAs($staff, 'staff')->get('/admin')->assertOk()->assertSee('Acme Cloud admin');
+    $this->getJson('/api/v1/site')->assertJsonPath('data.brand.status_page_url', 'https://status.acme.example')->assertJsonPath('data.brand.logo_dark_url', null);
+    $html = (string) EmailTemplates::mail('account.welcome', ['name' => 'Asha'])->render();
+    expect($html)->toContain('https://status.acme.example')->toContain('Service status')->toContain('Welcome to Acme Cloud');
 });

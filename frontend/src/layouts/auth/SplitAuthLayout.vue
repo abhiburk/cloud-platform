@@ -29,8 +29,10 @@ const site = useSite()
     <main class="relative z-10 -mt-16 flex min-w-0 flex-1 items-start justify-center px-4 pb-8 lg:mt-0 lg:items-stretch lg:overflow-y-auto lg:px-2 lg:py-1">
       <div class="flex w-full max-w-md flex-col gap-4 lg:my-auto">
         <div class="rounded-3xl border bg-card p-6 shadow-sm"><slot /></div>
-        <nav v-if="site.legal.length || site.brand.support_email" aria-label="Legal" class="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
+        <nav v-if="site.legal.length || site.brand.support_email || site.brand.status_page_url || site.brand.website_url" aria-label="Legal" class="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
           <a v-for="doc in site.legal" :key="doc.kind" :href="site.href(doc)" target="_blank" rel="noopener" class="hover:text-foreground hover:underline">{{ doc.title }}</a>
+          <a v-if="site.brand.website_url" :href="site.brand.website_url" target="_blank" rel="noopener" class="hover:text-foreground hover:underline">Website</a>
+          <a v-if="site.brand.status_page_url" :href="site.brand.status_page_url" target="_blank" rel="noopener" class="hover:text-foreground hover:underline">Service status</a>
           <a v-if="site.brand.support_email" :href="`mailto:${site.brand.support_email}`" class="hover:text-foreground hover:underline">{{ site.brand.support_email }}</a>
         </nav>
       </div>

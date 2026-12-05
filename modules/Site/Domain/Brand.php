@@ -19,6 +19,9 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $account_number_prefix
  * @property string|null $logo_path
  * @property string|null $favicon_path
+ * @property string|null $logo_dark_path a logo for dark backgrounds (dark mode, the admin's dark theme)
+ * @property string|null $website_url
+ * @property string|null $status_page_url
  * @property string $headline
  * @property string|null $pitch
  * @property list<string> $highlights

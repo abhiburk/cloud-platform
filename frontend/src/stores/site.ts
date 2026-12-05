@@ -9,6 +9,11 @@ export interface Brand {
   /** ISO code sign-up starts with. */
   default_country: string
   logo_url: string | null
+  /** For dark backgrounds (dark mode); falls back to logo_url. */
+  logo_dark_url: string | null
+  website_url: string | null
+  /** Where customers check for outages. */
+  status_page_url: string | null
   favicon_url: string | null
   headline: string
   pitch: string | null
@@ -26,7 +31,7 @@ export interface LegalLink { kind: string; slug: string; title: string; version:
 /** The operator's branding and legal documents (admin → Branding, Legal documents), loaded before the app renders. */
 export const useSite = defineStore('site', () => {
   const brand = ref<Brand>({
-    name: 'Cloud', theme: 'workspace', default_country: 'IN', logo_url: null, favicon_url: null, headline: '', pitch: null, highlights: [], footer_line: null,
+    name: 'Cloud', theme: 'workspace', default_country: 'IN', logo_url: null, logo_dark_url: null, website_url: null, status_page_url: null, favicon_url: null, headline: '', pitch: null, highlights: [], footer_line: null,
     support_email: null, support_phone: null, company_legal_name: null, company_address: null,
   })
   const legal = ref<LegalLink[]>([])

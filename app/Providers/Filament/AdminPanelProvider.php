@@ -30,7 +30,9 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
+use Modules\Site\Domain\Brand;
 use Modules\Support\Http\Controllers\TicketController;
 
 class AdminPanelProvider extends PanelProvider
@@ -61,7 +63,17 @@ class AdminPanelProvider extends PanelProvider
             ->authPasswordBroker('staff')
             ->login()
             ->passwordReset()
-            ->brandName('Jeev Cloud admin')
+            // The admin follows Branding (docs/PLATFORM_SETTINGS_PLAN.md §8): "{name} admin", its logos and tab icon.
+            ->brandName(static fn (): string => self::brand()?->name.' admin')
+            ->brandLogo(static fn (): ?string => ($p = self::brand()?->logo_path) === null ? null : Storage::disk('public')->url($p))
+            ->darkModeBrandLogo(static function (): ?string {
+                $brand = self::brand();
+                $path = $brand === null ? null : ($brand->logo_dark_path ?? $brand->logo_path);
+
+                return $path === null ? null : Storage::disk('public')->url($path);
+            })
+            ->brandLogoHeight('2rem')
+            ->favicon(static fn (): ?string => ($p = self::brand()?->favicon_path) === null ? null : Storage::disk('public')->url($p))
             ->colors(['primary' => Color::Teal])
             ->font('IBM Plex Sans')
             // Canvas option B with option A's menu: Filament's layout and top bar (notifications, profile), the portal's dark green sidebar.
@@ -116,5 +128,15 @@ class AdminPanelProvider extends PanelProvider
                 // Opens a CloudBill page signed in as the same staff member (CloudBill ADR-0063).
                 Route::get('cloudbill', OpenCloudBillController::class)->name('cloudbill');
             });
+    }
+
+    /** Branding, if there is one yet (a fresh install before seeding has none). */
+    private static function brand(): ?Brand
+    {
+        try {
+            return Brand::query()->where('is_default', true)->first();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }
