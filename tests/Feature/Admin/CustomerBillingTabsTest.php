@@ -21,6 +21,8 @@ it('shows the organization\'s invoices and this month\'s spend from CloudBill, a
         '*/billing-accounts/ba_1/unbilled-charges' => Http::response(['data' => ['currency' => 'INR', 'total' => ['amount' => '412.50', 'currency' => 'INR'], 'other' => ['amount' => '0.00', 'currency' => 'INR'],
             'resources' => [['external_resource_type' => 'compute.instance', 'external_resource_id' => 'vm-1', 'display_name' => 'web-01', 'amount' => ['amount' => '412.50', 'currency' => 'INR']]]]]),
         '*/billing-accounts/ba_1' => Http::response(['data' => ['timezone' => 'Asia/Kolkata']]),
+        // Its one price book (CloudBill ADR-0065).
+        '*/pricing/customers/cus_1/price-book' => Http::response(['data' => ['source' => 'assigned', 'price_book' => ['code' => 'enterprise', 'name' => 'Enterprise', 'is_default' => false]]]),
         '*/invoices*' => Http::response(['data' => [
             ['id' => 'inv_1', 'number' => 'INV-0042', 'status' => 'open', 'kind' => 'periodic', 'currency' => 'INR', 'billing_account_id' => 'ba_1', 'issue_date' => '2026-12-01', 'total' => '1180.00', 'amount_due' => '1180.00'],
             ['id' => 'inv_2', 'number' => null, 'status' => 'draft', 'kind' => 'periodic', 'currency' => 'INR', 'billing_account_id' => 'ba_1', 'total' => '10.00'],
@@ -46,7 +48,7 @@ it('shows the organization\'s invoices and this month\'s spend from CloudBill, a
     Livewire::test(OrganizationBillingTable::class, ['scope' => 'organization.invoices', 'ownerId' => $org->id])
         ->assertSee('INV-0042')->assertSee('1,180.00')->assertDontSee('10.00');   // drafts are not the customer's yet
     Livewire::test(OrganizationBillingTable::class, ['scope' => 'organization.spend', 'ownerId' => $org->id])->assertSee('web-01')->assertSee('412.50');
-    Livewire::test(ViewOrganization::class, ['record' => $org->id])->assertOk()->assertSee('This month')->assertSee('Invoices');
+    Livewire::test(ViewOrganization::class, ['record' => $org->id])->assertOk()->assertSee('This month')->assertSee('Invoices')->assertSee('Price book')->assertSee('Enterprise');
 
     $down = true;
     cache()->flush();

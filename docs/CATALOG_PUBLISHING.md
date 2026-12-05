@@ -61,3 +61,11 @@ A network type can be **Free (not billed)** (admin → Network types): it has no
 registered with CloudBill and customers see "Free" with no billing options. A cloud service's billed unit (load
 balancer, VPN, traffic…) is free or billed in Cloud services. Everything else that is sold needs a price in CloudBill.
 
+## Price books (CloudBill ADR-0065)
+
+A customer is priced from **its one price book** (assigned in CloudBill; else the default book), never from another:
+what its book doesn't price isn't offered to it, since the portal shows each customer only what CloudBill prices for
+its account. The admin counts a product as priced when **any** active book prices it and says where ("also
+Enterprise", "only in Enterprise"); an organization's page shows its book (Billing → Price book; change it with
+Open in CloudBill). Prices are set per book on the offering's page in CloudBill (Catalog & pricing → Offerings).
+

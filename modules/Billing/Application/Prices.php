@@ -140,6 +140,28 @@ final readonly class Prices
         return $this->pricedIndex()['books'];
     }
 
+    /**
+     * The price book an organization is priced from (CloudBill ADR-0065: one per customer, no other book is tried):
+     * its name, whether it is the tenant's default, and whether it was assigned or is the default for want of one.
+     * Cached a minute; null when CloudBill can't say.
+     *
+     * @return array{name: string, code: string, is_default: bool, source: string}|null
+     */
+    public function bookOf(BillingProfile $profile): ?array
+    {
+        if (! $this->cloudBill->isConfigured() || $profile->cloudbill_customer_id === null) {
+            return null;
+        }
+
+        return Cache::remember("prices.book.{$profile->cloudbill_customer_id}", self::CACHE_SECONDS, function () use ($profile): ?array {
+            $data = $this->cloudBill->get("pricing/customers/{$profile->cloudbill_customer_id}/price-book")['data'] ?? null;
+            $book = is_array($data) && is_array($data['price_book'] ?? null) ? $data['price_book'] : null;
+
+            return $book === null ? null : ['name' => (string) ($book['name'] ?? $book['code'] ?? ''), 'code' => (string) ($book['code'] ?? ''),
+                'is_default' => ($book['is_default'] ?? false) === true, 'source' => (string) ($data['source'] ?? '')];
+        });
+    }
+
     /** @return array{options: array<string, list<string>>, books: array<string, list<string>>} */
     private function pricedIndex(): array
     {

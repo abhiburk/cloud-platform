@@ -25,6 +25,7 @@ use LogicException;
 use Modules\Billing\Application\Balance;
 use Modules\Billing\Application\Enforcement;
 use Modules\Billing\Application\OrganizationClosure;
+use Modules\Billing\Application\Prices;
 use Modules\Billing\Application\Readiness;
 use Modules\Billing\Application\Verification;
 use Modules\Billing\Domain\BillingProfile;
@@ -101,6 +102,8 @@ class ViewOrganization extends ProfileRecordPage
                 ['title' => 'Billing', 'kv' => [
                     ['Payment', OrganizationResource::paymentModel($org->getAttribute('payment_model'))],
                     [$org->getAttribute('payment_model') === 'postpaid' ? 'Credit left' : 'Wallet', $this->balance()],
+                    // Its one price book in CloudBill (ADR-0065): it can buy only what that book prices. Changed in CloudBill.
+                    ['Price book', $this->priceBook()],
                     ['Identity check', $kyc === null ? '—' : ucfirst($kyc->status).' · '.$kyc->method],
                     ['CloudBill status', str_replace('_', ' ', (string) ($org->getAttribute('readiness_reason') ?? ($org->getAttribute('ready_for_service') ? 'ready' : '—')))],
                 ]],
@@ -146,6 +149,21 @@ class ViewOrganization extends ProfileRecordPage
         $money = $b['payment_model'] === 'postpaid' ? ($b['credit']['available'] ?? null) : ($b['wallet']['available'] ?? null);
 
         return is_array($money) ? Money::format($money['amount'] ?? null, (string) ($money['currency'] ?? '')) : '—';
+    }
+
+    /** "List prices · default", "Enterprise"; "—" before billing is set up. */
+    private function priceBook(): string
+    {
+        $profile = BillingProfile::query()->where('organization_id', $this->organizationId())->first();
+        try {
+            $book = $profile === null ? null : app(Prices::class)->bookOf($profile);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return 'Not available';
+        }
+
+        return $book === null ? '—' : $book['name'].($book['is_default'] ? ' · default' : '');
     }
 
     /** @return list<Action|ActionGroup> the review and closing decisions when they are due, Open in CloudBill, the rest under More */
