@@ -21,6 +21,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/autoscaling', [ClusterController::class, 'autoscale'])->middleware(['billing.ready', 'throttle:20,1'])->name('autoscaling');
         Route::post('/upgrade', [ClusterController::class, 'upgrade'])->middleware('throttle:10,1')->name('upgrade');
         Route::get('/rules', [ClusterController::class, 'rules'])->name('rules');
+        Route::post('/nodes/{node}/console', [ClusterController::class, 'console'])->whereUuid('node')->middleware('throttle:30,1')->name('nodes.console');
         Route::get('/kubeconfig', [ClusterController::class, 'kubeconfig'])->middleware('throttle:30,1')->name('kubeconfig');
     });
 });

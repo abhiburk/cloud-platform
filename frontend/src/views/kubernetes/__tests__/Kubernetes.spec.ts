@@ -14,11 +14,11 @@ import ClustersView from '../ClustersView.vue'
 import CreateClusterView from '../CreateClusterView.vue'
 
 const cluster: Cluster = {
-  id: 'c1', name: 'prod', status: 'running', pending_operation: null, busy: false, region: { id: 'r1', name: 'Mumbai' }, version: { id: 'v1', name: '1.26.0' },
+  id: 'c1', name: 'prod', status: 'running', pending_operation: null, busy: false, region: { id: 'r1', name: 'Mumbai' }, version: { id: 'v1', name: '1.26.0', semantic_version: '1.26.0' },
   plan: { id: 's1', name: 'Standard', cpu: 2, memory_mb: 4096 }, control_nodes: 3, ha: true, workers: 2, autoscaling: { min: 2, max: 5 }, ssh_key: 'laptop',
   public_ip: '203.0.113.10', endpoint: 'https://203.0.113.10:6443', failure_message: null, project_id: 'p1', created_at: '2026-12-06T10:00:00Z', ready_at: '2026-12-06T10:05:00Z',
-  nodes: [{ id: 'n1', name: 'prod-control-a1', role: 'control', state: 'Running', private_ip: '10.1.1.10', joined_at: '2026-12-06T10:05:00Z' },
-    { id: 'n2', name: 'prod-node-b2', role: 'worker', state: 'Running', private_ip: '10.1.1.11', joined_at: '2026-12-06T10:05:00Z' }],
+  nodes: [{ id: 'n1', name: 'prod-control-a1', role: 'control', state: 'Running', private_ip: '10.1.1.10', joined_at: '2026-12-06T10:05:00Z', disk_gb: 30 },
+    { id: 'n2', name: 'prod-node-b2', role: 'worker', state: 'Running', private_ip: '10.1.1.11', joined_at: '2026-12-06T10:05:00Z', disk_gb: 30 }],
   events: [{ action: 'create', outcome: 'succeeded', message: null, at: '2026-12-06T10:05:00Z' }], node_disk_gb: null, upgrades: [{ id: 'v2', name: '1.27.3' }],
 }
 const options = { max_workers: 50, regions: [{ id: 'r1', name: 'Mumbai', country_code: 'IN',
@@ -76,12 +76,19 @@ describe('Kubernetes views', () => {
     expect(errors).toEqual([])
     expect(wrapper.text()).toContain('Kubernetes 1.26.0')
     expect(wrapper.text()).toContain('high availability')
-    for (const [tab, text] of [['access', 'Download kubeconfig'], ['instances', 'prod-node-b2'], ['firewall', '0.0.0.0/0'], ['port-forwarding', '2222'], ['load-balancing', 'prod-api'], ['activity', 'Created']]) {
+    for (const [tab, text] of [['access', 'Download kubectl 1.26.0'], ['instances', '30 GB'], ['firewall', '0.0.0.0/0'], ['port-forwarding', '2222'], ['load-balancing', 'prod-api'], ['activity', 'Created']]) {
       await router.push(`/kubernetes/c1/${tab}`)
       await flushPromises()
       expect(errors).toEqual([])
       expect(wrapper.text()).toContain(text)
     }
+    await router.push('/kubernetes/c1/instances')
+    await flushPromises()
     expect(wrapper.text()).not.toContain('Remove')   // autoscaling sets the workers
+    expect(wrapper.text()).toContain('Console')
+    await router.push('/kubernetes/c1/access')
+    await flushPromises()
+    expect(wrapper.html()).toContain('https://dl.k8s.io/release/v1.26.0/bin/windows/amd64/kubectl.exe')
+    expect(wrapper.text()).toContain('kubectl get pods --all-namespaces')
   })
 })

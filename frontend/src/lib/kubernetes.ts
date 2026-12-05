@@ -3,7 +3,7 @@ import { api } from '@/lib/api'
 /** Kubernetes clusters (docs/KUBERNETES.md): CloudStack Kubernetes Service through the portal's API. */
 export type ClusterStatus = 'provisioning' | 'running' | 'stopping' | 'stopped' | 'starting' | 'scaling' | 'upgrading' | 'deleting' | 'deleted' | 'failed' | 'alert'
 
-export interface ClusterNode { id: string; name: string; role: 'control' | 'etcd' | 'worker'; state: string; private_ip: string | null; joined_at: string }
+export interface ClusterNode { id: string; name: string; role: 'control' | 'etcd' | 'worker'; state: string; private_ip: string | null; joined_at: string; disk_gb: number | null }
 export interface ClusterEvent { action: string; outcome: 'requested' | 'succeeded' | 'failed'; message: string | null; at: string }
 
 export interface Cluster {
@@ -13,7 +13,7 @@ export interface Cluster {
   pending_operation: string | null
   busy: boolean
   region: { id: string; name: string | null }
-  version: { id: string; name: string | null }
+  version: { id: string; name: string | null; semantic_version?: string | null }
   plan: { id: string; name: string | null; cpu: number | null; memory_mb: number | null }
   control_nodes: number
   ha: boolean
@@ -68,6 +68,8 @@ export const kubernetesApi = {
   autoscaling: async (org: string, id: string, body: { enabled: boolean; min_workers?: number | null; max_workers?: number | null }) =>
     (await api.post<{ data: Cluster }>(`${base(org)}/${id}/autoscaling`, body)).data.data,
   upgrade: async (org: string, id: string, versionId: string) => (await api.post<{ data: Cluster }>(`${base(org)}/${id}/upgrade`, { kubernetes_version_id: versionId })).data.data,
+  /** A node's console: a short-lived URL. */
+  nodeConsole: async (org: string, id: string, node: string) => (await api.post<{ data: { url: string } }>(`${base(org)}/${id}/nodes/${node}/console`)).data.data.url,
   rules: async (org: string, id: string) => (await api.get<{ data: ClusterRules }>(`${base(org)}/${id}/rules`)).data.data,
   /** Saves the kubeconfig (fetched with the session, never a token in a URL). */
   downloadKubeconfig: async (org: string, id: string, name: string) => {
@@ -78,6 +80,18 @@ export const kubernetesApi = {
   },
 }
 
+/** kubectl for the cluster's version, from the Kubernetes project's downloads (dl.k8s.io). */
+export function kubectlDownloads(version: string): { label: string; url: string; note?: string }[] {
+  const v = `v${version.replace(/^v/, '')}`
+  const base = `https://dl.k8s.io/release/${v}/bin`
+  return [
+    { label: 'Linux', url: `${base}/linux/amd64/kubectl`, note: 'x86-64' },
+    { label: 'macOS', url: `${base}/darwin/arm64/kubectl`, note: 'Apple silicon' },
+    { label: 'macOS', url: `${base}/darwin/amd64/kubectl`, note: 'Intel' },
+    { label: 'Windows', url: `${base}/windows/amd64/kubectl.exe`, note: 'x86-64' },
+  ]
+}
+
 export const nodeCount = (c: Pick<Cluster, 'control_nodes' | 'workers'>) => c.control_nodes + c.workers
 export const roleLabel: Record<string, string> = { control: 'Control plane', etcd: 'etcd', worker: 'Worker' }
-export const actionLabel: Record<string, string> = { create: 'Created', start: 'Started', stop: 'Stopped', delete: 'Deleted', scale: 'Scaled', autoscale: 'Autoscaling changed', upgrade: 'Upgraded' }
+export const actionLabel: Record<string, string> = { create: 'Created', start: 'Started', stop: 'Stopped', delete: 'Deleted', scale: 'Scaled', autoscale: 'Autoscaling changed', upgrade: 'Upgraded', console: 'Console opened' }

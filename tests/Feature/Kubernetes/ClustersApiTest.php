@@ -112,6 +112,11 @@ it('creates a cluster in the background, runs it, stops, starts and deletes it, 
         ->and($rules['port_forwarding'][0])->toMatchArray(['public_start' => 2222, 'private_start' => 22])->and($rules['port_forwarding'][0]['virtual_machine_name'])->toContain('prod-control')
         ->and($rules['load_balancing'][0])->toMatchArray(['public_port' => 6443])->and($rules['load_balancing'][0]['nodes'])->toHaveCount(3);
     Notification::assertSentTo($this->owner, PortalMessage::class, fn (PortalMessage $m) => $m->template === 'kubernetes.ready' && $m->vars['nodes'] === '5');
+    // A node's console (for when SSH doesn't answer), in the activity; its disk shown with it.
+    $node = $cluster['nodes'][0];
+    expect($node['disk_gb'])->toBe($this->plan->disk_gb > 0 ? $this->plan->disk_gb : 30);
+    $this->postJson("{$this->base}/{$id}/nodes/{$node['id']}/console")->assertOk()->assertJsonPath('data.object', 'node_console')->assertJsonPath('data.url', fn (string $url) => str_starts_with($url, 'https://'));
+    $this->postJson("{$this->base}/{$id}/nodes/".Str::uuid().'/console')->assertNotFound();
     $this->get("{$this->base}/{$id}/kubeconfig")->assertOk()->assertHeader('Content-Disposition', 'attachment; filename="prod.kubeconfig"')->assertSee('server: https://', false);
 
     $this->postJson("{$this->base}/{$id}/stop")->assertStatus(202)->assertJsonPath('data.status', 'stopping');
@@ -124,7 +129,7 @@ it('creates a cluster in the background, runs it, stops, starts and deletes it, 
     $this->deleteJson("{$this->base}/{$id}", ['confirm_name' => 'prod'])->assertStatus(202)->assertJsonPath('data.status', 'deleting');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'deleted')->assertJsonCount(0, 'data.nodes');
-    expect(collect($this->getJson("{$this->base}/{$id}")->json('data.events'))->pluck('action')->unique()->values()->all())->toEqual(['delete', 'start', 'stop', 'create']);
+    expect(collect($this->getJson("{$this->base}/{$id}")->json('data.events'))->pluck('action')->unique()->values()->all())->toEqual(['delete', 'start', 'stop', 'console', 'create']);
 });
 
 it('refuses plans below the version\'s minimum, HA or autoscaling the version lacks, and more clusters than the limit', function (): void {

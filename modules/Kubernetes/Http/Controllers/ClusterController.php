@@ -15,12 +15,14 @@ use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Kubernetes\Application\Clusters;
 use Modules\Kubernetes\Application\ClusterScaling;
 use Modules\Kubernetes\Application\ClusterSync;
 use Modules\Kubernetes\Application\KubernetesBilling;
 use Modules\Kubernetes\Domain\ClusterStatus;
 use Modules\Kubernetes\Domain\KubernetesCluster;
+use Modules\Kubernetes\Domain\KubernetesClusterEvent;
 use Modules\Kubernetes\Domain\KubernetesVersion;
 use Modules\Kubernetes\Http\ClusterJson;
 use Modules\Kubernetes\Http\Requests\ClusterRequest;
@@ -30,6 +32,7 @@ use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
 use Modules\Organizations\Http\ProjectScope;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
 
@@ -195,6 +198,28 @@ final readonly class ClusterController
         }
 
         return new JsonResponse(['data' => [...$rules, 'public_ip' => $found->public_ip]]);
+    }
+
+    /**
+     * A node's console in the browser (CloudStack's console proxy): a short-lived URL, made at each request, recorded in
+     * the cluster's activity. For when SSH doesn't answer. Nodes are managed with the cluster, not as machines.
+     */
+    public function console(Request $request, Organization $organization, string $cluster, string $node): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $found = $this->find($request, $organization, $cluster);
+        $vm = $found->nodes()->whereKey($node)->first() ?? throw new NotFoundHttpException;
+        if ($found->status !== ClusterStatus::Running || $vm->state !== 'Running') {
+            throw new ConflictHttpException('The console opens on a running node of a running cluster.');
+        }
+        try {
+            $url = $this->sync->cloud($found)->consoleUrl($vm->provider_vm_id, $request->ip());
+        } catch (ProviderError $error) {
+            throw new ConflictHttpException($error->getMessage());
+        }
+        KubernetesClusterEvent::record($found, 'console', 'succeeded', $vm->name, $this->user($request)->id);
+
+        return new JsonResponse(['data' => ['object' => 'node_console', 'url' => $url]]);
     }
 
     /** The cluster's kubeconfig, as a file. */

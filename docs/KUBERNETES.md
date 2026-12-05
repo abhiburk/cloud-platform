@@ -121,11 +121,17 @@ to offer (synced hourly from each cloud; "Sync from the clouds" for now). Node p
 | `POST /{cluster}/upgrade` | `kubernetes_version_id` |
 | `GET /{cluster}/rules` | firewall, port forwarding, load balancing on its IP (read only) |
 | `GET /{cluster}/kubeconfig` | the kubeconfig file |
+| `POST /{cluster}/nodes/{node}/console` | a node's console URL (short-lived; in the activity) |
 
 **Code:** `modules/Kubernetes` (Clusters, ClusterScaling, ClusterSync, KubernetesBilling, KubernetesQuotas,
 KubernetesVersions, TellClusterOwner); the connector's CKS calls in `CloudStackCloud`; the simulator's clusters in
 `SimulatedCloudStack`. `platform:kubernetes:sync` every minute (`--versions` hourly). Portal: `views/kubernetes`,
 `components/kubernetes/ClusterActions.vue`, `lib/kubernetes.ts`. Emails `kubernetes.ready`, `kubernetes.failed`.
+
+**Nodes, their disks and the IP belong to the cluster:** they aren't listed as machines, volumes or public IPs
+(actions there would break the cluster or bill a node twice). The Instances tab shows each node with its disk,
+address, SSH port and a Console; scaling adds or removes nodes. The Access tab walks through kubeconfig → kubectl for
+the cluster's version (Linux, macOS, Windows from dl.k8s.io) → commands, plus the dashboard and SSH.
 
 **Node plans need a fixed compute offering:** CloudStack's Kubernetes service refuses custom (dynamic) offerings,
 so a plan mapped to CloudStack's "Custom Offering" in a region isn't offered for clusters there. In QA only the
