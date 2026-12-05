@@ -7,8 +7,10 @@ namespace App\Actions\Fortify;
 use App\Models\User;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
 use Modules\Site\Application\Legal;
+use Modules\Site\Application\SignUpRules;
 use Modules\Site\Domain\LegalDocument;
 use Modules\Site\Domain\LegalKind;
 
@@ -32,13 +34,19 @@ class CreateNewUser implements CreatesNewUsers
 
         $data = Validator::make($input, [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email:strict', 'max:320', Rule::unique(User::class)],
+            'email' => ['required', 'string', 'email:strict', 'max:320', Rule::unique(User::class), app(SignUpRules::class)->emailRule()],
             'password' => $this->passwordRules(),
-            'country_code' => ['required', 'string', 'size:2', 'alpha:ascii'],
+            'country_code' => ['required', 'string', 'size:2', 'alpha:ascii', app(SignUpRules::class)->countryRule()],
             'mobile' => ['required_if:country_code,IN', 'nullable', 'string', 'regex:/^\+[1-9]\d{7,14}$/D'],
             'timezone' => ['nullable', 'string', 'timezone:all_with_bc'],   // proposed by the browser (which may name it the old way, e.g. Asia/Calcutta); changeable in the profile
             'terms' => LegalDocument::current(LegalKind::Terms) !== null || LegalDocument::current(LegalKind::Privacy) !== null ? ['accepted'] : ['nullable'],
         ], ['mobile.regex' => 'Enter the mobile number with its country code, e.g. +919820012345.'])->validate();
+
+        // Where the visitor is, when that check is on (Settings → Sign-up and access).
+        $visitor = app(SignUpRules::class)->visitorCountry(request());
+        if ($visitor !== null && ($refusal = app(SignUpRules::class)->countryRefusal($visitor)) !== null) {
+            throw ValidationException::withMessages(['country_code' => $refusal]);
+        }
 
         $user = User::create([
             'name' => $data['name'],

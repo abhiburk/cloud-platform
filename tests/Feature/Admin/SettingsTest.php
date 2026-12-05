@@ -93,3 +93,14 @@ it('sends through .env until switched on, then through the saved server, alertin
     app(MailSettings::class)->address($own);
     expect($own->getFrom()[0]->getAddress())->toBe('ceo@acme.test');
 });
+
+it('edits blocked domains as a cleaned list and shows only the chosen captcha provider\'s keys', function (): void {
+    settingsAdmin();
+    $page = Livewire::test(SettingsPage::class)->assertSee(['Blocked email domains', 'mailinator.com', 'Countries served', 'Provider in use'])
+        ->assertDontSee('Cloudflare Turnstile site key');
+    $page->set('data.signup__blocked_domains', ['Spam.Example', '@junk.test', 'not a domain', 'spam.example'])->set('data.captcha__provider', 'turnstile')
+        ->assertSee('Cloudflare Turnstile site key')->assertDontSee('hCaptcha site key')
+        ->set('data.captcha__turnstile__site_key', '0x4AAA')->set('data.captcha__turnstile__secret', 'sec')->call('save')->assertHasNoErrors();
+    expect(app(Settings::class)->get('signup.blocked_domains'))->toBe(['spam.example', 'junk.test'])
+        ->and(app(Settings::class)->get('captcha.turnstile.secret'))->toBe('sec');
+});

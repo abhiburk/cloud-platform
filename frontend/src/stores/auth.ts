@@ -40,6 +40,8 @@ export interface User {
 }
 
 export interface SignUpInput {
+  /** The robot check's token, when one is in use (admin → Settings → Captcha). */
+  captcha_token?: string | null
   name: string
   email: string
   password: string
@@ -69,9 +71,9 @@ export const useAuth = defineStore('auth', () => {
   }
 
   /** @returns true when the account also needs its two-step code */
-  async function signIn(email: string, password: string, remember: boolean): Promise<boolean> {
+  async function signIn(email: string, password: string, remember: boolean, captchaToken?: string | null): Promise<boolean> {
     await ensureCsrf()
-    const { data } = await api.post<{ two_factor: boolean }>('/auth/login', { email, password, remember })
+    const { data } = await api.post<{ two_factor: boolean }>('/auth/login', { email, password, remember, captcha_token: captchaToken ?? undefined })
     if (data.two_factor) return true
     await fetchUser()
     return false
@@ -102,9 +104,9 @@ export const useAuth = defineStore('auth', () => {
   }
 
   const resendVerification = () => api.post('/auth/email/verification-notification')
-  const requestPasswordReset = async (email: string) => {
+  const requestPasswordReset = async (email: string, captchaToken?: string | null) => {
     await ensureCsrf()
-    await api.post('/auth/forgot-password', { email })
+    await api.post('/auth/forgot-password', { email, captcha_token: captchaToken ?? undefined })
   }
   const resetPassword = async (input: { token: string; email: string; password: string; password_confirmation: string }) => {
     await ensureCsrf()

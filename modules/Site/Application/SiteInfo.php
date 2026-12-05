@@ -30,6 +30,7 @@ final class SiteInfo
                     'support_email' => $brand->support_email, 'support_phone' => $brand->support_phone,
                     'company_legal_name' => $brand->company_legal_name, 'company_address' => $brand->company_address,
                 ],
+                'captcha' => app(Captcha::class)->public(),   // Settings → Captcha: what the sign-in screens show (no secret)
                 'legal' => array_values(array_map(static fn (LegalDocument $d): array => [
                     'kind' => $d->kind->value, 'slug' => $d->kind->slug(), 'title' => $d->title, 'version' => $d->version,
                     'effective_at' => $d->effective_at->toIso8601ZuluString(), 'external_url' => $d->external_url, 'accepted_at_sign_up' => $d->kind->acceptedAtSignUp(),

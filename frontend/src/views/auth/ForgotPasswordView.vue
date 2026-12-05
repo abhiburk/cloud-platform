@@ -9,8 +9,13 @@ import { Input } from '@/components/ui/input'
 import AuthLayout from '@/layouts/AuthLayout.vue'
 import { errorMessage, fieldErrors } from '@/lib/api'
 import { useAuth } from '@/stores/auth'
+import { useSite } from '@/stores/site'
+import CaptchaWidget from '@/components/auth/CaptchaWidget.vue'
 
 const auth = useAuth()
+const site = useSite()
+const captcha = ref<InstanceType<typeof CaptchaWidget> | null>(null)
+const captchaError = ref('')
 const email = ref('')
 const done = ref(false)
 const error = ref('')
@@ -19,11 +24,15 @@ const busy = ref(false)
 async function submit(): Promise<void> {
   busy.value = true
   error.value = ''
+  captchaError.value = ''
   try {
-    await auth.requestPasswordReset(email.value)
+    await auth.requestPasswordReset(email.value, await captcha.value?.getToken())
     done.value = true
   } catch (e) {
-    error.value = fieldErrors(e)?.email ?? errorMessage(e)
+    captcha.value?.reset()
+    const fields = fieldErrors(e)
+    captchaError.value = fields?.captcha ?? ''
+    error.value = fields?.email ?? (captchaError.value ? '' : errorMessage(e))
   } finally {
     busy.value = false
   }
@@ -41,6 +50,8 @@ async function submit(): Promise<void> {
       <FormField id="email" label="Work email" :error="error">
         <Input id="email" v-model="email" type="email" autocomplete="email" class="h-11" />
       </FormField>
+      <CaptchaWidget v-if="site.captcha.provider" ref="captcha" action="forgot_password" />
+      <p v-if="captchaError" class="text-sm text-destructive">{{ captchaError }}</p>
       <Button type="submit" class="h-11" :disabled="busy">Send reset link</Button>
       <RouterLink :to="{ name: 'sign-in' }" class="text-center text-sm font-semibold text-primary hover:underline">Back to sign in</RouterLink>
     </form>

@@ -1,6 +1,6 @@
 # Platform settings, emails, announcements and sign-up protection (plan)
 
-Status: **in progress (2026-12-05).** Steps 1–2 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
+Status: **in progress (2026-12-05).** Steps 1–3 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
 (same layouts and the same Settings page pattern); only the colours differ.
 
 ## Where we are
@@ -171,7 +171,7 @@ Fix the differences found; render-check every changed page.
 |---|---|---|
 | 1 ✓ | Settings foundation + Email delivery (1, 3) | Everything else stores its settings here; test sends need the mailer. |
 | 2 ✓ | Email templates: editor, branded layout, all emails as templates, real wording (2) | The biggest customer-facing gain; announcements reuse it. |
-| 3 | Sign-up protection: blocked domains, country restrictions, captcha (4–6) | Abuse protection before opening sign-ups. |
+| 3 ✓ | Sign-up protection: blocked domains, country restrictions, captcha (4–6) | Abuse protection before opening sign-ups. |
 | 4 | Announcements (7) | Needs templates and the settings. |
 | 5 | Branding additions (8) | Small. |
 | 6 | Consistency pass + docs (9) | Last, over everything above. |
@@ -217,3 +217,20 @@ Do these first.
 - Editor: a rich editor with a merge-tag panel, subject variables, Preview, Send test to me and Reset to default. Saving the default wording unchanged stores nothing.
 - Password reset (customers and staff), email verification, the invitation, identity check and billing status emails and staff alerts now use templates. A test fails if code builds an email by hand or names a template that doesn't exist.
 - The welcome email is sent once, at the first confirmation (`users.welcomed_at`; existing confirmed users are marked as welcomed).
+
+**Step 3 (sign-up protection)**
+- Two new groups on the Settings page: **Sign-up and access** and **Captcha**.
+- `Modules\Site\Application\SignUpRules`:
+  - blocked domains (`DISPOSABLE_DOMAINS`, 100 by default; subdomains match) and business email only (`FREE_PROVIDERS`);
+  - countries served (all, allow-list or block-list) with a message staff can edit, and the optional Cloudflare `CF-IPCountry` check (unknown `XX` and Tor `T1` are not refused).
+- The rules apply at sign-up, when the sign-in email changes (new addresses only), on team invitations and at billing setup (the country).
+- `Modules\Site\Application\Captcha` (Turnstile, reCAPTCHA v2 and v3 with a minimum score, hCaptcha):
+  - the provider in use needs both keys, and secrets are encrypted;
+  - "Test the secret key" tells a wrong secret from a wrong token;
+  - failed attempts are counted per email and per address for 30 minutes and cleared on sign-in;
+  - when the provider is down, attempts are refused unless "let people through" is on.
+- `App\Http\Middleware\RequireCaptcha` sits on Fortify's routes:
+  - `register.store` and `password.email` always, `login.store` after N failures;
+  - the token is `captcha_token`, and a refusal is a 422 on `captcha`.
+- Portal: `components/auth/CaptchaWidget.vue` loads the provider's script and draws the check (v3 is invisible). It's on sign-up and forgot password, and on sign-in once the server asks. `GET /api/v1/site` returns `captcha` (provider, site key, sign_in_after, never the secret).
+- Not built: the captcha on the staff sign-in.

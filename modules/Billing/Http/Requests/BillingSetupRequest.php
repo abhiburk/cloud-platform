@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Billing\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Modules\Site\Application\SignUpRules;
 
 /**
  * Billing details, shaped like CloudBill's billing setup so its field errors map 1:1 (customer.legal_name,
@@ -21,7 +22,7 @@ final class BillingSetupRequest extends FormRequest
             'customer.type' => ['required', 'in:business,individual'],
             'customer.legal_name' => ['required', 'string', 'max:255'],
             'customer.email' => ['required', 'string', 'email:strict', 'max:320'],
-            'customer.country_code' => ['required', 'string', 'size:2'],
+            'customer.country_code' => ['required', 'string', 'size:2', app(SignUpRules::class)->countryRule()],
             'address' => ['required', 'array:line1,line2,city,region,subdivision_code,postal_code'],
             'address.line1' => ['required', 'string', 'max:255'],
             'address.line2' => ['nullable', 'string', 'max:255'],

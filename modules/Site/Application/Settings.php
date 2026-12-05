@@ -81,6 +81,7 @@ final class Settings
             }
         });
         Cache::forget(self::CACHE);
+        SiteInfo::forget();   // the portal's screens read some (the captcha in use)
 
         if ($staff !== null) {
             $log = [];

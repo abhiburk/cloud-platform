@@ -16,6 +16,7 @@ import AuthLayout from '@/layouts/AuthLayout.vue'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { useAuth } from '@/stores/auth'
 import { useSite } from '@/stores/site'
+import CaptchaWidget from '@/components/auth/CaptchaWidget.vue'
 
 const auth = useAuth()
 const site = useSite()
@@ -29,6 +30,7 @@ const mobileValid = ref(true)
 const errors = ref<FieldErrors>({})
 const failure = ref('')
 const busy = ref(false)
+const captcha = ref<InstanceType<typeof CaptchaWidget> | null>(null)
 const india = computed(() => form.country_code === 'IN')
 
 async function submit(): Promise<void> {
@@ -40,9 +42,10 @@ async function submit(): Promise<void> {
   }
   busy.value = true
   try {
-    await auth.signUp({ ...form, password_confirmation: form.password })
+    await auth.signUp({ ...form, password_confirmation: form.password, captcha_token: await captcha.value?.getToken() })
     await router.push({ name: 'verify-email' })
   } catch (error) {
+    captcha.value?.reset()
     errors.value = fieldErrors(error) ?? {}
     if (!Object.keys(errors.value).length) failure.value = errorMessage(error)
   } finally {
@@ -90,6 +93,11 @@ async function submit(): Promise<void> {
         </div>
         <p v-if="errors.terms" class="text-sm font-medium text-destructive">Please accept the terms to continue.</p>
       </div>
+      <FormField v-if="site.captcha.provider && site.captcha.provider !== 'recaptcha_v3'" id="captcha" label="Robot check" :error="errors.captcha">
+        <CaptchaWidget ref="captcha" action="sign_up" />
+      </FormField>
+      <CaptchaWidget v-else-if="site.captcha.provider" ref="captcha" action="sign_up" />
+      <p v-if="errors.captcha && site.captcha.provider === 'recaptcha_v3'" class="text-sm text-destructive">{{ errors.captcha }}</p>
       <Button type="submit" class="mt-1 h-11 text-[15px]" :disabled="busy">{{ busy ? 'Creating your account…' : 'Create account' }}</Button>
       <p class="text-center text-sm text-muted-foreground">
         Already have an account? <RouterLink :to="{ name: 'sign-in' }" class="font-semibold text-primary hover:underline">Sign in</RouterLink>

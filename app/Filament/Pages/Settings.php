@@ -9,6 +9,7 @@ use App\Models\Staff;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
@@ -17,6 +18,7 @@ use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
@@ -24,8 +26,10 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use Modules\Notifications\Application\MailSettings;
+use Modules\Site\Application\Captcha;
 use Modules\Site\Application\Settings as PlatformSettings;
 use Modules\Site\Application\SettingsRegistry;
+use Modules\Site\Application\SignUpRules;
 use Throwable;
 
 /**
@@ -120,7 +124,11 @@ class Settings extends Page
     /** @return list<Action> */
     private function groupActions(string $group): array
     {
-        return $group === 'email' ? [$this->testEmailAction()] : [];
+        return match ($group) {
+            'email' => [$this->testEmailAction()],
+            'captcha' => [$this->testCaptchaAction()],
+            default => [],
+        };
     }
 
     /**
@@ -140,6 +148,29 @@ class Settings extends Page
         if (! app(MailSettings::class)->tested(MailSettings::fingerprint($s))) {
             throw ValidationException::withMessages(['data.mail__custom' => 'Send a test email with these details first ("Send test email" above), so a typo can\'t stop every email.']);
         }
+    }
+
+    /** Checks the chosen provider's secret key (the one in the form, else the saved one) with the provider. */
+    private function testCaptchaAction(): Action
+    {
+        return Action::make('testCaptcha')->label('Test the secret key')->icon('heroicon-m-shield-check')->color('gray')
+            ->action(function (): void {
+                $provider = (string) ($this->data['captcha__provider'] ?? '');
+                if (! isset(Captcha::PROVIDERS[$provider])) {
+                    Notification::make()->warning()->title('Choose a provider first')->send();
+
+                    return;
+                }
+                $secret = trim((string) ($this->data[self::alias("captcha.{$provider}.secret")] ?? ''));
+                $secret = $secret !== '' ? $secret : (string) app(PlatformSettings::class)->get("captcha.{$provider}.secret");
+                if ($secret === '') {
+                    Notification::make()->warning()->title('Enter the secret key first')->send();
+
+                    return;
+                }
+                $result = Captcha::testSecret($provider, $secret);
+                Notification::make()->{$result['ok'] ? 'success' : 'danger'}()->title(Captcha::PROVIDERS[$provider])->body($result['message'])->send();
+            });
     }
 
     private function testEmailAction(): Action
@@ -195,10 +226,16 @@ class Settings extends Page
             'select' => Select::make($alias)->options($setting['options'] ?? [])->selectablePlaceholder(false)->native(false),
             'number' => TextInput::make($alias)->integer()->required()->suffix($setting['suffix'] ?? null),
             'email' => TextInput::make($alias)->email(),
+            'tags' => TagsInput::make($alias)->placeholder('Add a domain and press Enter')->reorderable(false)->splitKeys([',', ' ']),
+            'countries' => Select::make($alias)->multiple()->searchable()->options(SignUpRules::countries())->placeholder('No countries'),
             'password' => TextInput::make($alias)->password()->autocomplete('new-password')
                 ->placeholder(fn (): string => app(PlatformSettings::class)->get($key) !== '' ? 'Saved · leave empty to keep it' : 'Not set'),
             default => TextInput::make($alias),
         };
+        if (isset($setting['when'])) {
+            [$on, $is] = $setting['when'];
+            $field->visible(fn (Get $get): bool => $get(self::alias($on)) === $is);
+        }
         $example = isset($setting['example']) ? '<span class="cb-setting-example">Example: '.e($setting['example']).'</span>' : '';
         $field->label($setting['title'])
             ->helperText(new HtmlString('<span class="cb-setting-help"><span class="cb-setting-meaning">'.e($setting['meaning']).'</span><span class="cb-setting-use"><strong>When to change it:</strong> '.e($setting['use']).'</span>'.$example.'</span>'));
@@ -223,6 +260,7 @@ class Settings extends Page
             is_bool($value) => $value ? 'on' : 'off',
             $value === '' || $value === null => 'empty',
             isset($setting['options']) && is_string($value) => $setting['options'][$value] ?? $value,
+            is_array($value) => count($value).' '.(count($value) === 1 ? 'entry' : 'entries'),
             default => (string) (is_scalar($value) ? $value : json_encode($value)),
         };
     }
@@ -246,6 +284,9 @@ class Settings extends Page
         return match (SettingsRegistry::find($key)['control']) {
             'toggle' => (bool) $state,
             'number' => is_numeric($state) ? (int) $state : $state,
+            'tags' => array_values(array_unique(array_filter(array_map(static fn (mixed $d): string => ltrim(mb_strtolower(trim((string) $d)), '@'), (array) $state),
+                static fn (string $d): bool => preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)+$/', $d) === 1))),
+            'countries' => array_values(array_map('strval', (array) $state)),
             default => is_string($state) ? trim($state) : ($state ?? ''),
         };
     }

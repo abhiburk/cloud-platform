@@ -14,8 +14,14 @@ import AuthLayout from '@/layouts/AuthLayout.vue'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
 import { passkeysSupported } from '@/lib/passkeys'
 import { useAuth } from '@/stores/auth'
+import { useSite } from '@/stores/site'
+import CaptchaWidget from '@/components/auth/CaptchaWidget.vue'
 
 const auth = useAuth()
+const site = useSite()
+const captcha = ref<InstanceType<typeof CaptchaWidget> | null>(null)
+// The check shows once the server asks for it (after failed attempts), or from the start when it always asks.
+const needsCaptcha = ref(!!site.captcha.provider && site.captcha.sign_in_after === 0)
 const route = useRoute()
 const router = useRouter()
 
@@ -33,9 +39,11 @@ async function submit(): Promise<void> {
   failure.value = ''
   let needsCode: boolean
   try {
-    needsCode = await auth.signIn(email.value, password.value, remember.value)
+    needsCode = await auth.signIn(email.value, password.value, remember.value, needsCaptcha.value ? await captcha.value?.getToken() : null)
   } catch (error) {
+    captcha.value?.reset()
     errors.value = fieldErrors(error) ?? {}
+    if (errors.value.captcha && site.captcha.provider) needsCaptcha.value = true
     if (!Object.keys(errors.value).length) failure.value = errorMessage(error)
     busy.value = false
     return
@@ -82,6 +90,11 @@ async function withPasskey(): Promise<void> {
       <div class="flex items-center gap-2">
         <Checkbox id="remember" v-model="remember" />
         <Label for="remember" class="text-sm font-normal">Keep me signed in</Label>
+      </div>
+      <div v-if="needsCaptcha" class="flex flex-col gap-1.5">
+        <p class="text-sm text-muted-foreground">Please confirm you're not a robot to keep signing in.</p>
+        <CaptchaWidget ref="captcha" action="sign_in" />
+        <p v-if="errors.captcha" class="text-sm text-destructive">{{ errors.captcha }}</p>
       </div>
       <Button type="submit" class="h-11 text-[15px]" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign in' }}</Button>
       <Button v-if="passkeys" type="button" variant="outline" class="h-11 text-[15px]" :disabled="busy" @click="withPasskey"><Fingerprint class="size-4" aria-hidden="true" />Sign in with a passkey</Button>

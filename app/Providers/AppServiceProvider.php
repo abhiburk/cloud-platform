@@ -14,6 +14,8 @@ use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
 use Filament\Facades\Filament;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
@@ -37,6 +39,7 @@ use Modules\Notifications\Application\EmailTemplates;
 use Modules\Notifications\Application\MailSettings;
 use Modules\Notifications\Infrastructure\PlatformTransport;
 use Modules\Notifications\Messages\TemplatedEmail;
+use Modules\Site\Application\Captcha;
 use Modules\Site\Domain\Brand;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 
@@ -102,6 +105,10 @@ class AppServiceProvider extends ServiceProvider
         VerifyEmail::toMailUsing(static fn (object $notifiable, string $url): MailMessage => EmailTemplates::mail('auth.verify_email', [
             'name' => (string) ($notifiable->name ?? ''), 'email' => (string) ($notifiable->email ?? ''), 'expires_minutes' => config()->integer('auth.verification.expire', 60)],
             ['Confirm email address', $url]));
+        // Captcha at sign-in after failed attempts (Settings → Captcha): counted per email and per address.
+        Event::listen(Failed::class, static fn (Failed $event) => app(Captcha::class)->failed(mb_strtolower((string) ($event->credentials['email'] ?? '')), request()->ip()));
+        Event::listen(Login::class, static fn (Login $event) => app(Captcha::class)->succeeded(mb_strtolower((string) ($event->user->email ?? '')), request()->ip()));
+
         // Welcome once, when the address is first confirmed after signing up (not after changing the sign-in email).
         Event::listen(Verified::class, static function (Verified $event): void {
             $user = $event->user;

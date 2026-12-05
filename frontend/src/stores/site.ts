@@ -19,6 +19,8 @@ export interface Brand {
   company_legal_name: string | null
   company_address: string | null
 }
+/** The robot check in use (admin → Settings → Captcha); no provider: none. */
+export interface CaptchaSettings { provider: 'turnstile' | 'recaptcha_v2' | 'recaptcha_v3' | 'hcaptcha' | null; site_key: string | null; sign_in_after: number }
 export interface LegalLink { kind: string; slug: string; title: string; version: string; effective_at: string; external_url: string | null; accepted_at_sign_up: boolean }
 
 /** The operator's branding and legal documents (admin → Branding, Legal documents), loaded before the app renders. */
@@ -28,12 +30,14 @@ export const useSite = defineStore('site', () => {
     support_email: null, support_phone: null, company_legal_name: null, company_address: null,
   })
   const legal = ref<LegalLink[]>([])
+  const captcha = ref<CaptchaSettings>({ provider: null, site_key: null, sign_in_after: 3 })
 
   async function load(): Promise<void> {
     try {
-      const data = (await api.get<{ data: { brand: Brand; legal: LegalLink[] } }>('/api/v1/site')).data.data
+      const data = (await api.get<{ data: { brand: Brand; legal: LegalLink[]; captcha?: CaptchaSettings } }>('/api/v1/site')).data.data
       brand.value = data.brand
       legal.value = data.legal
+      if (data.captcha) captcha.value = data.captcha
     } catch {
       // The portal still works with neutral defaults if branding cannot be loaded.
     }
@@ -47,5 +51,5 @@ export const useSite = defineStore('site', () => {
   /** Where a legal document is read: our page, or the operator's own site. */
   const href = (doc: LegalLink) => doc.external_url ?? `/legal/${doc.slug}`
 
-  return { brand, legal, load, href }
+  return { brand, legal, captcha, load, href }
 })

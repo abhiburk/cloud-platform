@@ -10,6 +10,7 @@ use Laravel\Fortify\Contracts\UpdatesUserProfileInformation;
 use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
 use Modules\Notifications\Messages\PortalMessage;
+use Modules\Site\Application\SignUpRules;
 
 class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 {
@@ -31,6 +32,7 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
                 'email',
                 'max:255',
                 Rule::unique('users')->ignore($user->id),
+                ...($input['email'] ?? null) !== $user->email ? [app(SignUpRules::class)->emailRule()] : [],   // a new address only
             ],
         ])->validateWithBag('updateProfileInformation');
 
