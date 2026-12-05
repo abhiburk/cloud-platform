@@ -3,12 +3,15 @@
 declare(strict_types=1);
 
 use App\Filament\Support\AdminSearch;
+use App\Livewire\CommandPalette;
 use App\Models\Staff;
 use App\Models\StaffRole;
 use App\Models\User;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
@@ -54,10 +57,18 @@ it('finds organizations, machines by IP, tickets by number and invoices by numbe
 });
 
 it('finds pages of the menu by name, only those the staff member sees', function (): void {
-    \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('admin'));
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
     $this->actingAs(Staff::query()->create(['name' => 'Asha', 'email' => 'asha-p@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
     expect(searched('organi')['Pages'] ?? [])->toContain('Organizations')
         ->and(searched('compute')['Pages'] ?? [])->toContain('Compute plans');
     $this->actingAs(Staff::query()->create(['name' => 'Ravi', 'email' => 'ravi-p@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true, 'role' => StaffRole::Finance]), 'staff');
     expect(searched('staff')['Pages'] ?? [])->toBe([]);   // finance doesn't see staff screens
+});
+
+it('opens a search modal that suggests everyday pages, then finds records and pages', function (): void {
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $this->actingAs(Staff::query()->create(['name' => 'Asha', 'email' => 'asha-m@jeev.cloud', 'password' => 'a long staff password', 'is_active' => true]), 'staff');
+    Livewire::test(CommandPalette::class)->assertSeeInOrder(['Go to', 'Organizations', 'Tickets'])
+        ->set('query', 'compute')->assertSee('Compute plans')->assertDontSee('Go to')
+        ->set('query', 'zzz-nothing')->assertSee('Nothing found');
 });

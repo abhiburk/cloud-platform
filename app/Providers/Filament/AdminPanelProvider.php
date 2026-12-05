@@ -2,13 +2,13 @@
 
 namespace App\Providers\Filament;
 
-use App\Filament\Support\AdminSearch;
 use App\Filament\Support\CloudBillLinks;
 use App\Http\Controllers\Admin\OpenCloudBillController;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Toggle;
@@ -28,6 +28,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Modules\Support\Http\Controllers\TicketController;
@@ -66,10 +67,12 @@ class AdminPanelProvider extends PanelProvider
             // Canvas option B with option A's menu: Filament's layout and top bar (notifications, profile), the portal's dark green sidebar.
             ->sidebarCollapsibleOnDesktop()
             ->renderHook(PanelsRenderHook::HEAD_END, static fn (): string => view('filament.admin-styles')->render())
+            // Search: a top-bar button (and ⌘K / Ctrl K) opens a modal with suggestions (App\Livewire\CommandPalette).
+            ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, static fn (): string => view('filament.command-palette-trigger')->render())
+            ->renderHook(PanelsRenderHook::BODY_END, static fn (): string => Filament::auth()->check() ? Blade::render('@livewire(\App\Livewire\CommandPalette::class)') : '')
             // The bell: staff alerts (cloud health and others; docs/ADMIN_PLAN.md §7.7).
             ->databaseNotifications()->databaseNotificationsPolling('60s')
             // Top-bar search: organizations, machines (name or IP), tickets, invoices (docs/ADMIN_PLAN.md §7.8).
-            ->globalSearch(AdminSearch::class)->globalSearchKeyBindings(['command+k', 'ctrl+k'])->globalSearchFieldKeyBindingSuffix()
             ->navigationGroups([
                 // Daily work first; what is sold, then where it runs; billing and settings last.
                 NavigationGroup::make('Customers'),
@@ -82,9 +85,6 @@ class AdminPanelProvider extends PanelProvider
                 NavigationGroup::make('Settings')->collapsed(),
             ])
             ->navigationItems([
-                // Search at the top of the menu, as in the portal: focuses the top-bar search (also ⌘K / Ctrl+K).
-                NavigationItem::make('Search')->icon('heroicon-o-magnifying-glass')->badge('⌘K', 'gray')->sort(-100)->url('#')
-                    ->extraAttributes(['x-on:click.prevent' => "document.querySelector('.fi-global-search-field input')?.focus()", 'data-search-item' => true]),
                 // Deep links and one-time sign-in come with A3 (docs/ADMIN_PLAN.md §6).
                 NavigationItem::make('Open CloudBill')->group('Billing')->icon(Heroicon::OutlinedArrowTopRightOnSquare)
                     ->url(static fn (): string => CloudBillLinks::home(), shouldOpenInNewTab: true)

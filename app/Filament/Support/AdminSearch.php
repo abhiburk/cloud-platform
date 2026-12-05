@@ -13,6 +13,7 @@ use Filament\GlobalSearch\GlobalSearchResults;
 use Filament\GlobalSearch\Providers\Contracts\GlobalSearchProvider;
 use Filament\Navigation\NavigationItem;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
@@ -28,6 +29,9 @@ use Throwable;
  */
 final class AdminSearch implements GlobalSearchProvider
 {
+    /** Pages the search modal suggests first, before anything is typed (if this staff member's menu has them). */
+    public const array SUGGESTED = ['Organizations', 'Tickets', 'Machines', 'Quota requests', 'Compute plans', 'Storage plans', 'Team', 'Dashboard'];
+
     private const int LIMIT = 5;
 
     public function getResults(string $query): ?GlobalSearchResults
@@ -55,11 +59,12 @@ final class AdminSearch implements GlobalSearchProvider
     }
 
     /**
-     * Menu items whose name (or group) matches: the menu this staff member sees, so only screens they may open.
+     * Menu items whose name (or group) matches: the menu this staff member sees, so only screens they may open. An
+     * empty query gives the first 8 (the search modal's suggestions).
      *
      * @return list<GlobalSearchResult>
      */
-    private function pages(string $query): array
+    public function pages(string $query): array
     {
         $found = [];
         foreach (Filament::getNavigation() as $group) {
@@ -68,7 +73,7 @@ final class AdminSearch implements GlobalSearchProvider
                 if (! $item instanceof NavigationItem) {
                     continue;
                 }
-                $text = static fn (mixed $v): string => $v instanceof \Illuminate\Contracts\Support\Htmlable ? strip_tags($v->toHtml()) : (is_string($v) ? $v : '');
+                $text = static fn (mixed $v): string => $v instanceof Htmlable ? strip_tags($v->toHtml()) : (is_string($v) ? $v : '');
                 $label = $text($item->getLabel());
                 $groupLabel = $text($group->getLabel());
                 $url = $item->getUrl();
@@ -77,6 +82,11 @@ final class AdminSearch implements GlobalSearchProvider
                 }
                 $found[] = new GlobalSearchResult($label, $url, $groupLabel === '' ? [] : ['In' => $groupLabel]);
             }
+        }
+
+        if ($query === '') {   // suggestions: the everyday pages first, then the menu's order
+            $rank = static fn (GlobalSearchResult $r): int => ($i = array_search(is_string($r->title) ? $r->title : '', self::SUGGESTED, true)) === false ? PHP_INT_MAX : $i;
+            usort($found, static fn (GlobalSearchResult $a, GlobalSearchResult $b): int => $rank($a) <=> $rank($b));
         }
 
         return array_slice($found, 0, 8);

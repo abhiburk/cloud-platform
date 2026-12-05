@@ -366,7 +366,7 @@ Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (t
    offerings offered products use. Admins and operations get an alert (admin bell + email) when a connection goes
    down or comes back, and once when an offering in use leaves the cloud. Dashboard → Cloud health lists each
    connection's state. The admin has a notification bell now (database notifications, polled every minute).
-8. ✓ **Global search** (top bar, ⌘K / Ctrl+K): organizations (name, account number, owner email), machines (name,
+8. ✓ **Global search** (a top-bar button or ⌘K / Ctrl+K opens a search window that suggests everyday pages): organizations (name, account number, owner email), machines (name,
    public or private IP; opens the organization), tickets (T-number or subject) and invoices (number, looked up in
    CloudBill only for an invoice-like query; opens in CloudBill). Each kind only for roles that see it.
    **Update:** every customer email now has ready-to-use default text (Modules\Notifications\Application\EmailCatalog,
