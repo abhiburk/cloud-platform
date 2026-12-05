@@ -17,11 +17,15 @@ use Modules\Infrastructure\Contracts\Backup;
 use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
+use Modules\Infrastructure\Contracts\CreateKubernetesCluster;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ImageStatus;
 use Modules\Infrastructure\Contracts\ImageUpload;
 use Modules\Infrastructure\Contracts\InventoryItem;
 use Modules\Infrastructure\Contracts\InventoryKind;
+use Modules\Infrastructure\Contracts\KubernetesCluster;
+use Modules\Infrastructure\Contracts\KubernetesNode;
+use Modules\Infrastructure\Contracts\KubernetesVersion;
 use Modules\Infrastructure\Contracts\Network;
 use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -396,6 +400,127 @@ final readonly class SimulatedCloudStack implements CloudProvider
             $counter(200 + $seed % 300, 5400), $counter(400 + $seed % 500, 7200), $counter(60 + $seed % 100, 4800), $counter(25 + $seed % 50, 6600),
             $rootGb === null ? null : (int) ($rootGb * (0.25 + ($seed % 40) / 100) * 1024 ** 3),
         );
+    }
+
+    public function kubernetesVersions(?string $zoneId = null): array
+    {
+        return array_values($this->db->table('sim_kubernetes_versions')->when($zoneId !== null, fn ($q) => $q->where(fn ($w) => $w->whereNull('zone_id')->orWhere('zone_id', $zoneId)))
+            ->orderBy('semantic_version')->get()->map(static fn (object $v): KubernetesVersion => new KubernetesVersion((string) $v->id, (string) $v->name, (string) $v->semantic_version,
+                (int) $v->min_cpu, (int) $v->min_memory_mb, (bool) $v->supports_ha, (bool) $v->supports_autoscaling, $v->state === 'Enabled', true, $v->zone_id))->all());
+    }
+
+    public function kubernetesClusters(): array
+    {
+        $ids = $this->db->table('sim_kubernetes_clusters')->where('state', '!=', 'Destroyed')->when($this->account !== null, fn ($q) => $q->where('account', $this->account))
+            ->orderBy('created_at')->pluck('id');
+
+        return array_values(array_filter($ids->map(fn (mixed $id): ?KubernetesCluster => $this->kubernetesCluster((string) $id))->all()));
+    }
+
+    public function kubernetesCluster(string $clusterId): ?KubernetesCluster
+    {
+        $this->settle($this->pendingJobIds($clusterId, 'resource_id'));
+        $c = $this->db->table('sim_kubernetes_clusters')->where('id', $clusterId)->where('state', '!=', 'Destroyed')->first();
+        if ($c === null) {
+            return null;
+        }
+        $version = $this->db->table('sim_kubernetes_versions')->where('id', $c->version_id)->first();
+        $ip = $c->public_ip_id === null ? null : $this->db->table('sim_public_ips')->where('id', $c->public_ip_id)->value('address');
+        $nodes = $this->db->table('sim_virtual_machines')->where('kubernetes_cluster_id', $c->id)->where('state', '!=', 'Destroyed')->orderBy('created_at')->get()
+            ->map(static fn (object $vm): KubernetesNode => new KubernetesNode((string) $vm->id, (string) $vm->name, (string) $vm->state, $vm->kubernetes_role === 'control' ? 'control' : 'worker',
+                $vm->private_ip, $vm->compute_offering_id))->all();
+
+        return new KubernetesCluster((string) $c->id, (string) $c->name, (string) $c->state, (string) $c->zone_id, (string) $c->version_id, $version?->name, (int) $c->workers,
+            (int) $c->control_nodes, (string) $c->compute_offering_id, $c->network_id, $c->public_ip_id, is_string($ip) ? $ip : null, is_string($ip) ? "https://{$ip}:6443/" : null,
+            (bool) $c->autoscaling, $c->min_size === null ? null : (int) $c->min_size, $c->max_size === null ? null : (int) $c->max_size, $c->keypair, array_values($nodes));
+    }
+
+    public function createKubernetesCluster(CreateKubernetesCluster $request): AsyncJob
+    {
+        $version = $this->db->table('sim_kubernetes_versions')->where('id', $request->versionId)->where('state', 'Enabled')->first() ?? throw new ProviderError('Unknown or disabled Kubernetes version.');
+        $offering = $this->db->table('sim_compute_offerings')->where('id', $request->computeOfferingId)->first() ?? throw new ProviderError('Unknown compute offering.');
+        if ((int) $offering->cpu < (int) $version->min_cpu || (int) $offering->memory_mb < (int) $version->min_memory_mb) {
+            throw new ProviderError("Kubernetes {$version->name} needs at least {$version->min_cpu} vCPU and {$version->min_memory_mb} MB per node.");
+        }
+        if ($request->controlNodes > 1 && ! (bool) $version->supports_ha) {
+            throw new ProviderError('This Kubernetes version does not support HA.');
+        }
+        if (! $this->db->table('sim_zones')->where('id', $request->zoneId)->exists() || $request->workers < 1) {
+            throw new ProviderError('Unknown zone, or no worker nodes.');
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_kubernetes_clusters')->insert(['id' => $id, 'account' => $this->account, 'project_id' => $this->project, 'name' => $request->name, 'state' => 'Starting',
+            'zone_id' => $request->zoneId, 'version_id' => $request->versionId, 'compute_offering_id' => $request->computeOfferingId, 'workers' => $request->workers,
+            'control_nodes' => $request->controlNodes, 'network_id' => $request->networkId, 'keypair' => $request->keypair, 'root_disk_gb' => $request->rootDiskGb,
+            'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('create_kubernetes', null, $id);
+    }
+
+    public function startKubernetesCluster(string $clusterId): AsyncJob
+    {
+        return $this->kubernetesJob($clusterId, 'start_kubernetes', ['Stopped'], 'Starting');
+    }
+
+    public function stopKubernetesCluster(string $clusterId): AsyncJob
+    {
+        return $this->kubernetesJob($clusterId, 'stop_kubernetes', ['Running'], 'Stopping');
+    }
+
+    public function deleteKubernetesCluster(string $clusterId): AsyncJob
+    {
+        return $this->kubernetesJob($clusterId, 'delete_kubernetes', ['Running', 'Stopped', 'Error', 'Alert'], 'Destroying');
+    }
+
+    public function scaleKubernetesCluster(string $clusterId, ?int $workers = null, ?string $computeOfferingId = null, array $removeNodeIds = [],
+        ?bool $autoscaling = null, ?int $minSize = null, ?int $maxSize = null): AsyncJob
+    {
+        if ($autoscaling === true && ($minSize === null || $maxSize === null || $minSize < 1 || $maxSize < $minSize)) {
+            throw new ProviderError('Autoscaling needs a minimum of at least 1 and a maximum not below it.');
+        }
+
+        return $this->kubernetesJob($clusterId, 'scale_kubernetes', ['Running'], 'Scaling', array_filter(['workers' => $workers, 'offering' => $computeOfferingId,
+            'remove' => $removeNodeIds === [] ? null : $removeNodeIds], static fn (mixed $v): bool => $v !== null)
+            + ($autoscaling === null ? [] : ['autoscaling' => $autoscaling, 'min' => $minSize, 'max' => $maxSize]));
+    }
+
+    public function upgradeKubernetesCluster(string $clusterId, string $versionId): AsyncJob
+    {
+        if (! $this->db->table('sim_kubernetes_versions')->where('id', $versionId)->where('state', 'Enabled')->exists()) {
+            throw new ProviderError('Unknown or disabled Kubernetes version.');
+        }
+
+        return $this->kubernetesJob($clusterId, 'upgrade_kubernetes', ['Running'], 'Upgrading', ['version' => $versionId]);
+    }
+
+    public function kubernetesConfig(string $clusterId): ?string
+    {
+        $cluster = $this->kubernetesCluster($clusterId);
+
+        return $cluster === null || $cluster->state !== 'Running' ? null
+            : "apiVersion: v1\nkind: Config\nclusters:\n- name: {$cluster->name}\n  cluster:\n    server: {$cluster->endpoint}\ncontexts:\n- name: {$cluster->name}\n  context:\n    cluster: {$cluster->name}\n    user: admin\ncurrent-context: {$cluster->name}\n";
+    }
+
+    /**
+     * @param  list<string>  $from  states the action starts from
+     * @param  array<string, mixed>  $payload
+     */
+    private function kubernetesJob(string $clusterId, string $operation, array $from, string $during, array $payload = []): AsyncJob
+    {
+        return $this->db->transaction(function () use ($clusterId, $operation, $from, $during, $payload): AsyncJob {
+            $this->settle($this->pendingJobIds($clusterId, 'resource_id'));
+            $cluster = $this->db->table('sim_kubernetes_clusters')->where('id', $clusterId)->lockForUpdate()->first() ?? throw new ProviderError('Unknown Kubernetes cluster.');
+            if (! in_array($cluster->state, $from, true)) {
+                throw new ProviderError("The cluster is {$cluster->state}; it can't do that now.");
+            }
+            $this->db->table('sim_kubernetes_clusters')->where('id', $clusterId)->update(['state' => $during, 'updated_at' => $this->now()]);
+            if ($operation === 'scale_kubernetes' || $operation === 'upgrade_kubernetes') {
+                // These end Running (or as they were on failure): the settle restores the state from the job.
+                $payload['restore'] = $cluster->state;
+            }
+
+            return $this->startJob($operation, null, $clusterId, $payload === [] ? null : $payload);
+        });
     }
 
     public function job(string $jobId): AsyncJob
@@ -1897,6 +2022,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function settleResource(stdClass $job, bool $failed): void
     {
         $now = $this->now();
+        if (str_ends_with((string) $job->operation, '_kubernetes')) {
+            $this->settleKubernetes($job, $failed);
+
+            return;
+        }
         if ($job->operation === 'create_template') {
             $failed && $this->db->table('sim_images')->where('id', $job->resource_id)->update(['state' => 'Removed', 'updated_at' => $this->now()]);   // never made
 
@@ -2135,6 +2265,97 @@ final readonly class SimulatedCloudStack implements CloudProvider
     private function pendingJobIds(string $id, string $column = 'virtual_machine_id'): array
     {
         return array_values(array_map(strval(...), $this->db->table('sim_async_jobs')->where($column, $id)->where('status', 'pending')->pluck('id')->all()));
+    }
+
+    /** Applies a finished Kubernetes job: the cluster's network, IP and node VMs, as CloudStack's Kubernetes Service. */
+    private function settleKubernetes(stdClass $job, bool $failed): void
+    {
+        $now = $this->now();
+        $clusters = $this->db->table('sim_kubernetes_clusters')->where('id', $job->resource_id);
+        $cluster = $clusters->first();
+        if ($cluster === null) {
+            return;
+        }
+        $payload = $job->payload === null ? [] : (array) json_decode((string) $job->payload, true);
+        $nodes = $this->db->table('sim_virtual_machines')->where('kubernetes_cluster_id', $cluster->id)->where('state', '!=', 'Destroyed');
+        if ($failed) {
+            $clusters->update(['state' => in_array($job->operation, ['create_kubernetes', 'delete_kubernetes'], true) ? 'Error' : ($payload['restore'] ?? ($job->operation === 'stop_kubernetes' ? 'Running' : 'Stopped')),
+                'updated_at' => $now]);
+
+            return;
+        }
+        switch ($job->operation) {
+            case 'create_kubernetes':
+                $networkId = $cluster->network_id;
+                if ($networkId === null) {   // CloudStack makes an isolated network for it
+                    $networkId = (string) Str::uuid7();
+                    $offering = $this->db->table('sim_network_offerings')->where('guest_type', 'Isolated')->value('id');
+                    $this->db->table('sim_networks')->insert(['account' => $cluster->account, 'project_id' => $cluster->project_id, 'id' => $networkId, 'zone_id' => $cluster->zone_id,
+                        'offering_id' => $offering, 'name' => "{$cluster->name}-network", 'cidr' => '10.1.1.0/24', 'gateway' => '10.1.1.1', 'state' => 'Implemented',
+                        'source_nat_ip' => $this->freePublicIp($cluster->zone_id), 'created_at' => $now, 'updated_at' => $now]);
+                }
+                $network = $this->db->table('sim_networks')->where('id', $networkId)->first();
+                if ($network !== null && $network->source_nat_ip === null) {
+                    $this->db->table('sim_networks')->where('id', $networkId)->update(['state' => 'Implemented', 'source_nat_ip' => $this->freePublicIp($cluster->zone_id), 'updated_at' => $now]);
+                }
+                $ipId = $this->sourceNatIpId($networkId);
+                foreach ([['control', (int) $cluster->control_nodes], ['worker', (int) $cluster->workers]] as [$role, $count]) {
+                    for ($n = 1; $n <= $count; $n++) {
+                        $this->kubernetesNode($cluster, $networkId, $role);
+                    }
+                }
+                $clusters->update(['state' => 'Running', 'network_id' => $networkId, 'own_network' => $cluster->network_id === null, 'public_ip_id' => $ipId, 'updated_at' => $now]);
+                break;
+            case 'start_kubernetes':
+            case 'stop_kubernetes':
+                $running = $job->operation === 'start_kubernetes';
+                $nodes->update(['state' => $running ? 'Running' : 'Stopped', 'updated_at' => $now]);
+                $clusters->update(['state' => $running ? 'Running' : 'Stopped', 'updated_at' => $now]);
+                break;
+            case 'scale_kubernetes':
+                $workers = $this->db->table('sim_virtual_machines')->where('kubernetes_cluster_id', $cluster->id)->where('kubernetes_role', 'worker')->where('state', '!=', 'Destroyed');
+                foreach ((array) ($payload['remove'] ?? []) as $nodeId) {
+                    (clone $workers)->where('id', $nodeId)->update(['state' => 'Destroyed', 'updated_at' => $now]);
+                }
+                if (isset($payload['offering'])) {
+                    (clone $workers)->update(['compute_offering_id' => $payload['offering'], 'updated_at' => $now]);
+                    $clusters->update(['compute_offering_id' => $payload['offering']]);
+                }
+                $target = isset($payload['workers']) ? (int) $payload['workers'] : (clone $workers)->count();
+                $have = (clone $workers)->count();
+                for (; $have < $target; $have++) {
+                    $this->kubernetesNode((object) [...(array) $cluster, 'compute_offering_id' => $payload['offering'] ?? $cluster->compute_offering_id], (string) $cluster->network_id, 'worker');
+                }
+                foreach ((clone $workers)->orderByDesc('created_at')->limit(max(0, $have - $target))->pluck('id') as $extra) {
+                    $this->db->table('sim_virtual_machines')->where('id', $extra)->update(['state' => 'Destroyed', 'updated_at' => $now]);
+                }
+                $clusters->update(['workers' => $target, 'state' => 'Running', 'updated_at' => $now,
+                    ...(array_key_exists('autoscaling', $payload) ? ['autoscaling' => (bool) $payload['autoscaling'], 'min_size' => $payload['min'] ?? null, 'max_size' => $payload['max'] ?? null] : [])]);
+                break;
+            case 'upgrade_kubernetes':
+                $clusters->update(['version_id' => $payload['version'], 'state' => 'Running', 'updated_at' => $now]);
+                break;
+            case 'delete_kubernetes':
+                $nodes->update(['state' => 'Destroyed', 'updated_at' => $now]);
+                if ((bool) $cluster->own_network && $cluster->network_id !== null) {
+                    $this->db->table('sim_networks')->where('id', $cluster->network_id)->update(['state' => 'Destroyed', 'updated_at' => $now]);
+                    $this->db->table('sim_public_ips')->where('network_id', $cluster->network_id)->update(['state' => 'Released', 'updated_at' => $now]);
+                }
+                $clusters->update(['state' => 'Destroyed', 'updated_at' => $now]);
+                break;
+        }
+    }
+
+    private function kubernetesNode(stdClass $cluster, string $networkId, string $role): void
+    {
+        $network = $this->db->table('sim_networks')->where('id', $networkId)->first();
+        $suffix = substr((string) Str::uuid7(), -6);
+        $this->db->table('sim_virtual_machines')->insert(['account' => $cluster->account, 'project_id' => $cluster->project_id, 'id' => (string) Str::uuid7(),
+            'name' => "{$cluster->name}-".($role === 'control' ? 'control' : 'node')."-{$suffix}", 'state' => 'Running', 'zone_id' => $cluster->zone_id,
+            'template_id' => $this->db->table('sim_templates')->orderBy('created_at')->value('id'),   // CloudStack's own node template
+            'compute_offering_id' => $cluster->compute_offering_id, 'network_id' => $networkId, 'public_ip' => null,
+            'private_ip' => $network === null ? $this->nextPrivateIp() : $this->freeAddressIn($networkId, $network->cidr, $network->gateway),
+            'kubernetes_cluster_id' => $cluster->id, 'kubernetes_role' => $role, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
     }
 
     private function freePublicIp(string $zoneId): string

@@ -494,6 +494,42 @@ interface CloudProvider
     /** CloudStack listVirtualMachinesMetrics for one machine: null unless it is running. */
     public function virtualMachineMetrics(string $virtualMachineId): ?VirtualMachineMetrics;
 
+    /**
+     * Kubernetes versions the cloud can run (CloudStack listKubernetesSupportedVersions), in a zone or all.
+     *
+     * @return list<KubernetesVersion>
+     */
+    public function kubernetesVersions(?string $zoneId = null): array;
+
+    /** @return list<KubernetesCluster> the account's Kubernetes clusters */
+    public function kubernetesClusters(): array;
+
+    /** One Kubernetes cluster with its nodes; null when it is gone. */
+    public function kubernetesCluster(string $clusterId): ?KubernetesCluster;
+
+    /** CloudStack createKubernetesCluster (CloudManaged): the job's resource is the cluster. */
+    public function createKubernetesCluster(CreateKubernetesCluster $request): AsyncJob;
+
+    public function startKubernetesCluster(string $clusterId): AsyncJob;
+
+    public function stopKubernetesCluster(string $clusterId): AsyncJob;
+
+    /** Deletes the cluster with its VMs (and the network and IP the cloud made for it). */
+    public function deleteKubernetesCluster(string $clusterId): AsyncJob;
+
+    /**
+     * CloudStack scaleKubernetesCluster: workers, the worker plan, chosen nodes removed, autoscaling (on with min/max).
+     *
+     * @param  list<string>  $removeNodeIds
+     */
+    public function scaleKubernetesCluster(string $clusterId, ?int $workers = null, ?string $computeOfferingId = null, array $removeNodeIds = [],
+        ?bool $autoscaling = null, ?int $minSize = null, ?int $maxSize = null): AsyncJob;
+
+    public function upgradeKubernetesCluster(string $clusterId, string $versionId): AsyncJob;
+
+    /** The cluster's kubeconfig (CloudStack getKubernetesClusterConfig); null before it is ready. */
+    public function kubernetesConfig(string $clusterId): ?string;
+
     /** The job's current state; a finished job has its result applied. */
     public function job(string $jobId): AsyncJob;
 }

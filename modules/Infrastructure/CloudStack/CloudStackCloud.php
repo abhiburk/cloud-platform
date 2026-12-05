@@ -11,11 +11,15 @@ use Modules\Infrastructure\Contracts\Backup;
 use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
+use Modules\Infrastructure\Contracts\CreateKubernetesCluster;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ImageStatus;
 use Modules\Infrastructure\Contracts\ImageUpload;
 use Modules\Infrastructure\Contracts\InventoryItem;
 use Modules\Infrastructure\Contracts\InventoryKind;
+use Modules\Infrastructure\Contracts\KubernetesCluster;
+use Modules\Infrastructure\Contracts\KubernetesNode;
+use Modules\Infrastructure\Contracts\KubernetesVersion;
 use Modules\Infrastructure\Contracts\Network;
 use Modules\Infrastructure\Contracts\NetworkOffering;
 use Modules\Infrastructure\Contracts\ProviderError;
@@ -1244,6 +1248,103 @@ final readonly class CloudStackCloud implements CloudProvider
         return new VirtualMachineMetrics((float) rtrim((string) ($m['cpuused'] ?? '0'), '%'), (int) ($m['memorykbs'] ?? 0), (int) ($m['memoryintfreekbs'] ?? 0),
             (int) ($m['diskkbsread'] ?? 0), (int) ($m['diskkbswrite'] ?? 0), (int) ($m['networkkbsread'] ?? 0), (int) ($m['networkkbswrite'] ?? 0),
             isset($root['physicalsize']) ? (int) $root['physicalsize'] : null);
+    }
+
+    public function kubernetesVersions(?string $zoneId = null): array
+    {
+        return array_map(static fn (array $v): KubernetesVersion => new KubernetesVersion((string) $v['id'], (string) ($v['name'] ?? $v['semanticversion']),
+            (string) ($v['semanticversion'] ?? ''), (int) ($v['mincpunumber'] ?? 2), (int) ($v['minmemory'] ?? 2048), (bool) ($v['supportsha'] ?? false),
+            (bool) ($v['supportsautoscaling'] ?? false), ($v['state'] ?? 'Enabled') === 'Enabled', ($v['isostate'] ?? 'Ready') === 'Ready', isset($v['zoneid']) ? (string) $v['zoneid'] : null),
+            $this->api->list('listKubernetesSupportedVersions', 'kubernetessupportedversion', array_filter(['zoneid' => $zoneId])));
+    }
+
+    public function kubernetesClusters(): array
+    {
+        return array_map(fn (array $c): KubernetesCluster => self::kubernetesClusterFrom($c), $this->api->list('listKubernetesClusters', 'kubernetescluster', []));
+    }
+
+    public function kubernetesCluster(string $clusterId): ?KubernetesCluster
+    {
+        $found = $this->api->list('listKubernetesClusters', 'kubernetescluster', ['id' => $clusterId]);
+
+        return $found === [] ? null : self::kubernetesClusterFrom($found[0]);
+    }
+
+    public function createKubernetesCluster(CreateKubernetesCluster $request): AsyncJob
+    {
+        $r = $this->api->call('createKubernetesCluster', array_filter([
+            'name' => $request->name, 'description' => $request->description ?? $request->name, 'zoneid' => $request->zoneId, 'kubernetesversionid' => $request->versionId,
+            'serviceofferingid' => $request->computeOfferingId, 'size' => $request->workers, 'controlnodes' => $request->controlNodes, 'keypair' => $request->keypair,
+            'networkid' => $request->networkId, 'noderootdisksize' => $request->rootDiskGb, 'clustertype' => 'CloudManaged',
+        ], static fn (mixed $v): bool => $v !== null && $v !== ''));
+
+        return new AsyncJob((string) ($r['jobid'] ?? throw new ProviderError('CloudStack gave no job for createKubernetesCluster.')), 'create_kubernetes', 'pending', null, null,
+            isset($r['id']) ? (string) $r['id'] : null);
+    }
+
+    public function startKubernetesCluster(string $clusterId): AsyncJob
+    {
+        return $this->startJob('startKubernetesCluster', 'start_kubernetes', ['id' => $clusterId], null, $clusterId);
+    }
+
+    public function stopKubernetesCluster(string $clusterId): AsyncJob
+    {
+        return $this->startJob('stopKubernetesCluster', 'stop_kubernetes', ['id' => $clusterId], null, $clusterId);
+    }
+
+    public function deleteKubernetesCluster(string $clusterId): AsyncJob
+    {
+        return $this->startJob('deleteKubernetesCluster', 'delete_kubernetes', ['id' => $clusterId], null, $clusterId);
+    }
+
+    public function scaleKubernetesCluster(string $clusterId, ?int $workers = null, ?string $computeOfferingId = null, array $removeNodeIds = [],
+        ?bool $autoscaling = null, ?int $minSize = null, ?int $maxSize = null): AsyncJob
+    {
+        return $this->startJob('scaleKubernetesCluster', 'scale_kubernetes', array_filter([
+            'id' => $clusterId, 'size' => $workers, 'serviceofferingid' => $computeOfferingId, 'nodeids' => $removeNodeIds === [] ? null : implode(',', $removeNodeIds),
+            'autoscalingenabled' => $autoscaling === null ? null : ($autoscaling ? 'true' : 'false'), 'minsize' => $minSize, 'maxsize' => $maxSize,
+        ], static fn (mixed $v): bool => $v !== null), null, $clusterId);
+    }
+
+    public function upgradeKubernetesCluster(string $clusterId, string $versionId): AsyncJob
+    {
+        return $this->startJob('upgradeKubernetesCluster', 'upgrade_kubernetes', ['id' => $clusterId, 'kubernetesversionid' => $versionId], null, $clusterId);
+    }
+
+    public function kubernetesConfig(string $clusterId): ?string
+    {
+        try {
+            $r = $this->api->call('getKubernetesClusterConfig', ['id' => $clusterId]);
+        } catch (ProviderError) {
+            return null;   // not ready yet
+        }
+        $config = $r['clusterconfig']['configdata'] ?? $r['configdata'] ?? null;
+
+        return is_string($config) && $config !== '' ? $config : null;
+    }
+
+    /** @param  array<string, mixed>  $c */
+    private static function kubernetesClusterFrom(array $c): KubernetesCluster
+    {
+        $nodes = [];
+        foreach (is_array($c['virtualmachines'] ?? null) ? $c['virtualmachines'] : [] as $vm) {
+            $name = (string) ($vm['name'] ?? $vm['displayname'] ?? '');
+            // Newer CloudStack marks the node type; older ones name it ({cluster}-control-…, {cluster}-etcd-…, {cluster}-node-…).
+            $role = match (true) {
+                ($vm['iscontrolnode'] ?? false) === true || str_contains($name, '-control-') => 'control',
+                ($vm['isetcdnode'] ?? false) === true || str_contains($name, '-etcd-') => 'etcd',
+                default => 'worker',
+            };
+            $nodes[] = new KubernetesNode((string) $vm['id'], $name, (string) ($vm['state'] ?? 'Unknown'), $role, isset($vm['ipaddress']) ? (string) $vm['ipaddress'] : null,
+                isset($vm['serviceofferingid']) ? (string) $vm['serviceofferingid'] : null);
+        }
+
+        return new KubernetesCluster((string) $c['id'], (string) ($c['name'] ?? ''), (string) ($c['state'] ?? 'Unknown'), (string) ($c['zoneid'] ?? ''),
+            isset($c['kubernetesversionid']) ? (string) $c['kubernetesversionid'] : null, isset($c['kubernetesversionname']) ? (string) $c['kubernetesversionname'] : null,
+            (int) ($c['size'] ?? 0), (int) ($c['controlnodes'] ?? $c['masternodes'] ?? 1), isset($c['serviceofferingid']) ? (string) $c['serviceofferingid'] : null,
+            isset($c['networkid']) ? (string) $c['networkid'] : null, isset($c['ipaddressid']) ? (string) $c['ipaddressid'] : null, isset($c['ipaddress']) ? (string) $c['ipaddress'] : null,
+            isset($c['endpoint']) ? (string) $c['endpoint'] : null, (bool) ($c['autoscalingenabled'] ?? false), isset($c['minsize']) ? (int) $c['minsize'] : null,
+            isset($c['maxsize']) ? (int) $c['maxsize'] : null, isset($c['keypair']) ? (string) $c['keypair'] : null, $nodes);
     }
 
     public function job(string $jobId): AsyncJob

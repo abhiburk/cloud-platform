@@ -32,6 +32,11 @@ final readonly class SimulatedCatalog
     public function seed(): void
     {
         $now = now();
+        // Kubernetes (docs/KUBERNETES.md): one version, as QA has (2 vCPU and 2 GB per node).
+        if (! $this->db->table('sim_kubernetes_versions')->where('semantic_version', '1.26.0')->exists()) {
+            $this->db->table('sim_kubernetes_versions')->insert(['id' => (string) Str::uuid7(), 'name' => '1.26.0', 'semantic_version' => '1.26.0', 'min_cpu' => 2, 'min_memory_mb' => 2048,
+                'created_at' => $now, 'updated_at' => $now]);
+        }
         foreach (self::ZONES as [$code, $name, $prefix]) {
             $zoneId = $this->db->table('sim_zones')->where('code', $code)->value('id');
             if ($zoneId === null) {
