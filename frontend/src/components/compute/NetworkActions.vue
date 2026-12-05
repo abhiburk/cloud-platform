@@ -42,7 +42,7 @@ async function remove(): Promise<void> {
         <Button variant="ghost" size="icon" class="relative z-10 size-8" :aria-label="`Actions for ${network.name}`" :disabled="busy"><MoreHorizontal class="size-4" aria-hidden="true" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-44">
-        <DropdownMenuItem class="text-destructive focus:text-destructive" @select="confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete…</DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" @select="confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete…</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
     <ConfirmDialog

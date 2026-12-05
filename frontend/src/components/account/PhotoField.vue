@@ -55,7 +55,7 @@ async function remove(): Promise<void> {
     <div class="flex flex-col gap-1.5">
       <div class="flex gap-2">
         <Button type="button" variant="outline" size="sm" :disabled="busy" @click="input?.click()"><Camera class="size-4" aria-hidden="true" />{{ auth.user?.avatar_url ? 'Change photo' : 'Add a photo' }}</Button>
-        <Button v-if="auth.user?.avatar_url" type="button" variant="ghost" size="sm" :disabled="busy" @click="removing = true">Remove</Button>
+        <Button v-if="auth.user?.avatar_url" type="button" variant="danger-ghost" size="sm" :disabled="busy" @click="removing = true">Remove</Button>
       </div>
       <p class="text-[12px] text-muted-foreground">Optional. JPEG, PNG or WebP, up to 2 MB.</p>
     </div>

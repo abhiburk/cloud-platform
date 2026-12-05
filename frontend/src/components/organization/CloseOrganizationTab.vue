@@ -90,7 +90,7 @@ const fromEmail = computed(() => route.query.closing as string | undefined)
       </ol>
       <form v-if="!closure.blockers.length" class="flex flex-col gap-3 border-t pt-5" @submit.prevent="close">
         <FormField id="confirm-close" :label="`Type ${org.name} to confirm`" :error="failure"><Input id="confirm-close" v-model="confirmName" class="h-10" autocomplete="off" /></FormField>
-        <Button type="submit" class="self-start bg-destructive text-white hover:bg-destructive/90" :disabled="busy || confirmName.trim() !== org.name">Close {{ org.name }}</Button>
+        <Button type="submit" variant="destructive" class="self-start" :disabled="busy || confirmName.trim() !== org.name">Close {{ org.name }}</Button>
       </form>
     </template>
   </section>

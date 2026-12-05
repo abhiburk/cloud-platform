@@ -48,7 +48,7 @@ const variant = computed(() => props.variant ?? 'menu')
         <Button variant="ghost" size="icon" class="relative z-10 size-8" :aria-label="`Actions for ${project.name}`"><MoreHorizontal class="size-4" aria-hidden="true" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-60">
-        <DropdownMenuItem class="text-destructive focus:text-destructive" :disabled="!!blocked" @select="confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete project…</DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" :disabled="!!blocked" @select="confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete project…</DropdownMenuItem>
         <DropdownMenuLabel v-if="blocked" class="text-[12px] font-normal text-muted-foreground">{{ blocked }}</DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>

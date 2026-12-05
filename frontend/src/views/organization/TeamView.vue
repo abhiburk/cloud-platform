@@ -184,7 +184,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                           <DropdownMenuItem v-if="isOwner" @select="ask('transfer', m)"><Crown />Make owner</DropdownMenuItem>
                           <DropdownMenuItem v-if="canManage && m.role === 'member'" @select="scoping = m; scopeOpen = true"><FolderKanban />Projects…</DropdownMenuItem>
                           <DropdownMenuSeparator v-if="isOwner && canManage" />
-                          <DropdownMenuItem v-if="canManage" class="text-destructive" @select="ask('remove', m)"><UserMinus />Remove</DropdownMenuItem>
+                          <DropdownMenuItem v-if="canManage" variant="destructive" @select="ask('remove', m)"><UserMinus />Remove</DropdownMenuItem>
                         </template>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -214,7 +214,7 @@ const revoke = (i: Invitation) => run(() => api.delete(`/api/v1/organizations/${
                       <DropdownMenuItem v-if="isOwner" @select="ask('transfer', m)"><Crown />Make owner</DropdownMenuItem>
                       <DropdownMenuItem v-if="canManage && m.role === 'member'" @select="scoping = m; scopeOpen = true"><FolderKanban />Projects…</DropdownMenuItem>
                       <DropdownMenuSeparator v-if="isOwner && canManage" />
-                      <DropdownMenuItem v-if="canManage" class="text-destructive" @select="ask('remove', m)"><UserMinus />Remove</DropdownMenuItem>
+                      <DropdownMenuItem v-if="canManage" variant="destructive" @select="ask('remove', m)"><UserMinus />Remove</DropdownMenuItem>
                     </template>
                   </DropdownMenuContent>
                 </DropdownMenu>

@@ -158,7 +158,7 @@ async function destroy(): Promise<void> {
           </DropdownMenuItem>
           <template v-if="can.destroy">
             <DropdownMenuSeparator />
-            <DropdownMenuItem class="text-destructive focus:text-destructive" @select="askDestroy"><Trash2 class="size-4" aria-hidden="true" />Destroy…</DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" @select="askDestroy"><Trash2 class="size-4" aria-hidden="true" />Destroy…</DropdownMenuItem>
           </template>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -174,7 +174,7 @@ async function destroy(): Promise<void> {
         <DropdownMenuItem v-if="can.stop" @select="ask('stop')"><Power class="size-4" aria-hidden="true" />Stop…</DropdownMenuItem>
         <template v-if="can.destroy">
           <DropdownMenuSeparator />
-          <DropdownMenuItem class="text-destructive focus:text-destructive" @select="askDestroy"><Trash2 class="size-4" aria-hidden="true" />Destroy…</DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" @select="askDestroy"><Trash2 class="size-4" aria-hidden="true" />Destroy…</DropdownMenuItem>
         </template>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -215,7 +215,7 @@ async function destroy(): Promise<void> {
           <p v-if="destroyError" class="text-sm font-medium text-destructive">{{ destroyError }}</p>
           <DialogFooter>
             <Button type="button" variant="outline" @click="destroyOpen = false">Cancel</Button>
-            <Button type="submit" class="bg-destructive text-white hover:bg-destructive/90" :disabled="busy || confirmName.trim() !== machine.name">Destroy machine</Button>
+            <Button type="submit" variant="destructive" :disabled="busy || confirmName.trim() !== machine.name">Destroy machine</Button>
           </DialogFooter>
         </form>
       </DialogContent>

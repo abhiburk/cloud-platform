@@ -187,7 +187,7 @@ async function remove(): Promise<void> {
         <DropdownMenuItem v-if="upgrades.length" :disabled="!running" @select="upgradeTo = upgrades[0]!.id; upgradeOpen = true"><ArrowUpCircle class="size-4" aria-hidden="true" />Upgrade version…</DropdownMenuItem>
         <DropdownMenuItem :disabled="cluster.status !== 'running'" @select="kubeconfig"><Download class="size-4" aria-hidden="true" />Download kubeconfig</DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem class="text-destructive focus:text-destructive" :disabled="!deletable" @select="confirmName = ''; deleteError = ''; deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete…</DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" :disabled="!deletable" @select="confirmName = ''; deleteError = ''; deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete…</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
 
@@ -275,7 +275,7 @@ async function remove(): Promise<void> {
           <p v-if="deleteError" class="text-sm font-medium text-destructive">{{ deleteError }}</p>
           <DialogFooter>
             <Button type="button" variant="outline" @click="deleteOpen = false">Cancel</Button>
-            <Button type="submit" class="bg-destructive text-white hover:bg-destructive/90" :disabled="busy || confirmName.trim() !== cluster.name">Delete cluster</Button>
+            <Button type="submit" variant="destructive" :disabled="busy || confirmName.trim() !== cluster.name">Delete cluster</Button>
           </DialogFooter>
         </form>
       </DialogContent>

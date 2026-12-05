@@ -43,7 +43,7 @@ async function remove(): Promise<void> {
     <form v-else class="flex flex-col gap-3" @submit.prevent="remove">
       <p class="text-sm">You leave every organization you're in. Activity that names you will say "Deleted user". We email {{ auth.user?.email }} once it's done.</p>
       <FormField id="delete-password" label="Your password" :error="error"><PasswordInput id="delete-password" v-model="password" autocomplete="current-password" /></FormField>
-      <Button type="submit" class="self-start bg-destructive text-white hover:bg-destructive/90" :disabled="busy || !password">{{ busy ? 'Deleting…' : 'Delete my account' }}</Button>
+      <Button type="submit" variant="destructive" class="self-start" :disabled="busy || !password">{{ busy ? 'Deleting…' : 'Delete my account' }}</Button>
     </form>
   </section>
 </template>

@@ -88,7 +88,7 @@ async function save(value: string | null): Promise<void> {
       <p v-if="error" class="text-sm font-medium text-destructive">{{ error }}</p>
       <div class="flex flex-wrap gap-2">
         <Button type="submit" :disabled="busy || !amount.trim() || !shares.length">{{ busy ? 'Saving…' : 'Save budget' }}</Button>
-        <Button v-if="budget.amount" type="button" variant="outline" class="bg-card shadow-none" :disabled="busy" @click="save(null)">Remove budget</Button>
+        <Button v-if="budget.amount" type="button" variant="danger-outline" :disabled="busy" @click="save(null)">Remove budget</Button>
         <Button type="button" variant="ghost" :disabled="busy" @click="editing = false">Cancel</Button>
       </div>
     </form>

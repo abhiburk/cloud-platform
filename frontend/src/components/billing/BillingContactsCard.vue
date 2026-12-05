@@ -116,7 +116,7 @@ async function remove(): Promise<void> {
             <DropdownMenuItem v-if="!c.is_primary" @select="change(c, { is_primary: true }, `${c.name} is the primary contact`)"><Star class="size-4" aria-hidden="true" />Make primary</DropdownMenuItem>
             <template v-if="!c.is_primary">
               <DropdownMenuSeparator />
-              <DropdownMenuItem class="text-destructive focus:text-destructive" @select="askRemove(c)"><Trash2 class="size-4" aria-hidden="true" />Remove…</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" @select="askRemove(c)"><Trash2 class="size-4" aria-hidden="true" />Remove…</DropdownMenuItem>
             </template>
           </DropdownMenuContent>
         </DropdownMenu>

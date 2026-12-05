@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Boxes, Copy, Download, SquareTerminal } from 'lucide-vue-next'
+import { Boxes, Copy, Download, SquareTerminal, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -242,9 +242,13 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
                     <td class="whitespace-nowrap">{{ n.disk_gb ? `${n.disk_gb} GB` : '—' }}</td>
                     <td class="font-mono">{{ n.private_ip ?? '—' }}</td>
                     <td class="font-mono">{{ sshPort(n) && cluster.public_ip ? `${cluster.public_ip}:${sshPort(n)}` : '—' }}</td>
-                    <td class="text-right whitespace-nowrap">
-                      <Button v-if="canManage" variant="ghost" size="sm" :disabled="cluster.status !== 'running' || n.state !== 'Running'" @click="openConsole(n)"><SquareTerminal class="size-4" aria-hidden="true" />Console</Button>
-                      <Button v-if="n.role === 'worker' && canRemove" variant="ghost" size="sm" class="text-destructive" @click="removing = n">Remove</Button>
+                    <td class="w-px">
+                      <!-- Console, then Remove as a red icon (row actions); its slot stays when a node can't be removed, so the buttons line up. -->
+                      <div v-if="canManage" class="flex items-center justify-end gap-1">
+                        <Button variant="ghost" size="sm" :disabled="cluster.status !== 'running' || n.state !== 'Running'" @click="openConsole(n)"><SquareTerminal class="size-4" aria-hidden="true" />Console</Button>
+                        <Button v-if="n.role === 'worker' && canRemove" variant="danger-ghost" size="icon-sm" :aria-label="`Remove ${n.name}`" title="Remove this worker" @click="removing = n"><Trash2 class="size-4" aria-hidden="true" /></Button>
+                        <span v-else class="size-8 shrink-0" aria-hidden="true" />
+                      </div>
                     </td>
                   </tr>
                 </tbody>

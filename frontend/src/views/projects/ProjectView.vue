@@ -167,7 +167,7 @@ async function open(list: 'virtual-machines.index' | 'volumes.index' | 'networks
         <ProjectForm v-model="form" :errors="errors" :image="project.icon_url" />
         <div class="flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" size="sm" @click="imageInput?.click()"><ImageIcon class="size-4" aria-hidden="true" />{{ project.icon_url ? 'Change image' : 'Upload an image instead' }}</Button>
-          <Button v-if="project.icon_url" type="button" variant="ghost" size="sm" @click="removeImage">Remove image</Button>
+          <Button v-if="project.icon_url" type="button" variant="danger-ghost" size="sm" @click="removeImage">Remove image</Button>
           <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" aria-label="Project image" @change="upload" />
         </div>
         <div class="flex flex-wrap gap-3">

@@ -31,7 +31,7 @@ function confirmIt() {
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>Cancel</AlertDialogCancel>
-        <Button :class="destructive ? 'bg-destructive text-white hover:bg-destructive/90' : ''" @click="confirmIt">{{ confirm }}</Button>
+        <Button :variant="destructive ? 'destructive' : 'default'" @click="confirmIt">{{ confirm }}</Button>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>
