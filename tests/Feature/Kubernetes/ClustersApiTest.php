@@ -12,6 +12,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\CloudServiceCharge;
 use Modules\Catalog\Domain\Extra;
+use Modules\Catalog\Domain\ProductOffering;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
@@ -91,6 +92,11 @@ it('offers the regions, versions and plans a cluster can be made with', function
     $options = $this->getJson("{$this->base}/options")->assertOk()->json('data.regions.0');
     expect($options['versions'][0]['name'])->toBe('1.26.0')->and(collect($options['plans'])->pluck('id'))->toContain($this->plan->id)
         ->and(collect($options['plans'])->every(fn ($p) => $p['cpu'] >= 2 && $p['memory_mb'] >= 2048))->toBeTrue();
+
+    // A plan on a custom CloudStack offering (vCPU and memory set per machine): CKS refuses it, so it isn't offered.
+    ProductOffering::query()->where('product_id', $this->plan->id)->where('region_id', $this->region->id)->update(['details' => ['name' => 'Custom Offering', 'custom' => true]]);
+    expect(collect($this->getJson("{$this->base}/options")->json('data.regions.0.plans'))->pluck('id'))->not->toContain($this->plan->id);
+    $this->postJson($this->base, newCluster())->assertUnprocessable()->assertJsonValidationErrors(['size_id' => "can't be used for Kubernetes nodes"]);
 });
 
 it('creates a cluster in the background, runs it, stops, starts and deletes it, telling its creator when ready', function (): void {

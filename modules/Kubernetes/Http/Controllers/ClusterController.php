@@ -70,7 +70,8 @@ final readonly class ClusterController
                 $minCpu = (int) $versions->min('min_cpu');
                 $minMemory = (int) $versions->min('min_memory_mb');
                 $plans = Size::query()->offered()->where('is_custom', false)->where('cpu', '>=', $minCpu)->where('memory_mb', '>=', $minMemory)->orderBy('cpu')->orderBy('memory_mb')->get()
-                    ->filter(fn (Size $s): bool => $s->offeringIn($region->id) !== null);
+                    // CloudStack's Kubernetes service needs a fixed compute offering for the nodes, not a custom one.
+                    ->filter(fn (Size $s): bool => ($o = $s->offeringIn($region->id)) !== null && ! $o->isCustom());
                 $regions[] = ['id' => $region->id, 'name' => $region->name, 'country_code' => $region->country_code,
                     'versions' => array_values($versions->map(static fn (KubernetesVersion $v): array => ['id' => $v->id, 'name' => $v->name, 'min_cpu' => $v->min_cpu,
                         'min_memory_mb' => $v->min_memory_mb, 'supports_ha' => $v->supports_ha, 'supports_autoscaling' => $v->supports_autoscaling])->all()),

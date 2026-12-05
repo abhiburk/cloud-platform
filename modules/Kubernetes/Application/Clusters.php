@@ -56,7 +56,8 @@ final readonly class Clusters
         $size = Size::query()->offered()->find($input['size_id']) ?? throw ValidationException::withMessages(['size_id' => 'Choose one of the offered plans.']);
         $offering = $size->offeringIn($region->id) ?? throw ValidationException::withMessages(['size_id' => "{$size->name} is not available in {$region->name}."]);
         if ($size->is_custom || $offering->isCustom()) {
-            throw ValidationException::withMessages(['size_id' => 'Choose a fixed plan for the nodes.']);
+            // CloudStack's Kubernetes service refuses custom (dynamic) compute offerings for nodes.
+            throw ValidationException::withMessages(['size_id' => "{$size->name} can't be used for Kubernetes nodes in {$region->name}. Choose another plan."]);
         }
         if ($size->cpu < $version->min_cpu || $size->memory_mb < $version->min_memory_mb) {
             throw ValidationException::withMessages(['size_id' => "Kubernetes {$version->name} needs at least {$version->min_cpu} vCPU and ".(int) ceil($version->min_memory_mb / 1024).' GB of memory per node.']);

@@ -127,6 +127,14 @@ KubernetesVersions, TellClusterOwner); the connector's CKS calls in `CloudStackC
 `SimulatedCloudStack`. `platform:kubernetes:sync` every minute (`--versions` hourly). Portal: `views/kubernetes`,
 `components/kubernetes/ClusterActions.vue`, `lib/kubernetes.ts`. Emails `kubernetes.ready`, `kubernetes.failed`.
 
+**Node plans need a fixed compute offering:** CloudStack's Kubernetes service refuses custom (dynamic) offerings,
+so a plan mapped to CloudStack's "Custom Offering" in a region isn't offered for clusters there. In QA only the
+"Kubernetes" plan (2 vCPU / 4 GB, QA Sim 1) is fixed.
+
+**Trying it without a cloud (development):** `php artisan platform:simulator:install` adds a simulated CloudStack
+(regions "Simulated Mumbai 1" and "Simulated Pune 1"), maps your plans, storage classes, network types and images
+there, and offers its Kubernetes version. Clusters are ready about 8 s after each step. Turn the regions off when done.
+
 **Checked live (QA, 2026-12-06):** versions sync (1.26.0: 2 vCPU / 2 GB, HA and autoscaling). Creating a cluster
 needs a zone that fits 2 GB nodes: QA's doesn't (the same reason `k8s-1` failed), so create, scale and delete are
 tested against the simulator.
