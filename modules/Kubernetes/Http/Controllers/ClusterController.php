@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Kubernetes\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
+use Modules\Catalog\Domain\CloudService;
+use Modules\Catalog\Domain\Region;
+use Modules\Catalog\Domain\Size;
+use Modules\Infrastructure\Application\Connections;
+use Modules\Kubernetes\Application\Clusters;
+use Modules\Kubernetes\Application\ClusterSync;
+use Modules\Kubernetes\Domain\ClusterStatus;
+use Modules\Kubernetes\Domain\KubernetesCluster;
+use Modules\Kubernetes\Domain\KubernetesVersion;
+use Modules\Kubernetes\Http\ClusterJson;
+use Modules\Kubernetes\Http\Requests\ClusterRequest;
+use Modules\Organizations\Application\Projects;
+use Modules\Organizations\Domain\Organization;
+use Modules\Organizations\Domain\Permission;
+use Modules\Organizations\Http\Membership;
+use Modules\Organizations\Http\ProjectScope;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Throwable;
+
+/** Kubernetes clusters (docs/KUBERNETES.md): list, create options, create, show, start, stop, delete, kubeconfig. */
+final readonly class ClusterController
+{
+    public function __construct(private Clusters $clusters, private ClusterSync $sync) {}
+
+    public function index(Request $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $scope = Membership::of($request, $organization)->projectIds();
+        $list = KubernetesCluster::query()->with(['region', 'version', 'size'])->where('organization_id', $organization->id)
+            ->when($scope !== null, fn ($q) => $q->whereIn('project_id', $scope))
+            ->where(fn ($q) => $q->whereNotIn('status', ['deleted', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))->latest()->get()
+            ->map(fn (KubernetesCluster $c): KubernetesCluster => $c->status->busy() ? $this->sync->refresh($c) : $c);
+
+        return new JsonResponse(['data' => array_values($list->map(static fn (KubernetesCluster $c): array => ClusterJson::of($c))->all())]);
+    }
+
+    /** What a new cluster can be made with: per offered region, its offered versions and the plans meeting their minimum. */
+    public function options(Request $request, Organization $organization, Connections $connections): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $regions = [];
+        if (CloudService::offered('kubernetes')) {
+            foreach (Region::query()->offered()->orderBy('sort')->get() as $region) {
+                try {
+                    $connection = $connections->connectionId($region->id, 'kubernetes');
+                } catch (Throwable) {
+                    continue;
+                }
+                $versions = KubernetesVersion::query()->offered()->where('connection_id', $connection)
+                    ->where(fn ($q) => $q->whereNull('provider_zone_id')->orWhere('provider_zone_id', $region->provider_zone_id))->orderByDesc('semantic_version')->get();
+                if ($versions->isEmpty()) {
+                    continue;
+                }
+                $minCpu = (int) $versions->min('min_cpu');
+                $minMemory = (int) $versions->min('min_memory_mb');
+                $plans = Size::query()->offered()->where('is_custom', false)->where('cpu', '>=', $minCpu)->where('memory_mb', '>=', $minMemory)->orderBy('cpu')->orderBy('memory_mb')->get()
+                    ->filter(fn (Size $s): bool => $s->offeringIn($region->id) !== null);
+                $regions[] = ['id' => $region->id, 'name' => $region->name, 'country_code' => $region->country_code,
+                    'versions' => array_values($versions->map(static fn (KubernetesVersion $v): array => ['id' => $v->id, 'name' => $v->name, 'min_cpu' => $v->min_cpu,
+                        'min_memory_mb' => $v->min_memory_mb, 'supports_ha' => $v->supports_ha, 'supports_autoscaling' => $v->supports_autoscaling])->all()),
+                    'plans' => array_values($plans->map(static fn (Size $s): array => ['id' => $s->id, 'name' => $s->name, 'cpu' => $s->cpu, 'memory_mb' => $s->memory_mb])->all())];
+            }
+        }
+
+        return new JsonResponse(['data' => ['regions' => $regions, 'max_workers' => Clusters::MAX_WORKERS]]);
+    }
+
+    /** Creates a cluster (only while CloudBill says the account is ready: `billing.ready`). */
+    public function store(ClusterRequest $request, Organization $organization): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $project = app(Projects::class)->resolve($organization, $request->filled('project_id') ? $request->string('project_id')->toString() : null, Membership::of($request, $organization))->id;
+        $int = static fn (string $key): ?int => $request->filled($key) ? $request->integer($key) : null;
+        $cluster = $this->clusters->create($organization, $this->user($request), ['name' => $request->string('name')->toString(), 'region_id' => $request->string('region_id')->toString(),
+            'kubernetes_version_id' => $request->string('kubernetes_version_id')->toString(), 'size_id' => $request->string('size_id')->toString(), 'workers' => $request->integer('workers'),
+            'ha' => $request->boolean('ha'), 'autoscaling' => $request->boolean('autoscaling'), 'min_workers' => $int('min_workers'), 'max_workers' => $int('max_workers'),
+            'ssh_key_id' => $request->filled('ssh_key_id') ? $request->string('ssh_key_id')->toString() : null, 'node_disk_gb' => $int('node_disk_gb'), 'project_id' => $project]);
+
+        return new JsonResponse(['data' => ClusterJson::of($cluster->load(['region', 'version', 'size']), true)], 201);
+    }
+
+    public function show(Request $request, Organization $organization, string $cluster): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+
+        return new JsonResponse(['data' => ClusterJson::of($this->sync->refresh($this->find($request, $organization, $cluster))->load(['region', 'version', 'size']), true)]);
+    }
+
+    public function act(Request $request, Organization $organization, string $cluster, string $action): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $found = $this->clusters->act($this->find($request, $organization, $cluster), $action, $this->user($request));
+
+        return new JsonResponse(['data' => ClusterJson::of($found->load(['region', 'version', 'size']), true)], 202);
+    }
+
+    public function destroy(Request $request, Organization $organization, string $cluster): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $found = $this->find($request, $organization, $cluster);
+        if ($request->input('confirm_name') !== $found->name) {
+            throw ValidationException::withMessages(['confirm_name' => "Type the cluster's name, {$found->name}, to confirm."]);
+        }
+
+        return new JsonResponse(['data' => ClusterJson::of($this->clusters->act($found, 'delete', $this->user($request))->load(['region', 'version', 'size']), true)], 202);
+    }
+
+    /** The cluster's kubeconfig, as a file. */
+    public function kubeconfig(Request $request, Organization $organization, string $cluster): Response
+    {
+        $this->authorize($request, $organization, Permission::ManageResources);
+        $found = $this->find($request, $organization, $cluster);
+        $config = $found->provider_cluster_id === null || $found->status !== ClusterStatus::Running ? null : $this->sync->cloud($found)->kubernetesConfig($found->provider_cluster_id);
+        if ($config === null) {
+            throw new NotFoundHttpException('The kubeconfig is available once the cluster runs.');
+        }
+
+        return new Response($config, 200, ['Content-Type' => 'application/yaml', 'Content-Disposition' => "attachment; filename=\"{$found->name}.kubeconfig\""]);
+    }
+
+    private function find(Request $request, Organization $organization, string $id): KubernetesCluster
+    {
+        $found = KubernetesCluster::query()->with(['region', 'version', 'size'])->where('organization_id', $organization->id)->whereKey($id)->first() ?? throw new NotFoundHttpException;
+        ProjectScope::check($request, $organization, $found->project_id);
+
+        return $found;
+    }
+
+    private function authorize(Request $request, Organization $organization, Permission $permission): void
+    {
+        if (! Membership::of($request, $organization)->can($permission)) {
+            throw new AccessDeniedHttpException('Your role in this organization cannot do that.');
+        }
+    }
+
+    private function user(Request $request): User
+    {
+        $user = $request->user();
+
+        return $user instanceof User ? $user : throw new \LogicException('Route requires a signed-in user.');
+    }
+}

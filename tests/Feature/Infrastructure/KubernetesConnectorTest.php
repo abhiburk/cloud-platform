@@ -33,6 +33,7 @@ it('asks CloudStack for versions and clusters, and sends create, scale and upgra
                 ['id' => 'vm-w1', 'name' => 'prod-node-18b', 'state' => 'Running', 'ipaddress' => '10.1.1.12'],
             ],
         ]]])),
+        'cs.test/*command=listSSHKeyPairs*' => Http::response(k8sAnswer('listSSHKeyPairs', ['count' => 1, 'sshkeypair' => [['name' => 'portal-key-1']]])),
         'cs.test/*command=createKubernetesCluster*' => Http::response(k8sAnswer('createKubernetesCluster', ['id' => 'k2', 'jobid' => 'j1'])),
         'cs.test/*command=scaleKubernetesCluster*' => Http::response(k8sAnswer('scaleKubernetesCluster', ['jobid' => 'j2'])),
         'cs.test/*command=upgradeKubernetesCluster*' => Http::response(k8sAnswer('upgradeKubernetesCluster', ['jobid' => 'j3'])),
@@ -44,7 +45,7 @@ it('asks CloudStack for versions and clusters, and sends create, scale and upgra
     expect($cluster?->controlNodes)->toBe(3)->and($cluster?->endpoint)->toBe('https://203.0.113.9:6443/')->and($cluster?->autoscaling)->toBeTrue()
         ->and(array_map(fn ($n) => [$n->name, $n->role], $cluster?->nodes ?? []))->toBe([['prod-control-18a', 'control'], ['prod-node-18b', 'worker']]);
 
-    $job = $cloud->createKubernetesCluster(new CreateKubernetesCluster('dev', 'z1', 'v1', 'o1', 2, 1, 'laptop', null, 30));
+    $job = $cloud->createKubernetesCluster(new CreateKubernetesCluster('dev', 'z1', 'v1', 'o1', 2, 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKey laptop', null, 30));
     expect([$job->id, $job->resourceId])->toBe(['j1', 'k2']);
     $cloud->scaleKubernetesCluster('k1', 3, null, [], true, 1, 5);
     $cloud->upgradeKubernetesCluster('k1', 'v2');
@@ -59,7 +60,8 @@ it('asks CloudStack for versions and clusters, and sends create, scale and upgra
         return [];
     })();
     expect($params('createKubernetesCluster'))->toMatchArray(['name' => 'dev', 'zoneid' => 'z1', 'kubernetesversionid' => 'v1', 'serviceofferingid' => 'o1', 'size' => '2',
-        'controlnodes' => '1', 'keypair' => 'laptop', 'noderootdisksize' => '30', 'clustertype' => 'CloudManaged'])
+        'controlnodes' => '1', 'noderootdisksize' => '30', 'clustertype' => 'CloudManaged'])
+        ->and($params('createKubernetesCluster')['keypair'] ?? '')->not->toBe('')   // the key, registered as the account's key pair
         ->and($params('scaleKubernetesCluster'))->toMatchArray(['id' => 'k1', 'size' => '3', 'autoscalingenabled' => 'true', 'minsize' => '1', 'maxsize' => '5'])
         ->and($params('upgradeKubernetesCluster'))->toMatchArray(['id' => 'k1', 'kubernetesversionid' => 'v2']);
 });
@@ -76,7 +78,7 @@ it('runs a cluster\'s life on the simulator: create with network, IP and nodes; 
     $big = $offerings->first(fn ($o) => $o->cpu >= 2 && $o->memoryMb >= 2048);
 
     expect(fn () => $sim->createKubernetesCluster(new CreateKubernetesCluster('tiny', $zone, $version->id, $small->id, 1, 1)))->toThrow(ProviderError::class, 'needs at least 2 vCPU');
-    $job = $sim->createKubernetesCluster(new CreateKubernetesCluster('prod', $zone, $version->id, $big->id, 2, 3, 'laptop'));
+    $job = $sim->createKubernetesCluster(new CreateKubernetesCluster('prod', $zone, $version->id, $big->id, 2, 3, 'ssh-ed25519 AAAA laptop'));
     expect($sim->kubernetesCluster($job->resourceId)?->state)->toBe('Starting');
     $this->travel(9)->seconds();
     $cluster = $sim->kubernetesCluster($job->resourceId);

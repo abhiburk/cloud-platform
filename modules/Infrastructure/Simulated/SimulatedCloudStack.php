@@ -451,7 +451,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $id = (string) Str::uuid7();
         $this->db->table('sim_kubernetes_clusters')->insert(['id' => $id, 'account' => $this->account, 'project_id' => $this->project, 'name' => $request->name, 'state' => 'Starting',
             'zone_id' => $request->zoneId, 'version_id' => $request->versionId, 'compute_offering_id' => $request->computeOfferingId, 'workers' => $request->workers,
-            'control_nodes' => $request->controlNodes, 'network_id' => $request->networkId, 'keypair' => $request->keypair, 'root_disk_gb' => $request->rootDiskGb,
+            'control_nodes' => $request->controlNodes, 'network_id' => $request->networkId, 'keypair' => $request->sshPublicKey === null ? null : 'key-'.substr(sha1($request->sshPublicKey), 0, 8), 'root_disk_gb' => $request->rootDiskGb,
             'created_at' => $this->now(), 'updated_at' => $this->now()]);
 
         return $this->startJob('create_kubernetes', null, $id);

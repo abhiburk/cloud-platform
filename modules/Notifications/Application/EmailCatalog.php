@@ -204,8 +204,11 @@ final class EmailCatalog
             "Hello {{name}},\n\nThe load balancer **{{load_balancer}}** couldn't be created.\n\nWhat the cloud reported: {{error}}\n\nNothing was charged. Check its ports and machines, then try again; if it fails again, open a support ticket.",
             ['load_balancer' => 'web-lb', 'error' => 'The port is already in use on this address.']],
         'kubernetes.ready' => ['Containers', 'Kubernetes cluster ready', 'A cluster finished creating.', 'Cluster {{cluster}} is ready',
-            "Hello {{name}},\n\nYour Kubernetes cluster **{{cluster}}** with {{nodes}} nodes is ready. Download its kubeconfig from the portal.",
-            ['cluster' => 'prod', 'nodes' => '3'], false],
+            "Hello {{name}},\n\nYour Kubernetes cluster **{{cluster}}** with {{nodes}} nodes is ready.\n\nOpen it in the portal and download its kubeconfig from the **Access** tab, then run `kubectl get nodes` to see it.",
+            ['cluster' => 'prod', 'nodes' => '3']],
+        'kubernetes.failed' => ['Containers', 'Kubernetes cluster not created', 'Creating a cluster failed.', 'Couldn\'t create cluster {{cluster}}',
+            "Hello {{name}},\n\nThe Kubernetes cluster **{{cluster}}** couldn't be created.\n\nWhat the cloud reported: {{error}}\n\nNothing is charged for a cluster that wasn't made. Try again, perhaps with fewer or smaller nodes; if it fails again, open a support ticket.",
+            ['cluster' => 'prod', 'error' => 'Not enough capacity for the nodes.']],
     ];
 
     /**

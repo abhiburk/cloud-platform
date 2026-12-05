@@ -1274,7 +1274,7 @@ final readonly class CloudStackCloud implements CloudProvider
     {
         $r = $this->api->call('createKubernetesCluster', array_filter([
             'name' => $request->name, 'description' => $request->description ?? $request->name, 'zoneid' => $request->zoneId, 'kubernetesversionid' => $request->versionId,
-            'serviceofferingid' => $request->computeOfferingId, 'size' => $request->workers, 'controlnodes' => $request->controlNodes, 'keypair' => $request->keypair,
+            'serviceofferingid' => $request->computeOfferingId, 'size' => $request->workers, 'controlnodes' => $request->controlNodes, 'keypair' => $request->sshPublicKey === null ? null : $this->keyPair($request->sshPublicKey),
             'networkid' => $request->networkId, 'noderootdisksize' => $request->rootDiskGb, 'clustertype' => 'CloudManaged',
         ], static fn (mixed $v): bool => $v !== null && $v !== ''));
 

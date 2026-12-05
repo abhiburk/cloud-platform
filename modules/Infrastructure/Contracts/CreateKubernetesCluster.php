@@ -14,7 +14,7 @@ final readonly class CreateKubernetesCluster
         public string $computeOfferingId,
         public int $workers,
         public int $controlNodes,
-        public ?string $keypair = null,
+        public ?string $sshPublicKey = null,   // registered as the account's key pair
         public ?string $networkId = null,
         public ?int $rootDiskGb = null,
         public ?string $description = null,
