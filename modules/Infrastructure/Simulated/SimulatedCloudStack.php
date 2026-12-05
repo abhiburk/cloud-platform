@@ -493,6 +493,58 @@ final readonly class SimulatedCloudStack implements CloudProvider
         return $this->kubernetesJob($clusterId, 'upgrade_kubernetes', ['Running'], 'Upgrading', ['version' => $versionId]);
     }
 
+    public function publicIpRules(string $publicIpId): array
+    {
+        $vmNames = $this->db->table('sim_virtual_machines')->pluck('name', 'id')->all();
+
+        return [
+            'firewall' => array_values($this->db->table('sim_firewall_rules')->where('public_ip_id', $publicIpId)->where('state', '!=', 'Revoked')->orderBy('start_port')->get()
+                ->map(static fn (stdClass $r): array => ['protocol' => (string) $r->protocol, 'start_port' => $r->start_port === null ? null : (int) $r->start_port,
+                    'end_port' => $r->end_port === null ? null : (int) $r->end_port, 'cidrs' => (string) $r->cidrs])->all()),
+            'port_forwarding' => array_values($this->db->table('sim_port_forwarding_rules')->where('public_ip_id', $publicIpId)->where('state', '!=', 'Revoked')->orderBy('public_start')->get()
+                ->map(static fn (stdClass $r): array => ['protocol' => (string) $r->protocol, 'public_start' => (int) $r->public_start, 'public_end' => (int) $r->public_end,
+                    'private_start' => (int) $r->private_start, 'private_end' => (int) $r->private_end, 'virtual_machine_id' => (string) $r->virtual_machine_id,
+                    'virtual_machine_name' => isset($vmNames[$r->virtual_machine_id]) ? (string) $vmNames[$r->virtual_machine_id] : null])->all()),
+            'load_balancing' => array_values($this->db->table('sim_load_balancers')->where('public_ip_id', $publicIpId)->where('state', '!=', 'Revoked')->get()
+                ->map(fn (stdClass $r): array => ['name' => (string) $r->name, 'algorithm' => (string) $r->algorithm, 'protocol' => (string) $r->protocol, 'public_port' => (int) $r->public_port,
+                    'private_port' => (int) $r->private_port, 'virtual_machine_ids' => array_values(array_map('strval',
+                        $this->db->table('sim_load_balancer_members')->where('load_balancer_id', $r->id)->pluck('virtual_machine_id')->all()))])->all()),
+        ];
+    }
+
+    /**
+     * The rules CloudStack keeps on a cluster's IP: the API (6443) and SSH to the nodes open in the firewall, SSH
+     * port 2222 + n forwarded to each node, and with HA the API balanced across the control nodes.
+     */
+    private function kubernetesRules(string $clusterId): void
+    {
+        $cluster = $this->db->table('sim_kubernetes_clusters')->where('id', $clusterId)->first();
+        if ($cluster === null || $cluster->public_ip_id === null) {
+            return;
+        }
+        $ip = (string) $cluster->public_ip_id;
+        $now = $this->now();
+        foreach (['sim_firewall_rules', 'sim_port_forwarding_rules', 'sim_load_balancers'] as $table) {
+            $this->db->table($table)->where('public_ip_id', $ip)->delete();
+        }
+        $nodes = $this->db->table('sim_virtual_machines')->where('kubernetes_cluster_id', $clusterId)->where('state', '!=', 'Destroyed')->orderBy('kubernetes_role')->orderBy('created_at')->get();
+        $rule = fn (string $table, array $row): bool => $this->db->table($table)->insert(['id' => (string) Str::uuid7(), 'public_ip_id' => $ip, 'state' => 'Active', 'created_at' => $now, 'updated_at' => $now, ...$row]);
+        $rule('sim_firewall_rules', ['protocol' => 'tcp', 'start_port' => 6443, 'end_port' => 6443, 'cidrs' => '0.0.0.0/0']);
+        $rule('sim_firewall_rules', ['protocol' => 'tcp', 'start_port' => 2222, 'end_port' => 2222 + max(0, $nodes->count() - 1), 'cidrs' => '0.0.0.0/0']);
+        foreach ($nodes->values() as $i => $node) {
+            $rule('sim_port_forwarding_rules', ['virtual_machine_id' => $node->id, 'protocol' => 'tcp', 'public_start' => 2222 + $i, 'public_end' => 2222 + $i, 'private_start' => 22, 'private_end' => 22]);
+        }
+        $control = $nodes->where('kubernetes_role', 'control');
+        if ($control->count() > 1) {
+            $lb = (string) Str::uuid7();
+            $this->db->table('sim_load_balancers')->insert(['id' => $lb, 'public_ip_id' => $ip, 'name' => "{$cluster->name}-api", 'algorithm' => 'roundrobin', 'protocol' => 'tcp',
+                'public_port' => 6443, 'private_port' => 6443, 'state' => 'Active', 'created_at' => $now, 'updated_at' => $now]);
+            foreach ($control as $node) {
+                $this->db->table('sim_load_balancer_members')->insert(['load_balancer_id' => $lb, 'virtual_machine_id' => $node->id]);
+            }
+        }
+    }
+
     public function kubernetesConfig(string $clusterId): ?string
     {
         $cluster = $this->kubernetesCluster($clusterId);
@@ -2305,6 +2357,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                     }
                 }
                 $clusters->update(['state' => 'Running', 'network_id' => $networkId, 'own_network' => $cluster->network_id === null, 'public_ip_id' => $ipId, 'updated_at' => $now]);
+                $this->kubernetesRules($cluster->id);
                 break;
             case 'start_kubernetes':
             case 'stop_kubernetes':
@@ -2331,6 +2384,7 @@ final readonly class SimulatedCloudStack implements CloudProvider
                 }
                 $clusters->update(['workers' => $target, 'state' => 'Running', 'updated_at' => $now,
                     ...(array_key_exists('autoscaling', $payload) ? ['autoscaling' => (bool) $payload['autoscaling'], 'min_size' => $payload['min'] ?? null, 'max_size' => $payload['max'] ?? null] : [])]);
+                $this->kubernetesRules($cluster->id);
                 break;
             case 'upgrade_kubernetes':
                 $clusters->update(['version_id' => $payload['version'], 'state' => 'Running', 'updated_at' => $now]);

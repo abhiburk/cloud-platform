@@ -530,6 +530,16 @@ interface CloudProvider
     /** The cluster's kubeconfig (CloudStack getKubernetesClusterConfig); null before it is ready. */
     public function kubernetesConfig(string $clusterId): ?string;
 
+    /**
+     * The rules on a public IP the portal doesn't manage (a Kubernetes cluster's, which CloudStack makes): firewall,
+     * port forwarding and load balancing, read only.
+     *
+     * @return array{firewall: list<array{protocol: string, start_port: int|null, end_port: int|null, cidrs: string}>,
+     *     port_forwarding: list<array{protocol: string, public_start: int, public_end: int, private_start: int, private_end: int, virtual_machine_id: string, virtual_machine_name: string|null}>,
+     *     load_balancing: list<array{name: string, algorithm: string, protocol: string, public_port: int, private_port: int, virtual_machine_ids: list<string>}>}
+     */
+    public function publicIpRules(string $publicIpId): array;
+
     /** The job's current state; a finished job has its result applied. */
     public function job(string $jobId): AsyncJob;
 }

@@ -173,6 +173,29 @@ final readonly class ClusterController
         return new JsonResponse(['data' => ClusterJson::of($found->load(['region', 'version', 'size']), true)], 202);
     }
 
+    /** The rules CloudStack keeps on the cluster's public IP (firewall, port forwarding, load balancing), read only. */
+    public function rules(Request $request, Organization $organization, string $cluster): JsonResponse
+    {
+        $this->authorize($request, $organization, Permission::ViewResources);
+        $found = $this->find($request, $organization, $cluster);
+        $empty = ['firewall' => [], 'port_forwarding' => [], 'load_balancing' => []];
+        if ($found->provider_public_ip_id === null || $found->status === ClusterStatus::Deleted) {
+            return new JsonResponse(['data' => $empty]);
+        }
+        $rules = $this->sync->cloud($found)->publicIpRules($found->provider_public_ip_id);
+        $names = $found->allNodes()->pluck('name', 'provider_vm_id')->all();
+        foreach ($rules['port_forwarding'] as $i => $rule) {
+            $rules['port_forwarding'][$i]['virtual_machine_name'] = $names[$rule['virtual_machine_id']] ?? $rule['virtual_machine_name'];
+            unset($rules['port_forwarding'][$i]['virtual_machine_id']);
+        }
+        foreach ($rules['load_balancing'] as $i => $rule) {
+            $rules['load_balancing'][$i]['nodes'] = array_map(static fn (string $id): string => (string) ($names[$id] ?? $id), $rule['virtual_machine_ids']);
+            unset($rules['load_balancing'][$i]['virtual_machine_ids']);
+        }
+
+        return new JsonResponse(['data' => [...$rules, 'public_ip' => $found->public_ip]]);
+    }
+
     /** The cluster's kubeconfig, as a file. */
     public function kubeconfig(Request $request, Organization $organization, string $cluster): Response
     {

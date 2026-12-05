@@ -20,6 +20,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/scale', [ClusterController::class, 'scale'])->middleware(['billing.ready', 'throttle:20,1'])->name('scale');
         Route::post('/autoscaling', [ClusterController::class, 'autoscale'])->middleware(['billing.ready', 'throttle:20,1'])->name('autoscaling');
         Route::post('/upgrade', [ClusterController::class, 'upgrade'])->middleware('throttle:10,1')->name('upgrade');
+        Route::get('/rules', [ClusterController::class, 'rules'])->name('rules');
         Route::get('/kubeconfig', [ClusterController::class, 'kubeconfig'])->middleware('throttle:30,1')->name('kubeconfig');
     });
 });

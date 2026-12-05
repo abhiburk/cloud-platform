@@ -100,6 +100,11 @@ it('creates a cluster in the background, runs it, stops, starts and deletes it, 
     $this->travel(9)->seconds();
     $cluster = $this->getJson("{$this->base}/{$id}")->assertOk()->assertJsonPath('data.status', 'running')->json('data');
     expect($cluster['endpoint'])->toStartWith('https://')->and(collect($cluster['nodes'])->countBy('role')->all())->toEqual(['control' => 3, 'worker' => 2]);
+    // The rules CloudStack keeps on its IP: the API and SSH open, SSH forwarded to each node, the API balanced over 3 control nodes.
+    $rules = $this->getJson("{$this->base}/{$id}/rules")->assertOk()->json('data');
+    expect(collect($rules['firewall'])->pluck('start_port')->all())->toBe([2222, 6443])->and($rules['port_forwarding'])->toHaveCount(5)
+        ->and($rules['port_forwarding'][0])->toMatchArray(['public_start' => 2222, 'private_start' => 22])->and($rules['port_forwarding'][0]['virtual_machine_name'])->toContain('prod-control')
+        ->and($rules['load_balancing'][0])->toMatchArray(['public_port' => 6443])->and($rules['load_balancing'][0]['nodes'])->toHaveCount(3);
     Notification::assertSentTo($this->owner, PortalMessage::class, fn (PortalMessage $m) => $m->template === 'kubernetes.ready' && $m->vars['nodes'] === '5');
     $this->get("{$this->base}/{$id}/kubeconfig")->assertOk()->assertHeader('Content-Disposition', 'attachment; filename="prod.kubeconfig"')->assertSee('server: https://', false);
 
@@ -179,7 +184,7 @@ it('bills the cluster fee, its IP, each node and its disk from when they run, fo
         'cloudbill_meter' => 'kubernetes.cluster.hours']);
     CloudServiceCharge::query()->updateOrCreate(['service_key' => 'kubernetes', 'unit' => 'cluster_hour'], ['extra_id' => $fee->id]);
     expect($fee->offeringCode())->toBe('cloud.kubernetes.cluster');
-    Modules\Catalog\Domain\Extra::query()->where('kind', 'public_ipv4')->update(['is_enabled' => true]);
+    Extra::query()->where('kind', 'public_ipv4')->update(['is_enabled' => true]);
     $disk = $this->plan->disk_gb > 0 ? 0 : 40;
 
     // ₹5 fee + 3 nodes × ₹1 + 3 × 40 GB × ₹1 (plans without a disk) + IP ₹1, per hour; × 730 a month.

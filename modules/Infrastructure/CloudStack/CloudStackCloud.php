@@ -1311,6 +1311,24 @@ final readonly class CloudStackCloud implements CloudProvider
         return $this->startJob('upgradeKubernetesCluster', 'upgrade_kubernetes', ['id' => $clusterId, 'kubernetesversionid' => $versionId], null, $clusterId);
     }
 
+    public function publicIpRules(string $publicIpId): array
+    {
+        $int = static fn (mixed $v): ?int => is_numeric($v) ? (int) $v : null;
+        $firewall = array_map(static fn (array $r): array => ['protocol' => (string) ($r['protocol'] ?? ''), 'start_port' => $int($r['startport'] ?? null),
+            'end_port' => $int($r['endport'] ?? null), 'cidrs' => (string) ($r['cidrlist'] ?? '')], $this->api->list('listFirewallRules', 'firewallrule', ['ipaddressid' => $publicIpId, 'listall' => true]));
+        $forwarding = array_map(static fn (array $r): array => ['protocol' => (string) ($r['protocol'] ?? ''), 'public_start' => (int) ($r['publicport'] ?? 0),
+            'public_end' => (int) ($r['publicendport'] ?? $r['publicport'] ?? 0), 'private_start' => (int) ($r['privateport'] ?? 0), 'private_end' => (int) ($r['privateendport'] ?? $r['privateport'] ?? 0),
+            'virtual_machine_id' => (string) ($r['virtualmachineid'] ?? ''), 'virtual_machine_name' => isset($r['virtualmachinename']) ? (string) $r['virtualmachinename'] : null],
+            $this->api->list('listPortForwardingRules', 'portforwardingrule', ['ipaddressid' => $publicIpId, 'listall' => true]));
+        $balancing = array_map(fn (array $r): array => ['name' => (string) ($r['name'] ?? ''), 'algorithm' => (string) ($r['algorithm'] ?? ''), 'protocol' => (string) ($r['protocol'] ?? 'tcp'),
+            'public_port' => (int) ($r['publicport'] ?? 0), 'private_port' => (int) ($r['privateport'] ?? 0),
+            'virtual_machine_ids' => array_map(static fn (array $vm): string => (string) ($vm['id'] ?? ''),
+                $this->api->list('listLoadBalancerRuleInstances', 'loadbalancerruleinstance', ['id' => (string) ($r['id'] ?? ''), 'listall' => true]))],
+            $this->api->list('listLoadBalancerRules', 'loadbalancerrule', ['publicipid' => $publicIpId, 'listall' => true]));
+
+        return ['firewall' => $firewall, 'port_forwarding' => $forwarding, 'load_balancing' => $balancing];
+    }
+
     public function kubernetesConfig(string $clusterId): ?string
     {
         try {
