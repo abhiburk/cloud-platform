@@ -3,7 +3,7 @@
         <span class="cb-settings-hero-icon"><x-filament::icon icon="heroicon-o-cog-6-tooth" /></span>
         <div>
             <h1>Settings</h1>
-            <p>How the portal behaves. Every setting explains what it does and when to change it; anything you have not changed uses the default. Name, logo and the sign-in page's words are in <a href="{{ \App\Filament\Pages\Branding::getUrl() }}" class="underline">Branding</a>; the emails' wording in <a href="{{ \App\Filament\Resources\Team\EmailTemplateResource::getUrl() }}" class="underline">Email templates</a>.</p>
+            <p>How the portal behaves. Every setting explains what it does and when to change it; anything you have not changed uses the default. Name, logo and the sign-in page's words are in <a href="{{ \App\Filament\Pages\Branding::getUrl() }}" class="underline">Branding</a>; what notifications say in <a href="{{ \App\Filament\Resources\Team\EmailTemplateResource::getUrl() }}" class="underline">Notification templates</a>, how they are delivered in <a href="{{ \App\Filament\Resources\NotificationChannels\NotificationChannelResource::getUrl() }}" class="underline">Notification channels</a>.</p>
         </div>
     </div>
     <div class="cb-settings-stats">

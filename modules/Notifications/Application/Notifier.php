@@ -19,7 +19,7 @@ use Throwable;
  */
 final readonly class Notifier
 {
-    public function __construct(private Preferences $preferences) {}
+    public function __construct(private Preferences $preferences, private ChannelMessages $texts) {}
 
     public function toUser(User $user, PortalMessage $message): void
     {
@@ -33,6 +33,9 @@ final readonly class Notifier
         $message->channels = $channels;
         try {
             $user->notify($message);
+            if (in_array('mail', $channels, true)) {
+                $this->texts->forUser($user, $message);   // SMS, WhatsApp, push where staff wrote this message for them
+            }
         } catch (Throwable $exception) {
             report($exception);
         }

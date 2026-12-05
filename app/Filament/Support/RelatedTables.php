@@ -24,6 +24,7 @@ use Modules\Compute\Domain\MachineEvent;
 use Modules\Marketplace\Domain\ServiceOrder;
 use Modules\Marketplace\Domain\ServiceSubscription;
 use Modules\Network\Domain\Network;
+use Modules\Notifications\Domain\ChannelDelivery;
 use Modules\Organizations\Domain\Member;
 use Modules\Storage\Domain\Volume;
 use Modules\Support\Domain\Ticket;
@@ -96,6 +97,10 @@ final class RelatedTables
             'image.regions' => ProductAvailability::image(Image::query()->findOrFail($owner))->table(),
             'volume_plan.regions' => ProductAvailability::volumePlan(VolumePlan::query()->findOrFail($owner))->table(),
             'storage_class.regions' => ProductAvailability::storageClass(Extra::query()->where('kind', Extra::VOLUME)->findOrFail($owner))->table(),
+            'notification_channel.deliveries' => ['query' => fn (): Builder => ChannelDelivery::query()->where('notification_channel_id', $owner), 'sort' => 'created_at', 'columns' => [
+                self::date('created_at', 'Sent'), TextColumn::make('recipient')->label('To')->fontFamily('mono'), TextColumn::make('template_key')->label('Message')->fontFamily('mono'),
+                TextColumn::make('body')->label('Text')->limit(80)->wrap(), self::status('status'), TextColumn::make('error')->placeholder('—')->limit(60)->color('danger'),
+            ], 'empty' => 'Nothing sent through this channel yet'],
             default => throw new InvalidArgumentException("Unknown related table {$scope}."),
         };
     }

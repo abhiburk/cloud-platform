@@ -126,6 +126,9 @@ final readonly class Announcements
                 $message = $this->message($announcement, $step, $user);
                 $message->channels = $channels;
                 Notification::send($user, $message);
+                if (in_array('mail', $channels, true)) {
+                    app(ChannelMessages::class)->forUser($user, $message);   // a maintenance SMS, where staff wrote one
+                }
                 $sent++;
             }
         });

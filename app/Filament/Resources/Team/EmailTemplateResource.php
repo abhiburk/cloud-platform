@@ -13,10 +13,12 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
@@ -31,8 +33,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Modules\Notifications\Application\EmailCatalog;
 use Modules\Notifications\Application\EmailTemplates;
+use Modules\Notifications\Domain\ChannelTemplate;
 use Modules\Notifications\Domain\EmailTemplate;
 use Modules\Notifications\Domain\EmailTemplateTranslation;
+use Modules\Notifications\Domain\NotificationChannel;
 use Modules\Notifications\Messages\TemplatedEmail;
 use Modules\Site\Application\Languages;
 use Modules\Site\Domain\Brand;
@@ -52,18 +56,18 @@ class EmailTemplateResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Settings';
 
-    protected static ?string $navigationLabel = 'Email templates';
+    protected static ?string $navigationLabel = 'Notification templates';
 
-    protected static ?string $modelLabel = 'email template';
+    protected static ?string $modelLabel = 'notification template';
 
-    protected static ?string $pluralModelLabel = 'Email templates';
+    protected static ?string $pluralModelLabel = 'Notification templates';
 
-    protected static ?string $slug = 'email-templates';
+    protected static ?string $slug = 'notification-templates';
 
     protected static ?int $navigationSort = 2;
 
     /** Shown under the list's title (as CloudBill's page descriptions). */
-    public const string DESCRIPTION = 'Every email the portal sends, written and ready to use. Reword any of them in your own words: insert variables from the panel, preview, send yourself a test; Reset to default brings the original text back.';
+    public const string DESCRIPTION = 'Every message the portal sends, written and ready to use: the email, and the same message as SMS, WhatsApp or push where you set up a channel. Reword any of them; preview, send yourself a test; Reset to default brings the original email back.';
 
     public static function canCreate(): bool
     {
@@ -77,28 +81,58 @@ class EmailTemplateResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
+            // As CloudBill's notification templates: Key · Channel · Language on one row, each with a one-line hint.
             Grid::make(3)->schema([
-                TextInput::make('name')->label('Email')->disabled()->dehydrated(false)
-                    ->formatStateUsing(fn (?EmailTemplate $record): string => $record->name ?? ''),
-                Select::make('language')->options(fn (): array => app(Languages::class)->offered())->default('en')->selectablePlaceholder(false)->native(false)->live()
-                    ->helperText('English is sent when a language has no translation.')
-                    ->afterStateUpdated(function (?string $state, Set $set, ?EmailTemplate $record): void {
-                        if ($record !== null) {
-                            $wording = self::fill($record, $state ?? 'en');
-                            $set('subject', $wording['subject']);
-                            $set('body', $wording['body']);
-                        }
-                    }),
-                TextInput::make('key')->disabled()->dehydrated(false)->helperText('How the portal names this email.')
+                TextInput::make('key')->disabled()->dehydrated(false)->helperText('How the portal names this message.')
                     ->formatStateUsing(fn (?EmailTemplate $record): string => $record->key ?? ''),
+                Select::make('channel')->options(fn (): array => self::channels())->default('email')->selectablePlaceholder(false)->native(false)->live()
+                    ->helperText('Email, or a text channel you set up.')
+                    ->afterStateUpdated(fn (Get $get, Set $set, ?EmailTemplate $record) => self::load($get, $set, $record)),
+                Select::make('language')->options(fn (): array => app(Languages::class)->offered())->default('en')->selectablePlaceholder(false)->native(false)->live()
+                    ->helperText('English is used where none is in theirs.')
+                    ->afterStateUpdated(fn (Get $get, Set $set, ?EmailTemplate $record) => self::load($get, $set, $record)),
             ]),
-            TextInput::make('subject')->required()->maxLength(200)->helperText('Plain text. Type variables as {{ name }}.'),
-            RichEditor::make('body')->label('Body')->required()
+            TextInput::make('subject')->required(fn (Get $get): bool => self::isEmail($get))->visible(fn (Get $get): bool => self::isEmail($get))->maxLength(200)
+                ->helperText('Plain text. Type variables as {{ name }}.'),
+            RichEditor::make('body')->label('Body')->required(fn (Get $get): bool => self::isEmail($get))->visible(fn (Get $get): bool => self::isEmail($get))
                 ->toolbarButtons([['bold', 'italic', 'underline', 'strike', 'link'], ['h2', 'h3'], ['bulletList', 'orderedList', 'blockquote', 'horizontalRule'], ['undo', 'redo']])
                 ->mergeTags(fn (?EmailTemplate $record): array => array_combine(array_keys(self::variables($record)), array_map(static fn (string $v): string => self::label($v), array_keys(self::variables($record)))))
                 ->helperText('Type {{ to insert a variable. Sent as a formatted email with a plain-text version; the button and the footer are added for you.'),
+            Textarea::make('text')->label('Text')->rows(4)->maxLength(1000)->visible(fn (Get $get): bool => ! self::isEmail($get))
+                ->helperText('Plain text; type variables as {{ name }}. Keep an SMS short (160 characters is one part). Empty: this message isn\'t sent on this channel.'),
             View::make('filament.components.template-variables')->viewData(fn (?EmailTemplate $record): array => ['groups' => self::variableGroups($record)]),
         ]);
+    }
+
+    /** @return array<string, string> Email, and the text channels set up (Settings → Notification channels) */
+    public static function channels(): array
+    {
+        $active = NotificationChannel::query()->where('status', 'active')->where('channel', '!=', 'email')->distinct()->pluck('channel')->all();
+
+        return ['email' => 'Email', ...array_intersect_key(NotificationChannel::CHANNELS, array_flip($active))];
+    }
+
+    private static function isEmail(Get $get): bool
+    {
+        return ($get('channel') ?? 'email') === 'email';
+    }
+
+    /** Choosing a channel or language loads its wording (the English text to start a translation from). */
+    private static function load(Get $get, Set $set, ?EmailTemplate $record): void
+    {
+        if ($record === null) {
+            return;
+        }
+        $language = (string) ($get('language') ?? 'en');
+        $channel = (string) ($get('channel') ?? 'email');
+        if ($channel === 'email') {
+            $wording = self::fill($record, $language);
+            $set('subject', $wording['subject']);
+            $set('body', $wording['body']);
+
+            return;
+        }
+        $set('text', (string) ChannelTemplate::query()->where('key', $record->key)->where('channel', $channel)->where('locale', $language)->value('body'));
     }
 
     /** @return list<array{title: string, hint: string, variables: array<string, array{0: string, 1: string}>}> */
@@ -130,7 +164,7 @@ class EmailTemplateResource extends Resource
      *
      * A language's translation, or the English text to translate from.
      *
-     * @return array{subject: string, body: string, language: string}
+     * @return array{subject: string, body: string, language: string, channel: string}
      */
     public static function fill(EmailTemplate $record, string $language = 'en'): array
     {
@@ -138,7 +172,7 @@ class EmailTemplateResource extends Resource
         $translation = $language === 'en' ? null : EmailTemplateTranslation::query()->where('key', $record->key)->where('locale', $language)->first();
 
         return ['subject' => $translation->subject ?? $record->subject ?? $default['subject'],
-            'body' => EmailTemplates::toHtml($translation->body ?? $record->body ?? $default['body']), 'language' => $language];
+            'body' => EmailTemplates::toHtml($translation->body ?? $record->body ?? $default['body']), 'language' => $language, 'channel' => 'email'];
     }
 
     /**
@@ -150,6 +184,15 @@ class EmailTemplateResource extends Resource
     public static function save(EmailTemplate $record, array $data): void
     {
         $language = (string) ($data['language'] ?? 'en');
+        $channel = (string) ($data['channel'] ?? 'email');
+        if ($channel !== 'email') {
+            $text = trim((string) ($data['text'] ?? ''));
+            $text === ''
+                ? ChannelTemplate::query()->where('key', $record->key)->where('channel', $channel)->where('locale', $language)->delete()
+                : DB::table('channel_templates')->updateOrInsert(['key' => $record->key, 'channel' => $channel, 'locale' => $language], ['body' => $text, 'updated_at' => now()]);
+
+            return;
+        }
         if ($language === 'en') {
             $record->update(self::wording($record, $data));
 
@@ -202,6 +245,9 @@ class EmailTemplateResource extends Resource
                 TextColumn::make('subject')->state(fn (EmailTemplate $t): string => $t->subject ?? EmailCatalog::all()[$t->key]['subject'] ?? '')->limit(60)->color('gray')
                     ->formatStateUsing(fn (string $state): string => $state === '{{subject}}' ? 'The event\'s own title' : $state),
                 TextColumn::make('key')->fontFamily('mono')->searchable()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('channels')->label('Channels')->badge()->color('gray')
+                    ->state(fn (EmailTemplate $t): array => ['Email', ...ChannelTemplate::query()->where('key', $t->key)->distinct()->orderBy('channel')->pluck('channel')
+                        ->map(static fn (string $c): string => NotificationChannel::CHANNELS[$c] ?? $c)->all()]),
                 TextColumn::make('languages')->label('Translations')->badge()->color('gray')->placeholder('—')
                     ->state(fn (EmailTemplate $t): array => EmailTemplateTranslation::query()->where('key', $t->key)->orderBy('locale')->pluck('locale')->map(static fn (string $l): string => strtoupper($l))->all())
                     ->visible(fn (): bool => count(app(Languages::class)->offered()) > 1),

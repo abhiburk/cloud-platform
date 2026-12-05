@@ -270,3 +270,17 @@ Do these first.
 - `platform:admin:notify` (every 5 minutes), as in CloudBill's `cloudbill:admin:notify`:
   - puts new identity checks, quota requests, orders, failed machines and terminations to confirm in the bell of the staff whose role sees them;
   - never sends history (the first run only sets the starting point). Tickets already notify on their own.
+
+**Later (2026-12-05): notification channels and templates, as CloudBill's**
+- **Settings → Notification channels:**
+  - Email is built in: it goes through Settings → Email delivery and can't be edited here.
+  - Staff add SMS, WhatsApp or push channels with the **HTTP relay** adapter or the **log** adapter (for trying it out). The relay is a signed POST to the operator's gateway: `{id, channel, to, body, template, sender_id}`, header `Platform-Signature: t=…,v1=HMAC-SHA256(secret, t.body)`, the same shape as CloudBill's relay.
+  - Settings are encrypted and never shown again. Each channel has a page listing the messages it sent, and "Send a test".
+- **Notification templates** (renamed from Email templates; address `/admin/notification-templates`):
+  - CloudBill's Key · Channel · Language row; choosing a text channel loads a plain-text body (`channel_templates`), and an empty text stops that message on that channel;
+  - the list shows each message's channels.
+- **Sending:**
+  - when someone gets a message by email (their preference, or security and service notices), they also get its SMS or WhatsApp text at their mobile, or its push text under their account id;
+  - this happens only where staff wrote that text and the channel is active, in their language or else English;
+  - it's queued (`SendChannelMessage`) and recorded in `channel_deliveries`;
+  - announcements do the same.

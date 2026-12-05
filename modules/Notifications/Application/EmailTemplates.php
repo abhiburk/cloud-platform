@@ -63,10 +63,7 @@ final class EmailTemplates
         // The person's language (Laravel sends a notification in its notifiable's preferred locale), else English.
         $locale = $locale ?? app()->getLocale();
         $translation = $locale === 'en' ? null : EmailTemplateTranslation::query()->where('key', $key)->where('locale', $locale)->first();
-        $brand = Brand::current();
-        // Every variable the email knows is set (empty when the sender has none), so no tag is left in the text.
-        $values = [...array_fill_keys(array_keys($default['variables']), ''), 'brand' => $brand->name, 'support_email' => (string) ($brand->support_email ?? ''),
-            'link' => rtrim((string) config('app.frontend_url'), '/').'/', ...array_map(static fn (mixed $v): string|Htmlable => $v instanceof Htmlable ? $v : (string) $v, $vars)];
+        $values = self::values($key, $vars);
         $html = self::toHtml($translation->body ?? $template->body ?? $default['body']);
         // Filled and sanitised by Filament's renderer; the tags' wrappers go, empty paragraphs (an empty variable) too.
         $filled = RichContentRenderer::make($html)->mergeTags($values)->toHtml();
@@ -77,6 +74,36 @@ final class EmailTemplates
             'html' => $filled,
             'text' => self::toText($filled),
         ];
+    }
+
+    /**
+     * Every variable an email knows (empty when the sender has none, so no tag is left in the text), with the
+     * standard ones (brand, support email, portal link) and the sender's.
+     *
+     * @param  array<string, string|int|float|Htmlable|null>  $vars
+     * @return array<string, string|Htmlable>
+     */
+    public static function values(string $key, array $vars): array
+    {
+        $default = EmailCatalog::all()[$key] ?? throw new \InvalidArgumentException("No email template {$key}.");
+        $brand = Brand::current();
+
+        return [...array_fill_keys(array_keys($default['variables']), ''), 'brand' => $brand->name, 'support_email' => (string) ($brand->support_email ?? ''),
+            'link' => rtrim((string) config('app.frontend_url'), '/').'/', ...array_map(static fn (mixed $v): string|Htmlable => $v instanceof Htmlable ? $v : (string) $v, $vars)];
+    }
+
+    /**
+     * A text template (SMS, WhatsApp, push) with its variables: {{name}} → the value, HTML values as their words.
+     *
+     * @param  array<string, string|Htmlable>  $values
+     */
+    public static function fillText(string $text, array $values): string
+    {
+        return trim((string) preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', static function (array $m) use ($values): string {
+            $v = $values[$m[1]] ?? '';
+
+            return $v instanceof Htmlable ? trim(html_entity_decode(strip_tags($v->toHtml()), ENT_QUOTES | ENT_HTML5)) : $v;
+        }, $text));
     }
 
     /**
