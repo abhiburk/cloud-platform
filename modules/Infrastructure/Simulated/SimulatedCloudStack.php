@@ -545,6 +545,35 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
     }
 
+    /**
+     * Development: what the cluster autoscaler does under changing load. An autoscaling cluster's workers become
+     * `$workers` (within its minimum and maximum) at once, outside any portal job, as Kubernetes adds and removes nodes
+     * itself; the portal sees it on its next sync. Returns the workers before and after.
+     *
+     * @return array{from: int, to: int}
+     */
+    public function simulateAutoscaler(string $clusterId, int $workers): array
+    {
+        $cluster = $this->db->table('sim_kubernetes_clusters')->where('id', $clusterId)->first();
+        if ($cluster === null || $cluster->state !== 'Running' || ! (bool) $cluster->autoscaling) {
+            throw new ProviderError('Only a running cluster with autoscaling scales itself.');
+        }
+        $target = max((int) $cluster->min_size, min((int) $cluster->max_size, $workers));
+        $now = $this->now();
+        $live = fn () => $this->db->table('sim_virtual_machines')->where('kubernetes_cluster_id', $clusterId)->where('kubernetes_role', 'worker')->where('state', '!=', 'Destroyed');
+        $from = $live()->count();
+        for ($have = $from; $have < $target; $have++) {
+            $this->kubernetesNode($cluster, (string) $cluster->network_id, 'worker');
+        }
+        foreach ($live()->orderByDesc('created_at')->limit(max(0, $from - $target))->pluck('id') as $idle) {
+            $this->db->table('sim_virtual_machines')->where('id', $idle)->update(['state' => 'Destroyed', 'updated_at' => $now]);
+        }
+        $this->db->table('sim_kubernetes_clusters')->where('id', $clusterId)->update(['workers' => $target, 'updated_at' => $now]);
+        $this->kubernetesRules($clusterId);
+
+        return ['from' => $from, 'to' => $target];
+    }
+
     public function kubernetesConfig(string $clusterId): ?string
     {
         $cluster = $this->kubernetesCluster($clusterId);

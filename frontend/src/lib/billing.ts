@@ -26,7 +26,7 @@ export interface Invoice {
   status: 'open' | 'paid' | 'void' | 'uncollectible'
   kind: string | null
   currency: string
-  period: { start: string; end: string } | null
+  period: { start: string; end: string; start_date?: string; end_date?: string } | null
   issue_date: string | null
   due_date: string | null
   paid_at: string | null
@@ -43,7 +43,7 @@ export interface Invoice {
 
 export interface InvoiceDetail extends Invoice {
   lines: {
-    description: string; type: string | null; period: { start: string; end: string } | null; quantity: string | null; unit_amount: string | null
+    description: string; type: string | null; period: { start: string; end: string; start_date?: string; end_date?: string } | null; quantity: string | null; unit_amount: string | null
     amount: string; discount: string; tax: string; total: string; taxes: { name: string; amount: string }[]
     /** What part of its resource the line bills (machine, public_ipv4, licence, volume, network), and its group's key */
     part: string | null; group: string
@@ -162,7 +162,7 @@ export interface Term {
   name: string | null
   project: { id: string; name: string } | null
   cycle: string | null
-  period: { start: string; end: string } | null
+  period: { start: string; end: string; start_date?: string; end_date?: string } | null
   renews_at: string | null
   ends_at: string | null
   charged: Money

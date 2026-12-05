@@ -65,8 +65,13 @@ export function billingDate(value: string | null | undefined, timeZone: string):
 }
 
 /** "1 Nov – 30 Nov 2026": a billing period (its end is exclusive) in the billing account's time zone. */
-export function periodText(p: { start: string; end: string } | null, timeZone: string): string {
+export function periodText(p: { start: string; end: string; start_date?: string; end_date?: string } | null, timeZone = 'UTC'): string {
   if (!p) return '—'
+  // CloudBill's dates when given (CloudBill ADR-0066: the account's time zone, ending as the billing setting says).
+  if (p.start_date && p.end_date) {
+    const day = (d: string) => new Date(`${d}T12:00:00Z`)
+    return `${format(day(p.start_date), { day: 'numeric', month: 'short', year: p.start_date.slice(0, 4) === p.end_date.slice(0, 4) ? undefined : 'numeric' }, 'UTC')} – ${format(day(p.end_date), { day: 'numeric', month: 'short', year: 'numeric' }, 'UTC')}`
+  }
   const end = new Date(new Date(p.end).getTime() - 1)
   return `${format(p.start, { day: 'numeric', month: 'short' }, timeZone)} – ${format(end, { day: 'numeric', month: 'short', year: 'numeric' }, timeZone)}`
 }

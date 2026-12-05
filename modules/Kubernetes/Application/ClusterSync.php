@@ -47,6 +47,18 @@ final readonly class ClusterSync
                     $cluster->forceFill(['status' => ClusterStatus::Failed])->save();
                 }
                 event(new ClusterActionFinished($cluster, $action, $ok, $ok ? null : $job->error));
+                // Autoscaling chosen at create: CloudStack's create takes no autoscaling, so it is turned on now (a scale).
+                if ($ok && $action === 'create' && $cluster->autoscaling && $cluster->min_workers !== null && $cluster->max_workers !== null) {
+                    try {
+                        $scale = $cloud->scaleKubernetesCluster($providerId, null, null, [], true, $cluster->min_workers, $cluster->max_workers);
+                        $cluster->forceFill(['status' => ClusterStatus::Scaling, 'pending_operation' => 'autoscale', 'provider_job_id' => $scale->id, 'ready_at' => $cluster->ready_at ?? now()])->save();
+                        KubernetesClusterEvent::record($cluster, 'autoscale', 'requested', "Autoscaling on: {$cluster->min_workers} to {$cluster->max_workers} workers.");
+
+                        return $cluster;
+                    } catch (ProviderError $error) {
+                        KubernetesClusterEvent::record($cluster, 'autoscale', 'failed', $error->getMessage());
+                    }
+                }
             }
         }
         $remote = $cloud->kubernetesCluster($providerId);

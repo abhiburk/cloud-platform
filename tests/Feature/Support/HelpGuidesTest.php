@@ -25,7 +25,7 @@ beforeEach(function (): void {
 
 it('lists topics with published guides, searches them and suggests them for a ticket category', function (): void {
     $topics = collect($this->getJson('/api/v1/help/topics')->assertOk()->json('data'));
-    expect($topics->pluck('count', 'slug')->all())->toBe(['virtual-machines' => 2, 'billing' => 1]);   // empty topics left out, drafts not counted
+    expect($topics->pluck('count', 'slug')->all())->toBe(['virtual-machines' => 2, 'billing' => 1, 'kubernetes' => 1]);   // empty topics left out, drafts not counted
 
     // Every word must match somewhere; a title match comes first; drafts never show.
     expect(collect($this->getJson('/api/v1/help/articles?q=password')->assertOk()->json('data'))->pluck('slug')->all())->toBe(['reset-a-password'])

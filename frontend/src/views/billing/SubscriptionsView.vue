@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { errorMessage } from '@/lib/api'
 import { billingApi, useBalance, type Subscription } from '@/lib/billing'
 import { computeApi, networkApi, storageApi } from '@/lib/compute'
-import { dateText, dateTimeText, sinceText } from '@/lib/dates'
+import { dateText, dateTimeText, periodText, sinceText } from '@/lib/dates'
 import { addAmounts } from '@/lib/money'
 import { formatMoney } from '@/lib/onboarding'
 import { matches } from '@/lib/search'
@@ -181,7 +181,7 @@ async function setRenews(s: Subscription, renews: boolean): Promise<void> {
 </div>
                       <div v-if="s.term?.commitment"><p class="text-muted-foreground">This year</p><p>Month {{ Math.max(1, s.term.commitment.installments.invoiced) }} of {{ s.term.commitment.installments.count }}</p>
                         <p v-if="s.term.commitment.term" class="text-muted-foreground">until {{ dateText(s.term.commitment.term.end) }}</p></div>
-                      <div v-else-if="s.term?.period"><p class="text-muted-foreground">This term</p><p>{{ dateText(s.term.period.start) }} – {{ dateText(s.term.period.end) }}</p>
+                      <div v-else-if="s.term?.period"><p class="text-muted-foreground">This term</p><p>{{ periodText(s.term.period) }}</p>
                         <p class="font-mono text-muted-foreground">{{ formatMoney(s.term.charged.amount, s.term.charged.currency) }}</p></div>
                       <div v-if="s.term?.commitment?.early_termination_fee_now"><p class="text-muted-foreground">Leaving now would cost</p><p class="font-mono">{{ formatMoney(s.term.commitment.early_termination_fee_now.amount, s.term.commitment.early_termination_fee_now.currency) }}</p><p class="text-muted-foreground">plus tax</p></div>
                       <div class="flex flex-col gap-2 lg:items-end">

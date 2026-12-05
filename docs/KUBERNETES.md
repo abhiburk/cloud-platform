@@ -71,6 +71,58 @@ Port forwarding, Load balancing**: the portal's cluster page has the same.
 - Quotas: nodes count toward the organization's vCPU, memory and machine limits; a cluster counts as one cluster
   (new quota `kubernetes_clusters`, default 3).
 
+## Billing in detail: scaling and autoscaling (as built)
+
+**What a cluster is billed for.** Hourly only, from CloudBill's prices for the organization:
+
+| Part | Billed as (CloudBill resource) | Registered under | From → to |
+|---|---|---|---|
+| Cluster fee (if priced under Cloud services → Kubernetes `cluster_hour`) | `kubernetes.cluster`, offering `cloud.kubernetes.cluster`, meter `kubernetes.cluster.hours` | the cluster's id | first runs → deleted |
+| Public IP (CloudStack's source NAT for the cluster) | `network.ip_address`, IPv4 offering | the cluster's id | first runs → deleted |
+| Each node, control plane and workers | `compute.instance`, the node plan's offering | the **node's** id | the node joins (not before the cluster first runs) → the node leaves |
+| Each node's disk (plans without a disk; default 30 GB) | `storage.volume`, the storage class, quantity = GB | the node's id | as its node |
+
+Each node is its own CloudBill resource, so the bill follows exactly the nodes that existed and for how long, at
+CloudBill's hourly proration. Nothing is estimated from "the number of workers".
+
+**How changes reach the bill.** `platform:kubernetes:sync` (every minute) reads the cluster from CloudStack and
+compares its VMs with the portal's nodes. A new VM becomes a node and is registered from that moment; a VM that has
+gone is ended at the moment it was seen gone. `KubernetesBilling::sync` sends these to CloudBill with idempotent event
+ids, so a retry never bills twice; anything CloudBill didn't take is retried on the next run (`syncAll`).
+
+- **Scale by hand** (Scale → workers): the portal checks limits and CloudBill's price, starts CloudStack's scale job;
+  the new nodes are billed when they join, removed ones end when they leave.
+- **Remove a chosen worker** (Instances → bin icon): the same, for that node.
+- **Change the node plan** (Scale → plan): every node moves to the new plan's price from the change
+  (`BillableResources::change`, event `plan:compute.instance:{node}:{offering}`).
+- **Autoscaling**: CloudStack's cluster autoscaler adds workers when pods can't be scheduled and removes idle ones,
+  between the minimum and maximum, without the portal asking. The sync sees the nodes join and leave and bills them as
+  above. Turning autoscaling on checks the limits **at the maximum** (the autoscaler may grow it that far). A cluster
+  created with autoscaling has it turned on by a scale right after the create job (CloudStack's create takes none).
+- **Stop**: the cluster stays billed (its VMs, disks and IP stay reserved), as stopped machines do.
+- **Delete**: every part ends at the deletion; a cluster that was never made in the cloud was never billed.
+- **Upgrade**: no billing change.
+
+**What customers see** (from the prices the cluster is billed at, quoted once per page):
+
+- Create: the price per hour and about a month (730 h) as they choose; each plan's price per node.
+- List and side panel: per hour and a month now; with autoscaling the range per hour (and a month) at the minimum and
+  the maximum workers.
+- Billing tab: each part's rate × quantity, a month, since the last invoice; what one more worker costs; how scaling,
+  plan changes and autoscaling are charged; every node billed this period, removed ones too.
+- Scale and Autoscaling dialogs: now → after, with the change (as Resize for machines).
+- Subscriptions: one line per cluster (nodes, disks and IP included), spend since the last invoice; Invoices and the
+  spend card group the cluster's charges under it (`Spend::owner`).
+
+**Example.** Basic plan ₹1/h a node, 30 GB disk at ₹0.01/GB-h, IP ₹0.50/h, no fee; 1 control node, autoscaling 1–5
+workers. With 2 workers: 3 nodes × (1 + 0.30) + 0.50 = ₹4.40/h. If the autoscaler runs 4 workers from 10:00 to 13:30
+and 2 otherwise, the two extra nodes are billed 3.5 h each: 2 × 3.5 × 1.30 = ₹9.10 on top.
+
+**Trying it without a cloud.** `platform:simulator:install` (development) adds the simulated cloud;
+`platform:simulator:autoscale` (scheduled every 15 minutes in development, 60 % odds a cluster scales) plays the
+autoscaler under changing load on simulated clusters with autoscaling, recording each change in the cluster's
+activity and `storage/logs/autoscale-simulation.log`.
+
 ## Admin
 
 - **Cloud services → Kubernetes** per region (already declared): on/off, its price (`cluster_hour`).

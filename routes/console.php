@@ -13,6 +13,8 @@ Artisan::command('inspire', function () {
 Schedule::command('platform:machines:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:kubernetes:sync')->everyMinute()->withoutOverlapping();   // clusters: jobs, state, nodes (docs/KUBERNETES.md)
 Schedule::command('platform:kubernetes:sync --versions')->hourlyAt(13)->withoutOverlapping();   // versions each cloud runs
+// Development only: changing load on simulated autoscaling clusters, so their billing can be watched (docs/KUBERNETES.md).
+Schedule::command('platform:simulator:autoscale')->everyFifteenMinutes()->environments(['local'])->withoutOverlapping();
 Schedule::command('platform:cloud:reconcile')->everyFifteenMinutes()->withoutOverlapping();   // resources gone from the cloud (an hour missing) stop billing
 Schedule::command('platform:services:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:support:targets')->everyFiveMinutes()->withoutOverlapping();

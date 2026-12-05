@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\User;
 use Illuminate\Http\Client\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -136,6 +137,23 @@ it('creates a cluster in the background, runs it, stops, starts and deletes it, 
     expect(collect($this->getJson("{$this->base}/{$id}")->json('data.events'))->pluck('action')->unique()->values()->all())->toEqual(['delete', 'start', 'stop', 'console', 'create']);
 });
 
+it('turns autoscaling on once a cluster created with it runs', function (): void {
+    $id = $this->postJson($this->base, newCluster(['autoscaling' => true, 'min_workers' => 1, 'max_workers' => 4]))->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'scaling')->assertJsonPath('data.autoscaling', ['min' => 1, 'max' => 4]);
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'running')->assertJsonPath('data.autoscaling', ['min' => 1, 'max' => 4]);
+
+    // The simulated autoscaler under load: workers move within 1–4, nodes join or leave and are billed or ended at once.
+    $this->sent = [];
+    $this->artisan('platform:simulator:autoscale', ['--chance' => 100])->assertSuccessful();
+    $cluster = $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'running')->json('data');
+    expect($cluster['workers'])->toBeGreaterThanOrEqual(1)->toBeLessThanOrEqual(4)->not->toBe(2)
+        ->and(collect($cluster['nodes'])->where('role', 'worker'))->toHaveCount($cluster['workers'])
+        ->and(collect($cluster['events'])->firstWhere('action', 'autoscale')['message'])->toStartWith('Autoscaler (simulated load): 2 → ')
+        ->and(collect($this->sent)->where('external_resource_type', 'compute.instance')->where('type', $cluster['workers'] > 2 ? null : 'terminated'))->toHaveCount(abs($cluster['workers'] - 2));
+});
+
 it('refuses plans below the version\'s minimum, HA or autoscaling the version lacks, and more clusters than the limit', function (): void {
     $tiny = Size::query()->where('cpu', '<', 2)->firstOrFail();
     $tiny->update(['is_enabled' => true]);
@@ -260,7 +278,7 @@ it('bills the cluster fee, its IP, each node and its disk from when they run, fo
         ['external_resource_type' => 'compute.instance', 'external_resource_id' => $worker, 'amount' => ['amount' => '1.25']]];
     $grouped = Spend::owner('compute.instance', $worker);
     expect($grouped)->toBe(['kubernetes', $id, "node:{$worker}"])->and(Spend::owner('network.ip_address', $id))->toBe(['kubernetes', $id, 'public_ipv4']);
-    Illuminate\Support\Facades\Cache::forget('billing.spend.ba_1');   // Subscriptions read it (empty) a moment ago
+    Cache::forget('billing.spend.ba_1');   // Subscriptions read it (empty) a moment ago
     $this->charges = ['currency' => 'INR', 'total' => ['amount' => '16.75'], 'other' => ['amount' => '0'], 'resources' => $charges];
     $spent = app(Spend::class)->of(BillingProfile::query()->where('organization_id', $this->org)->sole())['resources'];
     expect($spent)->toHaveCount(1)->and($spent[0])->toMatchArray(['kind' => 'kubernetes', 'id' => $id, 'name' => 'Kubernetes cluster prod', 'amount' => ['amount' => '16.75', 'currency' => 'INR']]);
