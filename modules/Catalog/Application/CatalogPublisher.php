@@ -49,7 +49,11 @@ final readonly class CatalogPublisher
         'compute.memory.hours' => ['Memory GB-hours', 'hour', 'duration', 'compute.memory'],
     ];
 
-    private const string ENSURED = 'catalog.publisher.ensured.v1';
+    /** Checked once a day per set of types, services and meters: one added in a release is created on the next run. */
+    private static function ensuredKey(): string
+    {
+        return 'catalog.publisher.ensured.'.hash('crc32b', (string) json_encode([BillableResources::TYPES, self::SERVICES, self::METERS]));
+    }
 
     public function __construct(private CloudBillClient $cloudBill) {}
 
@@ -169,7 +173,7 @@ final readonly class CatalogPublisher
     /** The platform's resource types, services and meters in CloudBill (created when missing; checked once a day). */
     public function ensureServicesAndMeters(): void
     {
-        if (Cache::get(self::ENSURED) === true) {
+        if (Cache::get(self::ensuredKey()) === true) {
             return;
         }
         foreach (BillableResources::TYPES as $type => [$name]) {
@@ -187,7 +191,7 @@ final readonly class CatalogPublisher
                     'allow_corrections' => $aggregation !== 'duration'], static fn (mixed $v): bool => $v !== null), "meter-{$code}");
             }
         }
-        Cache::put(self::ENSURED, true, now()->addDay());
+        Cache::put(self::ensuredKey(), true, now()->addDay());
     }
 
     /** @return array<string, mixed>|null the offering CloudBill has (null: none) */

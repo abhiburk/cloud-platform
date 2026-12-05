@@ -1,4 +1,4 @@
-# Custom compute plan (plan, for approval)
+# Custom compute plan
 
 Customers choose their own vCPU and memory instead of a fixed size, and pay **per vCPU** plus **per GB of memory**,
 hourly, monthly or yearly like every other product. Fixed plans stay as they are; a custom plan is one more plan in
@@ -77,10 +77,21 @@ CloudBill allows one active hourly price per offering, so the two unit prices ar
 
 ## Steps (each tested and shipped on its own)
 
-| # | What |
-|---|---|
-| 1 | Machines store their own vCPU and memory; every reader uses them (no behaviour change). |
-| 2 | Custom plans in the admin (kind, limits, custom offering only) and publishing their two offerings. |
-| 3 | Ordering and billing a custom machine (API), resize and billing switches. |
-| 4 | Portal: Create machine, Resize, machine page. |
-| 5 | Dev: a "Custom" plan on QA's Custom Offering, priced; live check; docs. |
+| # | What | Status |
+|---|---|---|
+| 1 | Machines store their own vCPU and memory; every reader uses them (no behaviour change). | ✓ |
+| 2 | Custom plans in the admin (kind, limits, custom offering only) and publishing their two offerings. | ✓ |
+| 3 | Ordering and billing a custom machine (API), resize and billing switches. | ✓ |
+| 4 | Portal: Create machine, Resize, machine page. | ✓ |
+| 5 | Dev: a "Custom" plan on QA's Custom Offering, priced; live check; docs. | ✓ (2026-12-05) |
+
+**Live check (QA Sim 1, 2026-12-05):** 1 vCPU / 1 GB hourly → both parts billed hourly (vCPU 1, memory 1 GB) →
+monthly and back (both parts) → stopped, resized to 1 vCPU / 2 GB on CloudStack's Custom Offering (memory part 2 GB)
+→ destroyed (both parts and the boot disk terminated). Only the check's own machine and network were made and removed.
+
+**Not yet:** scheduling a resize to a custom size for the end of a yearly term (fixed plans only; marked shortcut).
+
+**Found on the way:** the setup that declares resource types and meters in CloudBill was cached under fixed keys, so a
+type added in a release (here `compute.memory`) never reached an existing install; the keys now follow the lists. A
+refused mapping request's answer is kept by CloudBill under its idempotency key, so mapping keys change with the list
+too.

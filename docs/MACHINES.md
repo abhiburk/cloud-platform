@@ -60,6 +60,8 @@ choice, not a service, so it sits with the price, not among the service sections
   `license.windows-server.hourly` / `license.windows-server.term`). Hourly machine → hourly options; monthly / yearly
   → the option's term at that cycle. When CloudBill has no price for that (the local IPv4 has no annual rate), the
   option falls back to its monthly term (`Extra::candidates`), and the summary says so.
+- **Custom plans**: customers choose vCPU and memory within the plan's limits, billed per vCPU and per GB of memory
+  (two CloudBill offerings); a machine stores its own vCPU and memory. See docs/CUSTOM_COMPUTE.md.
 - **Per-vCPU licences**: an option can be priced per vCPU (admin → Options and licences → "Priced per"). It is then
   quoted and registered with quantity = the machine's vCPUs (CloudBill multiplies; a minimum, if wanted, is set on the
   price in CloudBill). Duration meters multiply time by quantity, so vCPU-hours bill correctly.

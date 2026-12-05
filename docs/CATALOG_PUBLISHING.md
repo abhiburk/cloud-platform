@@ -33,12 +33,12 @@ made by hand in CloudBill (the sample catalog's services require attributes the 
 
 Services: `cloud.compute`, `cloud.storage`, `cloud.networking`, `cloud.licences`, `cloud.addons`.
 
-Offerings: `cloud.compute.plan.<plan>`, `cloud.storage.class.<code>`, `cloud.storage.snapshot`,
+Offerings: `cloud.compute.plan.<plan>` (a custom plan: `cloud.compute.plan.<plan>.vcpu` and `.memory`, docs/CUSTOM_COMPUTE.md), `cloud.storage.class.<code>`, `cloud.storage.snapshot`,
 `cloud.storage.backup.<code>`, `cloud.storage.image`, `cloud.network.ipv4`, `cloud.network.type.<code>`,
 `cloud.network.load_balancer`, `cloud.network.vpn`, `cloud.network.bandwidth`, `cloud.licence.<code>`,
 `cloud.addon.<code>`, `cloud.service.<code>`. Never reused for another product.
 
-Meters (created when missing): `compute.instance.hours`, `service.addon.hours`, `storage.volume.hours`, `storage.snapshot.hours`,
+Meters (created when missing): `compute.instance.hours`, `compute.memory.hours`, `service.addon.hours`, `storage.volume.hours`, `storage.snapshot.hours`,
 `storage.backup.hours`, `storage.image.hours`, `license.os.hours`, `network.ip_address.hours`, `network.network.hours`,
 `network.vpc.hours`, `network.load_balancer.hours`, `network.vpn_connection.hours` (duration, by resource type) and
 `network.bandwidth.gb` (sum).

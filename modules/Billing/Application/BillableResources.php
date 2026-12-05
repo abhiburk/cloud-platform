@@ -61,15 +61,21 @@ final readonly class BillableResources
         foreach (self::TYPES as $code => [, $service]) {
             $current = $mapped[$code] ?? null;
             if ($current === null) {
-                $this->cloudBill->post('catalog/mappings', ['external_resource_type' => $code, 'service' => $service], "mapping-{$code}-{$service}");
+                // Keyed per set of types: CloudBill keeps a refused request's answer under its key (ADR-0011), so a mapping
+                // refused once (its type not declared yet) is asked again, with a new key, when the types change.
+                $this->cloudBill->post('catalog/mappings', ['external_resource_type' => $code, 'service' => $service], "mapping-{$code}-{$service}-".self::setUpKey());
             } elseif (($current['service'] ?? null) !== $service) {
                 $this->cloudBill->patch("catalog/mappings/{$current['id']}", ['service' => $service]);
             }
         }
-        Cache::forever(self::SET_UP, true);
+        Cache::forever(self::setUpKey(), true);
     }
 
-    private const string SET_UP = 'cloudbill.resource-setup.v14';
+    /** Done once per set of resource types: a type added in a release declares itself on the next call. */
+    private static function setUpKey(): string
+    {
+        return 'cloudbill.resource-setup.'.hash('crc32b', (string) json_encode(self::TYPES));
+    }
 
     /**
      * @param  array<string, string>  $metadata
@@ -77,7 +83,7 @@ final readonly class BillableResources
      */
     public function register(BillingProfile $profile, string $type, string $id, string $offering, string $displayName, DateTimeInterface $startedAt, array $metadata = [], ?string $billingCycle = null, string $quantity = '1', ?string $commitment = null): void
     {
-        if (! Cache::get(self::SET_UP)) {
+        if (! Cache::get(self::setUpKey())) {
             $this->setUp();
         }
         $this->subscription($profile);
