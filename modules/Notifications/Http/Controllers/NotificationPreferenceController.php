@@ -44,12 +44,12 @@ final readonly class NotificationPreferenceController
 
         return new JsonResponse(['data' => array_map(fn (Category $c): array => [
             'category' => $c->value, 'label' => $c->label(), 'description' => $c->description(),
-            'email' => $c === Category::Security || ($c === Category::Product ? ($user instanceof User && $this->preferences->productNews($user)) : $mine[$c->value]['email']),
+            'email' => $c === Category::Security || $c === Category::Service || ($c === Category::Product ? ($user instanceof User && $this->preferences->productNews($user)) : $mine[$c->value]['email']),
             'portal' => match ($c) {
-                Category::Security => true, Category::Product => false, default => $mine[$c->value]['portal']
+                Category::Security, Category::Service => true, Category::Product => false, default => $mine[$c->value]['portal']
             },
             // Security can't be turned off; product news is email only, set on the profile (it isn't per organization).
-            'locked' => $c === Category::Security, 'portal_available' => $c !== Category::Product, 'per_organization' => $c->perOrganization(),
+            'locked' => $c === Category::Security || $c === Category::Service, 'portal_available' => $c !== Category::Product, 'per_organization' => $c->perOrganization(),
         ], Category::cases())]);
     }
 }

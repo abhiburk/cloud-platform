@@ -24,4 +24,5 @@ Schedule::command('platform:billing:renewal-reminders')->dailyAt('04:30')->witho
 Schedule::command('platform:volumes:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:networks:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('platform:cloud:health')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('platform:announcements:send')->everyFiveMinutes()->withoutOverlapping();   // announcement reminders (Settings plan §7)
 Schedule::command('platform:catalog:publish')->everyFiveMinutes()->withoutOverlapping();   // CloudBill ADR-0064: offerings for CloudBill to price

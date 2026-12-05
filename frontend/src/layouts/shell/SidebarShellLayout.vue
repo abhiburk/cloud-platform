@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
 import AccountStatusBanner from '@/components/billing/AccountStatusBanner.vue'
+import AnnouncementBanner from '@/components/notifications/AnnouncementBanner.vue'
 import StaffSessionBanner from '@/components/shell/StaffSessionBanner.vue'
 import BalanceChip from '@/components/billing/BalanceChip.vue'
 import NotificationBell from '@/components/notifications/NotificationBell.vue'
@@ -66,6 +67,7 @@ const projectScoped = computed(() => !['Billing', 'Organization', 'Account'].inc
           <RouterLink v-if="auth.can('organization.transfer')" :to="{ name: 'organization-settings', params: { tab: 'close' } }" class="ml-auto font-semibold underline">Keep it open</RouterLink>
         </div>
         <StaffSessionBanner />
+        <AnnouncementBanner />
         <AccountStatusBanner />
         <slot />
       </div>

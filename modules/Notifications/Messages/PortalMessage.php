@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Notifications\Messages;
 
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -25,7 +26,7 @@ final class PortalMessage extends Notification
      * @param  string|null  $link  a portal path, e.g. /virtual-machines/{id}
      * @param  'info'|'success'|'warning'|'danger'  $level
      * @param  bool  $email  false when someone else already emails it (CloudBill sends invoices and receipts)
-     * @param  array<string, string|int|float|null>  $vars  this email's own variables (subject, body, name, organization and link are always there)
+     * @param  array<string, string|int|float|Htmlable|null>  $vars  this email's own variables (subject, body, name, organization and link are always there)
      * @param  array{0: string, 1: string}|null  $emailAction  [label, portal path] of the email's button instead of opening `link`
      *                                                         (e.g. a one-click signed link that must not sit in the inbox)
      */

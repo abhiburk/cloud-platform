@@ -1,6 +1,6 @@
 # Platform settings, emails, announcements and sign-up protection (plan)
 
-Status: **in progress (2026-12-05).** Steps 1–3 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
+Status: **in progress (2026-12-05).** Steps 1–4 ✓. Before Kubernetes. The portal admin should work the way CloudBill's admin does
 (same layouts and the same Settings page pattern); only the colours differ.
 
 ## Where we are
@@ -172,7 +172,7 @@ Fix the differences found; render-check every changed page.
 | 1 ✓ | Settings foundation + Email delivery (1, 3) | Everything else stores its settings here; test sends need the mailer. |
 | 2 ✓ | Email templates: editor, branded layout, all emails as templates, real wording (2) | The biggest customer-facing gain; announcements reuse it. |
 | 3 ✓ | Sign-up protection: blocked domains, country restrictions, captcha (4–6) | Abuse protection before opening sign-ups. |
-| 4 | Announcements (7) | Needs templates and the settings. |
+| 4 ✓ | Announcements (7) | Needs templates and the settings. |
 | 5 | Branding additions (8) | Small. |
 | 6 | Consistency pass + docs (9) | Last, over everything above. |
 
@@ -234,3 +234,22 @@ Do these first.
   - the token is `captcha_token`, and a refusal is a 422 on `captcha`.
 - Portal: `components/auth/CaptchaWidget.vue` loads the provider's script and draws the check (v3 is invisible). It's on sign-up and forgot password, and on sign-in once the server asks. `GET /api/v1/site` returns `captcha` (provider, site key, sign_in_after, never the secret).
 - Not built: the captcha on the staff sign-in.
+
+**Step 4 (announcements)**
+- Admin → Customers → Announcements (`AnnouncementResource`):
+  - kind (maintenance, incident, information), title, rich-text message, starts and ends, when the banner shows from (3 days before by default);
+  - audience: everyone, organizations with resources in chosen regions (machines, volumes, networks, VPCs not gone), or chosen organizations;
+  - channels: banner, inbox, email, and a reminder (24 hours before by default).
+- Life cycle and roles:
+  - it is saved as a draft, then **Publish** (showing how many people it reaches). Editing a published one can tell everyone (`updated:N`), and **Cancel** tells them too.
+  - Preview shows the email. Admins and operations publish; support drafts; finance doesn't see it.
+- `Modules\Notifications\Application\Announcements`:
+  - recipients are verified members; each person gets each step once (`announcement_deliveries`, claimed before sending);
+  - times are in each person's time zone;
+  - `platform:announcements:send` (every 5 minutes) sends due reminders and finishes interrupted sends.
+- A new notification category, **Service notices**, is locked on like Security, so email preferences don't stop these.
+- Templates: `announcement.published`, `.reminder`, `.updated` and `.cancelled`. The message goes in as sanitised HTML.
+- Portal:
+  - `GET /api/v1/organizations/{id}/announcements` returns the banners showing now;
+  - `components/notifications/AnnouncementBanner.vue` shows them on every page, colour by kind, with details;
+  - a banner can be dismissed per version, except an incident in progress.

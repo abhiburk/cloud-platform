@@ -16,6 +16,7 @@ enum Category: string
     case Team = 'team';
     case Support = 'support';
     case Product = 'product';
+    case Service = 'service';
 
     public function label(): string
     {
@@ -26,6 +27,7 @@ enum Category: string
             self::Team => 'Team',
             self::Support => 'Support',
             self::Product => 'Product news',
+            self::Service => 'Service notices',
         };
     }
 
@@ -38,6 +40,7 @@ enum Category: string
             self::Team => 'Your role changed, someone joined the organization.',
             self::Support => 'A reply to your ticket, and when one is resolved.',
             self::Product => 'New regions and features, now and then.',
+            self::Service => 'Planned maintenance and incidents that affect your services. Always on.',
         };
     }
 

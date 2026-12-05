@@ -49,8 +49,8 @@ final readonly class Preferences
     /** @return list<string> Laravel channels ('database', 'mail') for this person and message */
     public function channels(User $user, Category $category, ?string $organizationId): array
     {
-        if ($category === Category::Security) {
-            return ['database', 'mail'];
+        if ($category === Category::Security || $category === Category::Service) {
+            return ['database', 'mail'];   // always on
         }
         if ($category === Category::Product) {
             return $this->productNews($user) ? ['mail'] : [];

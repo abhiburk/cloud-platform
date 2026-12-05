@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Notifications\Application;
 
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Storage;
 use Modules\Notifications\Domain\EmailTemplate;
@@ -23,7 +24,7 @@ final class EmailTemplates
     private const array THEME_COLOURS = ['workspace' => '#0f766e'];
 
     /**
-     * @param  array<string, string|int|float|null>  $vars  the email's variables (STANDARD ones are added)
+     * @param  array<string, string|int|float|Htmlable|null>  $vars  the email's variables (STANDARD ones are added; Htmlable: already safe HTML)
      * @param  array{0: string, 1: string}|null  $button  [label, absolute URL]
      * @param  string|null  $why  the footer's "why you got this" line (null: the template category's)
      */
@@ -51,7 +52,7 @@ final class EmailTemplates
     /**
      * Subject, HTML and text of an email (staff's wording, else the default) with its variables.
      *
-     * @param  array<string, string|int|float|null>  $vars
+     * @param  array<string, string|int|float|Htmlable|null>  $vars
      * @return array{subject: string, html: string, text: string}
      */
     public static function render(string $key, array $vars): array
@@ -61,14 +62,14 @@ final class EmailTemplates
         $brand = Brand::current();
         // Every variable the email knows is set (empty when the sender has none), so no tag is left in the text.
         $values = [...array_fill_keys(array_keys($default['variables']), ''), 'brand' => $brand->name, 'support_email' => (string) ($brand->support_email ?? ''),
-            'link' => rtrim((string) config('app.frontend_url'), '/').'/', ...array_map(static fn (mixed $v): string => (string) $v, $vars)];
+            'link' => rtrim((string) config('app.frontend_url'), '/').'/', ...array_map(static fn (mixed $v): string|Htmlable => $v instanceof Htmlable ? $v : (string) $v, $vars)];
         $html = self::toHtml($template->body ?? $default['body']);
         // Filled and sanitised by Filament's renderer; the tags' wrappers go, empty paragraphs (an empty variable) too.
         $filled = RichContentRenderer::make($html)->mergeTags($values)->toHtml();
         $filled = (string) preg_replace(['#<span data-type="mergeTag"[^>]*>(.*?)</span>#s', '#<p>\s*</p>#'], ['$1', ''], $filled);
 
         return [
-            'subject' => trim((string) preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', static fn (array $m): string => $values[$m[1]] ?? '', $template->subject ?? $default['subject'])),
+            'subject' => trim((string) preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', static fn (array $m): string => strip_tags(($v = $values[$m[1]] ?? '') instanceof Htmlable ? $v->toHtml() : $v), $template->subject ?? $default['subject'])),
             'html' => $filled,
             'text' => self::toText($filled),
         ];

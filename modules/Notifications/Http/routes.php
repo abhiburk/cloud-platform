@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Modules\Notifications\Http\Controllers\AnnouncementController;
 use Modules\Notifications\Http\Controllers\InboxController;
 use Modules\Notifications\Http\Controllers\NotificationPreferenceController;
 
@@ -16,5 +17,6 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::middleware('verified')->prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {
         Route::get('/notification-preferences', [NotificationPreferenceController::class, 'show'])->name('api.v1.notification-preferences.show');
         Route::put('/notification-preferences', [NotificationPreferenceController::class, 'update'])->middleware('throttle:30,1')->name('api.v1.notification-preferences.update');
+        Route::get('/announcements', [AnnouncementController::class, 'index'])->middleware('throttle:120,1')->name('api.v1.announcements.index');
     });
 });
