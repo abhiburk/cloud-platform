@@ -16,7 +16,8 @@ final class TrustedProxies
 {
     public static function apply(): void
     {
-        $value = trim((string) config('app.trusted_proxies', ''));
+        $configured = config('app.trusted_proxies');
+        $value = is_string($configured) ? trim($configured) : '';
         if ($value === '') {
             return;
         }
