@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { BellRing } from 'lucide-vue-next'
 import { useAuth } from '@/stores/auth'
 import MachineAlertsPanel from '@/components/compute/MachineAlertsPanel.vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -6,11 +8,16 @@ import { computed, ref } from 'vue'
 
 import MetricChart from '@/components/compute/MetricChart.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
-import { computeApi, rate, type Machine, type MetricsRange } from '@/lib/compute'
+import { computeApi, machineAlertsApi, rate, type Machine, type MetricsRange } from '@/lib/compute'
 
 /** The Metrics tab: CPU, memory, disk and network for a time range, refreshed every minute. */
 const props = defineProps<{ org: string; machine: Machine }>()
 const auth = useAuth()
+// The alerts' state for the button (the same query as the Alerts section, so it is read once).
+const { data: alerts } = useQuery({ queryKey: computed(() => ['machine-alerts', props.org, props.machine.id]), queryFn: () => machineAlertsApi.list(props.org, props.machine.id) })
+const alertCount = computed(() => alerts.value?.data.length ?? 0)
+const firing = computed(() => alerts.value?.data.filter((a) => a.state === 'firing').length ?? 0)
+const toAlerts = () => document.getElementById('machine-alerts')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 const range = ref<MetricsRange>('24h')
 const ranges: { key: MetricsRange; label: string }[] = [{ key: '1h', label: '1 h' }, { key: '24h', label: '24 h' }, { key: '7d', label: '7 d' }, { key: '30d', label: '30 d' }]
 const { data } = useQuery({
@@ -43,10 +50,11 @@ const charts = computed(() => {
 
 <template>
   <div class="flex flex-col gap-4">
-    <!-- Alerts first: what will reach people matters more than the charts below. -->
-    <MachineAlertsPanel :org="org" :machine="machine" :can-manage="auth.can('resources.manage')" />
     <div class="flex flex-wrap items-center gap-3">
       <p class="mr-auto text-[13px] text-muted-foreground">Read from the machine every five minutes{{ machine.status === 'running' ? '' : '; nothing is read while it is not running' }}.</p>
+      <!-- Alerts are below the charts: this jumps to them, and says when one is firing. -->
+      <Button variant="outline" size="sm" class="h-10 bg-card shadow-none" @click="toAlerts"><BellRing class="size-4" :class="firing ? 'text-warning-foreground' : ''" aria-hidden="true" />Alerts
+        <span v-if="firing" class="rounded-full bg-warning px-1.5 text-[11px] font-semibold text-warning-foreground">{{ firing }} firing</span><span v-else-if="alertCount" class="text-muted-foreground">{{ alertCount }}</span></Button>
       <div role="group" aria-label="Time range" class="flex rounded-xl bg-muted p-1">
         <button v-for="r in ranges" :key="r.key" type="button" :aria-pressed="range === r.key" class="h-8 rounded-lg px-3 text-[13px] font-semibold"
           :class="range === r.key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'" @click="range = r.key">{{ r.label }}</button>
@@ -58,5 +66,6 @@ const charts = computed(() => {
     <div v-else class="grid gap-4 md:grid-cols-2">
       <MetricChart v-for="c in charts" :key="c.title" v-bind="c" :times="times" :days="range === '7d' || range === '30d'" />
     </div>
+    <MachineAlertsPanel id="machine-alerts" class="scroll-mt-6" :org="org" :machine="machine" :can-manage="auth.can('resources.manage')" />
   </div>
 </template>
