@@ -1,6 +1,6 @@
 # Admin plan: setting up the cloud, mapping it to billing, and an admin that is easy to use
 
-Status: **built** (2026-12-06), except staff creating an organization for a customer (A2; in the next plan).
+Status: **built** (2026-12-06).
 
 **Same layouts as CloudBill's admin** (only colours differ): list pages with a one-line description and the "New …"
 button in the header, rows that open the record; forms in a side panel (`slideOver`, 2xl); people and accounts as a
@@ -300,7 +300,7 @@ Billing emails stay in CloudBill.
 |---|---|---|
 | A0 ✓ | **Design canvas** | dashboard, navigation, a table, Organization detail, catalog plan editor, image catalogue: variants to choose |
 | A1 ✓ | Admin foundation | ✓ navigation groups, dark sidebar, dashboard (option B); ✓ staff roles (Admin, Operations, Support, Finance; pages gated by role) |
-| A2 | Organizations | ✓ list with quick views, owner and status; detail page with tabs and a Billing tab read from CloudBill; *New organization and customer* still open |
+| A2 ✓ | Organizations | ✓ list with quick views, owner and status; detail page with tabs and a Billing tab read from CloudBill; ✓ *New organization* for a customer (owner by email; someone new chooses a password from an email, which confirms it; Admin and Operations staff) |
 | A3 ✓ | CloudBill access | ✓ one-time sign-in hand-off (CloudBill ADR-0063), links to customers and invoices, dashboard totals from CloudBill's billing summary |
 | A4 ✓ | Clouds and regions | ✓ cloud connections (encrypted keys, check, capabilities), regions created on a cloud's place (or imported hidden), every action sent to its region's cloud; CloudStack/OpenStack/Proxmox connectors still to come |
 | A5 ✓ | Compute catalog | categories, tiers, plans, availability per region; migrate today's sizes; customer Create machine |
