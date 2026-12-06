@@ -10,6 +10,7 @@ use App\Models\Staff;
 use App\Models\User;
 use App\Support\AdminAudit;
 use App\Support\OrganizationTeardown;
+use App\Support\TrustedProxies;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
@@ -53,6 +54,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        TrustedProxies::apply();   // before any request is handled
         Model::shouldBeStrict(! $this->app->isProduction());
         AdminAudit::register();   // what staff change in the admin (docs/ADMIN_PLAN.md §7.3)
 

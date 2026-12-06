@@ -52,6 +52,9 @@ final class PreflightCommand extends Command
         $mailer = (string) (config('mail.env_mailer') ?? config('mail.default'));
         $this->check('Email delivery', app(MailSettings::class)->enabled() || ! in_array($mailer, ['log', 'array'], true),
             "Mail goes to '{$mailer}': set MAIL_* or Settings → Email delivery (sign-up verification needs email).");
+        $this->check('Admin two-factor sign-in', config('platform.admin.mfa_required') === true, 'ADMIN_MFA_REQUIRED must not be false: staff reach every customer.');
+        $this->check('Trusted proxies', trim((string) config('app.trusted_proxies', '')) !== '',
+            'Set TRUSTED_PROXIES to the TLS proxy / load balancer (e.g. 172.16.0.0/12 for Docker): otherwise every request seems to come from it.', warnOnly: true);
         $this->check('Sign-up robot check', app(Captcha::class)->provider() !== null, 'Choose a captcha provider in Settings → Sign-up.', warnOnly: true);
 
         $this->check('Portal built', is_file(public_path('app/index.html')), 'public/app/index.html is missing: build the frontend (npm run build-only).');

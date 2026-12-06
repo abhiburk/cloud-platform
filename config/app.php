@@ -70,6 +70,10 @@ return [
 
     'timezone' => 'UTC',
 
+    // Proxies in front of the app whose X-Forwarded-* headers are believed (App\Support\TrustedProxies):
+    // "*", or addresses / CIDR ranges separated by commas. Empty: none (direct traffic).
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
