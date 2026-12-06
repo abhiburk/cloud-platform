@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Portal (Vue) — types, lint, tests, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Security audit (high and critical)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Types
+        run: npm run type-check
+      - name: Lint (no fixes)
+        run: npx oxlint . && npx eslint .
+      - name: Tests (vitest)
+        run: npx vitest run
+      - name: Build
+        run: npm run build-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portal-build
+          path: public/app
+          retention-days: 1
+
+  backend:
+    name: Laravel — style, static analysis, migrations, tests (PHP ${{ matrix.php }})
+    needs: frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5']
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: cloud_platform
+      DB_PASSWORD: cloud_platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_pgsql, pgsql, intl, bcmath, gd, pcntl
+          coverage: none
+          tools: composer:v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ matrix.php }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ matrix.php }}-
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Security audit
+        run: composer audit --no-interaction
+      # Some pages and checks read the built portal (public/app).
+      - uses: actions/download-artifact@v4
+        with:
+          name: portal-build
+          path: public/app
+      - name: Databases
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE cloud_platform LOGIN PASSWORD 'cloud_platform';"
+          for db in cloud_platform cloud_platform_testing; do
+            psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE $db OWNER cloud_platform ENCODING 'UTF8' TEMPLATE template0;"
+          done
+      - name: Environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --ansi
+      - name: Code style (Pint)
+        run: vendor/bin/pint --test
+      - name: Static analysis (Larastan)
+        run: vendor/bin/phpstan analyse --memory-limit=2G --no-progress
+      - name: Migrations run on a clean database
+        env:
+          DB_DATABASE: cloud_platform
+        run: php artisan migrate --force
+      - name: Tests (Pest)
+        env:
+          DB_DATABASE: cloud_platform_testing
+        run: php artisan test --compact

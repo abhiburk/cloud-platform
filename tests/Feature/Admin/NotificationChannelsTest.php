@@ -20,6 +20,7 @@ use Modules\Notifications\Domain\EmailTemplate;
 use Modules\Notifications\Domain\NotificationChannel;
 use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Application\OrganizationService;
+use Modules\Organizations\Domain\Member;
 
 /* Notification channels and templates beyond email (as CloudBill's). */
 
@@ -65,7 +66,7 @@ it('writes a message for a text channel in the template editor, and sends it to 
 
     // No text for that message, or the person turned these emails off: no SMS either.
     app(Notifier::class)->toUser($asha, new PortalMessage(Category::Resources, 'x', 'y', null, 'info', $org->id, template: 'machine.resized', vars: ['machine' => 'web-01']));
-    Modules\Organizations\Domain\Member::query()->where('user_id', $asha->id)->update(['notification_preferences' => json_encode(['resources' => ['email' => false, 'portal' => true]])]);
+    Member::query()->where('user_id', $asha->id)->update(['notification_preferences' => json_encode(['resources' => ['email' => false, 'portal' => true]])]);
     app(Notifier::class)->toUser($asha, new PortalMessage(Category::Resources, 'x', 'y', null, 'info', $org->id, template: 'machine.ready', vars: ['machine' => 'web-02']));
     expect(ChannelDelivery::query()->count())->toBe(1);
 

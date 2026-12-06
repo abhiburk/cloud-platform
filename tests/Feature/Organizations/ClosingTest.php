@@ -151,7 +151,7 @@ it('emails the owner a one-click link that cancels closing, only signed and only
     Notification::assertSentTo($this->member, PortalMessage::class, fn (PortalMessage $n) => $n->emailAction === null);
     expect($link)->toStartWith("/organizations/{$this->org}/closure/cancel?");
 
-    $this->app["auth"]->forgetGuards();   // opened from the email: no session needed
+    $this->app['auth']->forgetGuards();   // opened from the email: no session needed
     $this->get("/organizations/{$this->org}/closure/cancel?expires=9999999999&signature=forged")->assertForbidden();
     $this->get((string) $link)->assertRedirect('/organization/settings/close?closing=cancelled');
     expect(Organization::query()->findOrFail($this->org)->isClosing())->toBeFalse();
