@@ -1,0 +1,95 @@
+# Cloud platform (portal + admin) — staging/production deployment.
+# NOT used for local development (local runs on Laravel Herd; see README.md and docs/DEPLOYMENT.md).
+#
+#   cp deploy/.env.example deploy/.env      # fill in secrets
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env run --rm release   # migrations + preflight
+#
+# Queues, cache and sessions use PostgreSQL (database drivers): no Redis needed. The PostgreSQL service is for
+# single-host staging; production SHOULD use a managed, backed-up PostgreSQL (set DB_HOST and remove the service).
+
+name: cloud-platform
+
+x-app: &app
+  image: ${PLATFORM_IMAGE:-cloud-platform:latest}
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+    target: app
+  env_file: .env
+  environment:
+    LOG_CHANNEL: stderr
+  restart: unless-stopped
+  volumes:
+    - storage-app:/var/www/html/storage/app   # uploads (logos, avatars, attachments), shared by every container
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  app:
+    <<: *app
+    command: ["php-fpm"]
+    healthcheck:
+      # PHP-FPM answers its ping path (www.conf: ping.path = /fpm-ping).
+      test: ["CMD-SHELL", "SCRIPT_NAME=/fpm-ping SCRIPT_FILENAME=/fpm-ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -q pong"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    image: ${PLATFORM_WEB_IMAGE:-cloud-platform-web:latest}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "${PLATFORM_HTTP_PORT:-8090}:8080"
+    volumes:
+      - storage-app:/var/www/html/storage/app:ro   # /storage → uploaded files
+    healthcheck:
+      # Laravel's liveness check (the app answers); /api/v1/health also checks CloudBill and the cloud (for monitoring).
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/up > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Emails, staff alerts and channel messages (queued notifications).
+  queue:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "--tries=3", "--backoff=30", "--max-time=3600"]
+    stop_signal: SIGTERM
+    stop_grace_period: 120s
+
+  # Every-minute sync of machines, volumes, networks and clusters; billing retries; health checks (routes/console.php).
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+
+  # One-off release job: migrations, then the production preflight. Run before switching traffic.
+  release:
+    <<: *app
+    profiles: ["release"]
+    restart: "no"
+    command: ["sh", "-c", "php artisan migrate --force && php artisan platform:preflight"]
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-cloud_platform}
+      POSTGRES_USER: ${DB_USERNAME:-cloud_platform}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-cloud_platform} -d ${DB_DATABASE:-cloud_platform}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:
+  storage-app:

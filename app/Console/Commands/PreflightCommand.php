@@ -48,7 +48,8 @@ final class PreflightCommand extends Command
         $this->check('CloudBill answers', $cloudBill->isConfigured() && $this->attempt(static fn (): bool => $cloudBill->get('me') !== []), 'CloudBill refused or did not answer GET /me with this key.');
         $this->check('CloudBill webhooks signed', filled(config('cloudbill.webhook_secret')), 'Set CLOUDBILL_WEBHOOK_SECRET (the secret of the platform\'s endpoint in CloudBill).');
 
-        $mailer = (string) config('mail.default');
+        // Mail goes through the platform mailer, which uses Settings → Email delivery or else the .env mailer.
+        $mailer = (string) (config('mail.env_mailer') ?? config('mail.default'));
         $this->check('Email delivery', app(MailSettings::class)->enabled() || ! in_array($mailer, ['log', 'array'], true),
             "Mail goes to '{$mailer}': set MAIL_* or Settings → Email delivery (sign-up verification needs email).");
         $this->check('Sign-up robot check', app(Captcha::class)->provider() !== null, 'Choose a captcha provider in Settings → Sign-up.', warnOnly: true);

@@ -1,0 +1,19 @@
+# Never sent to an image build: local secrets, dependencies and generated files (the build makes its own).
+.env
+.env.*
+!.env.example
+deploy/.env
+.git
+vendor
+node_modules
+frontend/node_modules
+public/app
+public/storage
+public/hot
+storage/app/*
+storage/framework/*
+storage/logs/*
+bootstrap/cache/*.php
+.phpunit.cache
+.idea
+.vscode

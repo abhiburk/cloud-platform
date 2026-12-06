@@ -22,6 +22,7 @@ it('checks configuration, CloudBill and the clouds, and fails on what is unsafe'
 
     $this->artisan('platform:preflight', ['--allow-non-production' => true])->assertFailed()
         ->expectsOutputToContain('Set APP_DEBUG=false')
+        ->expectsOutputToContain("Mail goes to 'array'")
         ->expectsOutputToContain('Turn these regions off (they run on the simulated cloud)')
         ->doesntExpectOutputToContain('Set SESSION_SECURE_COOKIE')
         ->doesntExpectOutputToContain('Set CLOUDBILL_WEBHOOK_SECRET');
