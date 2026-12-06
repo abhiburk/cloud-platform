@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { TriangleAlert } from 'lucide-vue-next'
 import { ref } from 'vue'
 
 import { api } from '@/lib/api'
@@ -23,9 +24,10 @@ async function end(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="auth.user?.impersonated_by" role="status" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-info/40 bg-info/10 px-4 py-3 text-sm">
+  <div v-if="auth.user?.impersonated_by" role="status" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-warning px-4 py-3 text-sm text-warning-foreground">
+    <TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
     <span class="font-semibold">Staff session: {{ auth.user.impersonated_by.name }} is signed in as {{ auth.user.name }}.</span>
-    <span class="text-muted-foreground">Their password, security, payments and people can't be changed here.</span>
-    <button type="button" class="ml-auto rounded-[10px] border bg-card px-3 py-1.5 font-semibold hover:bg-muted" :disabled="ending" @click="end">{{ ending ? 'Ending…' : 'End session' }}</button>
+    <span>Their password, security, payments and people can't be changed here.</span>
+    <button type="button" class="ml-auto rounded-[10px] border bg-card px-3 py-1.5 font-semibold text-foreground hover:bg-muted" :disabled="ending" @click="end">{{ ending ? 'Ending…' : 'End session' }}</button>
   </div>
 </template>

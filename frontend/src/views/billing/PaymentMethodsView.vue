@@ -2,11 +2,12 @@
 import { dateTimeText } from '@/lib/dates'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { CreditCard, Smartphone } from 'lucide-vue-next'
+import { CreditCard, Smartphone, Trash2 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import NoticeBox from '@/components/layout/NoticeBox.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -79,7 +80,7 @@ async function remove(): Promise<void> {
   }
 }
 const label = (m: PaymentMethod) => (m.type === 'card' ? `${m.brand ?? 'Card'} •••• ${m.last4 ?? ''}` : m.type === 'upi_autopay' ? 'UPI AutoPay' : 'Bank mandate')
-const expiry = (m: PaymentMethod) => (m.expiry_month && m.expiry_year ? `expires ${String(m.expiry_month).padStart(2, '0')}/${String(m.expiry_year).slice(-2)}` : null)
+const expiry = (m: PaymentMethod) => (m.expiry_month && m.expiry_year ? `Expires ${String(m.expiry_month).padStart(2, '0')}/${String(m.expiry_year).slice(-2)}` : null)
 const { data: balance } = useBalance(org, computed(() => auth.can('billing.view')))
 const postpaid = computed(() => balance.value?.payment_model === 'postpaid')
 </script>
@@ -88,41 +89,42 @@ const postpaid = computed(() => balance.value?.payment_model === 'postpaid')
   <div class="flex flex-col gap-6">
     <PageHeader title="Payment methods">
       <template #description><span>Saved securely with our payment partner. We never see your full card number.</span></template>
-      <template #actions>
-        <template v-if="auth.can('billing.manage')">
-        <Button variant="outline" :disabled="!!busy" @click="add('upi_autopay')"><Smartphone class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Add UPI AutoPay</span><span class="sm:hidden">UPI</span></Button>
-        <Button :disabled="!!busy" @click="add('card')"><CreditCard class="size-4" aria-hidden="true" /><span class="hidden sm:inline"><span class="hidden sm:inline">{{ busy === 'card' ? 'Opening…' : 'Add a card' }}</span><span class="sm:hidden">Card</span></span><span class="sm:hidden">Card</span></Button>
-        </template>
+      <template v-if="auth.can('billing.manage')" #actions>
+        <Button variant="outline" class="bg-card shadow-none" :disabled="!!busy" @click="add('upi_autopay')"><Smartphone class="size-4" aria-hidden="true" /><span class="hidden sm:inline">{{ busy === 'upi_autopay' ? 'Opening…' : 'Add UPI AutoPay' }}</span><span class="sm:hidden">UPI</span></Button>
+        <Button :disabled="!!busy" @click="add('card')"><CreditCard class="size-4" aria-hidden="true" /><span class="hidden sm:inline">{{ busy === 'card' ? 'Opening…' : 'Add a card' }}</span><span class="sm:hidden">Card</span></Button>
       </template>
     </PageHeader>
 
     <Alert v-if="!auth.can('billing.view')"><AlertDescription>Your role doesn't include billing. Ask an owner or admin.</AlertDescription></Alert>
     <Alert v-else-if="error" variant="destructive"><AlertDescription>{{ errorMessage(error) }}</AlertDescription></Alert>
-    <Skeleton v-else-if="!methods" class="h-40 rounded-[22px]" />
+    <div v-else-if="!methods" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><Skeleton v-for="i in 3" :key="i" class="h-36 rounded-[22px]" /></div>
     <template v-else>
       <Alert v-if="waiting"><AlertDescription>Confirming your new payment method with the bank… it appears here in a moment.</AlertDescription></Alert>
-      <section v-if="!methods.length" class="flex flex-col items-center gap-2 rounded-[22px] border bg-card p-10 text-center">
+      <NoticeBox v-if="postpaid && !methods.length">You pay later: save a card or UPI AutoPay so your invoices can be charged when they're issued.</NoticeBox>
+      <section v-if="!methods.length" class="flex flex-col items-center gap-3 rounded-[22px] border bg-card p-10 text-center">
         <span class="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><CreditCard class="size-6" aria-hidden="true" /></span>
         <h2 class="text-lg font-bold">No saved payment methods</h2>
         <p class="max-w-md text-sm text-muted-foreground">Save a card or UPI AutoPay to pay invoices without typing your details each time.</p>
+        <Button v-if="auth.can('billing.manage')" class="mt-1" :disabled="!!busy" @click="add('card')">Add your first card</Button>
       </section>
       <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <article v-for="m in methods" :key="m.id" class="flex min-w-0 flex-col gap-4 rounded-[22px] border bg-card p-5" :class="m.is_default ? 'border-primary ring-1 ring-primary' : ''">
-          <div class="flex items-start gap-3">
-            <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><component :is="m.type === 'card' ? CreditCard : Smartphone" class="size-5" aria-hidden="true" /></span>
+        <article v-for="m in methods" :key="m.id" class="flex min-w-0 flex-col gap-3 rounded-[22px] border bg-card p-6" :class="m.is_default ? 'border-primary ring-1 ring-primary' : ''">
+          <div class="flex items-center gap-3">
+            <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary"><component :is="m.type === 'card' ? CreditCard : Smartphone" class="size-5" aria-hidden="true" /></span>
             <div class="min-w-0 flex-1">
-              <p class="font-mono text-[15px] font-semibold">{{ label(m) }}</p>
-              <p class="text-[13px] text-muted-foreground">{{ expiry(m) ?? (m.mandate ? `up to ${formatMoney(m.mandate.max_amount.amount, m.mandate.max_amount.currency)} a payment` : `added ${dateTimeText(m.added_at)}`) }}</p>
+              <p class="truncate font-mono text-base font-semibold">{{ label(m) }}</p>
+              <p class="truncate text-[13px] text-muted-foreground">{{ m.type === 'card' ? 'Card' : m.type === 'upi_autopay' ? 'UPI AutoPay' : 'Bank mandate' }}</p>
             </div>
             <span v-if="m.is_default" class="rounded-full bg-secondary px-2.5 py-1 text-[12px] font-semibold text-secondary-foreground">Default</span>
+            <Button v-if="auth.can('billing.manage')" variant="danger-ghost" size="icon-sm" :aria-label="`Remove ${label(m)}`" title="Remove" :disabled="busy === m.id" @click="removing = m; confirmOpen = true"><Trash2 class="size-4" aria-hidden="true" /></Button>
           </div>
-          <div v-if="auth.can('billing.manage')" class="mt-auto flex gap-2">
-            <Button v-if="!m.is_default" variant="outline" size="sm" :disabled="busy === m.id" @click="makeDefault(m)">Make default</Button>
-            <Button variant="danger-outline" size="sm" :disabled="busy === m.id" @click="removing = m; confirmOpen = true">Remove</Button>
+          <p class="text-[13px] text-muted-foreground">{{ expiry(m) ?? (m.mandate ? `Up to ${formatMoney(m.mandate.max_amount.amount, m.mandate.max_amount.currency)} a payment` : `Added ${dateTimeText(m.added_at)}`) }}</p>
+          <div v-if="auth.can('billing.manage') && !m.is_default" class="mt-auto">
+            <Button variant="outline" size="sm" class="bg-card shadow-none" :disabled="busy === m.id" @click="makeDefault(m)">Make default</Button>
           </div>
         </article>
       </div>
-      <p class="text-[13px] text-muted-foreground">{{ postpaid ? 'Your invoices are charged to the default method when they are issued.' : 'Use them to pay invoices and add funds.' }}</p>
+      <p v-if="methods.length" class="text-[13px] text-muted-foreground">{{ postpaid ? 'Your invoices are charged to the default method when they are issued.' : 'Use them to pay invoices and add funds.' }}</p>
     </template>
 
     <ConfirmDialog
