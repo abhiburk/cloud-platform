@@ -14,9 +14,11 @@ use Illuminate\Support\Str;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\Backup;
+use Modules\Infrastructure\Contracts\Bucket;
 use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
+use Modules\Infrastructure\Contracts\CreateBucket;
 use Modules\Infrastructure\Contracts\CreateKubernetesCluster;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ImageStatus;
@@ -491,6 +493,72 @@ final readonly class SimulatedCloudStack implements CloudProvider
         }
 
         return $this->kubernetesJob($clusterId, 'upgrade_kubernetes', ['Running'], 'Upgrading', ['version' => $versionId]);
+    }
+
+    public function buckets(): array
+    {
+        return array_values($this->db->table('sim_buckets')->where('account', $this->account)->where('state', '!=', 'Deleted')
+            ->when($this->project !== null, fn ($q) => $q->where('project_id', $this->project))->orderBy('name')->get()->map(fn (stdClass $b): Bucket => $this->toBucket($b))->all());
+    }
+
+    public function bucket(string $bucketId): ?Bucket
+    {
+        $b = $this->db->table('sim_buckets')->where('id', $bucketId)->where('state', '!=', 'Deleted')->first();
+
+        return $b === null ? null : $this->toBucket($b);
+    }
+
+    public function createBucket(CreateBucket $request): AsyncJob
+    {
+        if (! preg_match('/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/', $request->name)) {
+            throw new ProviderError('Invalid bucket name.');
+        }
+        if ($this->db->table('sim_buckets')->where('name', $request->name)->where('state', '!=', 'Deleted')->exists()) {
+            throw new ProviderError("A bucket named {$request->name} already exists in the object store.");
+        }
+        $id = (string) Str::uuid7();
+        $this->db->table('sim_buckets')->where('name', $request->name)->delete();   // a deleted one's name is free again
+        $this->db->table('sim_buckets')->insert(['id' => $id, 'account' => $this->account, 'project_id' => $this->project, 'name' => $request->name,
+            'object_store_id' => $request->objectStoreId, 'quota_gb' => $request->quotaGb, 'policy' => $request->policy, 'versioning' => $request->versioning,
+            'state' => 'Creating', 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+
+        return $this->startJob('create_bucket', null, $id);
+    }
+
+    public function updateBucket(string $bucketId, ?int $quotaGb = null, ?string $policy = null, ?bool $versioning = null): void
+    {
+        $this->bucket($bucketId) ?? throw new ProviderError('Unknown bucket.');
+        $this->db->table('sim_buckets')->where('id', $bucketId)->update(array_filter(['quota_gb' => $quotaGb, 'policy' => $policy, 'versioning' => $versioning,
+            'updated_at' => $this->now()], static fn (mixed $v): bool => $v !== null));
+    }
+
+    public function deleteBucket(string $bucketId): void
+    {
+        $b = $this->db->table('sim_buckets')->where('id', $bucketId)->where('state', '!=', 'Deleted')->first() ?? throw new ProviderError('Unknown bucket.');
+        if ((int) $b->size_bytes > 0) {
+            throw new ProviderError('The bucket is not empty: delete its objects first.');
+        }
+        $this->db->table('sim_buckets')->where('id', $bucketId)->update(['state' => 'Deleted', 'updated_at' => $this->now()]);
+    }
+
+    public function bucketCredentials(string $bucketId): ?array
+    {
+        $b = $this->db->table('sim_buckets')->where('id', $bucketId)->first();
+
+        // One pair per account, as CloudStack's object store user.
+        return $b === null ? null : ['access_key' => 'SIM'.strtoupper(substr(hash('sha256', 'access:'.$b->account), 0, 17)), 'secret_key' => substr(hash('sha256', 'secret:'.$b->account), 0, 40)];
+    }
+
+    /** Development: what a bucket holds (as if objects were uploaded or deleted). */
+    public function simulateBucketSize(string $bucketId, int $bytes): void
+    {
+        $this->db->table('sim_buckets')->where('id', $bucketId)->update(['size_bytes' => max(0, $bytes), 'updated_at' => $this->now()]);
+    }
+
+    private function toBucket(stdClass $b): Bucket
+    {
+        return new Bucket((string) $b->id, (string) $b->name, (string) $b->state, (int) $b->size_bytes, $b->quota_gb === null ? null : (int) $b->quota_gb,
+            (string) $b->policy, (bool) $b->versioning, false, false, $b->state === 'Created' ? "https://s3.sim.local/{$b->name}" : null, (string) $b->object_store_id);
     }
 
     public function publicIpRules(string $publicIpId): array
@@ -2105,6 +2173,11 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $now = $this->now();
         if (str_ends_with((string) $job->operation, '_kubernetes')) {
             $this->settleKubernetes($job, $failed);
+
+            return;
+        }
+        if ($job->operation === 'create_bucket') {
+            $this->db->table('sim_buckets')->where('id', $job->resource_id)->update(['state' => $failed ? 'Deleted' : 'Created', 'updated_at' => $now]);
 
             return;
         }

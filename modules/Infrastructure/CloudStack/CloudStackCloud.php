@@ -8,9 +8,11 @@ use DateTimeImmutable;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Contracts\AsyncJob;
 use Modules\Infrastructure\Contracts\Backup;
+use Modules\Infrastructure\Contracts\Bucket;
 use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
+use Modules\Infrastructure\Contracts\CreateBucket;
 use Modules\Infrastructure\Contracts\CreateKubernetesCluster;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
 use Modules\Infrastructure\Contracts\ImageStatus;
@@ -1309,6 +1311,55 @@ final readonly class CloudStackCloud implements CloudProvider
     public function upgradeKubernetesCluster(string $clusterId, string $versionId): AsyncJob
     {
         return $this->startJob('upgradeKubernetesCluster', 'upgrade_kubernetes', ['id' => $clusterId, 'kubernetesversionid' => $versionId], null, $clusterId);
+    }
+
+    public function buckets(): array
+    {
+        return array_map(fn (array $b): Bucket => $this->toBucket($b), $this->api->list('listBuckets', 'bucket', []));
+    }
+
+    public function bucket(string $bucketId): ?Bucket
+    {
+        $found = $this->api->list('listBuckets', 'bucket', ['id' => $bucketId])[0] ?? null;
+
+        return $found === null ? null : $this->toBucket($found);
+    }
+
+    public function createBucket(CreateBucket $request): AsyncJob
+    {
+        $r = $this->api->call('createBucket', array_filter(['name' => $request->name, 'objectstorageid' => $request->objectStoreId, 'quota' => $request->quotaGb,
+            'policy' => $request->policy, 'versioning' => $request->versioning ? 'true' : null], static fn (mixed $v): bool => $v !== null), post: true);
+
+        return new AsyncJob((string) $r['jobid'], 'create_bucket', 'pending', null, null, isset($r['id']) ? (string) $r['id'] : null);
+    }
+
+    public function updateBucket(string $bucketId, ?int $quotaGb = null, ?string $policy = null, ?bool $versioning = null): void
+    {
+        $this->api->call('updateBucket', array_filter(['id' => $bucketId, 'quota' => $quotaGb, 'policy' => $policy,
+            'versioning' => $versioning === null ? null : ($versioning ? 'true' : 'false')], static fn (mixed $v): bool => $v !== null), post: true);
+    }
+
+    public function deleteBucket(string $bucketId): void
+    {
+        $this->api->call('deleteBucket', ['id' => $bucketId], post: true);
+    }
+
+    public function bucketCredentials(string $bucketId): ?array
+    {
+        $found = $this->api->list('listBuckets', 'bucket', ['id' => $bucketId])[0] ?? null;
+        $access = $found['accesskey'] ?? null;
+        $secret = $found['usersecretkey'] ?? null;
+
+        return is_string($access) && is_string($secret) ? ['access_key' => $access, 'secret_key' => $secret] : null;
+    }
+
+    /** @param  array<string, mixed>  $b */
+    private function toBucket(array $b): Bucket
+    {
+        return new Bucket((string) $b['id'], (string) ($b['name'] ?? ''), (string) ($b['state'] ?? ''), (int) ($b['size'] ?? 0),
+            isset($b['quota']) && is_numeric($b['quota']) && (int) $b['quota'] > 0 ? (int) $b['quota'] : null, (string) ($b['policy'] ?? 'private'),
+            (bool) ($b['versioning'] ?? false), (bool) ($b['encryption'] ?? false), (bool) ($b['objectlocking'] ?? false),
+            isset($b['url']) ? (string) $b['url'] : null, isset($b['objectstorageid']) ? (string) $b['objectstorageid'] : null);
     }
 
     public function publicIpRules(string $publicIpId): array

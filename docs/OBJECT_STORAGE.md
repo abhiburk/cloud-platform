@@ -1,0 +1,51 @@
+# Object storage (S3-compatible buckets)
+
+Status: **in progress (2026-12-06).** A1 of the plan in OPEN_ITEMS.md.
+
+## Research (QA, CloudStack 4.21, Domain Admin keys, 2026-12-06)
+
+| Command | Domain Admin | Notes |
+|---|---|---|
+| `createBucket` (async) | ✓ | `name`, `objectstorageid` (the pool), `quota` (GB), `policy` (private/public), `versioning`, `encryption`, `objectlocking` |
+| `listBuckets` | ✓ | `size` (bytes used), `quota`, `policy`, `versioning`, `encryption`, `objectlocking`, `url` (the S3 endpoint and bucket), `state`, `accesskey` / `usersecretkey` |
+| `updateBucket` | ✓ | quota, policy, versioning, encryption |
+| `deleteBucket` | ✓ | immediate (`success`) |
+| `listObjectStoragePools` | ✓ | QA: one, "Simulator Object Storage" (CloudStack's simulator provider) |
+| `addObjectStoragePool` | ✗ (root) | staff add pools (MinIO, Ceph) in CloudStack as root |
+
+The S3 **access key and secret belong to the CloudStack account** (one pair for all its buckets): customers'
+buckets are made in their organization's own account (as machines), so each organization has its own keys. Checked
+live: a bucket created, read and deleted (`cp-research-…`).
+
+## What customers get
+
+- **Storage → Object storage**: buckets as cards or a table (name, region, used / quota, access, created, cost).
+- **Create bucket**: region (where object storage is offered and its pool set on the connection), name (S3 rules:
+  3–63 lowercase letters, digits, hyphens; unique per organization), quota (GB; optional), access (private or
+  public read), versioning.
+- **Bucket page** (as a machine's): side panel (endpoint, bucket, region, used / quota, created, cost) and tabs
+  **Overview**, **Access** (the S3 endpoint, access key and secret, shown on request and copyable; how to use it
+  with the AWS CLI, s3cmd and rclone), **Settings** (quota, access, versioning), **Billing**, **Activity**; Delete
+  (typed name).
+- Limits: buckets per organization (quota `storage.buckets`, default 10).
+
+## Billing (CloudBill, hourly)
+
+| What | Offering | Meter |
+|---|---|---|
+| Data stored | `cloud.storage.object` (Cloud services → Object storage, unit `gb`: a priced item measured as "Object storage GB-hours") | `storage.object.gb_hours` (sum), resource type `storage.bucket`, one per bucket |
+
+Each hour the sync reads every bucket's size; the hour's usage is its size in GB (decimal, never floats). Sent as a
+usage event (`bucket:{id}:{YYYYMMDDHH}`, idempotent) on the bucket's resource, registered when the bucket is ready
+and ended when it is deleted. Empty buckets cost nothing. A quota limits size, not price.
+
+## Steps
+
+| # | What |
+|---|---|
+| 1 ✓ | Connector + simulator: object stores, buckets (create, read, update, delete, size, keys). |
+| 2 | Data and sync: `buckets`, the organization's keys, quota `storage.buckets`; size read hourly. |
+| 3 | API: options, list, create, show, update, delete, credentials; tasks and activity. |
+| 4 | Billing: meter and offering, hourly usage, prices shown (estimate per GB). |
+| 5 | Portal: list, create, bucket page (as machines'), Access with S3 tools. |
+| 6 | Docs, end-to-end step, live QA check. |

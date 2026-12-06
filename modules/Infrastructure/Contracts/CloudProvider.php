@@ -540,6 +540,28 @@ interface CloudProvider
      */
     public function publicIpRules(string $publicIpId): array;
 
+    // Object storage (docs/OBJECT_STORAGE.md): buckets in the account's object store.
+
+    /** @return list<Bucket> the account's buckets */
+    public function buckets(): array;
+
+    public function bucket(string $bucketId): ?Bucket;
+
+    public function createBucket(CreateBucket $request): AsyncJob;
+
+    /** Changes what is given (null: unchanged). */
+    public function updateBucket(string $bucketId, ?int $quotaGb = null, ?string $policy = null, ?bool $versioning = null): void;
+
+    /** Deletes a bucket (CloudStack refuses one that isn't empty). */
+    public function deleteBucket(string $bucketId): void;
+
+    /**
+     * The account's S3 keys (one pair for all its buckets).
+     *
+     * @return array{access_key: string, secret_key: string}|null
+     */
+    public function bucketCredentials(string $bucketId): ?array;
+
     /** The job's current state; a finished job has its result applied. */
     public function job(string $jobId): AsyncJob;
 }
