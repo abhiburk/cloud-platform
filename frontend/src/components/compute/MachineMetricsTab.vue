@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Button } from '@/components/ui/button'
 import { BellRing } from 'lucide-vue-next'
 import { useAuth } from '@/stores/auth'
 import MachineAlertsPanel from '@/components/compute/MachineAlertsPanel.vue'
@@ -53,8 +52,9 @@ const charts = computed(() => {
     <div class="flex flex-wrap items-center gap-3">
       <p class="mr-auto text-[13px] text-muted-foreground">Read from the machine every five minutes{{ machine.status === 'running' ? '' : '; nothing is read while it is not running' }}.</p>
       <!-- Alerts are below the charts: this jumps to them, and says when one is firing. -->
-      <Button variant="outline" size="sm" class="h-10 bg-card shadow-none" @click="toAlerts"><BellRing class="size-4" :class="firing ? 'text-warning-foreground' : ''" aria-hidden="true" />Alerts
-        <span v-if="firing" class="rounded-full bg-warning px-1.5 text-[11px] font-semibold text-warning-foreground">{{ firing }} firing</span><span v-else-if="alertCount" class="text-muted-foreground">{{ alertCount }}</span></Button>
+      <button type="button" class="inline-flex h-10 items-center gap-1.5 text-[13px] font-semibold text-primary hover:underline" @click="toAlerts">
+        <BellRing class="size-3.5" :class="firing ? 'text-warning-foreground' : ''" aria-hidden="true" />Alerts<span v-if="firing" class="rounded-full bg-warning px-1.5 text-[11px] text-warning-foreground no-underline">{{ firing }} firing</span><span v-else-if="alertCount" class="font-normal text-muted-foreground">({{ alertCount }})</span>
+      </button>
       <div role="group" aria-label="Time range" class="flex rounded-xl bg-muted p-1">
         <button v-for="r in ranges" :key="r.key" type="button" :aria-pressed="range === r.key" class="h-8 rounded-lg px-3 text-[13px] font-semibold"
           :class="range === r.key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'" @click="range = r.key">{{ r.label }}</button>
