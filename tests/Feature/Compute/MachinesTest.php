@@ -30,6 +30,7 @@ use Modules\Compute\Application\MachineAlerts;
 use Modules\Compute\Application\MachineBackups;
 use Modules\Compute\Application\MachineBandwidth;
 use Modules\Compute\Application\UserData;
+use Modules\Compute\Domain\AutoscaleGroup;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineStatus;
@@ -2955,4 +2956,64 @@ it('alerts when a metric stays above a threshold, once, and when it is back to n
     $this->putJson("{$alerts}/{$rule['id']}", ['metric' => 'memory', 'threshold' => 90, 'duration_minutes' => 15])->assertOk()->assertJsonPath('data.description', 'Memory above 90 % for 15 minutes');
     $this->deleteJson("{$alerts}/{$rule['id']}")->assertNoContent();
     $this->getJson($alerts)->assertJsonCount(0, 'data');
+});
+
+it('runs an autoscale group: its load balancer first, then the group with its minimum; members follow the cloud; changed, paused, deleted (docs/MACHINE_AUTOSCALING.md)', function (): void {
+    $a = $this->postJson("{$this->base}/virtual-machines", order(['public_ipv4' => false]))->assertCreated()->json('data');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/virtual-machines/{$a['id']}")->assertJsonPath('data.status', 'running');
+    $network = $a['network']['id'];
+    $ip = $this->postJson("{$this->base}/networks/{$network}/public-ips")->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/public-ips/{$ip}")->assertJsonPath('data.status', 'ready');
+    DB::table('cloud_services')->where('key', 'load_balancers')->update(['is_enabled' => true]);
+    foreach (['compute.machines' => 6, 'compute.vcpus' => 40, 'compute.memory_gb' => 80] as $resource => $limit) {   // 1 machine + a group of up to 4 fits; up to 10 doesn't
+        app(Quotas::class)->setOverride($this->org, $resource, null, $limit);
+    }
+
+    $options = $this->getJson("{$this->base}/autoscale-groups/options")->assertOk()->json('data');
+    expect(collect($options['networks'])->firstWhere('id', $network)['public_ips'][0]['id'] ?? null)->toBe($ip)
+        ->and(collect($options['plans'])->firstWhere('name', Size::query()->where('code', 'starter')->value('name'))['price_per_hour'] ?? null)->toMatchArray(['amount' => '1.50'])
+        ->and(collect($options['images'])->pluck('name'))->toContain('Ubuntu 24.04 LTS')->not->toContain('Windows Server 2022');
+
+    $body = ['name' => 'web-asg', 'network_id' => $network, 'public_ip_id' => $ip, 'public_port' => 80, 'private_port' => 8080,
+        'size_id' => Size::query()->where('code', 'starter')->value('id'), 'image_id' => Image::query()->where('name', 'Ubuntu 24.04 LTS')->value('id'), 'ssh_key_id' => $this->key,
+        'min_members' => 2, 'max_members' => 4, 'scale_up' => ['metric' => 'cpu', 'threshold' => 70, 'minutes' => 2], 'scale_down' => ['metric' => 'cpu', 'threshold' => 30, 'minutes' => 5]];
+    $this->postJson("{$this->base}/autoscale-groups", [...$body, 'scale_down' => ['metric' => 'cpu', 'threshold' => 80, 'minutes' => 5]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['scale_down.threshold']);
+    $this->postJson("{$this->base}/autoscale-groups", [...$body, 'max_members' => 30])->assertUnprocessable()->assertJsonValidationErrors(['max_members']);
+    $this->postJson("{$this->base}/autoscale-groups", [...$body, 'max_members' => 10])->assertUnprocessable()->assertJsonValidationErrors(['max_members' => '11 of your organization']);   // counted at its maximum
+    $group = $this->postJson("{$this->base}/autoscale-groups", $body)->assertCreated()->assertJsonPath('data.status', 'creating')
+        ->assertJsonPath('data.load_balancer.private_port', 8080)->json('data.id');
+
+    $this->artisan('platform:autoscale:sync')->assertSuccessful();   // its load balancer is still being made
+    $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.status', 'creating');
+    $this->travel(9)->seconds();
+    $this->artisan('platform:autoscale:sync')->assertSuccessful();
+    $shown = $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.status', 'active')->assertJsonPath('data.member_count', 2)->json('data');
+    expect($shown['scale_up']['text'])->toBe('CPU above 70 % for 2 minutes')->and($shown['members'])->toHaveCount(2);
+    expect($this->owner->notifications()->where('data->title', 'Autoscale group web-asg is ready')->count())->toBe(1);
+
+    $sim = app(SimulatedCloudStack::class);   // load: CloudStack adds two, later removes three
+    $cloudId = (string) AutoscaleGroup::query()->findOrFail($group)->provider_group_id;
+    $sim->simulateAutoscaleMembers($cloudId, 4);
+    $this->artisan('platform:autoscale:sync');
+    $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.member_count', 4);
+    $sim->simulateAutoscaleMembers($cloudId, 1);
+    $this->artisan('platform:autoscale:sync');
+    $shown = $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.member_count', 2)->json('data');   // never below its minimum
+    expect(collect($shown['members'])->where('state', 'Removed'))->toHaveCount(2);
+
+    $this->putJson("{$this->base}/autoscale-groups/{$group}", [...$body, 'min_members' => 1, 'max_members' => 3, 'scale_up' => ['metric' => 'memory', 'threshold' => 80, 'minutes' => 3]])
+        ->assertOk()->assertJsonPath('data.max_members', 3);
+    $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.status', 'active')->assertJsonPath('data.scale_up.text', 'Memory above 80 % for 3 minutes');
+    $this->postJson("{$this->base}/autoscale-groups/{$group}/pause")->assertOk();
+    $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.status', 'paused');
+    $this->postJson("{$this->base}/autoscale-groups/{$group}/resume")->assertOk();
+
+    $this->deleteJson("{$this->base}/autoscale-groups/{$group}", ['confirm_name' => 'nope'])->assertUnprocessable();
+    $this->deleteJson("{$this->base}/autoscale-groups/{$group}", ['confirm_name' => 'web-asg'])->assertOk();
+    $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.status', 'deleted')->assertJsonPath('data.member_count', 0)
+        ->assertJsonPath('data.load_balancer.status', 'deleting');
+    expect(DB::table('sim_virtual_machines')->where('autoscale_group_id', $cloudId)->where('state', '!=', 'Destroyed')->count())->toBe(0);
 });

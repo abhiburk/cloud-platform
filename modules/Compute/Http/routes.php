@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
 use Modules\Compute\Http\Controllers\AffinityGroupController;
+use Modules\Compute\Http\Controllers\AutoscaleGroupController;
 use Modules\Compute\Http\Controllers\BackupController;
 use Modules\Compute\Http\Controllers\MachineAlertController;
 use Modules\Compute\Http\Controllers\MachineController;
@@ -14,6 +15,17 @@ use Modules\Compute\Http\Controllers\SshKeyController;
 // (plural path, {singular} parameter, api.v1.<resource>.index|store|show|update|destroy names); actions on one record
 // are POST /<resource>/{record}/<action>.
 Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organization}')->whereUuid('organization')->group(function (): void {
+    // Autoscale groups (docs/MACHINE_AUTOSCALING.md).
+    Route::get('/autoscale-groups/options', [AutoscaleGroupController::class, 'options'])->name('api.v1.autoscale-groups.options');
+    Route::get('/autoscale-groups', [AutoscaleGroupController::class, 'index'])->name('api.v1.autoscale-groups.index');
+    Route::post('/autoscale-groups', [AutoscaleGroupController::class, 'store'])->middleware(['billing.ready', 'throttle:20,1'])->name('api.v1.autoscale-groups.store');
+    Route::prefix('/autoscale-groups/{group}')->whereUuid('group')->name('api.v1.autoscale-groups.')->group(function (): void {
+        Route::get('/', [AutoscaleGroupController::class, 'show'])->name('show');
+        Route::put('/', [AutoscaleGroupController::class, 'update'])->middleware(['billing.ready', 'throttle:30,1'])->name('update');
+        Route::delete('/', [AutoscaleGroupController::class, 'destroy'])->middleware('throttle:30,1')->name('destroy');
+        Route::post('/{action}', [AutoscaleGroupController::class, 'act'])->whereIn('action', ['pause', 'resume'])->middleware('throttle:30,1')->name('act');
+        Route::post('/members/{member}/console', [AutoscaleGroupController::class, 'console'])->whereUuid('member')->middleware('throttle:30,1')->name('console');
+    });
     // Creating or starting a machine makes it cost money: only while CloudBill says the account is ready.
     Route::post('/virtual-machines/estimate', [MachineController::class, 'estimate'])->middleware('throttle:60,1')->name('api.v1.virtual-machines.estimate');
     Route::apiResource('virtual-machines', MachineController::class)->only(['index', 'store', 'show', 'update', 'destroy'])

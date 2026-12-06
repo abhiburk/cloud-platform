@@ -13,6 +13,7 @@ use Modules\Compute\Application\EnforcedPower;
 use Modules\Compute\Console\MeterBandwidthCommand;
 use Modules\Compute\Console\RunBillingSwitchesCommand;
 use Modules\Compute\Console\SampleMachineMetricsCommand;
+use Modules\Compute\Console\SyncAutoscaleGroupsCommand;
 use Modules\Compute\Console\SyncMachinesCommand;
 use Modules\Compute\Listeners\RecordPublicIp;
 use Modules\Network\Events\PublicIpReady;
@@ -33,7 +34,7 @@ final class ComputeServiceProvider extends ServiceProvider
         Event::listen(PublicIpReady::class, RecordPublicIp::class);
         Route::middleware('api')->prefix('api/v1')->group(__DIR__.'/Http/routes.php');
         if ($this->app->runningInConsole()) {
-            $this->commands([SyncMachinesCommand::class, SampleMachineMetricsCommand::class, RunBillingSwitchesCommand::class, MeterBandwidthCommand::class]);
+            $this->commands([SyncAutoscaleGroupsCommand::class, SyncMachinesCommand::class, SampleMachineMetricsCommand::class, RunBillingSwitchesCommand::class, MeterBandwidthCommand::class]);
         }
     }
 }

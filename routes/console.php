@@ -11,6 +11,7 @@ Artisan::command('inspire', function () {
 
 // Settle machine jobs and finish open CloudBill calls (run `php artisan schedule:work` locally, cron in production).
 Schedule::command('platform:machines:sync')->everyMinute()->withoutOverlapping();
+Schedule::command('platform:autoscale:sync')->everyMinute()->withoutOverlapping();   // autoscale groups and their members (docs/MACHINE_AUTOSCALING.md)
 Schedule::command('platform:kubernetes:sync')->everyMinute()->withoutOverlapping();   // clusters: jobs, state, nodes (docs/KUBERNETES.md)
 Schedule::command('platform:buckets:sync')->everyMinute()->withoutOverlapping();   // buckets being made (docs/OBJECT_STORAGE.md)
 Schedule::command('platform:buckets:sync --sizes')->hourlyAt(55)->withoutOverlapping();   // every bucket's size, before the hour's usage
