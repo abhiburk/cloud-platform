@@ -17,8 +17,8 @@ final class BucketRequest extends FormRequest
             /** 3–63 lowercase letters, digits and hyphens; unique in the object store. */
             'name' => ['required', 'string', 'min:3', 'max:63', 'regex:'.Bucket::NAME_RULE],
             'region_id' => ['required', 'uuid'],
-            /** Most it may hold, in GB (none: no limit). */
-            'quota_gb' => ['nullable', 'integer', 'between:1,100000'],
+            /** Most it may hold, in GB (CloudStack needs one). */
+            'quota_gb' => ['required', 'integer', 'between:1,100000'],
             /** private, or public: anyone can read its objects. */
             'policy' => ['sometimes', 'in:private,public'],
             'versioning' => ['sometimes', 'boolean'],

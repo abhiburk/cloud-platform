@@ -54,6 +54,12 @@ final class CloudService extends Model
     }
 
     /** Offered, by the tenant, with every service it builds on offered too. */
+    /** @return list<string> the keys of every service offered now (on, with what it needs on) */
+    public static function offeredKeys(): array
+    {
+        return array_values(array_filter(self::query()->where('is_enabled', true)->pluck('key')->map(strval(...))->all(), self::offered(...)));
+    }
+
     public static function offered(string $key): bool
     {
         $service = self::query()->find($key);

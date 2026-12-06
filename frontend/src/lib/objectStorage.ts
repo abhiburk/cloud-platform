@@ -29,9 +29,9 @@ export const bucketsApi = {
   options: async (org: string) => (await api.get<{ data: BucketOptions }>(`${base(org)}/options`)).data.data,
   list: async (org: string) => (await api.get<{ data: Bucket[] }>(base(org))).data.data,
   get: async (org: string, id: string) => (await api.get<{ data: Bucket }>(`${base(org)}/${id}`)).data.data,
-  create: async (org: string, body: { name: string; region_id: string; quota_gb: number | null; policy: 'private' | 'public'; versioning: boolean; project_id: string | null }) =>
+  create: async (org: string, body: { name: string; region_id: string; quota_gb: number; policy: 'private' | 'public'; versioning: boolean; project_id: string | null }) =>
     (await api.post<{ data: Bucket }>(base(org), body)).data.data,
-  update: async (org: string, id: string, body: { quota_gb: number | null; policy: 'private' | 'public'; versioning: boolean }) =>
+  update: async (org: string, id: string, body: { quota_gb: number; policy: 'private' | 'public'; versioning: boolean }) =>
     (await api.put<{ data: Bucket }>(`${base(org)}/${id}`, body)).data.data,
   destroy: async (org: string, id: string, confirmName: string) => (await api.delete<{ data: Bucket }>(`${base(org)}/${id}`, { data: { confirm_name: confirmName } })).data.data,
   /** The organization's S3 keys: asked for when shown, never kept in the page. */

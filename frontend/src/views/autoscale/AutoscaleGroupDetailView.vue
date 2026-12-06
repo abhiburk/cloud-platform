@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
-import RuleFields from '@/components/autoscale/RuleFields.vue'
+import PoliciesEditor from '@/components/autoscale/PoliciesEditor.vue'
 import CopyButton from '@/components/compute/CopyButton.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
@@ -20,7 +20,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
-import { autoscaleApi, type GroupMember, type ScaleRule } from '@/lib/autoscale'
+import { autoscaleApi, conditionText, type GroupMember, type Policy } from '@/lib/autoscale'
 import { useSpend } from '@/lib/billing'
 import { memory } from '@/lib/compute'
 import { dateTimeText, sinceText } from '@/lib/dates'
@@ -83,12 +83,17 @@ async function openConsole(m: GroupMember): Promise<void> {
   }
 }
 
-// Rules: size and rules, saved together.
-const form = ref({ min: 1, max: 1, up: { metric: 'cpu', threshold: 70, minutes: 3 } as ScaleRule, down: { metric: 'cpu', threshold: 30, minutes: 10 } as ScaleRule })
+// Rules: size, polling interval and policies, saved together. The counters are the network's (from the options).
+const { data: options } = useQuery({ queryKey: computed(() => ['autoscale-options', org.value]), queryFn: () => autoscaleApi.options(org.value), staleTime: 60_000, enabled: computed(() => tab.value === 'rules') })
+const counters = computed(() => options.value?.networks.find((n) => n.id === group.value?.network.id)?.counters ?? [])
+const form = ref({ min: 1, max: 1, interval: 30 })
+const policies = ref<Policy[]>([])
 watch(() => group.value?.id, () => {
   const g = group.value
-  if (g) form.value = { min: g.min_members, max: g.max_members, up: { metric: g.scale_up.metric, threshold: g.scale_up.threshold, minutes: g.scale_up.minutes },
-    down: { metric: g.scale_down.metric, threshold: g.scale_down.threshold, minutes: g.scale_down.minutes } }
+  if (g) {
+    form.value = { min: g.min_members, max: g.max_members, interval: g.interval_seconds }
+    policies.value = JSON.parse(JSON.stringify(g.policies)) as Policy[]
+  }
 }, { immediate: true })
 const errors = ref<FieldErrors>({})
 const saving = ref(false)
@@ -97,7 +102,7 @@ async function save(): Promise<void> {
   errors.value = {}
   try {
     const f = form.value
-    queries.setQueryData(['autoscale-group', org.value, id.value], await autoscaleApi.update(org.value, id.value, { min_members: f.min, max_members: f.max, scale_up: f.up, scale_down: f.down }))
+    queries.setQueryData(['autoscale-group', org.value, id.value], await autoscaleApi.update(org.value, id.value, { min_members: f.min, max_members: f.max, interval_seconds: f.interval, policies: policies.value }))
     toast.success('Saving the rules')
   } catch (e) {
     errors.value = fieldErrors(e) ?? { max_members: errorMessage(e) }
@@ -178,7 +183,14 @@ async function remove(): Promise<void> {
                   <div><dt class="text-[12px] text-muted-foreground">Region</dt><dd class="font-medium">{{ group.region.name }}</dd></div>
                   <div><dt class="text-[12px] text-muted-foreground">Network</dt><dd class="font-medium"><RouterLink :to="{ name: 'networks.show', params: { network: group.network.id } }" class="hover:underline">{{ group.network.name }}</RouterLink></dd></div>
                 </div>
-                <div v-if="group.ssh_key_name"><dt class="text-[12px] text-muted-foreground">SSH key</dt><dd class="font-medium">{{ group.ssh_key_name }}</dd></div>
+                <div v-if="group.ssh_key_names"><dt class="text-[12px] text-muted-foreground">SSH keys</dt><dd class="font-medium">{{ group.ssh_key_names }}</dd></div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><dt class="text-[12px] text-muted-foreground">Polling</dt><dd class="font-medium">every {{ group.interval_seconds }} s</dd></div>
+                  <div><dt class="text-[12px] text-muted-foreground">Expunge grace</dt><dd class="font-medium">{{ group.expunge_grace_seconds }} s</dd></div>
+                </div>
+                <div v-if="group.has_user_data"><dt class="text-[12px] text-muted-foreground">User data</dt><dd class="font-medium">Given at first boot</dd></div>
+                <div v-for="p in group.policies" :key="p.name + p.action"><dt class="text-[12px] text-muted-foreground">{{ p.action === 'ScaleUp' ? 'Scale up' : 'Scale down' }} · {{ p.name }}</dt>
+                  <dd class="font-medium">{{ p.conditions.map((c) => conditionText(c)).join(' and ') }} for {{ p.duration_seconds }} s</dd></div>
                 <div><dt class="text-[12px] text-muted-foreground">Created</dt><dd class="font-medium">{{ dateTimeText(group.created_at) }}</dd></div>
               </dl>
             </section>
@@ -223,14 +235,21 @@ async function remove(): Promise<void> {
           </section>
 
           <section v-else-if="tab === 'rules'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-            <SectionHeader title="Size and rules" hint="The rules use the machines' average. The group changes within the new size at once." />
-            <form class="flex flex-col gap-4" @submit.prevent="save">
-              <div class="grid max-w-sm grid-cols-2 gap-3">
-                <FormField id="rules-min" label="Minimum machines" :error="errors.min_members"><Input id="rules-min" v-model.number="form.min" type="number" min="1" max="10" class="h-10" :disabled="!canManage || !settled" /></FormField>
-                <FormField id="rules-max" label="Maximum machines" :error="errors.max_members"><Input id="rules-max" v-model.number="form.max" type="number" min="1" max="10" class="h-10" :disabled="!canManage || !settled" /></FormField>
+            <SectionHeader title="Size and policies" hint="Saved together: the cloud's policies are replaced, the group paused for a moment while they are." />
+            <form class="flex flex-col gap-5" @submit.prevent="save">
+              <div class="grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-3">
+                <FormField id="rules-min" label="Min members" :error="errors.min_members" tooltip="The minimum number of members in the group: the number of instances will be equal to or more than this number.">
+                  <Input id="rules-min" v-model.number="form.min" type="number" min="1" max="10" class="h-10" :disabled="!canManage || !settled" /></FormField>
+                <FormField id="rules-max" label="Max members" :error="errors.max_members" tooltip="The maximum number of members in the group: the number of instances will be equal to or less than this number.">
+                  <Input id="rules-max" v-model.number="form.max" type="number" min="1" max="10" class="h-10" :disabled="!canManage || !settled" /></FormField>
+                <FormField id="rules-interval" label="Polling interval (sec)" :error="errors.interval_seconds" tooltip="The frequency in which the performance counters are collected.">
+                  <Input id="rules-interval" v-model.number="form.interval" type="number" min="5" max="3600" class="h-10" :disabled="!canManage || !settled" /></FormField>
               </div>
-              <RuleFields id="rules-up" v-model="form.up" title="Add a machine when" word="above" :errors="errors" field="scale_up" />
-              <RuleFields id="rules-down" v-model="form.down" title="Remove a machine when" word="below" :errors="errors" field="scale_down" />
+              <div class="flex flex-col gap-2"><h3 class="font-semibold">Scale-up policies</h3>
+                <PoliciesEditor v-model="policies" action="ScaleUp" :counters="counters" :errors="errors" :disabled="!canManage || !settled" /></div>
+              <div class="flex flex-col gap-2"><h3 class="font-semibold">Scale-down policies</h3>
+                <PoliciesEditor v-model="policies" action="ScaleDown" :counters="counters" :errors="errors" :disabled="!canManage || !settled" /></div>
+              <p v-if="errors.policies" class="text-sm font-medium text-destructive">{{ errors.policies }}</p>
               <p v-if="group.cost" class="text-[13px] text-muted-foreground">At {{ form.min }} to {{ form.max }} machines: {{ formatMoney(String((Number(group.cost.per_machine_hour) * (form.min || 0)).toFixed(4)), group.cost.currency) }} – {{ formatMoney(String((Number(group.cost.per_machine_hour) * (form.max || 0)).toFixed(4)), group.cost.currency) }} an hour.</p>
               <Button v-if="canManage" type="submit" class="self-start" :disabled="saving || !settled">Save</Button>
             </form>

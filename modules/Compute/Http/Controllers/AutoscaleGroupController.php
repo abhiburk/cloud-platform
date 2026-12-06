@@ -8,11 +8,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
-use Modules\Billing\Application\Prices;
 use Modules\Billing\Domain\BillingProfile;
-use Modules\Catalog\Domain\BillingCycle;
-use Modules\Catalog\Domain\Image;
-use Modules\Catalog\Domain\Size;
 use Modules\Compute\Application\AutoscaleBilling;
 use Modules\Compute\Application\AutoscaleGroups;
 use Modules\Compute\Domain\AutoscaleGroup;
@@ -20,9 +16,9 @@ use Modules\Compute\Http\AutoscaleGroupJson;
 use Modules\Compute\Http\Requests\AutoscaleGroupRequest;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Network\Application\LoadBalancers;
+use Modules\Network\Domain\LoadBalancer;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
-use Modules\Network\Domain\PublicIp;
 use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
@@ -38,47 +34,43 @@ final readonly class AutoscaleGroupController
 {
     public function __construct(private AutoscaleGroups $groups, private AutoscaleBilling $billing) {}
 
-    /** What a group can be made with: ready networks and their free IPs, fixed plans (hourly, per machine), images. */
+    /**
+     * What a group can be made on (zones, templates and plans come from the machine catalog): ready networks, each with
+     * its load balancers free for a group and the counters its conditions can use.
+     */
     public function options(Request $request, Organization $organization): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ViewResources);
         $scope = Membership::of($request, $organization)->projectIds();
         $networks = ! LoadBalancers::offered() ? collect() : Network::query()->with('region')->where('organization_id', $organization->id)->where('status', NetworkStatus::Implemented)
             ->whereIn('kind', ['isolated', 'vpc_tier'])->when($scope !== null, fn ($q) => $q->whereIn('project_id', $scope))->orderBy('name')->limit(200)->get();
-        $ips = PublicIp::query()->whereIn('network_id', $networks->pluck('id'))->where('status', 'ready')->get()->filter(fn (PublicIp $ip): bool => $ip->takesRules())->groupBy('network_id');
-        $regionIds = $networks->pluck('region_id')->unique()->values();
-        $plans = Size::query()->offered()->where('is_custom', false)->orderBy('cpu')->orderBy('memory_mb')->get()
-            ->map(static fn (Size $s): array => ['size' => $s, 'regions' => $regionIds->filter(fn (string $r): bool => ($o = $s->offeringIn($r)) !== null && ! $o->isCustom())->values()->all()])
-            ->filter(static fn (array $p): bool => $p['regions'] !== []);
-        $images = Image::query()->offered()->usableBy($organization->id)->whereNull('licence_extra_id')->orderBy('sort')->orderBy('name')->limit(300)->get()
-            ->map(static fn (Image $i): array => ['image' => $i, 'regions' => $regionIds->filter(fn (string $r): bool => $i->offeringIn($r) !== null)->values()->all()])
-            ->filter(static fn (array $i): bool => $i['regions'] !== []);
-
-        // Each plan's hourly price per machine for this account (CloudBill's quote, one call).
-        $references = [];
-        foreach ($plans as $p) {
-            if (($ref = $p['size']->reference(BillingCycle::hourly())) !== null) {
-                $references[(string) $p['size']->id] = $ref;
+        $used = AutoscaleGroup::query()->whereNotIn('status', ['deleted', 'failed'])->whereNotNull('load_balancer_id')->pluck('load_balancer_id')->all();
+        $lbs = LoadBalancer::query()->with('publicIp')->where('organization_id', $organization->id)->where('status', 'active')->whereNotIn('id', $used)
+            ->whereDoesntHave('members', fn ($q) => $q->whereNotIn('status', ['removed', 'failed']))
+            ->whereHas('publicIp', fn ($q) => $q->whereIn('network_id', $networks->pluck('id')))->get()->groupBy(fn (LoadBalancer $lb): string => $lb->publicIp->network_id);
+        $counters = [];   // per zone and router kind: one cloud call each
+        $countersOf = function (Network $n) use (&$counters): array {
+            $key = "{$n->region_id}:{$n->kind}";
+            if (! array_key_exists($key, $counters)) {
+                try {
+                    $counters[$key] = array_map(static fn ($c): array => ['id' => $c->id, 'name' => $c->name, 'source' => $c->source], $this->groups->counters($n));
+                } catch (Throwable $e) {
+                    report($e);
+                    $counters[$key] = [];
+                }
             }
-        }
-        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
-        try {
-            $prices = $profile === null || $references === [] ? [] : app(Prices::class)->quote($profile, $references);
-        } catch (Throwable $e) {
-            report($e);
-            $prices = [];
-        }
+
+            return $counters[$key];
+        };
 
         return new JsonResponse(['data' => [
-            'networks' => array_values($networks->map(static fn (Network $n): array => ['id' => $n->id, 'name' => $n->name, 'project_id' => $n->project_id,
-                'region' => ['id' => $n->region_id, 'name' => $n->region->name],
-                'public_ips' => array_values(($ips->get($n->id) ?? collect())->map(static fn (PublicIp $ip): array => ['id' => $ip->id, 'address' => $ip->address])->all())])->all()),
-            'plans' => array_values($plans->map(static fn (array $p): array => ['id' => $p['size']->id, 'name' => $p['size']->name, 'cpu' => $p['size']->cpu,
-                'memory_mb' => $p['size']->memory_mb, 'disk_gb' => $p['size']->disk_gb, 'region_ids' => $p['regions'],
-                /** Per machine an hour for this account (null: not priced hourly). */
-                'price_per_hour' => $prices[(string) $p['size']->id]['amount'] ?? null])->all()),
-            'images' => array_values($images->map(static fn (array $i): array => ['id' => $i['image']->id, 'name' => $i['image']->name, 'os_family' => $i['image']->os_family,
-                'min_disk_gb' => $i['image']->min_disk_gb, 'region_ids' => $i['regions']])->all()),
+            'networks' => array_values($networks->map(static fn (Network $n): array => ['id' => $n->id, 'name' => $n->name, 'kind' => $n->kind, 'project_id' => $n->project_id,
+                'cidr' => $n->cidr, 'region' => ['id' => $n->region_id, 'name' => $n->region->name],
+                'load_balancers' => array_values(($lbs->get($n->id) ?? collect())->map(static fn (LoadBalancer $lb): array => ['id' => $lb->id, 'name' => $lb->name,
+                    'address' => $lb->publicIp->address, 'public_port' => $lb->public_port, 'private_port' => $lb->private_port, 'algorithm' => $lb->algorithm,
+                    'public_ip_id' => $lb->public_ip_id])->all()),
+                /** What its conditions can measure (the cloud's counters for its router). */
+                'counters' => $countersOf($n)])->all()),
             'max_members' => AutoscaleGroup::MAX_MEMBERS, 'default_disk_gb' => AutoscaleGroups::DEFAULT_DISK_GB]]);
     }
 
@@ -100,16 +92,14 @@ final readonly class AutoscaleGroupController
     {
         $this->authorize($request, $organization, Permission::ManageResources);
         $project = app(Projects::class)->resolve($organization, $request->filled('project_id') ? $request->string('project_id')->toString() : null, Membership::of($request, $organization))->id;
-        $algorithm = $request->string('algorithm', 'roundrobin')->toString();
+        $ids = static fn (string $key): array => array_values(array_map(strval(...), (array) $request->input($key, [])));
         $group = $this->groups->create($organization, $this->user($request), ['name' => $request->string('name')->toString(), 'project_id' => $project,
-            'network_id' => $request->string('network_id')->toString(), 'public_ip_id' => $request->string('public_ip_id')->toString(),
-            'public_port' => $request->integer('public_port'), 'private_port' => $request->integer('private_port'),
-            'algorithm' => in_array($algorithm, ['leastconn', 'source'], true) ? $algorithm : 'roundrobin',
-            'size_id' => $request->string('size_id')->toString(), 'image_id' => $request->string('image_id')->toString(),
-            'ssh_key_id' => $request->filled('ssh_key_id') ? $request->string('ssh_key_id')->toString() : null,
-            'boot_disk_gb' => $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null,
-            'min_members' => $request->integer('min_members'), 'max_members' => $request->integer('max_members'),
-            'scale_up' => AutoscaleGroupRequest::rule($request, 'scale_up'), 'scale_down' => AutoscaleGroupRequest::rule($request, 'scale_down')]);
+            'region_id' => $request->string('region_id')->toString(), 'image_id' => $request->string('image_id')->toString(), 'size_id' => $request->string('size_id')->toString(),
+            'boot_disk_gb' => $request->filled('boot_disk_gb') ? $request->integer('boot_disk_gb') : null, 'network_id' => $request->string('network_id')->toString(),
+            'load_balancer_id' => $request->string('load_balancer_id')->toString(), 'policies' => AutoscaleGroupRequest::policiesFrom($request),
+            'ssh_key_ids' => $ids('ssh_key_ids'), 'affinity_group_ids' => $ids('affinity_group_ids'),
+            'user_data' => $request->filled('user_data') ? $request->string('user_data')->toString() : null, 'expunge_grace_seconds' => $request->integer('expunge_grace_seconds'),
+            'min_members' => $request->integer('min_members'), 'max_members' => $request->integer('max_members'), 'interval_seconds' => $request->integer('interval_seconds')]);
 
         return new JsonResponse(['data' => AutoscaleGroupJson::of($group->fresh() ?? $group)], 201);
     }
@@ -123,13 +113,13 @@ final readonly class AutoscaleGroupController
         return new JsonResponse(['data' => AutoscaleGroupJson::of($found, true, $this->costs($organization, [$found])[$found->id] ?? null)]);
     }
 
-    /** New bounds and rules. */
+    /** New size, polling interval and policies. */
     public function update(Request $request, Organization $organization, string $group): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
         $request->validate(AutoscaleGroupRequest::bounds());
         $found = $this->groups->update($this->find($request, $organization, $group), $request->integer('min_members'), $request->integer('max_members'),
-            AutoscaleGroupRequest::rule($request, 'scale_up'), AutoscaleGroupRequest::rule($request, 'scale_down'));
+            $request->integer('interval_seconds'), AutoscaleGroupRequest::policiesFrom($request));
 
         return new JsonResponse(['data' => AutoscaleGroupJson::of($found, true)]);
     }

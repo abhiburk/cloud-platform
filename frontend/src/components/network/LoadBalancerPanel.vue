@@ -208,17 +208,17 @@ const inRotation = (lb: LoadBalancer) => lb.machines.filter((m) => m.status === 
               <SelectContent><SelectItem v-for="(label, k) in algorithms" :key="k" :value="k">{{ label }}</SelectItem></SelectContent></Select>
           </FormField>
           <fieldset class="flex flex-col gap-2">
-            <legend class="mb-1 text-sm font-medium">Machines</legend>
+            <legend class="mb-1 text-sm font-medium">Machines <span class="font-normal text-muted-foreground">(optional)</span></legend>
+            <p class="text-[12.5px] text-muted-foreground">Leave none chosen to use it for an autoscale group: the group adds its own machines.</p>
             <label v-for="m in usable" :key="m.id" class="flex items-center gap-2 text-sm">
               <Checkbox :model-value="form.machines.includes(m.id)" @update:model-value="(v) => toggle(m.id, v === true)" /><span class="font-mono">{{ m.name }}</span><span class="text-muted-foreground">{{ m.private_ip }}</span>
             </label>
-            <p v-if="!usable.length" class="text-sm text-muted-foreground">No machines on {{ ip.network.name }} yet.</p>
             <p v-if="errors.virtual_machine_ids" class="text-sm text-destructive">{{ errors.virtual_machine_ids }}</p>
           </fieldset>
           <ChargeRows :rows="priceRows" />
           <DialogFooter>
             <Button type="button" variant="outline" @click="creating = false">Cancel</Button>
-            <Button type="submit" :disabled="saving || !form.name || !form.publicPort || !form.machines.length">{{ saving ? 'Adding…' : 'Add load balancer' }}</Button>
+            <Button type="submit" :disabled="saving || !form.name || !form.publicPort">{{ saving ? 'Adding…' : 'Add load balancer' }}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

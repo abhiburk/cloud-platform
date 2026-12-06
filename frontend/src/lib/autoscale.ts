@@ -1,8 +1,11 @@
 import { api } from '@/lib/api'
 import type { Money } from '@/lib/onboarding'
 
-/** Autoscale groups (docs/MACHINE_AUTOSCALING.md). */
-export interface ScaleRule { metric: 'cpu' | 'memory'; threshold: number; minutes: number; text?: string }
+/** Autoscale groups (docs/MACHINE_AUTOSCALING.md), as CloudStack's form has them. */
+export type Operator = 'EQ' | 'GT' | 'LT' | 'GE' | 'LE'
+export interface Condition { counter_id: string; counter_name?: string; operator: Operator; threshold: number }
+export interface Policy { action: 'ScaleUp' | 'ScaleDown'; name: string; duration_seconds: number; quiet_seconds: number; conditions: Condition[] }
+export interface Counter { id: string; name: string; source: string }
 export interface GroupCost { currency: string; per_machine_hour: string; per_hour: string; per_month: string; min_per_hour: string; max_per_hour: string; min_per_month: string; max_per_month: string }
 export interface GroupMember { id: string; name: string; state: string; private_ip: string | null; joined_at: string; removed_at: string | null }
 export interface AutoscaleGroup {
@@ -20,38 +23,41 @@ export interface AutoscaleGroup {
   load_balancer: { id: string; public_port: number; private_port: number; algorithm: string; status: string } | null
   plan: { id: string; name: string; cpu: number; memory_mb: number; disk_gb: number }
   image: { id: string; name: string }
-  ssh_key_name: string | null
+  ssh_key_names: string | null
   boot_disk_gb: number | null
   min_members: number
   max_members: number
   member_count: number
-  scale_up: ScaleRule & { text: string }
-  scale_down: ScaleRule & { text: string }
+  interval_seconds: number
+  expunge_grace_seconds: number
+  policies: Policy[]
+  affinity_group_ids: string[]
+  has_user_data: boolean
   members: GroupMember[] | null
   cost: GroupCost | null
   ready_at: string | null
   created_at: string
 }
-export interface AutoscaleOptions {
-  networks: { id: string; name: string; project_id: string | null; region: { id: string; name: string }; public_ips: { id: string; address: string | null }[] }[]
-  plans: { id: string; name: string; cpu: number; memory_mb: number; disk_gb: number; region_ids: string[]; price_per_hour: Money | null }[]
-  images: { id: string; name: string; os_family: string; min_disk_gb: number; region_ids: string[] }[]
-  max_members: number
-  default_disk_gb: number
+export interface AutoscaleNetwork {
+  id: string; name: string; kind: 'isolated' | 'vpc_tier'; project_id: string | null; cidr: string | null; region: { id: string; name: string }
+  load_balancers: { id: string; name: string; address: string | null; public_port: number; private_port: number; algorithm: string; public_ip_id: string }[]
+  counters: Counter[]
 }
-export interface GroupBounds { min_members: number; max_members: number; scale_up: ScaleRule; scale_down: ScaleRule }
+export interface AutoscaleOptions { networks: AutoscaleNetwork[]; max_members: number; default_disk_gb: number }
+export interface GroupBounds { min_members: number; max_members: number; interval_seconds: number; policies: Policy[] }
 export interface NewGroup extends GroupBounds {
   name: string
   project_id: string | null
-  network_id: string
-  public_ip_id: string
-  public_port: number
-  private_port: number
-  algorithm: 'roundrobin' | 'leastconn' | 'source'
-  size_id: string
+  region_id: string
   image_id: string
-  ssh_key_id: string | null
+  size_id: string
   boot_disk_gb: number | null
+  network_id: string
+  load_balancer_id: string
+  ssh_key_ids: string[]
+  affinity_group_ids: string[]
+  user_data: string | null
+  expunge_grace_seconds: number
 }
 
 const base = (org: string) => `/api/v1/organizations/${org}/autoscale-groups`
@@ -67,4 +73,16 @@ export const autoscaleApi = {
   console: async (org: string, id: string, member: string) => (await api.post<{ data: { url: string } }>(`${base(org)}/${id}/members/${member}/console`)).data.data.url,
 }
 
-export const metricText = { cpu: 'CPU', memory: 'Memory' } as const
+export const operatorText: Record<Operator, string> = { GT: 'Greater than', GE: 'Greater than or equal to', LT: 'Less than', LE: 'Less than or equal to', EQ: 'Equal to' }
+export const operatorSign: Record<Operator, string> = { GT: '>', GE: '≥', LT: '<', LE: '≤', EQ: '=' }
+
+/** A new policy: scale up on CPU above 70 %, or down below 30 %, held 2 minutes, then 5 minutes' quiet. */
+export function newPolicy(action: Policy['action'], counters: Counter[], n = 1): Policy {
+  const cpu = counters.find((c) => c.source.toUpperCase() === 'CPU') ?? counters[0]
+  const up = action === 'ScaleUp'
+  return { action, name: `${up ? 'scale-up' : 'scale-down'}-${n}`, duration_seconds: up ? 120 : 300, quiet_seconds: 300,
+    conditions: [{ counter_id: cpu?.id ?? '', operator: up ? 'GT' : 'LT', threshold: up ? 70 : 30 }] }
+}
+
+/** "VM CPU - average percentage > 70" */
+export const conditionText = (c: Condition, counters: Counter[] = []) => `${c.counter_name ?? counters.find((k) => k.id === c.counter_id)?.name ?? c.counter_id} ${operatorSign[c.operator]} ${c.threshold}`

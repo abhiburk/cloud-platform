@@ -44,8 +44,8 @@ it('makes a bucket in the object store, gives its keys, changes it, and deletes 
 
     $id = $this->postJson($this->base, ['name' => 'media-assets', 'region_id' => $this->region->id, 'quota_gb' => 50, 'policy' => 'public'])
         ->assertCreated()->assertJsonPath('data.status', 'creating')->json('data.id');
-    $this->postJson($this->base, ['name' => 'Media_Assets', 'region_id' => $this->region->id])->assertUnprocessable()->assertJsonValidationErrors(['name']);
-    $this->postJson($this->base, ['name' => 'media-assets', 'region_id' => $this->region->id])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already have']);
+    $this->postJson($this->base, ['name' => 'Media_Assets', 'region_id' => $this->region->id, 'quota_gb' => 10])->assertUnprocessable()->assertJsonValidationErrors(['name']);
+    $this->postJson($this->base, ['name' => 'media-assets', 'region_id' => $this->region->id, 'quota_gb' => 10])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'already have']);
     $this->postJson("{$this->base}/{$id}/credentials")->assertConflict();   // not ready yet
 
     $this->travel(9)->seconds();
@@ -55,8 +55,9 @@ it('makes a bucket in the object store, gives its keys, changes it, and deletes 
     expect($keys)->toMatchArray(['endpoint' => 'https://s3.sim.local', 'bucket' => 'media-assets'])->and($keys['access_key'])->toStartWith('SIM')->and(strlen($keys['secret_key']))->toBe(40);
     $this->getJson($this->base)->assertJsonMissingPath('data.0.secret_key');   // never in the list
 
-    $this->putJson("{$this->base}/{$id}", ['quota_gb' => null, 'policy' => 'private', 'versioning' => true])->assertOk()
-        ->assertJsonPath('data.quota_gb', null)->assertJsonPath('data.policy', 'private')->assertJsonPath('data.versioning', true);
+    $this->putJson("{$this->base}/{$id}", ['quota_gb' => null, 'policy' => 'private', 'versioning' => true])->assertUnprocessable()->assertJsonValidationErrors(['quota_gb']);   // CloudStack needs a quota
+    $this->putJson("{$this->base}/{$id}", ['quota_gb' => 80, 'policy' => 'private', 'versioning' => true])->assertOk()
+        ->assertJsonPath('data.quota_gb', 80)->assertJsonPath('data.policy', 'private')->assertJsonPath('data.versioning', true);
 
     $bucket = Bucket::query()->findOrFail($id);
     app(SimulatedCloudStack::class)->simulateBucketSize((string) $bucket->provider_bucket_id, 2 * 1024 ** 3);
@@ -67,14 +68,14 @@ it('makes a bucket in the object store, gives its keys, changes it, and deletes 
     $this->deleteJson("{$this->base}/{$id}", ['confirm_name' => 'nope'])->assertUnprocessable();
     $this->deleteJson("{$this->base}/{$id}", ['confirm_name' => 'media-assets'])->assertOk()->assertJsonPath('data.status', 'deleted');
     // The name is free again.
-    $this->postJson($this->base, ['name' => 'media-assets', 'region_id' => $this->region->id])->assertCreated();
+    $this->postJson($this->base, ['name' => 'media-assets', 'region_id' => $this->region->id, 'quota_gb' => 10])->assertCreated();
 });
 
 it('keeps to the organization\'s bucket limit', function (): void {
     app(Quotas::class)->setOverride($this->org, 'storage.buckets', null, 1);
-    $this->postJson($this->base, ['name' => 'ab', 'region_id' => $this->region->id])->assertUnprocessable()->assertJsonValidationErrors(['name']);   // 3 characters at least
-    $this->postJson($this->base, ['name' => 'first', 'region_id' => $this->region->id])->assertCreated();
-    $this->postJson($this->base, ['name' => 'second', 'region_id' => $this->region->id])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'buckets']);
+    $this->postJson($this->base, ['name' => 'ab', 'region_id' => $this->region->id, 'quota_gb' => 10])->assertUnprocessable()->assertJsonValidationErrors(['name']);   // 3 characters at least
+    $this->postJson($this->base, ['name' => 'first', 'region_id' => $this->region->id, 'quota_gb' => 10])->assertCreated();
+    $this->postJson($this->base, ['name' => 'second', 'region_id' => $this->region->id, 'quota_gb' => 10])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'buckets']);
 });
 
 it('bills stored GB every hour the bucket exists, from when it is ready until it is deleted', function (): void {
@@ -105,7 +106,7 @@ it('bills stored GB every hour the bucket exists, from when it is ready until it
     $this->getJson("{$this->base}/options")->assertJsonPath('data.price.per_gb_hour.amount', '0.01')->assertJsonPath('data.price.per_gb_month.amount', '7.30');   // 730 hours
 
     $this->travelTo(now()->startOfHour()->addMinutes(10));
-    $id = $this->postJson($this->base, ['name' => 'backups-01', 'region_id' => $this->region->id])->assertCreated()->json('data.id');
+    $id = $this->postJson($this->base, ['name' => 'backups-01', 'region_id' => $this->region->id, 'quota_gb' => 10])->assertCreated()->json('data.id');
     $this->travel(9)->seconds();
     $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'ready');
     $bucket = Bucket::query()->findOrFail($id);

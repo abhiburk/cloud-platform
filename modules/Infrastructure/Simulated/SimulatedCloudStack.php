@@ -13,9 +13,11 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\AsyncJob;
+use Modules\Infrastructure\Contracts\AutoscaleCondition;
+use Modules\Infrastructure\Contracts\AutoscaleCounter;
 use Modules\Infrastructure\Contracts\AutoscaleGroup;
 use Modules\Infrastructure\Contracts\AutoscaleMember;
-use Modules\Infrastructure\Contracts\AutoscaleRule;
+use Modules\Infrastructure\Contracts\AutoscalePolicy;
 use Modules\Infrastructure\Contracts\Backup;
 use Modules\Infrastructure\Contracts\Bucket;
 use Modules\Infrastructure\Contracts\Capabilities;
@@ -565,22 +567,35 @@ final readonly class SimulatedCloudStack implements CloudProvider
             (string) $b->policy, (bool) $b->versioning, false, false, $b->state === 'Created' ? "https://s3.sim.local/{$b->name}" : null, (string) $b->object_store_id);
     }
 
+    /** The counters the simulated cloud offers (as CloudStack's virtual routers). */
+    public const array COUNTERS = ['sim-cpu' => ['VM CPU - average percentage', 'CPU'], 'sim-memory' => ['VM Memory - average percentage', 'MEMORY'],
+        'sim-rx' => ['Public Network - mbps received per vm', 'VIRTUALROUTER'], 'sim-tx' => ['Public Network - mbps transmit per vm', 'VIRTUALROUTER'],
+        'sim-lb' => ['Load Balancer - average connections per vm', 'VIRTUALROUTER']];
+
     public function autoscaleGroup(string $groupId): ?AutoscaleGroup
     {
         $g = $this->db->table('sim_autoscale_groups')->where('id', $groupId)->first();
         if ($g === null) {
             return null;
         }
-        $rule = static function (string $json): AutoscaleRule {
-            $r = (array) json_decode($json, true);
-
-            return new AutoscaleRule((string) $r['metric'], (string) $r['operator'], (int) $r['threshold'], (int) $r['duration']);
-        };
         $members = $this->db->table('sim_virtual_machines')->where('autoscale_group_id', $groupId)->where('state', '!=', 'Destroyed')->orderBy('created_at')->get()
             ->map(static fn (stdClass $vm): AutoscaleMember => new AutoscaleMember((string) $vm->id, (string) $vm->name, (string) $vm->state, $vm->private_ip === null ? null : (string) $vm->private_ip));
+        $policies = array_map(static fn (array $p): AutoscalePolicy => new AutoscalePolicy((string) $p['action'], (string) $p['name'], (int) $p['duration'], (int) $p['quiet'],
+            array_values(array_map(static fn (array $c): AutoscaleCondition => new AutoscaleCondition((string) $c['counter'], (string) $c['operator'], (int) $c['threshold'], (string) $c['id']), $p['conditions'])),
+            (string) $p['id']), (array) json_decode((string) ($g->policies ?? '[]'), true));
 
-        return new AutoscaleGroup((string) $g->id, (string) $g->name, (string) $g->state, (int) $g->min_members, (int) $g->max_members, (string) $g->lb_rule_id,
-            $rule((string) $g->scale_up), $rule((string) $g->scale_down), array_values($members->all()));
+        return new AutoscaleGroup((string) $g->id, (string) $g->name, (string) $g->state, (int) $g->min_members, (int) $g->max_members, (int) $g->interval_seconds,
+            (string) $g->lb_rule_id, array_values($policies), array_values($members->all()));
+    }
+
+    public function autoscaleCounters(string $provider): array
+    {
+        $out = [];
+        foreach (self::COUNTERS as $id => [$name, $source]) {
+            $out[] = new AutoscaleCounter($id, $name, $source, $provider);
+        }
+
+        return $out;
     }
 
     public function createAutoscaleGroup(CreateAutoscaleGroup $request): string
@@ -592,11 +607,10 @@ final readonly class SimulatedCloudStack implements CloudProvider
             throw new ProviderError('The maximum must be at least the minimum, and at least 1.');
         }
         $id = (string) Str::uuid7();
-        $rule = static fn (AutoscaleRule $r): string => (string) json_encode(['metric' => $r->metric, 'operator' => $r->operator, 'threshold' => $r->threshold, 'duration' => $r->durationSeconds]);
         $this->db->table('sim_autoscale_groups')->insert(['id' => $id, 'account' => $this->account, 'project_id' => $this->project, 'name' => $request->name, 'state' => 'enabled',
-            'min_members' => $request->minMembers, 'max_members' => $request->maxMembers, 'lb_rule_id' => $request->lbRuleId, 'zone_id' => $request->zoneId,
-            'network_id' => $request->networkId, 'template_id' => $request->templateId, 'compute_offering_id' => $request->computeOfferingId,
-            'scale_up' => $rule($request->scaleUp), 'scale_down' => $rule($request->scaleDown), 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+            'min_members' => $request->minMembers, 'max_members' => $request->maxMembers, 'interval_seconds' => $request->intervalSeconds, 'lb_rule_id' => $request->lbRuleId,
+            'zone_id' => $request->zoneId, 'network_id' => $request->networkId, 'template_id' => $request->templateId, 'compute_offering_id' => $request->computeOfferingId,
+            'policies' => self::policiesJson($request->policies), 'created_at' => $this->now(), 'updated_at' => $this->now()]);
         $this->simulateAutoscaleMembers($id, $request->minMembers);   // CloudStack starts the minimum at once
 
         return $id;
@@ -608,16 +622,33 @@ final readonly class SimulatedCloudStack implements CloudProvider
         $this->db->table('sim_autoscale_groups')->where('id', $groupId)->update(['state' => $enabled ? 'enabled' : 'disabled', 'updated_at' => $this->now()]);
     }
 
-    public function updateAutoscaleGroup(string $groupId, int $minMembers, int $maxMembers, AutoscaleRule $scaleUp, AutoscaleRule $scaleDown): void
+    public function updateAutoscaleGroup(string $groupId, int $minMembers, int $maxMembers, int $intervalSeconds, array $policies): void
     {
         $group = $this->autoscaleGroup($groupId) ?? throw new ProviderError('Unknown autoscale group.');
         if ($maxMembers < max(1, $minMembers)) {
             throw new ProviderError('The maximum must be at least the minimum, and at least 1.');
         }
-        $rule = static fn (AutoscaleRule $r): string => (string) json_encode(['metric' => $r->metric, 'operator' => $r->operator, 'threshold' => $r->threshold, 'duration' => $r->durationSeconds]);
-        $this->db->table('sim_autoscale_groups')->where('id', $groupId)->update(['min_members' => $minMembers, 'max_members' => $maxMembers,
-            'scale_up' => $rule($scaleUp), 'scale_down' => $rule($scaleDown), 'updated_at' => $this->now()]);
+        $this->db->table('sim_autoscale_groups')->where('id', $groupId)->update(['min_members' => $minMembers, 'max_members' => $maxMembers, 'interval_seconds' => $intervalSeconds,
+            'policies' => self::policiesJson($policies), 'updated_at' => $this->now()]);
         $this->simulateAutoscaleMembers($groupId, max($minMembers, min($maxMembers, count($group->members))));   // kept within the new bounds
+    }
+
+    /** @param  list<AutoscalePolicy>  $policies */
+    private static function policiesJson(array $policies): string
+    {
+        $actions = array_map(static fn (AutoscalePolicy $p): string => $p->action, $policies);
+        if (! in_array('ScaleUp', $actions, true) || ! in_array('ScaleDown', $actions, true)) {
+            throw new ProviderError('An autoscale group needs at least one scale-up and one scale-down policy.');
+        }
+        foreach ($policies as $p) {
+            foreach ($p->conditions as $c) {
+                isset(self::COUNTERS[$c->counterId]) || throw new ProviderError("Unknown counter {$c->counterId}.");
+            }
+        }
+
+        return (string) json_encode(array_map(static fn (AutoscalePolicy $p): array => ['id' => (string) Str::uuid7(), 'action' => $p->action, 'name' => $p->name,
+            'duration' => $p->durationSeconds, 'quiet' => $p->quietSeconds, 'conditions' => array_map(static fn (AutoscaleCondition $c): array => ['id' => (string) Str::uuid7(),
+                'counter' => $c->counterId, 'operator' => $c->operator, 'threshold' => $c->threshold], $p->conditions)], $policies));
     }
 
     public function deleteAutoscaleGroup(string $groupId): void

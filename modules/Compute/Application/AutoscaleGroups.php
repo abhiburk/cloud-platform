@@ -16,19 +16,22 @@ use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
+use Modules\Compute\Domain\AffinityGroup;
 use Modules\Compute\Domain\AutoscaleGroup;
 use Modules\Compute\Domain\AutoscaleMember;
 use Modules\Compute\Domain\SshKey;
 use Modules\Infrastructure\Application\Background;
 use Modules\Infrastructure\Application\Connections;
-use Modules\Infrastructure\Contracts\AutoscaleRule;
+use Modules\Infrastructure\Contracts\AutoscaleCondition;
+use Modules\Infrastructure\Contracts\AutoscaleCounter;
+use Modules\Infrastructure\Contracts\AutoscalePolicy;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\CreateAutoscaleGroup;
 use Modules\Infrastructure\Contracts\ProviderError;
 use Modules\Network\Application\LoadBalancers;
+use Modules\Network\Domain\LoadBalancer;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\NetworkStatus;
-use Modules\Network\Domain\PublicIp;
 use Modules\Notifications\Application\Notifier;
 use Modules\Notifications\Domain\Category;
 use Modules\Notifications\Messages\PortalMessage;
@@ -38,8 +41,9 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
 /**
- * Autoscale groups (docs/MACHINE_AUTOSCALING.md). Made in two steps: its load balancer (an ordinary one, billed as
- * such, on an extra IP of the network), then, once that is active, the group in the cloud (platform:autoscale:sync).
+ * Autoscale groups (docs/MACHINE_AUTOSCALING.md), as CloudStack's form has them: zone, template, plan, network, one of
+ * its load balancers (kept when the group goes), scale-up and scale-down policies with conditions on the cloud's
+ * counters, SSH keys, affinity groups, user data. Made in the cloud by platform:autoscale:sync.
  * CloudStack's operations take several jobs each, so they run after the response; the group shows as updating.
  */
 final readonly class AutoscaleGroups
@@ -51,46 +55,43 @@ final readonly class AutoscaleGroups
     public function __construct(private Connections $connections, private Quotas $quotas, private Ordering $ordering, private LoadBalancers $loadBalancers) {}
 
     /**
-     * @param  array{name: string, project_id: string, network_id: string, public_ip_id: string, public_port: int, private_port: int, algorithm: 'roundrobin'|'leastconn'|'source',
-     *     size_id: string, image_id: string, ssh_key_id?: string|null, boot_disk_gb?: int|null, min_members: int, max_members: int,
-     *     scale_up: array{metric: 'cpu'|'memory', threshold: int, minutes: int}, scale_down: array{metric: 'cpu'|'memory', threshold: int, minutes: int}}  $input
+     * @param  array{name: string, project_id: string, region_id: string, image_id: string, size_id: string, boot_disk_gb?: int|null, network_id: string, load_balancer_id: string,
+     *     policies: list<array<string, mixed>>, ssh_key_ids?: list<string>, affinity_group_ids?: list<string>, user_data?: string|null,
+     *     expunge_grace_seconds: int, min_members: int, max_members: int, interval_seconds: int}  $input
      */
     public function create(Organization $organization, User $user, array $input): AutoscaleGroup
     {
-        $network = Network::query()->where('organization_id', $organization->id)->where('status', NetworkStatus::Implemented)->whereIn('kind', ['isolated', 'vpc_tier'])
-            ->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => 'Choose one of your isolated networks or VPC tiers that is ready.']);
-        $region = Region::query()->offered()->find($network->region_id) ?? throw ValidationException::withMessages(['network_id' => "This network's region is not offered."]);
-        $ip = PublicIp::query()->where('organization_id', $organization->id)->where('network_id', $network->id)->where('status', 'ready')->find($input['public_ip_id']);
-        if ($ip === null || ! $ip->takesRules()) {
-            throw ValidationException::withMessages(['public_ip_id' => 'Choose an extra public IP of this network without static NAT.']);
-        }
+        $region = Region::query()->offered()->find($input['region_id']) ?? throw ValidationException::withMessages(['region_id' => 'Choose one of the offered zones.']);
+        $network = Network::query()->where('organization_id', $organization->id)->where('region_id', $region->id)->where('status', NetworkStatus::Implemented)
+            ->whereIn('kind', ['isolated', 'vpc_tier'])->find($input['network_id']) ?? throw ValidationException::withMessages(['network_id' => "Choose one of your isolated networks or VPC tiers in {$region->name} that is ready."]);
+        $lb = $this->freeLoadBalancer($organization->id, $network->id, $input['load_balancer_id']);
         $size = Size::query()->offered()->find($input['size_id']) ?? throw ValidationException::withMessages(['size_id' => 'Choose one of the offered plans.']);
         $offering = $size->offeringIn($region->id);
         if ($offering === null || $size->is_custom || $offering->isCustom()) {
             throw ValidationException::withMessages(['size_id' => "{$size->name} can't be used for autoscaling in {$region->name}. Choose a fixed plan."]);
         }
         $image = Image::query()->offered()->usableBy($organization->id)->find($input['image_id']);
-        $template = $image?->offeringIn($region->id);
-        if ($image === null || $template === null) {
-            throw ValidationException::withMessages(['image_id' => "Choose one of the images available in {$region->name}."]);
+        if ($image === null || $image->offeringIn($region->id) === null) {
+            throw ValidationException::withMessages(['image_id' => "Choose one of the templates available in {$region->name}."]);
         }
         if ($image->licence_extra_id !== null) {
-            throw ValidationException::withMessages(['image_id' => 'Images with a licence (Windows) are not available for autoscaling.']);
+            throw ValidationException::withMessages(['image_id' => 'Templates with a licence (Windows) are not available for autoscaling.']);
         }
-        $key = ($input['ssh_key_id'] ?? null) === null ? null : (SshKey::query()->where('organization_id', $organization->id)
-            ->where(fn ($q) => $q->whereNull('project_id')->orWhere('project_id', $input['project_id']))->find($input['ssh_key_id'])
-            ?? throw ValidationException::withMessages(['ssh_key_id' => 'Choose one of the SSH keys of this project or the whole organization.']));
+        $keys = $this->sshKeys($organization->id, $input['project_id'], $input['ssh_key_ids'] ?? []);
+        $affinity = $this->affinityGroups($organization->id, $input['project_id'], $region->id, $input['affinity_group_ids'] ?? []);
         [$min, $max] = [(int) $input['min_members'], (int) $input['max_members']];
-        if ($min < 1 || $max > AutoscaleGroup::MAX_MEMBERS || $max < $min) {
-            throw ValidationException::withMessages(['max_members' => 'Choose a minimum of at least 1 and a maximum of up to '.AutoscaleGroup::MAX_MEMBERS.', not below the minimum.']);
-        }
-        $diskGb = $size->disk_gb > 0 ? null : (int) ($input['boot_disk_gb'] ?? self::DEFAULT_DISK_GB);
+        self::checkBounds($min, $max);
+        $policies = $this->policies($network, $input['policies']);
+        $diskGb = $size->disk_gb > 0 ? null : max((int) ($input['boot_disk_gb'] ?? self::DEFAULT_DISK_GB), $image->min_disk_gb);
         $profile = BillingProfile::query()->where('organization_id', $organization->id)->firstOrFail();
         $prices = $this->prices($profile, $size, $region->id, $diskGb ?? 0);
         $this->ordering->check($profile, self::parts($prices, $max, $diskGb ?? 0), null);   // it may grow to its maximum
 
-        $group = DB::transaction(function () use ($organization, $user, $input, $network, $ip, $size, $image, $key, $diskGb, $min, $max, $prices): AutoscaleGroup {
+        return DB::transaction(function () use ($organization, $user, $input, $network, $lb, $size, $image, $keys, $affinity, $diskGb, $min, $max, $prices, $policies): AutoscaleGroup {
             Organization::query()->whereKey($organization->id)->lockForUpdate()->first();   // one order at a time
+            if (AutoscaleGroup::query()->where('load_balancer_id', $lb->id)->whereNotIn('status', ['deleted', 'failed'])->exists()) {
+                throw ValidationException::withMessages(['load_balancer_id' => 'Another autoscale group uses this load balancer.']);
+            }
             $this->quotas->check($organization->id, $input['project_id'], $network->region_id, ['compute.autoscale_groups' => 1], 'name');
             $this->quotas->check($organization->id, $input['project_id'], $network->region_id,
                 ['compute.machines' => $max, 'compute.vcpus' => $max * $size->cpu, 'compute.memory_gb' => $max * ComputeQuotas::memoryGb($size->memory_mb)], 'max_members');
@@ -99,22 +100,109 @@ final readonly class AutoscaleGroups
             }
 
             return AutoscaleGroup::query()->create(['organization_id' => $organization->id, 'project_id' => $input['project_id'], 'region_id' => $network->region_id,
-                'network_id' => $network->id, 'public_ip_id' => $ip->id, 'name' => $input['name'], 'status' => 'creating', 'size_id' => $size->id, 'image_id' => $image->id,
-                'ssh_key_id' => $key?->id, 'ssh_key_name' => $key?->name, 'boot_disk_gb' => $diskGb, 'min_members' => $min, 'max_members' => $max,
-                'scale_up_metric' => $input['scale_up']['metric'], 'scale_up_threshold' => $input['scale_up']['threshold'], 'scale_up_minutes' => $input['scale_up']['minutes'],
-                'scale_down_metric' => $input['scale_down']['metric'], 'scale_down_threshold' => $input['scale_down']['threshold'], 'scale_down_minutes' => $input['scale_down']['minutes'],
+                'network_id' => $network->id, 'public_ip_id' => $lb->public_ip_id, 'load_balancer_id' => $lb->id, 'name' => $input['name'], 'status' => 'creating',
+                'size_id' => $size->id, 'image_id' => $image->id, 'ssh_key_ids' => array_map(static fn (SshKey $k): string => $k->id, $keys),
+                'ssh_key_name' => $keys === [] ? null : implode(', ', array_map(static fn (SshKey $k): string => $k->name, $keys)),
+                'affinity_group_ids' => array_map(static fn (AffinityGroup $a): string => $a->id, $affinity), 'user_data' => $input['user_data'] ?? null,
+                'boot_disk_gb' => $diskGb, 'min_members' => $min, 'max_members' => $max, 'interval_seconds' => $input['interval_seconds'],
+                'expunge_grace_seconds' => $input['expunge_grace_seconds'], 'policies' => $policies,
                 'price_reference' => $prices['member']->toArray(), 'disk_price_reference' => $prices['disk']?->toArray(), 'created_by' => $user->id]);
         });
-        try {
-            $lb = $this->loadBalancers->create($ip, ['name' => mb_substr($group->name, 0, 63), 'algorithm' => $input['algorithm'], 'protocol' => 'tcp',
-                'public_port' => $input['public_port'], 'private_port' => $input['private_port'], 'virtual_machine_ids' => []], $user->id);
-        } catch (Throwable $error) {
-            $group->forceFill(['status' => 'failed', 'failure_message' => mb_substr($error->getMessage(), 0, 500)])->save();
-            throw $error;
-        }
-        $group->forceFill(['load_balancer_id' => $lb->id])->save();
+    }
 
-        return $group;
+    /**
+     * The network's counters (what conditions can measure): its load balancer is the VPC router for a tier, else the network's router.
+     *
+     * @return list<AutoscaleCounter>
+     */
+    public function counters(Network $network): array
+    {
+        return $this->connections->forRegion($network->region_id, self::SERVICE)->autoscaleCounters($network->kind === 'vpc_tier' ? 'VpcVirtualRouter' : 'VirtualRouter');
+    }
+
+    /** A load balancer of the network, active, without machines and not used by a group. */
+    private function freeLoadBalancer(string $organizationId, string $networkId, string $id): LoadBalancer
+    {
+        $lb = LoadBalancer::query()->with('publicIp')->where('organization_id', $organizationId)->where('status', 'active')->find($id);
+        if ($lb === null || $lb->publicIp->network_id !== $networkId) {
+            throw ValidationException::withMessages(['load_balancer_id' => "Choose an active load balancer on this network's public IPs."]);
+        }
+        if ($lb->members()->whereNotIn('status', ['removed', 'failed'])->exists()) {
+            throw ValidationException::withMessages(['load_balancer_id' => 'This load balancer already has machines: the group fills it. Choose one without machines.']);
+        }
+
+        return $lb;
+    }
+
+    /**
+     * Policies as given, checked: at least one scale-up and one scale-down, each with conditions on the network's counters.
+     *
+     * @param  list<array<string, mixed>>  $given
+     * @return list<array{action: string, name: string, duration_seconds: int, quiet_seconds: int, conditions: list<array{counter_id: string, counter_name: string, operator: string, threshold: int}>}>
+     */
+    private function policies(Network $network, array $given): array
+    {
+        $counters = [];
+        try {
+            foreach ($this->counters($network) as $c) {
+                $counters[$c->id] = $c->name;
+            }
+        } catch (ProviderError $e) {
+            throw ValidationException::withMessages(['policies' => "Couldn't read the cloud's counters: {$e->getMessage()}"]);
+        }
+        $out = [];
+        foreach ($given as $i => $p) {
+            $conditions = [];
+            foreach (array_values((array) ($p['conditions'] ?? [])) as $k => $c) {
+                $counter = (string) ($c['counter_id'] ?? '');
+                if (! isset($counters[$counter])) {
+                    throw ValidationException::withMessages(["policies.{$i}.conditions.{$k}.counter_id" => 'Choose one of the counters offered for this network.']);
+                }
+                $conditions[] = ['counter_id' => $counter, 'counter_name' => $counters[$counter], 'operator' => strtoupper((string) $c['operator']), 'threshold' => (int) $c['threshold']];
+            }
+            $out[] = ['action' => (string) $p['action'], 'name' => (string) $p['name'], 'duration_seconds' => (int) $p['duration_seconds'], 'quiet_seconds' => (int) $p['quiet_seconds'], 'conditions' => $conditions];
+        }
+        $actions = array_column($out, 'action');
+        if (! in_array('ScaleUp', $actions, true) || ! in_array('ScaleDown', $actions, true)) {
+            throw ValidationException::withMessages(['policies' => 'Add at least one scale-up and one scale-down policy.']);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<string>  $ids
+     * @return list<SshKey>
+     */
+    private function sshKeys(string $organizationId, string $projectId, array $ids): array
+    {
+        $keys = SshKey::query()->where('organization_id', $organizationId)->where(fn ($q) => $q->whereNull('project_id')->orWhere('project_id', $projectId))->whereIn('id', $ids)->get();
+        if ($keys->count() !== count(array_unique($ids))) {
+            throw ValidationException::withMessages(['ssh_key_ids' => 'Choose SSH keys of this project or the whole organization.']);
+        }
+
+        return array_values($keys->all());
+    }
+
+    /**
+     * @param  list<string>  $ids
+     * @return list<AffinityGroup>
+     */
+    private function affinityGroups(string $organizationId, string $projectId, string $regionId, array $ids): array
+    {
+        $groups = AffinityGroup::query()->where('organization_id', $organizationId)->where('project_id', $projectId)->where('region_id', $regionId)->where('status', 'ready')->whereIn('id', $ids)->get();
+        if ($groups->count() !== count(array_unique($ids))) {
+            throw ValidationException::withMessages(['affinity_group_ids' => 'Choose ready affinity groups of this project in this zone.']);
+        }
+
+        return array_values($groups->all());
+    }
+
+    private static function checkBounds(int $min, int $max): void
+    {
+        if ($min < 1 || $max > AutoscaleGroup::MAX_MEMBERS || $max < $min) {
+            throw ValidationException::withMessages(['max_members' => 'Choose a minimum of at least 1 and a maximum of up to '.AutoscaleGroup::MAX_MEMBERS.', not below the minimum.']);
+        }
     }
 
     /**
@@ -157,17 +245,15 @@ final readonly class AutoscaleGroups
     }
 
     /**
-     * New bounds and rules. A larger maximum is checked against the limits and the balance.
+     * New size, polling interval and policies. A larger maximum is checked against the limits and the balance.
      *
-     * @param  array{metric: 'cpu'|'memory', threshold: int, minutes: int}  $up
-     * @param  array{metric: 'cpu'|'memory', threshold: int, minutes: int}  $down
+     * @param  list<array<string, mixed>>  $policies
      */
-    public function update(AutoscaleGroup $group, int $min, int $max, array $up, array $down): AutoscaleGroup
+    public function update(AutoscaleGroup $group, int $min, int $max, int $interval, array $policies): AutoscaleGroup
     {
         $this->ready($group);
-        if ($min < 1 || $max > AutoscaleGroup::MAX_MEMBERS || $max < $min) {
-            throw ValidationException::withMessages(['max_members' => 'Choose a minimum of at least 1 and a maximum of up to '.AutoscaleGroup::MAX_MEMBERS.', not below the minimum.']);
-        }
+        self::checkBounds($min, $max);
+        $checked = $this->policies($group->network, $policies);
         if ($max > $group->max_members) {
             $more = $max - $group->max_members;
             $size = $group->size;
@@ -183,10 +269,9 @@ final readonly class AutoscaleGroups
             }
         }
         $was = $group->status;
-        $group->forceFill(['min_members' => $min, 'max_members' => $max, 'scale_up_metric' => $up['metric'], 'scale_up_threshold' => $up['threshold'], 'scale_up_minutes' => $up['minutes'],
-            'scale_down_metric' => $down['metric'], 'scale_down_threshold' => $down['threshold'], 'scale_down_minutes' => $down['minutes']])->save();
+        $group->forceFill(['min_members' => $min, 'max_members' => $max, 'interval_seconds' => $interval, 'policies' => $checked])->save();
         $this->inBackground($group, 'update', function (CloudProvider $cloud) use ($group, $was): void {
-            $cloud->updateAutoscaleGroup((string) $group->provider_group_id, $group->min_members, $group->max_members, self::rule($group, true), self::rule($group, false));
+            $cloud->updateAutoscaleGroup((string) $group->provider_group_id, $group->min_members, $group->max_members, $group->interval_seconds, self::cloudPolicies($group));
             $group->forceFill(['status' => $was])->save();
             $this->syncMembers($group, $cloud);
         });
@@ -269,10 +354,11 @@ final readonly class AutoscaleGroups
         return $this->connections->forOwner($group->region_id, self::SERVICE, $group->organization_id, $group->provider_account, $group->provider_project);
     }
 
-    public static function rule(AutoscaleGroup $group, bool $up): AutoscaleRule
+    /** @return list<AutoscalePolicy> the group's policies for the cloud */
+    public static function cloudPolicies(AutoscaleGroup $group): array
     {
-        return $up ? new AutoscaleRule($group->scale_up_metric, 'GT', $group->scale_up_threshold, $group->scale_up_minutes * 60)
-            : new AutoscaleRule($group->scale_down_metric, 'LT', $group->scale_down_threshold, $group->scale_down_minutes * 60);
+        return array_map(static fn (array $p): AutoscalePolicy => new AutoscalePolicy($p['action'], $p['name'], $p['duration_seconds'], $p['quiet_seconds'],
+            array_map(static fn (array $c): AutoscaleCondition => new AutoscaleCondition($c['counter_id'], $c['operator'], $c['threshold']), $p['conditions'])), $group->policies ?? []);
     }
 
     private function make(AutoscaleGroup $group, string $lbRuleId): void
@@ -282,8 +368,10 @@ final readonly class AutoscaleGroups
             $cloud = $this->connections->forOrganization($region->id, self::SERVICE, $group->organization_id, $group->project_id);
             $id = $cloud->createAutoscaleGroup(new CreateAutoscaleGroup($group->name, (string) $region->provider_zone_id,
                 (string) $group->size->offeringIn($region->id)?->offering_id, (string) $group->image->offeringIn($region->id)?->offering_id,
-                $group->network->provider_network_id, $lbRuleId, $group->min_members, $group->max_members, self::rule($group, true), self::rule($group, false),
-                $group->ssh_key_id === null ? null : SshKey::query()->find($group->ssh_key_id)?->public_key, $group->boot_disk_gb));
+                $group->network->provider_network_id, $lbRuleId, $group->min_members, $group->max_members, self::cloudPolicies($group),
+                array_values(SshKey::query()->whereIn('id', $group->ssh_key_ids ?? [])->pluck('public_key')->map(strval(...))->all()),
+                array_values(AffinityGroup::query()->whereIn('id', $group->affinity_group_ids ?? [])->whereNotNull('provider_group_id')->pluck('provider_group_id')->map(strval(...))->all()),
+                $group->user_data, $group->boot_disk_gb, $group->expunge_grace_seconds, $group->interval_seconds));
             $group->forceFill(['provider_group_id' => $id, 'status' => 'active', 'pending_operation' => null, 'ready_at' => now(),
                 'provider_account' => $this->connections->accountOf($region->id, self::SERVICE, $group->organization_id),
                 'provider_project' => $group->project_id === null ? null : $this->connections->projectOf($region->id, self::SERVICE, $group->project_id)])->save();
@@ -326,7 +414,7 @@ final readonly class AutoscaleGroups
         AutoscaleMember::query()->where('autoscale_group_id', $group->id)->whereNull('removed_at')->update(['removed_at' => now()]);
         $group->forceFill(['status' => 'deleted', 'pending_operation' => null, 'deleted_at' => now()])->save();
         $lb = $group->loadBalancer;
-        if ($lb !== null && in_array($lb->status, ['adding', 'active'], true)) {
+        if ($group->owns_load_balancer && $lb !== null && in_array($lb->status, ['adding', 'active'], true)) {
             try {
                 $this->loadBalancers->delete($lb);
             } catch (Throwable $e) {
@@ -339,7 +427,7 @@ final readonly class AutoscaleGroups
     {
         $group->forceFill(['status' => 'failed', 'pending_operation' => null, 'failure_message' => mb_substr($message, 0, 500)])->save();
         $lb = $group->loadBalancer;
-        if ($lb !== null && in_array($lb->status, ['adding', 'active'], true)) {
+        if ($group->owns_load_balancer && $lb !== null && in_array($lb->status, ['adding', 'active'], true)) {
             try {
                 $this->loadBalancers->delete($lb);
             } catch (Throwable) {

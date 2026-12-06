@@ -17,35 +17,45 @@ Status: **built (2026-12-06).** A2 of the plan in OPEN_ITEMS.md.
 
 ## What customers get
 
-- **Compute → Autoscale groups** (also in Quick create): groups as cards or a table (machines now of min–max, the
-  load balancer's address, what it costs now).
-- **Create**: a ready isolated network or VPC tier, a public IP of it without static NAT, the public port, the
-  machines' port and the balancing; a fixed plan (with its hourly price), an image without a licence, a boot disk
-  for plans without one, an SSH key; minimum and maximum machines (1–10); **add a machine** when the average CPU or
-  memory is above X % for N minutes, **remove one** when below Y % for M minutes; the price at the minimum and
-  maximum. A yellow note says to keep data off the machines (they come and go).
+- **Compute → Autoscale groups** (also in the header's Create menu): groups as cards or a table (machines now of
+  min–max, the load balancer's address, what it costs now).
+- **Create**, in the machine flow's order and with CloudStack's fields (each with an info tooltip):
+  1. **Zone**; 2. **Template** (operating systems and versions as for a machine; none with a licence);
+  3. **Compute and disk plan** (fixed plans with the hourly price; custom plans can't autoscale; a boot disk for
+     plans without one); 4. **Network** (an isolated network or VPC tier that is ready);
+  5. **Load balancer**: one of the network's, active and without machines (a load balancer can now be made with
+     none, for a group); it stays when the group is deleted;
+  6.–7. **Scale-up and scale-down policies**, any number (at least one of each), each with a name, a **duration**
+     (seconds the conditions must hold), a **quiet time** (cool down after acting) and **conditions** (all must hold):
+     a **counter** from the cloud for the network's router (VM CPU or memory average %, public network Mbps received
+     or sent per VM, load balancer average connections per VM), an **operator** (=, >, ≥, <, ≤) and a **threshold**;
+  8. **Advanced mode**: SSH key pairs, affinity groups, **user data** (written by hand, up to 32 KB; sent
+     base64-encoded; stored user data isn't available yet);
+  9. **Name**, **expunge instance grace period** (seconds for connections to close before a removed machine is
+     expunged), **min and max members** (1–10), **polling interval** (seconds between counter readings).
 - **Group page** (as a machine's): toolbar with Refresh, then **Pause / Resume**, ⋯ **Delete** (typed name; its
-  machines are destroyed, its load balancer removed); side panel (address, details, cost now and at min/max, spend
-  since the last invoice); tabs **Machines** (each member's state, private IP, when it joined, a console; those
-  removed in the last 7 days), **Rules** (size and rules, saved together), **Billing**.
+  machines are destroyed; its load balancer stays); side panel (address, details with each policy, cost); tabs
+  **Machines** (each member's state, private IP, when it joined, a console; those removed in the last 7 days),
+  **Rules** (min/max, polling interval and the policies, saved together), **Billing**.
 - **Limits**: `compute.autoscale_groups` (3 per tier); a group's machines count as machines, vCPUs and memory at its
   **maximum**, since it may grow that far.
 
 ## How it works
 
-- **Two steps.** Create makes the group's load balancer at once (`LoadBalancers::create` with no machines: an
-  ordinary one, billed as such). `platform:autoscale:sync` (every minute) waits for it to be active, then makes the
-  group in the cloud: two conditions (the virtual router's CPU or memory counter), the scale-up and scale-down
-  policies, the machine profile (zone, offering, template; network, SSH key pair and root disk as
-  `otherdeployparams`) and the group, waiting for each job. Pieces made before a failure are removed. The create is
+- **Made by the sync.** Create checks everything (counters against the cloud's for the network's router:
+  `VirtualRouter`, or `VpcVirtualRouter` for a tier) and saves the group; `platform:autoscale:sync` (every minute)
+  makes it in the cloud: each policy's conditions then the policy, the machine profile (zone, offering, template,
+  expunge grace period, user data; network, SSH key pairs, affinity groups and root disk as `otherdeployparams`) and
+  the group (load balancer rule, min/max, interval), waiting for each job. Pieces made before a failure are removed. The create is
   claimed in one statement, so two syncs never make it twice; one that died midway fails after 15 minutes.
 - **Members.** The same sync reads the group's machines (`listVirtualMachines autoscalevmgroupid=…`): new ones join
   (`autoscale_members`), missing ones are marked removed. It also mirrors Pause (disabled) from the cloud.
-- **Changes** (rules, pause/resume, delete) run after the response (`Background::run`); the group shows Updating or
-  Deleting meanwhile, and a failure is kept on the group. CloudStack changes a group only while disabled, so an edit
-  disables it, updates conditions, policies and the group, then enables it again.
+- **Changes** (size, interval, policies; pause/resume; delete) run after the response (`Background::run`); the
+  group shows Updating or Deleting meanwhile, and a failure is kept on the group. CloudStack changes a group only
+  while disabled, so an edit disables it, makes the new policies, points the group at them, enables it again and
+  removes the old policies and conditions (a condition's counter can't be changed in place).
 - **Delete** removes the group with `cleanup=true` (its machines are destroyed), then its policies, conditions and
-  profile, then the load balancer.
+  profile. The chosen load balancer stays (groups made before it was chosen remove the one they made).
 - **Development**: the simulator keeps groups in `sim_autoscale_groups`, starts the minimum at once, and
   `platform:simulator:autoscale` (every 15 minutes, local only) moves active simulated groups' machines between
   their minimum and maximum, as load would (logged in `storage/logs/autoscale-simulation.log`).
@@ -65,8 +75,9 @@ There is no group fee.
 
 ## API
 
-`/api/v1/organizations/{org}/autoscale-groups`: `GET options`, `GET` (list), `POST` (create, needs billing ready),
-`GET {id}` (with members), `PUT {id}` (size and rules), `POST {id}/pause|resume`, `DELETE {id}` (`confirm_name`),
+`/api/v1/organizations/{org}/autoscale-groups`: `GET options` (networks with their free load balancers and counters;
+zones, templates and plans come from the machine catalog), `GET` (list), `POST` (create, needs billing ready),
+`GET {id}` (with members), `PUT {id}` (min/max, interval, policies), `POST {id}/pause|resume`, `DELETE {id}` (`confirm_name`),
 `POST {id}/members/{member}/console`.
 
 ## Steps
@@ -92,3 +103,6 @@ What the check taught:
 - A condition's counter can't be changed: a new metric means a new condition swapped into the policy.
 - The portal's QA networks from before the daily QA reset no longer exist in the cloud; `platform:cloud:reconcile`
   marks them gone. A load balancer on such an IP fails with "invalid IP address ID".
+- Second live check (the CloudStack form, 2026-12-06): three policies, one with two conditions (load balancer
+  connections ≥ 100 and memory > 85), user data, expunge grace 45 s and a 20 s interval were accepted and read back;
+  the machine ran within 25 s; replacing the policies (and a 60 s interval) worked; nothing was left.

@@ -572,7 +572,15 @@ interface CloudProvider
     /** Pauses (disabled) or resumes (enabled) scaling. */
     public function setAutoscaleGroupEnabled(string $groupId, bool $enabled): void;
 
-    public function updateAutoscaleGroup(string $groupId, int $minMembers, int $maxMembers, AutoscaleRule $scaleUp, AutoscaleRule $scaleDown): void;
+    /**
+     * New size, polling interval and policies (the old policies and conditions are replaced).
+     *
+     * @param  list<AutoscalePolicy>  $policies
+     */
+    public function updateAutoscaleGroup(string $groupId, int $minMembers, int $maxMembers, int $intervalSeconds, array $policies): void;
+
+    /** @return list<AutoscaleCounter> what conditions can measure on networks whose load balancer is `$provider` */
+    public function autoscaleCounters(string $provider): array;
 
     /** Deletes the group with its members, policies, conditions and profile. */
     public function deleteAutoscaleGroup(string $groupId): void;

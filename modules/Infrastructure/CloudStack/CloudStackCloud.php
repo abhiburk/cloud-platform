@@ -7,9 +7,11 @@ namespace Modules\Infrastructure\CloudStack;
 use DateTimeImmutable;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Contracts\AsyncJob;
+use Modules\Infrastructure\Contracts\AutoscaleCondition;
+use Modules\Infrastructure\Contracts\AutoscaleCounter;
 use Modules\Infrastructure\Contracts\AutoscaleGroup;
 use Modules\Infrastructure\Contracts\AutoscaleMember;
-use Modules\Infrastructure\Contracts\AutoscaleRule;
+use Modules\Infrastructure\Contracts\AutoscalePolicy;
 use Modules\Infrastructure\Contracts\Backup;
 use Modules\Infrastructure\Contracts\Bucket;
 use Modules\Infrastructure\Contracts\Capabilities;
@@ -1369,57 +1371,52 @@ final readonly class CloudStackCloud implements CloudProvider
 
     public function autoscaleGroup(string $groupId): ?AutoscaleGroup
     {
-        $g = $this->api->list('listAutoScaleVmGroups', 'autoscalevmgroup', ['id' => $groupId])[0] ?? null;
+        $g = $this->api->list('listAutoScaleVmGroups', 'autoscalevmgroup', ['id' => $groupId, 'listall' => true])[0] ?? null;
         if ($g === null) {
             return null;
         }
-        $counters = array_flip($this->autoscaleCounters());   // counter id => metric
-        $rule = function (array $policies, string $operator) use ($counters): ?AutoscaleRule {
-            $policy = $policies[0] ?? null;
-            $condition = is_array($policy) ? ($policy['conditions'][0] ?? null) : null;
-            if (! is_array($policy) || ! is_array($condition)) {
-                return null;
+        $policies = [];
+        foreach ([[(array) ($g['scaleuppolicies'] ?? []), 'ScaleUp'], [(array) ($g['scaledownpolicies'] ?? []), 'ScaleDown']] as [$list, $action]) {
+            foreach ($list as $p) {
+                $policies[] = new AutoscalePolicy($action, (string) ($p['name'] ?? ''), (int) ($p['duration'] ?? 0), (int) ($p['quiettime'] ?? 0),
+                    array_values(array_map(static fn (array $c): AutoscaleCondition => new AutoscaleCondition((string) ($c['counterid'] ?? ''),
+                        strtoupper((string) ($c['relationaloperator'] ?? '')), (int) ($c['threshold'] ?? 0), (string) $c['id']), (array) ($p['conditions'] ?? []))), (string) $p['id']);
             }
-            $metric = $counters[(string) ($condition['counterid'] ?? '')] ?? (str_contains(strtolower((string) ($condition['countername'] ?? '')), 'memory') ? 'memory' : 'cpu');
-
-            return new AutoscaleRule($metric, strtoupper((string) ($condition['relationaloperator'] ?? $operator)), (int) ($condition['threshold'] ?? 0), (int) ($policy['duration'] ?? 0));
-        };
+        }
         $members = array_map(static fn (array $vm): AutoscaleMember => new AutoscaleMember((string) $vm['id'], (string) ($vm['name'] ?? ''), (string) ($vm['state'] ?? ''),
             isset($vm['nic'][0]['ipaddress']) ? (string) $vm['nic'][0]['ipaddress'] : null), $this->api->list('listVirtualMachines', 'virtualmachine', ['autoscalevmgroupid' => $groupId, 'listall' => true]));
 
         return new AutoscaleGroup((string) $g['id'], (string) ($g['name'] ?? ''), strtolower((string) ($g['state'] ?? '')), (int) ($g['minmembers'] ?? 0), (int) ($g['maxmembers'] ?? 0),
-            isset($g['lbruleid']) ? (string) $g['lbruleid'] : null, $rule((array) ($g['scaleuppolicies'] ?? []), 'GT'), $rule((array) ($g['scaledownpolicies'] ?? []), 'LT'), $members);
+            (int) ($g['interval'] ?? 0), isset($g['lbruleid']) ? (string) $g['lbruleid'] : null, $policies, $members);
+    }
+
+    public function autoscaleCounters(string $provider): array
+    {
+        return array_map(static fn (array $c): AutoscaleCounter => new AutoscaleCounter((string) $c['id'], (string) ($c['name'] ?? ''), (string) ($c['source'] ?? ''),
+            (string) ($c['provider'] ?? '')), $this->api->list('listCounters', 'counter', ['provider' => $provider]));
     }
 
     public function createAutoscaleGroup(CreateAutoscaleGroup $request): string
     {
-        $counters = $this->autoscaleCounters();
-        $made = ['condition' => [], 'policy' => [], 'profile' => null];
+        $made = ['condition' => [], 'policy' => []];
+        $profile = null;
         try {
-            $policy = function (AutoscaleRule $rule, string $action) use ($counters, &$made, $request): string {
-                $counter = $counters[$rule->metric] ?? throw new ProviderError("This cloud can't scale on {$rule->metric}.");
-                $condition = (string) ($this->runJob('createCondition', ['counterid' => $counter, 'relationaloperator' => $rule->operator, 'threshold' => $rule->threshold])['condition']['id'] ?? '');
-                $made['condition'][] = $condition;
-                $id = (string) ($this->runJob('createAutoScalePolicy', ['action' => $action, 'conditionids' => $condition, 'duration' => $rule->durationSeconds,
-                    'quiettime' => $request->quietSeconds, 'name' => "{$request->name}-".strtolower($action)])['autoscalepolicy']['id'] ?? '');
-                $made['policy'][] = $id;
-
-                return $id;
-            };
-            $up = $policy($request->scaleUp, 'ScaleUp');
-            $down = $policy($request->scaleDown, 'ScaleDown');
-            $deploy = array_filter(['networkids' => $request->networkId, 'keypairs' => $request->sshPublicKey === null ? null : $this->keyPair($request->sshPublicKey),
+            [$up, $down] = $this->makePolicies($request->policies, $made);
+            $deploy = array_filter(['networkids' => $request->networkId,
+                'keypairs' => $request->sshPublicKeys === [] ? null : implode(',', array_map($this->keyPair(...), $request->sshPublicKeys)),
+                'affinitygroupids' => $request->affinityGroupIds === [] ? null : implode(',', $request->affinityGroupIds),
                 'rootdisksize' => $request->rootDiskGb], static fn (mixed $v): bool => $v !== null);
-            $params = ['zoneid' => $request->zoneId, 'serviceofferingid' => $request->computeOfferingId, 'templateid' => $request->templateId, 'expungevmgraceperiod' => 30];
+            $params = ['zoneid' => $request->zoneId, 'serviceofferingid' => $request->computeOfferingId, 'templateid' => $request->templateId,
+                'expungevmgraceperiod' => $request->expungeGraceSeconds, 'userdata' => $request->userData === null ? null : base64_encode($request->userData)];
             $i = 0;
             foreach ($deploy as $name => $value) {   // a map: otherdeployparams[0].name / .value
                 $params["otherdeployparams[{$i}].name"] = $name;
                 $params["otherdeployparams[{$i}].value"] = (string) $value;
                 $i++;
             }
-            $made['profile'] = (string) ($this->runJob('createAutoScaleVmProfile', $params, true)['autoscalevmprofile']['id'] ?? '');
+            $profile = (string) ($this->runJob('createAutoScaleVmProfile', $params, true)['autoscalevmprofile']['id'] ?? '');
             $group = (string) ($this->runJob('createAutoScaleVmGroup', ['name' => $request->name, 'lbruleid' => $request->lbRuleId, 'minmembers' => $request->minMembers,
-                'maxmembers' => $request->maxMembers, 'scaleuppolicyids' => $up, 'scaledownpolicyids' => $down, 'vmprofileid' => $made['profile'],
+                'maxmembers' => $request->maxMembers, 'scaleuppolicyids' => implode(',', $up), 'scaledownpolicyids' => implode(',', $down), 'vmprofileid' => $profile,
                 'interval' => $request->intervalSeconds], true)['autoscalevmgroup']['id'] ?? '');
             if ($group === '') {
                 throw new ProviderError('CloudStack did not return the autoscale group.');
@@ -1431,11 +1428,10 @@ final readonly class CloudStackCloud implements CloudProvider
             return $group;
         } catch (Throwable $error) {
             // Nothing left half made: the pieces made so far are removed (best effort).
-            foreach ([...array_map(static fn (string $id): array => ['deleteAutoScalePolicy', $id], $made['policy']),
-                ...array_map(static fn (string $id): array => ['deleteCondition', $id], $made['condition']),
-                ...($made['profile'] ? [['deleteAutoScaleVmProfile', $made['profile']]] : [])] as [$command, $id]) {
+            $this->removeAutoscalePieces($made['policy'], $made['condition']);
+            if ($profile) {
                 try {
-                    $this->runJob($command, ['id' => $id]);
+                    $this->runJob('deleteAutoScaleVmProfile', ['id' => $profile]);
                 } catch (Throwable) {
                 }
             }
@@ -1448,60 +1444,40 @@ final readonly class CloudStackCloud implements CloudProvider
         $this->runJob($enabled ? 'enableAutoScaleVmGroup' : 'disableAutoScaleVmGroup', ['id' => $groupId]);
     }
 
-    public function updateAutoscaleGroup(string $groupId, int $minMembers, int $maxMembers, AutoscaleRule $scaleUp, AutoscaleRule $scaleDown): void
+    public function updateAutoscaleGroup(string $groupId, int $minMembers, int $maxMembers, int $intervalSeconds, array $policies): void
     {
-        $g = $this->api->list('listAutoScaleVmGroups', 'autoscalevmgroup', ['id' => $groupId])[0] ?? throw new ProviderError('Unknown autoscale group.');
-        $wasEnabled = strtolower((string) ($g['state'] ?? '')) !== 'disabled';
+        $old = $this->autoscaleGroup($groupId) ?? throw new ProviderError('Unknown autoscale group.');
+        $wasEnabled = $old->state !== 'disabled';
         if ($wasEnabled) {
             $this->runJob('disableAutoScaleVmGroup', ['id' => $groupId]);   // CloudStack changes a group only while disabled
         }
+        $made = ['condition' => [], 'policy' => []];
         try {
-            $counters = $this->autoscaleCounters();
-            foreach ([[$g['scaleuppolicies'][0] ?? null, $scaleUp], [$g['scaledownpolicies'][0] ?? null, $scaleDown]] as [$policy, $rule]) {
-                if (! is_array($policy)) {
-                    continue;
-                }
-                $condition = $policy['conditions'][0] ?? null;
-                $counter = $counters[$rule->metric] ?? throw new ProviderError("This cloud can't scale on {$rule->metric}.");
-                if (is_array($condition) && (string) ($condition['counterid'] ?? '') === $counter) {
-                    $this->runJob('updateCondition', ['id' => (string) $condition['id'], 'relationaloperator' => $rule->operator, 'threshold' => $rule->threshold]);
-                    $this->runJob('updateAutoScalePolicy', ['id' => (string) $policy['id'], 'duration' => $rule->durationSeconds]);
-
-                    continue;
-                }
-                // Another metric: CloudStack can't change a condition's counter, so a new condition replaces it.
-                $new = (string) ($this->runJob('createCondition', ['counterid' => $counter, 'relationaloperator' => $rule->operator, 'threshold' => $rule->threshold])['condition']['id'] ?? '');
-                $this->runJob('updateAutoScalePolicy', ['id' => (string) $policy['id'], 'duration' => $rule->durationSeconds, 'conditionids' => $new]);
-                if (is_array($condition)) {
-                    try {
-                        $this->runJob('deleteCondition', ['id' => (string) $condition['id']]);
-                    } catch (ProviderError) {
-                    }
-                }
-            }
-            $this->runJob('updateAutoScaleVmGroup', ['id' => $groupId, 'minmembers' => $minMembers, 'maxmembers' => $maxMembers]);
+            // New policies replace the old ones (a condition's counter can't be changed in place).
+            [$up, $down] = $this->makePolicies($policies, $made);
+            $this->runJob('updateAutoScaleVmGroup', ['id' => $groupId, 'minmembers' => $minMembers, 'maxmembers' => $maxMembers, 'interval' => $intervalSeconds,
+                'scaleuppolicyids' => implode(',', $up), 'scaledownpolicyids' => implode(',', $down)]);
+        } catch (Throwable $error) {
+            $this->removeAutoscalePieces($made['policy'], $made['condition']);
+            throw $error instanceof ProviderError ? $error : new ProviderError($error->getMessage());
         } finally {
             if ($wasEnabled) {
                 $this->runJob('enableAutoScaleVmGroup', ['id' => $groupId]);
             }
         }
+        $this->removeAutoscalePieces(...self::pieces($old));
     }
 
     public function deleteAutoscaleGroup(string $groupId): void
     {
-        $g = $this->api->list('listAutoScaleVmGroups', 'autoscalevmgroup', ['id' => $groupId])[0] ?? null;
+        $g = $this->api->list('listAutoScaleVmGroups', 'autoscalevmgroup', ['id' => $groupId, 'listall' => true])[0] ?? null;
         if ($g === null) {
             return;
         }
+        $old = $this->autoscaleGroup($groupId);
         $this->runJob('deleteAutoScaleVmGroup', ['id' => $groupId, 'cleanup' => 'true']);   // its machines are destroyed with it
-        foreach ([...(array) ($g['scaleuppolicies'] ?? []), ...(array) ($g['scaledownpolicies'] ?? [])] as $policy) {
-            try {
-                $this->runJob('deleteAutoScalePolicy', ['id' => (string) $policy['id']]);
-                foreach ((array) ($policy['conditions'] ?? []) as $condition) {
-                    $this->runJob('deleteCondition', ['id' => (string) $condition['id']]);
-                }
-            } catch (ProviderError) {
-            }
+        if ($old !== null) {
+            $this->removeAutoscalePieces(...self::pieces($old));
         }
         if (isset($g['vmprofileid'])) {
             try {
@@ -1511,18 +1487,59 @@ final readonly class CloudStackCloud implements CloudProvider
         }
     }
 
-    /** @return array<string, string> metric (cpu, memory) => the virtual router's counter id */
-    private function autoscaleCounters(): array
+    /**
+     * Creates each policy's conditions, then the policy; the ids made are added to `$made` as they are.
+     *
+     * @param  list<AutoscalePolicy>  $policies
+     * @param  array{condition: list<string>, policy: list<string>}  $made
+     * @return array{0: list<string>, 1: list<string>} scale-up and scale-down policy ids
+     */
+    private function makePolicies(array $policies, array &$made): array
     {
-        $out = [];
-        foreach ($this->api->list('listCounters', 'counter', ['provider' => 'VirtualRouter']) as $c) {
-            $source = strtoupper((string) ($c['source'] ?? ''));
-            if (in_array($source, ['CPU', 'MEMORY'], true)) {
-                $out[$source === 'CPU' ? 'cpu' : 'memory'] = (string) $c['id'];
+        $ids = ['ScaleUp' => [], 'ScaleDown' => []];
+        foreach ($policies as $p) {
+            $conditions = [];
+            foreach ($p->conditions as $c) {
+                $conditions[] = $made['condition'][] = (string) ($this->runJob('createCondition', ['counterid' => $c->counterId, 'relationaloperator' => $c->operator,
+                    'threshold' => $c->threshold])['condition']['id'] ?? '');
+            }
+            $ids[$p->action][] = $made['policy'][] = (string) ($this->runJob('createAutoScalePolicy', ['action' => $p->action, 'name' => $p->name,
+                'conditionids' => implode(',', $conditions), 'duration' => $p->durationSeconds, 'quiettime' => $p->quietSeconds])['autoscalepolicy']['id'] ?? '');
+        }
+        if ($ids['ScaleUp'] === [] || $ids['ScaleDown'] === []) {
+            throw new ProviderError('An autoscale group needs at least one scale-up and one scale-down policy.');
+        }
+
+        return [$ids['ScaleUp'], $ids['ScaleDown']];
+    }
+
+    /** @return array{0: list<string>, 1: list<string>} a group's policy ids and condition ids */
+    private static function pieces(AutoscaleGroup $group): array
+    {
+        $policies = [];
+        $conditions = [];
+        foreach ($group->policies as $p) {
+            $policies[] = (string) $p->id;
+            foreach ($p->conditions as $c) {
+                $conditions[] = (string) $c->id;
             }
         }
 
-        return $out;
+        return [$policies, $conditions];
+    }
+
+    /**
+     * @param  list<string>  $policyIds
+     * @param  list<string>  $conditionIds
+     */
+    private function removeAutoscalePieces(array $policyIds, array $conditionIds): void
+    {
+        foreach ([...array_map(static fn (string $id): array => ['deleteAutoScalePolicy', $id], $policyIds), ...array_map(static fn (string $id): array => ['deleteCondition', $id], $conditionIds)] as [$command, $id]) {
+            try {
+                $this->runJob($command, ['id' => $id]);
+            } catch (Throwable) {
+            }
+        }
     }
 
     /**

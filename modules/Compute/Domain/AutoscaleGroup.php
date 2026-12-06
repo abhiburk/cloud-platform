@@ -39,12 +39,13 @@ use Modules\Network\Domain\PublicIp;
  * @property int|null $boot_disk_gb
  * @property int $min_members
  * @property int $max_members
- * @property 'cpu'|'memory' $scale_up_metric
- * @property int $scale_up_threshold
- * @property int $scale_up_minutes
- * @property 'cpu'|'memory' $scale_down_metric
- * @property int $scale_down_threshold
- * @property int $scale_down_minutes
+ * @property list<array{action: string, name: string, duration_seconds: int, quiet_seconds: int, conditions: list<array{counter_id: string, counter_name: string, operator: string, threshold: int}>}>|null $policies
+ * @property int $interval_seconds
+ * @property int $expunge_grace_seconds
+ * @property list<string>|null $ssh_key_ids
+ * @property list<string>|null $affinity_group_ids
+ * @property string|null $user_data
+ * @property bool $owns_load_balancer
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $price_reference
  * @property array{offering: string, charge_type: string, meter: string|null, billing_cycle: string|null, unit: string, quantity?: string}|null $disk_price_reference
  * @property string|null $failure_message
@@ -73,8 +74,8 @@ final class AutoscaleGroup extends Model
 
     protected function casts(): array
     {
-        return ['min_members' => 'integer', 'max_members' => 'integer', 'boot_disk_gb' => 'integer', 'scale_up_threshold' => 'integer', 'scale_up_minutes' => 'integer',
-            'scale_down_threshold' => 'integer', 'scale_down_minutes' => 'integer', 'price_reference' => 'array', 'disk_price_reference' => 'array',
+        return ['min_members' => 'integer', 'max_members' => 'integer', 'boot_disk_gb' => 'integer', 'interval_seconds' => 'integer', 'expunge_grace_seconds' => 'integer',
+            'policies' => 'array', 'ssh_key_ids' => 'array', 'affinity_group_ids' => 'array', 'owns_load_balancer' => 'boolean', 'price_reference' => 'array', 'disk_price_reference' => 'array',
             'ready_at' => 'immutable_datetime', 'deleted_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime', 'updated_at' => 'immutable_datetime'];
     }
 
@@ -124,14 +125,5 @@ final class AutoscaleGroup extends Model
     public function allMembers(): HasMany
     {
         return $this->hasMany(AutoscaleMember::class);
-    }
-
-    /** "CPU above 70 % for 2 minutes" */
-    public function ruleText(bool $up): string
-    {
-        $metric = ($up ? $this->scale_up_metric : $this->scale_down_metric) === 'memory' ? 'Memory' : 'CPU';
-
-        return $up ? "{$metric} above {$this->scale_up_threshold} % for {$this->scale_up_minutes} minutes"
-            : "{$metric} below {$this->scale_down_threshold} % for {$this->scale_down_minutes} minutes";
     }
 }

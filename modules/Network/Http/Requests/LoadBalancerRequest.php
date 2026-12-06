@@ -20,7 +20,8 @@ final class LoadBalancerRequest extends FormRequest
             /** The port on the machines; the public port when left out. */
             'private_port' => ['nullable', 'integer', 'between:1,65535'],
             /** Machines on the IP's network. */
-            'virtual_machine_ids' => ['required', 'array', 'min:1', 'max:20'],
+            /** None is fine: an autoscale group can fill it (docs/MACHINE_AUTOSCALING.md). */
+            'virtual_machine_ids' => ['present', 'array', 'max:20'],
             'virtual_machine_ids.*' => ['uuid', 'distinct'],
         ];
     }

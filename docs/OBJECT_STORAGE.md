@@ -6,7 +6,7 @@ Status: **built (2026-12-06).** A1 of the plan in OPEN_ITEMS.md.
 
 | Command | Domain Admin | Notes |
 |---|---|---|
-| `createBucket` (async) | ✓ | `name`, `objectstorageid` (the pool), `quota` (GB), `policy` (private/public), `versioning`, `encryption`, `objectlocking` |
+| `createBucket` (async) | ✓ | `name`, `objectstorageid` (the pool), `quota` (GB, **required**), `policy` (private/public), `versioning`, `encryption`, `objectlocking` |
 | `listBuckets` | ✓ | `size` (bytes used), `quota`, `policy`, `versioning`, `encryption`, `objectlocking`, `url` (the S3 endpoint and bucket), `state`, `accesskey` / `usersecretkey` |
 | `updateBucket` | ✓ | quota, policy, versioning, encryption |
 | `deleteBucket` | ✓ | immediate (`success`) |
@@ -21,7 +21,7 @@ live: a bucket created, read and deleted (`cp-research-…`).
 
 - **Storage → Object storage**: buckets as cards or a table (name, region, used / quota, access, created, cost).
 - **Create bucket**: region (where object storage is offered and its pool set on the connection), name (S3 rules:
-  3–63 lowercase letters, digits, hyphens; unique per organization), quota (GB; optional), access (private or
+  3–63 lowercase letters, digits, hyphens; unique per organization), quota (GB, required: CloudStack needs one; 100 by default), access (private or
   public read), versioning.
 - **Bucket page** (as a machine's): side panel (endpoint, bucket, region, used / quota, created, cost) and tabs
   **Overview**, **Access** (the S3 endpoint, access key and secret, shown on request and copyable; how to use it

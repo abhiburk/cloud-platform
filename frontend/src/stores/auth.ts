@@ -37,6 +37,8 @@ export interface User {
   impersonated_by?: { name: string } | null
   current_organization: Organization | null
   organization_count: number
+  /** Cloud services offered now: the portal hides what isn't. */
+  offered_services?: string[]
   /** New versions of legal documents to accept before going on. */
   pending_legal: { id: string; kind: string; slug: string; title: string; version: string }[]
 }

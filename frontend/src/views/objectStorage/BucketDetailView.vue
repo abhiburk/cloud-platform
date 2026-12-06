@@ -89,7 +89,7 @@ async function save(): Promise<void> {
   saving.value = true
   errors.value = {}
   try {
-    queries.setQueryData(['bucket', org.value, id.value], await bucketsApi.update(org.value, id.value, { quota_gb: form.value.quota || null, policy: form.value.policy, versioning: form.value.versioning }))
+    queries.setQueryData(['bucket', org.value, id.value], await bucketsApi.update(org.value, id.value, { quota_gb: form.value.quota ?? 1, policy: form.value.policy, versioning: form.value.versioning }))
     toast.success('Bucket saved')
   } catch (e) {
     errors.value = fieldErrors(e) ?? { quota_gb: errorMessage(e) }
@@ -214,7 +214,7 @@ async function remove(): Promise<void> {
           <section v-else-if="tab === 'settings'" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
             <SectionHeader title="Settings" hint="Changed at once." />
             <form class="flex max-w-lg flex-col gap-4" @submit.prevent="save">
-              <FormField id="bucket-quota" label="Quota (GB)" optional :error="errors.quota_gb" hint="The most it may hold; empty for no limit.">
+              <FormField id="bucket-quota" label="Quota (GB)" :error="errors.quota_gb" hint="The most it may hold.">
                 <Input id="bucket-quota" v-model.number="form.quota" type="number" min="1" class="h-10 max-w-40" :disabled="!canManage || !ready" />
               </FormField>
               <label class="flex items-center justify-between gap-3 text-sm font-medium">Public read (anyone with a link can download its objects)<Switch :model-value="form.policy === 'public'" :disabled="!canManage || !ready" aria-label="Public read" @update:model-value="(v) => (form.policy = v ? 'public' : 'private')" /></label>

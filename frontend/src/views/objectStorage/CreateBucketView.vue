@@ -34,7 +34,7 @@ const { data: onboarding } = useQuery({ queryKey: computed(() => ['onboarding', 
 const ready = computed(() => onboarding.value?.ready_for_service === true)
 const { blocked } = useAccountStatus()
 const { target } = useProjects(org)
-const form = ref({ region: '', name: '', quota: undefined as number | undefined, policy: 'private' as 'private' | 'public', versioning: false })
+const form = ref({ region: '', name: '', quota: 100, policy: 'private' as 'private' | 'public', versioning: false })
 watch(options, (o) => { form.value.region ||= o?.regions[0]?.id ?? '' }, { immediate: true })
 const errors = ref<FieldErrors>({})
 const failure = ref('')
@@ -45,7 +45,7 @@ async function create(): Promise<void> {
   failure.value = ''
   try {
     const f = form.value
-    await bucketsApi.create(org.value, { name: f.name.trim(), region_id: f.region, quota_gb: f.quota || null, policy: f.policy, versioning: f.versioning, project_id: target.value?.id ?? null })
+    await bucketsApi.create(org.value, { name: f.name.trim(), region_id: f.region, quota_gb: f.quota, policy: f.policy, versioning: f.versioning, project_id: target.value?.id ?? null })
     queries.invalidateQueries({ queryKey: ['buckets', org.value] })
     startTask(`Creating bucket ${f.name.trim()}`)
     await router.push({ name: 'buckets.index' })
@@ -89,7 +89,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
           <FormField id="bucket-name" label="Name" :error="errors.name" hint="3 to 63 lowercase letters, digits and hyphens. Names are shared across the object store: choose a distinctive one.">
             <Input id="bucket-name" v-model="form.name" class="h-10 max-w-md font-mono" placeholder="acme-media" autocomplete="off" spellcheck="false" :aria-invalid="!!errors.name" />
           </FormField>
-          <FormField id="bucket-quota" label="Quota (GB)" optional :error="errors.quota_gb" hint="The most it may hold; leave empty for no limit. You can change it later.">
+          <FormField id="bucket-quota" label="Quota (GB)" :error="errors.quota_gb" hint="The most it may hold. You can change it later; you pay only for what it holds.">
             <Input id="bucket-quota" v-model.number="form.quota" type="number" min="1" class="h-10 max-w-40" />
           </FormField>
           <div class="flex flex-col gap-2">
@@ -113,7 +113,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
         <dl class="flex flex-col gap-2.5 text-sm">
           <TargetProject />
           <div class="flex gap-3"><dt class="text-muted-foreground">Region</dt><dd class="ml-auto">{{ options.regions.find((r) => r.id === form.region)?.name ?? '—' }}</dd></div>
-          <div class="flex gap-3"><dt class="text-muted-foreground">Quota</dt><dd class="ml-auto font-mono">{{ form.quota ? `${form.quota} GB` : 'none' }}</dd></div>
+          <div class="flex gap-3"><dt class="text-muted-foreground">Quota</dt><dd class="ml-auto font-mono">{{ form.quota ? `${form.quota} GB` : '—' }}</dd></div>
           <div class="flex gap-3"><dt class="text-muted-foreground">Access</dt><dd class="ml-auto">{{ form.policy === 'public' ? 'Public read' : 'Private' }}</dd></div>
         </dl>
         <div class="rounded-2xl bg-muted p-4">
@@ -122,7 +122,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
           <p v-if="options.price?.per_gb_month" class="font-mono text-[13px] text-muted-foreground">about {{ formatMoney(options.price.per_gb_month.amount, options.price.per_gb_month.currency) }} a month</p>
         </div>
         <p class="text-[13px] text-muted-foreground">Plus tax. Billed each hour for what it holds; an empty bucket costs nothing.</p>
-        <Button class="h-11" :disabled="busy || !ready || blocked || !form.name.trim() || !form.region" @click="create">{{ busy ? 'Creating…' : 'Create bucket' }}</Button>
+        <Button class="h-11" :disabled="busy || !ready || blocked || !form.name.trim() || !form.region || !form.quota" @click="create">{{ busy ? 'Creating…' : 'Create bucket' }}</Button>
       </aside>
     </div>
   </div>

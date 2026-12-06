@@ -14,19 +14,21 @@ import { useAuth } from '@/stores/auth'
 defineProps<{ variant: 'bar' | 'fab' }>()
 const auth = useAuth()
 const closing = computed(() => !!auth.organization?.closes_at)
-const items: { label: string; hint: string; icon: typeof Server; to: RouteLocationRaw }[] = [
-  { label: 'Virtual machine', hint: 'A server with its disk and address', icon: Server, to: { name: 'virtual-machines.create' } },
-  { label: 'Volume', hint: 'Extra storage for a machine', icon: HardDrive, to: { name: 'volumes.create' } },
-  { label: 'Network', hint: 'A private network with its router', icon: Network, to: { name: 'networks.create' } },
-  { label: 'Snapshot', hint: 'A copy of a machine or volume', icon: Camera, to: { name: 'snapshots.index', query: { take: '1' } } },
-]
-const more: { label: string; icon: typeof Server; to: RouteLocationRaw }[] = [
-  { label: 'Kubernetes cluster', icon: Boxes, to: { name: 'kubernetes.create' } },
-  { label: 'Autoscale group', icon: Layers, to: { name: 'autoscale.create' } },
-  { label: 'Bucket', icon: Archive, to: { name: 'buckets.create' } },
-  { label: 'SSH key', icon: KeyRound, to: { name: 'ssh-keys.index', query: { add: '1' } } },
+type Item = { label: string; hint?: string; icon: typeof Server; to: RouteLocationRaw; /** shown only while this cloud service is offered */ service?: string }
+const offered = (i: Item) => !i.service || (auth.user?.offered_services ?? []).includes(i.service)
+const items = computed(() => ([
+  { label: 'Virtual machine', hint: 'A server with its disk and address', icon: Server, to: { name: 'virtual-machines.create' }, service: 'virtual_machines' },
+  { label: 'Kubernetes cluster', hint: 'Managed Kubernetes with its nodes', icon: Boxes, to: { name: 'kubernetes.create' }, service: 'kubernetes' },
+  { label: 'Volume', hint: 'Extra storage for a machine', icon: HardDrive, to: { name: 'volumes.create' }, service: 'volumes' },
+  { label: 'Network', hint: 'A private network with its router', icon: Network, to: { name: 'networks.create' }, service: 'isolated_networks' },
+  { label: 'Snapshot', hint: 'A copy of a machine or volume', icon: Camera, to: { name: 'snapshots.index', query: { take: '1' } }, service: 'vm_snapshots' },
+] as Item[]).filter(offered))
+const more = computed(() => ([
+  { label: 'Autoscale group', icon: Layers, to: { name: 'autoscale.create' }, service: 'load_balancers' },
+  { label: 'Bucket', icon: Archive, to: { name: 'buckets.create' }, service: 'object_storage' },
+  { label: 'SSH key', icon: KeyRound, to: { name: 'ssh-keys.index', query: { add: '1' } }, service: 'ssh_keys' },
   { label: 'Project', icon: FolderPlus, to: { name: 'projects.create' } },
-]
+] as Item[]).filter(offered))
 </script>
 
 <template>

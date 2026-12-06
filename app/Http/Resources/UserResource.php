@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Storage;
+use Modules\Catalog\Domain\CloudService;
 use Modules\Organizations\Application\Impersonation;
 use Modules\Organizations\Domain\Member;
 use Modules\Organizations\Http\Resources\OrganizationResource;
@@ -39,6 +40,8 @@ final class UserResource extends JsonResource
             // The organization the portal shows (with this user's role and permissions), and how many they belong to.
             'current_organization' => $this->currentOrganization(),
             'organization_count' => Member::query()->where('user_id', $this->id)->count(),
+            /** Cloud services offered now (keys): the portal hides what isn't. */
+            'offered_services' => CloudService::offeredKeys(),
             // Our staff signed in as this person (support): the portal shows a banner; legal acceptance waits for the person.
             'impersonated_by' => ($staffSession = app(Impersonation::class)->current($request)) === null ? null : ['name' => $staffSession['staff']],
             // New versions of legal documents this user must accept before going on.

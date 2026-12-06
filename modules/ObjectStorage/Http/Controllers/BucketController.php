@@ -73,7 +73,7 @@ final readonly class BucketController
         $this->authorize($request, $organization, Permission::ManageResources);
         $project = app(Projects::class)->resolve($organization, $request->filled('project_id') ? $request->string('project_id')->toString() : null, Membership::of($request, $organization))->id;
         $bucket = $this->buckets->create($organization, $this->user($request), ['name' => $request->string('name')->toString(), 'region_id' => $request->string('region_id')->toString(),
-            'quota_gb' => $request->filled('quota_gb') ? $request->integer('quota_gb') : null, 'policy' => $request->string('policy', 'private')->toString(),
+            'quota_gb' => $request->integer('quota_gb'), 'policy' => $request->string('policy', 'private')->toString(),
             'versioning' => $request->boolean('versioning'), 'project_id' => $project]);
 
         return new JsonResponse(['data' => BucketJson::of($bucket->load('region'))], 201);
@@ -89,8 +89,8 @@ final readonly class BucketController
     public function update(Request $request, Organization $organization, string $bucket): JsonResponse
     {
         $this->authorize($request, $organization, Permission::ManageResources);
-        $request->validate(['quota_gb' => ['nullable', 'integer', 'between:1,100000'], 'policy' => ['required', 'in:private,public'], 'versioning' => ['required', 'boolean']]);
-        $found = $this->buckets->update($this->find($request, $organization, $bucket), $request->filled('quota_gb') ? $request->integer('quota_gb') : null,
+        $request->validate(['quota_gb' => ['required', 'integer', 'between:1,100000'], 'policy' => ['required', 'in:private,public'], 'versioning' => ['required', 'boolean']]);
+        $found = $this->buckets->update($this->find($request, $organization, $bucket), $request->integer('quota_gb'),
             $request->string('policy')->toString(), $request->boolean('versioning'));
 
         return new JsonResponse(['data' => BucketJson::of($found->load('region'))]);
