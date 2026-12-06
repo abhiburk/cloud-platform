@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import NoticeBox from '@/components/layout/NoticeBox.vue'
+import CommandBlock from '@/components/kubernetes/CommandBlock.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Boxes, Copy, Download, SquareTerminal, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
@@ -207,7 +209,7 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
             <span class="flex size-14 items-center justify-center rounded-2xl bg-card text-primary"><Boxes class="size-7" aria-hidden="true" /></span>
             <h1 class="max-w-full font-mono text-xl font-bold break-all">{{ cluster.name }}</h1>
             <StatusBadge :status="cluster.status" :busy="cluster.busy" />
-            <p v-if="cluster.status === 'stopped'" class="text-[12px] text-muted-foreground">Still charged while stopped: its nodes, disks and address stay reserved. Delete it to stop the charges.</p>
+            <NoticeBox v-if="cluster.status === 'stopped'" size="sm" class="text-left">Still charged while stopped: its nodes, disks and address stay reserved. Delete it to stop the charges.</NoticeBox>
           </div>
 
           <div class="flex flex-col gap-5 p-5 text-sm">
@@ -327,7 +329,7 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
                 <p v-else class="text-muted-foreground">Turn it on to let Kubernetes add and remove workers between a minimum and maximum. Added workers are billed by the hour like any node{{ perWorker ? ` (${money(perWorker.hour)}/h each)` : '' }}; the maximum caps what it can cost.</p>
               </div>
             </div>
-            <p class="text-[13px] text-muted-foreground">A stopped cluster stays billed: its nodes, disks and address stay reserved. Deleting it ends every charge.</p>
+            <NoticeBox>A stopped cluster stays billed: its nodes, disks and address stay reserved. Deleting it ends every charge.</NoticeBox>
 
             <div v-if="nodeSpend.length" class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">Nodes billed since the last invoice</h3>
@@ -349,9 +351,10 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
           <div v-else-if="tab === 'access'" class="flex flex-col gap-4">
             <!-- As CloudStack's Access tab: kubeconfig, kubectl for the cluster's version, commands, the dashboard. -->
             <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-              <SectionHeader title="Download kubeconfig for the cluster" hint="The kubectl command-line tool uses kubeconfig files to find the information it needs to choose a cluster and talk to its API server. Keep it private: it gives admin access." />
+              <SectionHeader title="Download kubeconfig for the cluster" hint="The kubectl command-line tool uses kubeconfig files to find the information it needs to choose a cluster and talk to its API server." />
+              <NoticeBox>Keep the kubeconfig private: anyone with it has admin access to the cluster.</NoticeBox>
               <Button class="self-start" :disabled="cluster.status !== 'running'" @click="kubeconfig"><Download class="size-4" aria-hidden="true" />Download {{ configFile }}</Button>
-              <p v-if="cluster.status !== 'running'" class="text-[13px] text-muted-foreground">Available while the cluster runs.</p>
+              <NoticeBox v-if="cluster.status !== 'running'">The kubeconfig can be downloaded while the cluster runs.</NoticeBox>
             </section>
 
             <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
@@ -368,8 +371,7 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
               <SectionHeader title="kubectl and the kubeconfig file to access the cluster" :hint="`Give kubectl the file you downloaded (here ~/Downloads/${configFile}).`" />
               <div v-for="c in kubectlCommands" :key="c.label" class="flex flex-col gap-1.5">
                 <p class="text-sm font-medium">{{ c.label }}</p>
-                <div class="relative"><pre class="overflow-x-auto rounded-xl bg-muted p-3 pr-11 font-mono text-[13px]">{{ c.command }}</pre>
-                  <button type="button" class="absolute top-2.5 right-3 text-muted-foreground hover:text-foreground" :aria-label="`Copy: ${c.label}`" @click="copy(c.command)"><Copy class="size-4" aria-hidden="true" /></button></div>
+                <CommandBlock :command="c.command" :label="c.label" @copy="copy" />
               </div>
             </section>
 
@@ -377,9 +379,8 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
               <SectionHeader title="Kubernetes dashboard UI" hint="The web UI, reached through kubectl on your computer." />
               <div v-for="c in dashboardSteps" :key="c.label" class="flex flex-col gap-1.5">
                 <p class="text-sm font-medium">{{ c.label }}</p>
-                <p v-if="c.note" class="text-[13px] text-muted-foreground">{{ c.note }}</p>
-                <div class="relative"><pre class="max-h-72 overflow-auto rounded-xl bg-muted p-3 pr-11 font-mono text-[13px]">{{ c.command }}</pre>
-                  <button type="button" class="absolute top-2.5 right-3 text-muted-foreground hover:text-foreground" :aria-label="`Copy: ${c.label}`" @click="copy(c.command)"><Copy class="size-4" aria-hidden="true" /></button></div>
+                <NoticeBox v-if="c.note">{{ c.note }}</NoticeBox>
+                <CommandBlock :command="c.command" :label="c.label" @copy="copy" />
               </div>
               <p class="text-[13px] text-muted-foreground">More about the dashboard: <a href="https://kubernetes.io/docs/tasks/access-application-cluster/web-ui-dashboard/#accessing-the-dashboard-ui" rel="noopener noreferrer" target="_blank" class="font-semibold text-primary hover:underline">Accessing the dashboard UI</a>.</p>
             </section>

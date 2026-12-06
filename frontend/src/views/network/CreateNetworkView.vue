@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NoticeBox from '@/components/layout/NoticeBox.vue'
 import { Network as NetworkIcon } from 'lucide-vue-next'
 import NotOffered from '@/components/layout/NotOffered.vue'
 import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
@@ -146,7 +147,7 @@ const choice = (on: boolean) => (on ? 'border-primary bg-accent ring-1 ring-prim
           <FormField id="network-name" label="Name" :error="errors.name" hint="Lowercase letters, numbers and hyphens.">
             <Input id="network-name" v-model="form.name" class="h-10 max-w-md font-mono" placeholder="backend-prod" autocomplete="off" spellcheck="false" :aria-invalid="!!errors.name" />
           </FormField>
-          <p v-if="l2" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">An L2 network has no range, router or DHCP: give your machines their addresses yourself, and they reach the internet only through another network.</p>
+          <NoticeBox v-if="l2">An L2 network has no range, router or DHCP: give your machines their addresses yourself, and they reach the internet only through another network.</NoticeBox>
           <div v-else class="grid max-w-xl gap-4 sm:grid-cols-2">
             <FormField id="network-cidr" label="Private range (CIDR)" :error="errors.cidr" hint="Private ranges only, /16 to /28.">
               <Input id="network-cidr" v-model="form.cidr" class="h-10 font-mono" spellcheck="false" :aria-invalid="!!errors.cidr" @input="cidrTouched = true" />

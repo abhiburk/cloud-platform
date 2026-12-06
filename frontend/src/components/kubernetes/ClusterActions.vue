@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NoticeBox from '@/components/layout/NoticeBox.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ArrowUpCircle, Download, MoreHorizontal, Play, Power, Scaling, Trash2, Wand2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
@@ -249,8 +250,9 @@ async function remove(): Promise<void> {
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Upgrade {{ cluster.name }}</DialogTitle>
-          <DialogDescription>From Kubernetes {{ cluster.version.name }}. Nodes are upgraded one at a time; check your workloads support the new version first. It can't be undone.</DialogDescription>
+          <DialogDescription>From Kubernetes {{ cluster.version.name }}. Nodes are upgraded one at a time.</DialogDescription>
         </DialogHeader>
+        <NoticeBox>An upgrade can't be undone: check your workloads support the new version first.</NoticeBox>
         <Select v-model="upgradeTo">
           <SelectTrigger class="h-10 w-full" aria-label="Version"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem v-for="v in upgrades" :key="v.id" :value="v.id">Kubernetes {{ v.name }}</SelectItem></SelectContent>

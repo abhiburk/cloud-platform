@@ -43,6 +43,8 @@ const charts = computed(() => {
 
 <template>
   <div class="flex flex-col gap-4">
+    <!-- Alerts first: what will reach people matters more than the charts below. -->
+    <MachineAlertsPanel :org="org" :machine="machine" :can-manage="auth.can('resources.manage')" />
     <div class="flex flex-wrap items-center gap-3">
       <p class="mr-auto text-[13px] text-muted-foreground">Read from the machine every five minutes{{ machine.status === 'running' ? '' : '; nothing is read while it is not running' }}.</p>
       <div role="group" aria-label="Time range" class="flex rounded-xl bg-muted p-1">
@@ -56,6 +58,5 @@ const charts = computed(() => {
     <div v-else class="grid gap-4 md:grid-cols-2">
       <MetricChart v-for="c in charts" :key="c.title" v-bind="c" :times="times" :days="range === '7d' || range === '30d'" />
     </div>
-    <MachineAlertsPanel :org="org" :machine="machine" :can-manage="auth.can('resources.manage')" />
   </div>
 </template>

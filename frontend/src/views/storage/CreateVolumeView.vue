@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NoticeBox from '@/components/layout/NoticeBox.vue'
 import { refDebounced } from '@vueuse/core'
 import NotReadyAlert from '@/components/billing/NotReadyAlert.vue'
 import TargetProject from '@/components/projects/TargetProject.vue'
@@ -133,7 +134,7 @@ async function create(): Promise<void> {
         </section>
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
           <SectionHeader title="Storage plan" hint="The kind of disk. Each is priced per GB." />
-          <p v-if="!classesHere.length" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">Volumes aren't available in this region yet. Choose another region, or <RouterLink :to="{ name: 'support.new', query: { category: 'storage', subject: 'Please offer volumes in this region' } }" class="font-semibold text-primary underline underline-offset-2">ask our team</RouterLink>.</p>
+          <NoticeBox v-if="!classesHere.length">Volumes aren't available in this region yet. Choose another region, or <RouterLink :to="{ name: 'support.new', query: { category: 'storage', subject: 'Please offer volumes in this region' } }" class="font-semibold text-primary underline underline-offset-2">ask our team</RouterLink>.</NoticeBox>
           <div v-else role="radiogroup" aria-label="Storage plan" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button v-for="c in classesHere" :key="c.id" type="button" role="radio" :aria-checked="form.storageClass === c.id" class="rounded-2xl border p-4 text-left"
               :class="form.storageClass === c.id ? 'border-primary bg-accent ring-1 ring-primary' : 'bg-card hover:bg-muted'" @click="form.storageClass = c.id">

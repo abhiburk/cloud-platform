@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NoticeBox from '@/components/layout/NoticeBox.vue'
 import { refDebounced } from '@vueuse/core'
 import { Server as ServerIcon } from 'lucide-vue-next'
 import NotOffered from '@/components/layout/NotOffered.vue'
@@ -469,8 +470,8 @@ const appNotice = computed(() => {
             </span>
             <Switch v-model="form.ipv4" :disabled="noPublicIp" aria-label="Public IPv4 address" />
           </label>
-          <p v-if="isIso" class="rounded-2xl bg-muted p-4 text-sm">It boots from your ISO onto an empty boot disk: open its console to install the operating system and set how you sign in.</p>
-          <p v-else-if="passwordLogin" class="rounded-2xl bg-muted p-4 text-sm">You sign in as {{ loginUser }}<template v-if="image?.access.protocol === 'rdp'"> with Remote Desktop</template>. We show the password <strong>once</strong>, right after you create the machine, so keep it somewhere safe.</p>
+          <NoticeBox v-if="isIso">It boots from your ISO onto an empty boot disk: open its console to install the operating system and set how you sign in.</NoticeBox>
+          <NoticeBox v-else-if="passwordLogin">You sign in as {{ loginUser }}<template v-if="image?.access.protocol === 'rdp'"> with Remote Desktop</template>. We show the password <strong>once</strong>, right after you create the machine, so keep it somewhere safe.</NoticeBox>
           <FormField v-else id="ssh-key" label="SSH key" :error="errors.ssh_key_id" :hint="`You sign in as ${loginUser} with this key. No password is set.`">
             <div class="flex flex-wrap gap-2">
               <Select v-model="form.key">
@@ -539,7 +540,7 @@ const appNotice = computed(() => {
           <p class="text-[13px] text-muted-foreground">{{ form.cycle === 'hourly' ? `About a month (${estimate?.hours ?? 730} h)` : form.cycle === 'monthly' ? 'First month' : 'First year' }}</p>
           <p v-if="estimate?.coupon?.applies && estimate.total && estimate.total_after_coupon" class="font-mono text-[13px] text-muted-foreground line-through">{{ formatMoney(estimate.total.amount, estimate.total.currency) }}</p>
           <p class="font-mono text-2xl font-bold" :class="estimating || settling ? 'opacity-60' : ''">{{ estimate?.coupon?.applies && estimate.total_after_coupon ? formatMoney(estimate.total_after_coupon.amount, estimate.total_after_coupon.currency) : estimate?.total ? formatMoney(estimate.total.amount, estimate.total.currency) : '—' }}</p>
-          <p v-if="form.cycle !== 'hourly' && form.cycle !== 'monthly' && ipv4 && form.ipv4 && ipv4.prices[form.cycle]?.unit === 'month'" class="mt-1 text-[13px] text-muted-foreground">Includes the IPv4's first month: it is billed monthly.</p>
+          <NoticeBox v-if="form.cycle !== 'hourly' && form.cycle !== 'monthly' && ipv4 && form.ipv4 && ipv4.prices[form.cycle]?.unit === 'month'" size="sm" class="mt-1">Includes the IPv4's first month: it is billed monthly.</NoticeBox>
         </div>
         <CouponField v-model:code="coupon" v-model:error="couponError" :preview="estimate?.coupon" :checking="estimating" :hourly="form.cycle === 'hourly'" :paid-monthly="form.paidMonthly" />
         <p class="text-[13px] text-muted-foreground">

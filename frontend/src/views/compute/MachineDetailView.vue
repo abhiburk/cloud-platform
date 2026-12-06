@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NoticeBox from '@/components/layout/NoticeBox.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import CustomSizePicker from '@/components/compute/CustomSizePicker.vue'
 import { dateText, dateTimeShort, dateTimeText } from '@/lib/dates'
@@ -357,7 +358,7 @@ const timeText = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '
             <p v-if="machine.display_name" class="-mt-2 max-w-full font-mono text-[13px] break-all text-muted-foreground" title="Hostname">{{ machine.name }}</p>
             <StatusBadge :status="machine.status" :busy="machine.busy" />
             <!-- In the panel, not above the page, so stopping and starting never move the layout. -->
-            <p v-if="machine.status === 'stopped'" class="text-[12px] text-muted-foreground">Still charged while stopped: its disk and address stay reserved. Destroy it to stop the charges.</p>
+            <NoticeBox v-if="machine.status === 'stopped'" size="sm" class="text-left">Still charged while stopped: its disk and address stay reserved. Destroy it to stop the charges.</NoticeBox>
           </div>
 
           <div class="flex flex-col gap-5 p-5 text-sm">

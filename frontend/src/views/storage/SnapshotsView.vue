@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NoticeBox from '@/components/layout/NoticeBox.vue'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { refDebounced } from '@vueuse/core'
 import { Camera, Disc3, HardDrive, RotateCcw, Trash2, X } from 'lucide-vue-next'
@@ -128,7 +129,7 @@ async function confirmed(): Promise<void> {
       <span class="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><Camera class="size-6" aria-hidden="true" /></span>
       <h2 class="text-lg font-bold">{{ q || filter !== 'all' ? 'Nothing matches' : kind === 'machine' ? 'No machine snapshots yet' : 'No volume snapshots yet' }}</h2>
       <p class="max-w-md text-sm text-muted-foreground">{{ kind === 'machine' ? 'Take one before an upgrade or a risky change: revert the whole machine if it goes wrong.' : 'Take one of a volume to keep its data as it is now; revert to it later.' }}</p>
-      <p v-if="!data.meta.offered" class="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">Snapshots aren't available right now. <RouterLink :to="{ name: 'support.new', query: { category: 'storage', subject: 'Please enable snapshots for us' } }" class="font-semibold text-primary underline underline-offset-2">Ask our team</RouterLink>.</p>
+      <NoticeBox v-if="!data.meta.offered">Snapshots aren't available right now. <RouterLink :to="{ name: 'support.new', query: { category: 'storage', subject: 'Please enable snapshots for us' } }" class="font-semibold text-primary underline underline-offset-2">Ask our team</RouterLink>.</NoticeBox>
     </section>
 
     <section v-else class="overflow-hidden rounded-[22px] border bg-card">

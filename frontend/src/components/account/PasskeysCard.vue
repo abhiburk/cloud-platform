@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NoticeBox from '@/components/layout/NoticeBox.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { AxiosError } from 'axios'
 import { Fingerprint, Trash2 } from 'lucide-vue-next'
@@ -95,7 +96,7 @@ const remove = () => guarded(async () => {
       </div>
       <p id="passkey-name-hint" class="text-[13px] text-muted-foreground">So you know which device it is, e.g. MacBook Touch ID.</p>
     </form>
-    <p v-else class="text-sm text-muted-foreground">This browser can't make passkeys. Use a recent Chrome, Edge, Safari or Firefox.</p>
+    <NoticeBox v-else>This browser can't make passkeys. Use a recent Chrome, Edge, Safari or Firefox.</NoticeBox>
     <ConfirmDialog v-model:open="confirmOpen" :title="`Remove ${removing?.name ?? 'this passkey'}?`" description="You can no longer sign in with it. Your password and other passkeys keep working." confirm="Remove passkey" destructive @confirmed="remove" />
   </section>
 </template>
