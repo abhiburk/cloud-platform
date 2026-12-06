@@ -27,7 +27,7 @@ The order of work and the owner's choices (open items list of 2026-12-06):
 1. ✓ B7, B1, B2: quick fixes, the portal deployable (docs/DEPLOYMENT.md), CI.
 2. ✓ B3, B4: an end-to-end test across both apps; a security pass.
 3. ✓ A3 (staff create an organization for a customer), then ✓ A4 (alerts on machine metrics: **email and inbox only**; docs/MACHINE_ALERTS.md).
-4. A1 **object storage** and A2 **machine autoscaling**: both built, each researched, planned, built and billed as Kubernetes was.
+4. ✓ A1 **object storage** (docs/OBJECT_STORAGE.md), A2 **machine autoscaling**: both built, each researched, planned, built and billed as Kubernetes was.
 5. B5, B6: CloudBill's tenant move, backup/restore drill and load test.
 
 Not now: **IPv6 (skipped)**; e-invoicing, Razorpay recurring and auto top-up, settlement reconciliation (outside

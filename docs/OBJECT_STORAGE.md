@@ -1,6 +1,6 @@
 # Object storage (S3-compatible buckets)
 
-Status: **in progress (2026-12-06).** A1 of the plan in OPEN_ITEMS.md.
+Status: **built (2026-12-06).** A1 of the plan in OPEN_ITEMS.md.
 
 ## Research (QA, CloudStack 4.21, Domain Admin keys, 2026-12-06)
 
@@ -33,7 +33,7 @@ live: a bucket created, read and deleted (`cp-research-…`).
 
 | What | Offering | Meter |
 |---|---|---|
-| Data stored | `cloud.storage.object` (Cloud services → Object storage, unit `gb`: a priced item measured as "Object storage GB-hours") | `storage.object.gb_hours` (sum), resource type `storage.bucket`, one per bucket |
+| Data stored | `cloud.storage.object` (Cloud services → Object storage, unit `gb`: a priced item measured as "Object storage GB-hours") | `storage.object.gb_hours` (sum; summed meters name no resource type in CloudBill), usage on resource type `storage.bucket`, one per bucket |
 
 Each hour the sync reads every bucket's size; the hour's usage is its size in GB (decimal, never floats). Sent as a
 usage event (`bucket:{id}:{YYYYMMDDHH}`, idempotent) on the bucket's resource, registered when the bucket is ready
@@ -48,4 +48,21 @@ and ended when it is deleted. Empty buckets cost nothing. A quota limits size, n
 | 3 ✓ | API: options, list, create, show, update, delete, credentials; tasks and activity. |
 | 4 ✓ | Billing: meter and offering, hourly usage, prices shown (estimate per GB). |
 | 5 ✓ | Portal: list, create, bucket page (as machines'), Access with S3 tools. |
-| 6 | Docs, end-to-end step, live QA check. |
+| 6 ✓ | Docs, end-to-end step, live QA check. |
+
+## As built
+
+- **Turning it on (staff):** add an object store in CloudStack (root; its URL must be the **public** S3 address
+  customers use: QA's simulator store reports `http://10.1.10.10:8080`); Cloud services → Object storage on, and
+  for a price, unit `gb` with a priced item measured as "Object storage GB-hours" (unpriced: storage is free). A
+  region uses the store chosen in its service settings, else the cloud's only one.
+- **API** (`/api/v1/organizations/{org}/buckets`): `GET /options` (regions, price per GB an hour and month),
+  `GET /`, `POST /` (billing.ready), `GET|PUT|DELETE /{bucket}`, `POST /{bucket}/credentials` (resources.manage).
+- **Jobs:** `platform:buckets:sync` every minute (creating), `--sizes` at :55, `platform:buckets:bill` at :05.
+- **Code:** `modules/ObjectStorage` (Buckets, BucketBilling, BucketQuotas); connector methods in
+  `CloudStackCloud` and `SimulatedCloudStack` (`simulateBucketSize` for development). Portal:
+  `views/objectStorage`, `lib/objectStorage.ts`.
+- **Checked live (QA, 2026-12-06):** through the portal's code, a bucket made in an organization's account, ready,
+  keys given, quota and versioning changed, deleted. `platform:e2e` includes a bucket when object storage is offered.
+- **Lesson:** CloudBill refuses a summed meter that names a resource type; a test now checks the meters, and meter
+  creation's idempotency key includes the definition, so a corrected meter isn't rejected as a reuse.

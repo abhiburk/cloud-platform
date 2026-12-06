@@ -45,7 +45,7 @@ final readonly class CatalogPublisher
         'network.load_balancer.hours' => ['Load balancer hours', 'hour', 'duration', 'network.load_balancer'],
         'network.vpn_connection.hours' => ['VPN connection hours', 'hour', 'duration', 'network.vpn_connection'],
         'network.bandwidth.gb' => ['Outbound traffic', 'gb', 'sum', null],
-        'storage.object.gb_hours' => ['Object storage GB-hours', 'gb_hour', 'sum', 'storage.bucket'],
+        'storage.object.gb_hours' => ['Object storage GB-hours', 'gb_hour', 'sum', null],   // summed meters name no resource type (CloudBill)
         'service.addon.hours' => ['Add-on hours', 'hour', 'duration', 'service.addon'],
         'compute.memory.hours' => ['Memory GB-hours', 'hour', 'duration', 'compute.memory'],
         'kubernetes.cluster.hours' => ['Kubernetes cluster hours', 'hour', 'duration', 'kubernetes.cluster'],
@@ -194,9 +194,11 @@ final readonly class CatalogPublisher
         }
         foreach (self::meters() as $code => [$name, $unit, $aggregation, $resourceType]) {
             if ($this->exists("catalog/meters/{$code}") === false) {
-                $this->cloudBill->post('catalog/meters', array_filter(['code' => $code, 'name' => $name, 'unit' => $unit, 'aggregation' => $aggregation, 'resource_type' => $resourceType,
+                $body = array_filter(['code' => $code, 'name' => $name, 'unit' => $unit, 'aggregation' => $aggregation, 'resource_type' => $resourceType,
                     'time_unit' => $aggregation === 'duration' ? 'hour' : null, 'time_rounding' => $aggregation === 'duration' ? 'up_to_hour' : null,
-                    'allow_corrections' => $aggregation !== 'duration'], static fn (mixed $v): bool => $v !== null), "meter-{$code}");
+                    'allow_corrections' => $aggregation !== 'duration'], static fn (mixed $v): bool => $v !== null);
+                // The key names this exact definition: a corrected one (after CloudBill refused it) is a new request, not a reuse.
+                $this->cloudBill->post('catalog/meters', $body, "meter-{$code}-".hash('crc32b', (string) json_encode($body)));
             }
         }
         Cache::put(self::ensuredKey(), true, now()->addDay());

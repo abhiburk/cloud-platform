@@ -41,7 +41,9 @@ final class InstallSimulatorCommand extends Command
         $connection = Connection::query()->firstOrCreate(['code' => 'sim'], ['name' => 'Simulated CloudStack', 'simulated' => true,
             'provider_id' => Provider::query()->where('code', 'cloudstack')->value('id'), 'parent_domain_id' => 'sim-domain-root',
             'services' => ['virtual_machines', 'vm_snapshots', 'ssh_keys', 'user_data', 'password_reset', 'console', 'affinity_groups', 'volumes', 'volume_snapshots', 'isolated_networks',
-                'egress_rules', 'public_ips', 'static_nat', 'port_forwarding', 'firewall_rules', 'load_balancers', 'kubernetes']]);
+                'egress_rules', 'public_ips', 'static_nat', 'port_forwarding', 'firewall_rules', 'load_balancers', 'kubernetes', 'object_storage']]);
+        // Services added in later releases join an existing simulated connection.
+        $connection->forceFill(['services' => array_values(array_unique([...$connection->services, 'kubernetes', 'object_storage']))])->save();
         if (! $connections->check($connection->load('provider'))) {
             $this->error('The simulated connection did not check out: '.$connection->refresh()->last_error);
 

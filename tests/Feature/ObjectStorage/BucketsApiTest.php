@@ -7,6 +7,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Application\CatalogPublisher;
 use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\CloudServiceCharge;
 use Modules\Catalog\Domain\Extra;
@@ -129,4 +130,10 @@ it('bills stored GB every hour the bucket exists, from when it is ready until it
     expect(collect($this->sent)->where(0, 'resource-events')->pluck(1)->pluck('type')->all())->toBe(['terminated'])
         ->and(collect($this->sent)->where(0, 'usage-events')->count())->toBe(3)   // empty since: nothing more
         ->and(Bucket::query()->findOrFail($id)->billing_ended_at)->not->toBeNull();
+});
+
+it('defines meters CloudBill accepts: only duration meters name a resource type', function (): void {
+    foreach (CatalogPublisher::METERS as $code => [, , $aggregation, $resourceType]) {
+        expect($aggregation === 'duration' || $resourceType === null)->toBeTrue("{$code}: a {$aggregation} meter can't name a resource type");
+    }
 });

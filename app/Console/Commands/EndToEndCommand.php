@@ -15,6 +15,7 @@ use Modules\Billing\Application\Readiness;
 use Modules\Billing\Application\Verification;
 use Modules\Billing\CloudBill\CloudBillClient;
 use Modules\Billing\Domain\BillingProfile;
+use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
@@ -26,6 +27,8 @@ use Modules\Kubernetes\Application\Clusters;
 use Modules\Kubernetes\Application\ClusterSync;
 use Modules\Kubernetes\Domain\KubernetesCluster;
 use Modules\Kubernetes\Domain\KubernetesVersion;
+use Modules\ObjectStorage\Application\Buckets;
+use Modules\ObjectStorage\Domain\Bucket;
 use Modules\Organizations\Application\OrganizationService;
 use Modules\Organizations\Application\Projects;
 use Modules\Organizations\Domain\Organization;
@@ -60,6 +63,8 @@ final class EndToEndCommand extends Command
     private ?Volume $volume = null;
 
     private ?KubernetesCluster $cluster = null;
+
+    private ?Bucket $bucket = null;
 
     public function handle(CloudBillClient $cloudBill): int
     {
@@ -141,6 +146,19 @@ final class EndToEndCommand extends Command
 
             return "{$this->cluster()->name}, 2 nodes";
         });
+        $bucketOffered = CloudService::offered(Buckets::SERVICE) && app(Buckets::class)->objectStore($region) !== null;
+        $this->step('A bucket is ready, with its S3 keys'.($bucketOffered ? '' : ' (skipped: object storage not offered)'), function () use ($region, $project, $bucketOffered): string {
+            if (! $bucketOffered) {
+                return 'not offered here';
+            }
+            $bucket = app(Buckets::class)->create($this->organization(), $this->user(), ['name' => 'e2e-'.Str::lower(Str::random(10)), 'region_id' => $region->id, 'quota_gb' => 5,
+                'policy' => 'private', 'versioning' => false, 'project_id' => $project()]);
+            $this->runDeferred();
+            $this->bucket = $this->until('the bucket to be ready', fn (): ?Bucket => ($b = app(Buckets::class)->refresh($bucket->refresh()))->status === 'ready' ? $b : null);
+            $keys = app(Buckets::class)->credentials($this->bucket);
+
+            return "{$this->bucket->name} at {$keys['endpoint']}, keys given";
+        });
         $this->step('CloudBill has every resource, active', function () use ($cloudBill): string {
             $active = collect($this->resources($cloudBill, $this->organization()->id))->where('status', 'active');
             $expected = ['compute.instance' => 1 + 2, 'storage.volume' => 1 + ($this->machine()->boot_disk_gb !== null ? 1 : 0) + ($this->cluster()->disk_price_reference !== null ? 2 : 0),
@@ -160,6 +178,9 @@ final class EndToEndCommand extends Command
                 app(Clusters::class)->act($this->cluster(), 'delete', $this->user());
                 app(Machines::class)->act($this->machine(), 'destroy', $this->user());
                 app(Volumes::class)->delete($this->volume());
+                if ($this->bucket !== null) {
+                    app(Buckets::class)->delete($this->bucket);
+                }
                 $this->until('everything to end in CloudBill', function () use ($cloudBill): ?bool {
                     app(ClusterSync::class)->refresh($this->cluster()->refresh());
                     app(Machines::class)->refresh($this->machine()->refresh());
