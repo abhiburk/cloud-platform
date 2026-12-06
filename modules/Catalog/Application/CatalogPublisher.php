@@ -45,10 +45,17 @@ final readonly class CatalogPublisher
         'network.load_balancer.hours' => ['Load balancer hours', 'hour', 'duration', 'network.load_balancer'],
         'network.vpn_connection.hours' => ['VPN connection hours', 'hour', 'duration', 'network.vpn_connection'],
         'network.bandwidth.gb' => ['Outbound traffic', 'gb', 'sum', null],
+        'storage.object.gb_hours' => ['Object storage GB-hours', 'gb_hour', 'sum', 'storage.bucket'],
         'service.addon.hours' => ['Add-on hours', 'hour', 'duration', 'service.addon'],
         'compute.memory.hours' => ['Memory GB-hours', 'hour', 'duration', 'compute.memory'],
         'kubernetes.cluster.hours' => ['Kubernetes cluster hours', 'hour', 'duration', 'kubernetes.cluster'],
     ];
+
+    /** @return array<string, array{0: string, 1: string, 2: string, 3: string|null}> the meters, typed loosely (static analysis) */
+    private static function meters(): array
+    {
+        return self::METERS;
+    }
 
     /** Checked once a day per set of types, services and meters: one added in a release is created on the next run. */
     private static function ensuredKey(): string
@@ -185,7 +192,7 @@ final readonly class CatalogPublisher
                 $this->cloudBill->post('catalog/services', ['code' => $code, 'name' => $name], "service-{$code}");
             }
         }
-        foreach (self::METERS as $code => [$name, $unit, $aggregation, $resourceType]) {
+        foreach (self::meters() as $code => [$name, $unit, $aggregation, $resourceType]) {
             if ($this->exists("catalog/meters/{$code}") === false) {
                 $this->cloudBill->post('catalog/meters', array_filter(['code' => $code, 'name' => $name, 'unit' => $unit, 'aggregation' => $aggregation, 'resource_type' => $resourceType,
                     'time_unit' => $aggregation === 'duration' ? 'hour' : null, 'time_rounding' => $aggregation === 'duration' ? 'up_to_hour' : null,

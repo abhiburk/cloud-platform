@@ -8,8 +8,11 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Modules\Billing\Application\Prices;
+use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\CloudService;
 use Modules\Catalog\Domain\Region;
+use Modules\ObjectStorage\Application\BucketBilling;
 use Modules\ObjectStorage\Application\Buckets;
 use Modules\ObjectStorage\Domain\Bucket;
 use Modules\ObjectStorage\Http\BucketJson;
@@ -35,7 +38,22 @@ final readonly class BucketController
             ->filter(fn (Region $r): bool => $this->buckets->objectStore($r) !== null)
             ->map(static fn (Region $r): array => ['id' => $r->id, 'name' => $r->name, 'country_code' => $r->country_code])->all());
 
-        return new JsonResponse(['data' => ['regions' => $regions]]);
+        // The price of stored data for this account (CloudBill's quote): per GB an hour and about a month; null when free.
+        $price = null;
+        $reference = BucketBilling::charge()?->priceReference();
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+        if ($reference !== null && $profile !== null) {
+            try {
+                $quoted = app(Prices::class)->quote($profile, ['gb' => $reference])['gb'] ?? null;
+                $price = $quoted === null ? null : ['per_gb_hour' => $quoted['amount'], 'per_gb_month' => $quoted['monthly']];
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        return new JsonResponse(['data' => ['regions' => $regions,
+            /** Stored data's price for this account (null: free, or prices unavailable). */
+            'price' => $price]]);
     }
 
     public function index(Request $request, Organization $organization): JsonResponse

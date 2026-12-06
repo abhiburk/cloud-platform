@@ -34,6 +34,7 @@ use Modules\Catalog\Domain\Region;
  * @property string|null $created_by
  * @property CarbonImmutable|null $ready_at
  * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $billed_through the hour billed up to (exclusive)
  * @property CarbonImmutable|null $billing_ended_at
  * @property CarbonImmutable|null $deleted_at
  * @property CarbonImmutable $created_at
@@ -51,7 +52,7 @@ final class Bucket extends Model
     protected function casts(): array
     {
         return ['versioning' => 'boolean', 'quota_gb' => 'integer', 'size_bytes' => 'integer', 'size_read_at' => 'immutable_datetime', 'ready_at' => 'immutable_datetime',
-            'billed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'deleted_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime'];
+            'billed_at' => 'immutable_datetime', 'billed_through' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'deleted_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<Region, $this> */

@@ -42,6 +42,7 @@ final readonly class BillableResources
         'service.addon' => ['Machine add-on', 'cloud.addons'],
         'service.account' => ['Account service', 'cloud.addons'],
         'kubernetes.cluster' => ['Kubernetes cluster', 'cloud.containers'],
+        'storage.bucket' => ['Object storage bucket', 'cloud.storage'],
     ];
 
     public function __construct(private CloudBillClient $cloudBill) {}

@@ -14,6 +14,7 @@ Schedule::command('platform:machines:sync')->everyMinute()->withoutOverlapping()
 Schedule::command('platform:kubernetes:sync')->everyMinute()->withoutOverlapping();   // clusters: jobs, state, nodes (docs/KUBERNETES.md)
 Schedule::command('platform:buckets:sync')->everyMinute()->withoutOverlapping();   // buckets being made (docs/OBJECT_STORAGE.md)
 Schedule::command('platform:buckets:sync --sizes')->hourlyAt(55)->withoutOverlapping();   // every bucket's size, before the hour's usage
+Schedule::command('platform:buckets:bill')->hourlyAt(5)->withoutOverlapping();   // the hours just ended: stored GB-hours to CloudBill
 Schedule::command('platform:kubernetes:sync --versions')->hourlyAt(13)->withoutOverlapping();   // versions each cloud runs
 // Development only: changing load on simulated autoscaling clusters, so their billing can be watched (docs/KUBERNETES.md).
 Schedule::command('platform:simulator:autoscale')->everyFifteenMinutes()->environments(['local'])->withoutOverlapping();

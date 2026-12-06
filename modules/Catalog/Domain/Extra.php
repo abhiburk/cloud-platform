@@ -114,6 +114,7 @@ class Extra extends Model
                 'network.vpn_connection.hours' => $spec('cloud.network.vpn', 'cloud.networking', 'connection', $this->cloudbill_meter),
                 'network.bandwidth.gb' => $spec('cloud.network.bandwidth', 'cloud.networking', 'GB', $this->cloudbill_meter),
                 'kubernetes.cluster.hours' => $spec('cloud.kubernetes.cluster', 'cloud.containers', 'cluster', $this->cloudbill_meter),
+                'storage.object.gb_hours' => $spec('cloud.storage.object', 'cloud.storage', 'GB', $this->cloudbill_meter),
                 default => $spec("cloud.unit.{$this->code}", 'cloud.networking', 'unit', $this->cloudbill_meter),
             },
             default => null,

@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\CloudService;
+use Modules\Catalog\Domain\CloudServiceCharge;
+use Modules\Catalog\Domain\Extra;
 use Modules\Catalog\Domain\Region;
 use Modules\Infrastructure\Domain\Connection;
 use Modules\Infrastructure\Simulated\SimulatedCatalog;
@@ -20,8 +22,9 @@ use Modules\Quotas\Application\Quotas;
 beforeEach(function (): void {
     config(['cloudbill.key' => 'cbk_test_key', 'infrastructure.simulated.job_seconds' => 8]);
     app()->forgetInstance(SimulatedCloudStack::class);
-    Http::fake(fn (Request $request) => str_ends_with(parse_url($request->url(), PHP_URL_PATH) ?? '', '/readiness')
-        ? Http::response(['data' => ['billing_account_id' => 'ba_1', 'ready_for_service' => true, 'reason' => null]]) : Http::response(['data' => []]));
+    $this->respond = null;   // a test's own CloudBill answers (the first fake answers everything)
+    Http::fake(fn (Request $request) => $this->respond !== null ? ($this->respond)($request) : (str_ends_with(parse_url($request->url(), PHP_URL_PATH) ?? '', '/readiness')
+        ? Http::response(['data' => ['billing_account_id' => 'ba_1', 'ready_for_service' => true, 'reason' => null]]) : Http::response(['data' => []])));
     app(SimulatedCatalog::class)->seed();
     importCatalog();
     Connection::query()->where('code', 'sim')->update(['services' => [...Connection::query()->where('code', 'sim')->value('services'), 'object_storage']]);
@@ -71,4 +74,59 @@ it('keeps to the organization\'s bucket limit', function (): void {
     $this->postJson($this->base, ['name' => 'ab', 'region_id' => $this->region->id])->assertUnprocessable()->assertJsonValidationErrors(['name']);   // 3 characters at least
     $this->postJson($this->base, ['name' => 'first', 'region_id' => $this->region->id])->assertCreated();
     $this->postJson($this->base, ['name' => 'second', 'region_id' => $this->region->id])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'buckets']);
+});
+
+it('bills stored GB every hour the bucket exists, from when it is ready until it is deleted', function (): void {
+    $this->sent = [];
+    $this->respond = function (Request $request) {
+        $path = (string) parse_url($request->url(), PHP_URL_PATH);
+        if (preg_match('#/(resources|resource-events|usage-events)$#', $path)) {
+            $this->sent = [...$this->sent, [basename($path), $request->data()]];
+        }
+
+        return match (true) {
+            str_ends_with($path, '/readiness') => Http::response(['data' => ['billing_account_id' => 'ba_1', 'ready_for_service' => true, 'reason' => null]]),
+            str_ends_with($path, '/pricing/quotes') => Http::response(['data' => ['currency' => 'INR', 'lines' => array_map(static fn ($i) => ['total' => ['amount' => bcmul('0.01', $i['quantity'], 2), 'currency' => 'INR']],
+                $request['items']), 'totals' => ['total' => ['amount' => '0', 'currency' => 'INR']], 'commitments' => []]]),
+            str_ends_with($path, '/resources') => Http::response(['data' => ['object' => 'billable_resource']], 201),
+            str_ends_with($path, '/subscriptions') => Http::response(['data' => ['id' => 'sub_1']], 201),
+            str_contains($path, '/resource-types/') => Http::response(['data' => ['object' => 'resource_type']]),
+            (bool) preg_match('#/catalog/(services|meters)/[^/]+$#', $path) => Http::response(['data' => ['object' => 'catalog_item']]),
+            $request->method() === 'GET' && str_ends_with($path, '/catalog/mappings') => Http::response(['data' => [], 'meta' => ['has_more' => false]]),
+            str_ends_with($path, '/catalog/mappings') => Http::response(['data' => ['object' => 'catalog_mapping']], 201),
+            default => Http::response(['data' => []]),
+        };
+    };
+    $extra = Extra::query()->create(['kind' => 'cloud_unit', 'code' => 'object-gb', 'name' => 'Object storage', 'is_enabled' => true, 'cloudbill_meter' => 'storage.object.gb_hours']);
+    CloudServiceCharge::query()->updateOrCreate(['service_key' => 'object_storage', 'unit' => 'gb'], ['extra_id' => $extra->id]);
+    pricedInCloudBill(['cloud.storage.object']);
+    expect($extra->offeringCode())->toBe('cloud.storage.object');
+    $this->getJson("{$this->base}/options")->assertJsonPath('data.price.per_gb_hour.amount', '0.01');
+
+    $this->travelTo(now()->startOfHour()->addMinutes(10));
+    $id = $this->postJson($this->base, ['name' => 'backups-01', 'region_id' => $this->region->id])->assertCreated()->json('data.id');
+    $this->travel(9)->seconds();
+    $this->getJson("{$this->base}/{$id}")->assertJsonPath('data.status', 'ready');
+    $bucket = Bucket::query()->findOrFail($id);
+    app(SimulatedCloudStack::class)->simulateBucketSize((string) $bucket->provider_bucket_id, (int) (2.5 * 1024 ** 3));
+    $this->artisan('platform:buckets:sync', ['--sizes' => true])->assertSuccessful();
+
+    // Three hours later: the bucket is registered once, and each whole hour it existed is 2.5 GB.
+    $this->travel(3)->hours();
+    $this->artisan('platform:buckets:bill')->assertSuccessful();
+    $this->artisan('platform:buckets:bill')->assertSuccessful();   // nothing twice
+    $usage = collect($this->sent)->where(0, 'usage-events')->pluck(1);
+    expect(collect($this->sent)->where(0, 'resources')->count())->toBe(1)
+        ->and($usage)->toHaveCount(3)->and($usage->pluck('quantity')->unique()->all())->toBe(['2.5'])
+        ->and($usage->pluck('meter')->unique()->all())->toBe(['storage.object.gb_hours']);
+
+    // Emptied and deleted: the hour it was deleted in still counts, then the resource ends.
+    app(SimulatedCloudStack::class)->simulateBucketSize((string) $bucket->provider_bucket_id, 0);
+    $this->artisan('platform:buckets:sync', ['--sizes' => true])->assertSuccessful();
+    $this->deleteJson("{$this->base}/{$id}", ['confirm_name' => 'backups-01'])->assertOk();
+    $this->travel(2)->hours();
+    $this->artisan('platform:buckets:bill')->assertSuccessful();
+    expect(collect($this->sent)->where(0, 'resource-events')->pluck(1)->pluck('type')->all())->toBe(['terminated'])
+        ->and(collect($this->sent)->where(0, 'usage-events')->count())->toBe(3)   // empty since: nothing more
+        ->and(Bucket::query()->findOrFail($id)->billing_ended_at)->not->toBeNull();
 });
