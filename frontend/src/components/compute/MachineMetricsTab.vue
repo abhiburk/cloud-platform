@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAuth } from '@/stores/auth'
+import MachineAlertsPanel from '@/components/compute/MachineAlertsPanel.vue'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 
@@ -8,6 +10,7 @@ import { computeApi, rate, type Machine, type MetricsRange } from '@/lib/compute
 
 /** The Metrics tab: CPU, memory, disk and network for a time range, refreshed every minute. */
 const props = defineProps<{ org: string; machine: Machine }>()
+const auth = useAuth()
 const range = ref<MetricsRange>('24h')
 const ranges: { key: MetricsRange; label: string }[] = [{ key: '1h', label: '1 h' }, { key: '24h', label: '24 h' }, { key: '7d', label: '7 d' }, { key: '30d', label: '30 d' }]
 const { data } = useQuery({
@@ -53,5 +56,6 @@ const charts = computed(() => {
     <div v-else class="grid gap-4 md:grid-cols-2">
       <MetricChart v-for="c in charts" :key="c.title" v-bind="c" :times="times" :days="range === '7d' || range === '30d'" />
     </div>
+    <MachineAlertsPanel :org="org" :machine="machine" :can-manage="auth.can('resources.manage')" />
   </div>
 </template>

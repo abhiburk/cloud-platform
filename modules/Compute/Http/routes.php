@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Route;
 use Modules\Compute\Http\Controllers\AffinityGroupController;
 use Modules\Compute\Http\Controllers\BackupController;
+use Modules\Compute\Http\Controllers\MachineAlertController;
 use Modules\Compute\Http\Controllers\MachineController;
 use Modules\Compute\Http\Controllers\MachineScheduleController;
 use Modules\Compute\Http\Controllers\SshKeyController;
@@ -24,6 +25,10 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('/organizations/{organiz
         Route::post('/reboot', [MachineController::class, 'act'])->defaults('action', 'reboot')->middleware('throttle:30,1')->name('reboot');
         Route::get('/settings', [MachineController::class, 'settings'])->name('settings.index');
         Route::put('/settings', [MachineController::class, 'updateSettings'])->middleware('throttle:20,1')->name('settings.update');
+        Route::get('/alerts', [MachineAlertController::class, 'index'])->name('alerts.index');
+        Route::post('/alerts', [MachineAlertController::class, 'store'])->middleware('throttle:30,1')->name('alerts.store');
+        Route::put('/alerts/{alert}', [MachineAlertController::class, 'update'])->whereUuid('alert')->middleware('throttle:30,1')->name('alerts.update');
+        Route::delete('/alerts/{alert}', [MachineAlertController::class, 'destroy'])->whereUuid('alert')->middleware('throttle:30,1')->name('alerts.destroy');
         Route::get('/schedules', [MachineScheduleController::class, 'index'])->name('schedules.index');
         Route::post('/schedules', [MachineScheduleController::class, 'store'])->middleware('throttle:30,1')->name('schedules.store');
         Route::put('/schedules/{schedule}', [MachineScheduleController::class, 'update'])->whereUuid('schedule')->middleware('throttle:30,1')->name('schedules.update');

@@ -796,3 +796,16 @@ export const remoteVpnApi = {
   addUser: async (org: string, body: { region_id: string; username: string; password: string }) => (await api.post<{ data: VpnUser }>(`${base(org)}/vpn-users`, body)).data.data,
   removeUser: async (org: string, id: string) => (await api.delete<{ data: VpnUser }>(`${base(org)}/vpn-users/${id}`)).data.data,
 }
+
+/** An alert on a machine's metric (docs/MACHINE_ALERTS.md). */
+export interface MachineAlert { id: string; metric: 'cpu' | 'memory' | 'disk' | 'network_out'; threshold: string; unit: string; duration_minutes: number; is_enabled: boolean; state: 'ok' | 'firing'; description: string; created_at: string }
+export interface MachineAlertIncident { id: string; rule_id: string; alert: string; unit: string; peak: string; started_at: string; resolved_at: string | null; resolution: 'recovered' | 'machine_stopped' | 'rule_changed' | null }
+export interface MachineAlertList { data: MachineAlert[]; incidents: MachineAlertIncident[]; meta: { metrics: Record<string, { label: string; unit: string }>; durations: number[]; max: number } }
+export interface MachineAlertBody { metric: string; threshold: number; duration_minutes: number; is_enabled: boolean }
+
+export const machineAlertsApi = {
+  list: async (org: string, machine: string) => (await api.get<MachineAlertList>(`${base(org)}/virtual-machines/${machine}/alerts`)).data,
+  create: async (org: string, machine: string, body: MachineAlertBody) => (await api.post<{ data: MachineAlert }>(`${base(org)}/virtual-machines/${machine}/alerts`, body)).data.data,
+  update: async (org: string, machine: string, id: string, body: MachineAlertBody) => (await api.put<{ data: MachineAlert }>(`${base(org)}/virtual-machines/${machine}/alerts/${id}`, body)).data.data,
+  remove: async (org: string, machine: string, id: string) => { await api.delete(`${base(org)}/virtual-machines/${machine}/alerts/${id}`) },
+}

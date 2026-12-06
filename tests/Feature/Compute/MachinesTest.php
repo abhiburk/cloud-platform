@@ -26,6 +26,7 @@ use Modules\Catalog\Domain\Region;
 use Modules\Catalog\Domain\Size;
 use Modules\Catalog\Domain\VolumePlan;
 use Modules\Compute\Application\MachineAddons;
+use Modules\Compute\Application\MachineAlerts;
 use Modules\Compute\Application\MachineBackups;
 use Modules\Compute\Application\MachineBandwidth;
 use Modules\Compute\Application\UserData;
@@ -44,6 +45,7 @@ use Modules\Network\Application\Networks;
 use Modules\Network\Domain\Network;
 use Modules\Network\Domain\SecurityGroup;
 use Modules\Network\Domain\Vpc;
+use Modules\Notifications\Messages\PortalMessage;
 use Modules\Organizations\Domain\Member;
 use Modules\Quotas\Application\Quotas;
 use Modules\Quotas\Domain\QuotaTier;
@@ -2919,4 +2921,38 @@ it('sells a custom plan per vCPU and per GB of memory, billed as two parts that 
     expect($events('compute.instance')->last()['changes'])->toBe(['offering_reference' => 'cloud.compute.plan.c2-4', 'quantity' => '1'])
         ->and($events('compute.memory')->last()['type'])->toBe('terminated')
         ->and(Machine::query()->find($machine['id'])->memory_price_reference)->toBeNull();
+});
+
+it('alerts when a metric stays above a threshold, once, and when it is back to normal (email and inbox)', function (): void {
+    Notification::fake();
+    $id = runningMachine();
+    $reading = fn (int $minutesAgo, float $cpu) => DB::table('machine_metrics')->insert(['machine_id' => $id, 'sampled_at' => now()->subMinutes($minutesAgo),
+        'cpu_percent' => $cpu, 'memory_used_mb' => 512, 'memory_total_mb' => 1024, 'disk_read_kb' => 0, 'disk_write_kb' => 0, 'net_in_kb' => 0, 'net_out_kb' => 0]);
+    $alerts = "{$this->base}/virtual-machines/{$id}/alerts";
+
+    $this->postJson($alerts, ['metric' => 'cpu', 'threshold' => 150, 'duration_minutes' => 10])->assertUnprocessable()->assertJsonValidationErrors(['threshold']);
+    $this->postJson($alerts, ['metric' => 'cpu', 'threshold' => 80, 'duration_minutes' => 7])->assertUnprocessable()->assertJsonValidationErrors(['duration_minutes']);
+    $rule = $this->postJson($alerts, ['metric' => 'cpu', 'threshold' => 80, 'duration_minutes' => 10])->assertCreated()
+        ->assertJsonPath('data.description', 'CPU above 80 % for 10 minutes')->assertJsonPath('data.state', 'ok')->json('data');
+
+    // One reading above: not for long enough yet. Two (10 minutes): fires, once.
+    $reading(4, 95);
+    app(MachineAlerts::class)->evaluateAll();
+    $this->getJson($alerts)->assertJsonPath('data.0.state', 'ok');
+    $reading(9, 91);
+    app(MachineAlerts::class)->evaluateAll();
+    app(MachineAlerts::class)->evaluateAll();
+    $this->getJson($alerts)->assertJsonPath('data.0.state', 'firing')->assertJsonCount(1, 'incidents')->assertJsonPath('incidents.0.peak', '95.00');
+    expect(Notification::sent($this->owner, PortalMessage::class, fn (PortalMessage $m) => $m->template === 'machine.alert_firing'))->toHaveCount(1);   // once, not every check
+    Notification::assertSentTo($this->owner, PortalMessage::class, fn (PortalMessage $m) => $m->template === 'machine.alert_firing' && $m->vars['value'] === '95 %');
+
+    // Back below: resolved, with a recovery notice.
+    $reading(0, 30);
+    app(MachineAlerts::class)->evaluateAll();
+    $this->getJson($alerts)->assertJsonPath('data.0.state', 'ok')->assertJsonPath('incidents.0.resolution', 'recovered');
+    Notification::assertSentTo($this->owner, PortalMessage::class, fn (PortalMessage $m) => $m->template === 'machine.alert_resolved' && $m->vars['value'] === '30 %');
+
+    $this->putJson("{$alerts}/{$rule['id']}", ['metric' => 'memory', 'threshold' => 90, 'duration_minutes' => 15])->assertOk()->assertJsonPath('data.description', 'Memory above 90 % for 15 minutes');
+    $this->deleteJson("{$alerts}/{$rule['id']}")->assertNoContent();
+    $this->getJson($alerts)->assertJsonCount(0, 'data');
 });
