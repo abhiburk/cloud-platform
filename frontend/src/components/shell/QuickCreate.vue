@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Boxes, Camera, FolderPlus, HardDrive, KeyRound, Network, Plus, Server } from 'lucide-vue-next'
+import { Archive, Boxes, Camera, FolderPlus, HardDrive, KeyRound, Network, Plus, Server } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 
@@ -22,6 +22,7 @@ const items: { label: string; hint: string; icon: typeof Server; to: RouteLocati
 ]
 const more: { label: string; icon: typeof Server; to: RouteLocationRaw }[] = [
   { label: 'Kubernetes cluster', icon: Boxes, to: { name: 'kubernetes.create' } },
+  { label: 'Bucket', icon: Archive, to: { name: 'buckets.create' } },
   { label: 'SSH key', icon: KeyRound, to: { name: 'ssh-keys.index', query: { add: '1' } } },
   { label: 'Project', icon: FolderPlus, to: { name: 'projects.create' } },
 ]

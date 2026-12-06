@@ -53,7 +53,7 @@ export function resultText(label: string, ok: boolean): string {
 const OBJECT_KINDS: Record<string, string> = {
   machine: 'machine', volume: 'volume', snapshot: 'snapshot', backup: 'backup', machine_backups: 'machine_backups', network: 'network', vpc_tier: 'network', vpc: 'vpc',
   public_ip: 'public_ip', load_balancer: 'load_balancer', network_acl_list: 'acl_list', vpn_gateway: 'vpn_gateway', vpn_connection: 'vpn_connection',
-  private_gateway: 'private_gateway', remote_access_vpn: 'remote_access_vpn', vpn_user: 'vpn_user', kubernetes_cluster: 'kubernetes',
+  private_gateway: 'private_gateway', remote_access_vpn: 'remote_access_vpn', vpn_user: 'vpn_user', kubernetes_cluster: 'kubernetes', bucket: 'bucket',
 }
 let lastWrite: { kind: string; id: string } | null = null
 

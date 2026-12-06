@@ -34,6 +34,8 @@ use Modules\Network\Domain\Vpc;
 use Modules\Network\Domain\VpnConnection;
 use Modules\Network\Domain\VpnGateway;
 use Modules\Network\Domain\VpnUser;
+use Modules\ObjectStorage\Application\Buckets;
+use Modules\ObjectStorage\Domain\Bucket;
 use Modules\Organizations\Domain\Organization;
 use Modules\Organizations\Domain\Permission;
 use Modules\Organizations\Http\Membership;
@@ -175,6 +177,9 @@ final readonly class TasksController
                 'start' => 'Starting', 'stop' => 'Stopping', 'delete' => 'Deleting', 'scale', 'autoscale' => 'Scaling', 'upgrade' => 'Upgrading', default => 'Creating',
             }." cluster {$c->name}", "/kubernetes/{$c->id}", $c->updated_at);
         }
+        foreach ($this->scoped('buckets', $org, $allowed)->where('status', 'creating')->get(['id', 'name', 'updated_at']) as $b) {
+            $add('bucket', $b->id, "Creating bucket {$b->name}", "/buckets/{$b->id}", $b->updated_at);
+        }
         usort($tasks, static fn (array $a, array $b): int => strcmp($b['since'], $a['since']));
 
         return $tasks;
@@ -210,6 +215,7 @@ final readonly class TasksController
             'acl_list' => $this->scoped('network_acl_lists', $org, $allowed, 'vpc')->where('network_acl_lists.id', $id)->first(['network_acl_lists.status', 'network_acl_lists.failure_message']),
             'load_balancer' => $this->scoped('load_balancers', $org, $allowed, 'public_ip')->where('load_balancers.id', $id)->first(['load_balancers.status', 'load_balancers.failure_message']),
             'kubernetes' => $this->scoped('kubernetes_clusters', $org, $allowed)->where('id', $id)->first(['status', 'failure_message']),
+            'bucket' => $this->scoped('buckets', $org, $allowed)->where('id', $id)->first(['status', 'failure_message']),
             default => null,
         };
         if ($row === null) {
@@ -271,6 +277,7 @@ final readonly class TasksController
             fn (LoadBalancer $lb) => app(LoadBalancers::class)->settle($lb));
         $each(KubernetesCluster::query()->whereIn('id', $this->scoped('kubernetes_clusters', $org, $allowed)->whereNotNull('provider_job_id')->select('id'))->get(),
             fn (KubernetesCluster $c) => app(ClusterSync::class)->refresh($c));
+        $each(Bucket::query()->whereIn('id', $this->scoped('buckets', $org, $allowed)->where('status', 'creating')->select('id'))->get(), fn (Bucket $b) => app(Buckets::class)->refresh($b));
     }
 
     /** @param  list<string>|null  $allowed */

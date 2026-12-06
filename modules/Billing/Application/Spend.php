@@ -53,7 +53,7 @@ final readonly class Spend
         // Each resource's project, and the totals per project (resources of a deleted project count as "other").
         // shortcut: reads the resource tables directly; move behind contracts if those modules leave this database.
         $projectOf = [];
-        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks', 'kubernetes' => 'kubernetes_clusters'] as $kind => $table) {
+        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks', 'kubernetes' => 'kubernetes_clusters', 'bucket' => 'buckets'] as $kind => $table) {
             $ids = array_values(array_filter(array_map(static fn (array $g): string => (string) $g['id'], array_filter($grouped, static fn (array $g): bool => $g['kind'] === $kind)),
                 Str::isUuid(...)));   // CloudBill's references are opaque: only ours are ids
             foreach ($ids === [] ? [] : DB::table($table)->whereIn('id', $ids)->pluck('project_id', 'id')->all() as $id => $project) {
@@ -96,6 +96,7 @@ final readonly class Spend
             $type === 'storage.volume' => ['volume', 'volume'],
             $type === 'network.network', $type === 'network.vpc_tier' => ['network', 'network'],
             $type === 'network.vpc' => ['vpc', 'vpc'],
+            $type === 'storage.bucket' => ['bucket', 'bucket'],
             default => ['other', $type],
         };
     }

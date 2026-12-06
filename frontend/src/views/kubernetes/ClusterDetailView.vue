@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import NoticeBox from '@/components/layout/NoticeBox.vue'
-import CommandBlock from '@/components/kubernetes/CommandBlock.vue'
+import CommandBlock from '@/components/layout/CommandBlock.vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Boxes, Copy, Download, SquareTerminal, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'

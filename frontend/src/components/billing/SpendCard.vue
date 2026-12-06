@@ -12,7 +12,7 @@ const auth = useAuth()
 const { data: spend } = useSpend(computed(() => auth.organization?.id), computed(() => auth.can('billing.view')))
 const top = computed(() => (spend.value?.resources ?? []).filter((r) => r.kind !== 'other').slice(0, 5))
 const link = (r: { kind: string; id: string }) =>
-  r.kind === 'machine' ? { name: 'virtual-machines.show', params: { virtualMachine: r.id } } : r.kind === 'kubernetes' ? { name: 'kubernetes.show', params: { cluster: r.id, tab: 'billing' } } : r.kind === 'network' ? { name: 'networks.show', params: { network: r.id } } : { name: 'volumes.index' }
+  r.kind === 'machine' ? { name: 'virtual-machines.show', params: { virtualMachine: r.id } } : r.kind === 'kubernetes' ? { name: 'kubernetes.show', params: { cluster: r.id, tab: 'billing' } } : r.kind === 'bucket' ? { name: 'buckets.show', params: { bucket: r.id, tab: 'billing' } } : r.kind === 'network' ? { name: 'networks.show', params: { network: r.id } } : { name: 'volumes.index' }
 </script>
 
 <template>
