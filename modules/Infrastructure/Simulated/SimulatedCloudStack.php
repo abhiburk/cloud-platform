@@ -13,11 +13,15 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Cidr;
 use Modules\Infrastructure\Contracts\AsyncJob;
+use Modules\Infrastructure\Contracts\AutoscaleGroup;
+use Modules\Infrastructure\Contracts\AutoscaleMember;
+use Modules\Infrastructure\Contracts\AutoscaleRule;
 use Modules\Infrastructure\Contracts\Backup;
 use Modules\Infrastructure\Contracts\Bucket;
 use Modules\Infrastructure\Contracts\Capabilities;
 use Modules\Infrastructure\Contracts\CloudProvider;
 use Modules\Infrastructure\Contracts\ComputeOffering;
+use Modules\Infrastructure\Contracts\CreateAutoscaleGroup;
 use Modules\Infrastructure\Contracts\CreateBucket;
 use Modules\Infrastructure\Contracts\CreateKubernetesCluster;
 use Modules\Infrastructure\Contracts\DeployVirtualMachine;
@@ -559,6 +563,98 @@ final readonly class SimulatedCloudStack implements CloudProvider
     {
         return new Bucket((string) $b->id, (string) $b->name, (string) $b->state, (int) $b->size_bytes, $b->quota_gb === null ? null : (int) $b->quota_gb,
             (string) $b->policy, (bool) $b->versioning, false, false, $b->state === 'Created' ? "https://s3.sim.local/{$b->name}" : null, (string) $b->object_store_id);
+    }
+
+    public function autoscaleGroup(string $groupId): ?AutoscaleGroup
+    {
+        $g = $this->db->table('sim_autoscale_groups')->where('id', $groupId)->first();
+        if ($g === null) {
+            return null;
+        }
+        $rule = static function (string $json): AutoscaleRule {
+            $r = (array) json_decode($json, true);
+
+            return new AutoscaleRule((string) $r['metric'], (string) $r['operator'], (int) $r['threshold'], (int) $r['duration']);
+        };
+        $members = $this->db->table('sim_virtual_machines')->where('autoscale_group_id', $groupId)->where('state', '!=', 'Destroyed')->orderBy('created_at')->get()
+            ->map(static fn (stdClass $vm): AutoscaleMember => new AutoscaleMember((string) $vm->id, (string) $vm->name, (string) $vm->state, $vm->private_ip === null ? null : (string) $vm->private_ip));
+
+        return new AutoscaleGroup((string) $g->id, (string) $g->name, (string) $g->state, (int) $g->min_members, (int) $g->max_members, (string) $g->lb_rule_id,
+            $rule((string) $g->scale_up), $rule((string) $g->scale_down), array_values($members->all()));
+    }
+
+    public function createAutoscaleGroup(CreateAutoscaleGroup $request): string
+    {
+        if (! $this->db->table('sim_load_balancers')->where('id', $request->lbRuleId)->where('state', '!=', 'Revoked')->exists()) {
+            throw new ProviderError('Unknown load balancer rule.');
+        }
+        if ($request->minMembers < 0 || $request->maxMembers < max(1, $request->minMembers)) {
+            throw new ProviderError('The maximum must be at least the minimum, and at least 1.');
+        }
+        $id = (string) Str::uuid7();
+        $rule = static fn (AutoscaleRule $r): string => (string) json_encode(['metric' => $r->metric, 'operator' => $r->operator, 'threshold' => $r->threshold, 'duration' => $r->durationSeconds]);
+        $this->db->table('sim_autoscale_groups')->insert(['id' => $id, 'account' => $this->account, 'project_id' => $this->project, 'name' => $request->name, 'state' => 'enabled',
+            'min_members' => $request->minMembers, 'max_members' => $request->maxMembers, 'lb_rule_id' => $request->lbRuleId, 'zone_id' => $request->zoneId,
+            'network_id' => $request->networkId, 'template_id' => $request->templateId, 'compute_offering_id' => $request->computeOfferingId,
+            'scale_up' => $rule($request->scaleUp), 'scale_down' => $rule($request->scaleDown), 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+        $this->simulateAutoscaleMembers($id, $request->minMembers);   // CloudStack starts the minimum at once
+
+        return $id;
+    }
+
+    public function setAutoscaleGroupEnabled(string $groupId, bool $enabled): void
+    {
+        $this->autoscaleGroup($groupId) ?? throw new ProviderError('Unknown autoscale group.');
+        $this->db->table('sim_autoscale_groups')->where('id', $groupId)->update(['state' => $enabled ? 'enabled' : 'disabled', 'updated_at' => $this->now()]);
+    }
+
+    public function updateAutoscaleGroup(string $groupId, int $minMembers, int $maxMembers, AutoscaleRule $scaleUp, AutoscaleRule $scaleDown): void
+    {
+        $group = $this->autoscaleGroup($groupId) ?? throw new ProviderError('Unknown autoscale group.');
+        if ($maxMembers < max(1, $minMembers)) {
+            throw new ProviderError('The maximum must be at least the minimum, and at least 1.');
+        }
+        $rule = static fn (AutoscaleRule $r): string => (string) json_encode(['metric' => $r->metric, 'operator' => $r->operator, 'threshold' => $r->threshold, 'duration' => $r->durationSeconds]);
+        $this->db->table('sim_autoscale_groups')->where('id', $groupId)->update(['min_members' => $minMembers, 'max_members' => $maxMembers,
+            'scale_up' => $rule($scaleUp), 'scale_down' => $rule($scaleDown), 'updated_at' => $this->now()]);
+        $this->simulateAutoscaleMembers($groupId, max($minMembers, min($maxMembers, count($group->members))));   // kept within the new bounds
+    }
+
+    public function deleteAutoscaleGroup(string $groupId): void
+    {
+        $this->db->table('sim_virtual_machines')->where('autoscale_group_id', $groupId)->update(['state' => 'Destroyed', 'updated_at' => $this->now()]);
+        $this->db->table('sim_load_balancer_members')->whereIn('virtual_machine_id', $this->db->table('sim_virtual_machines')->where('autoscale_group_id', $groupId)->select('id'))->delete();
+        $this->db->table('sim_autoscale_groups')->where('id', $groupId)->delete();
+    }
+
+    /**
+     * Development: what the group's policies would do under load: its members become `$count` (within its bounds) at
+     * once, joining or leaving its load balancer. Returns the count before and after.
+     *
+     * @return array{from: int, to: int}
+     */
+    public function simulateAutoscaleMembers(string $groupId, int $count): array
+    {
+        $g = $this->db->table('sim_autoscale_groups')->where('id', $groupId)->first() ?? throw new ProviderError('Unknown autoscale group.');
+        $target = max((int) $g->min_members, min((int) $g->max_members, $count));
+        $live = fn () => $this->db->table('sim_virtual_machines')->where('autoscale_group_id', $groupId)->where('state', '!=', 'Destroyed');
+        $from = $live()->count();
+        $network = $this->db->table('sim_networks')->where('id', $g->network_id)->first();
+        for ($have = $from; $have < $target; $have++) {
+            $vm = (string) Str::uuid7();
+            $this->db->table('sim_virtual_machines')->insert(['account' => $g->account, 'project_id' => $g->project_id, 'id' => $vm,
+                'name' => 'autoScaleVm-'.Str::slug((string) $g->name).'-'.substr($vm, -4), 'state' => 'Running', 'zone_id' => $g->zone_id, 'template_id' => $g->template_id,
+                'compute_offering_id' => $g->compute_offering_id, 'network_id' => $g->network_id, 'public_ip' => null,
+                'private_ip' => $network === null ? $this->nextPrivateIp() : $this->freeAddressIn((string) $g->network_id, $network->cidr, $network->gateway),
+                'autoscale_group_id' => $groupId, 'created_at' => $this->now(), 'updated_at' => $this->now()]);
+            $this->db->table('sim_load_balancer_members')->insertOrIgnore(['load_balancer_id' => $g->lb_rule_id, 'virtual_machine_id' => $vm]);
+        }
+        foreach ($live()->orderByDesc('created_at')->limit(max(0, $from - $target))->pluck('id') as $vm) {
+            $this->db->table('sim_virtual_machines')->where('id', $vm)->update(['state' => 'Destroyed', 'updated_at' => $this->now()]);
+            $this->db->table('sim_load_balancer_members')->where('virtual_machine_id', $vm)->delete();
+        }
+
+        return ['from' => $from, 'to' => $target];
     }
 
     public function publicIpRules(string $publicIpId): array

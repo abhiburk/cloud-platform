@@ -562,6 +562,21 @@ interface CloudProvider
      */
     public function bucketCredentials(string $bucketId): ?array;
 
+    // Autoscale groups (docs/MACHINE_AUTOSCALING.md). Whole operations: each runs CloudStack's steps and waits for them.
+
+    public function autoscaleGroup(string $groupId): ?AutoscaleGroup;
+
+    /** Creates the conditions, policies, machine profile and group (enabled); returns the group's id. */
+    public function createAutoscaleGroup(CreateAutoscaleGroup $request): string;
+
+    /** Pauses (disabled) or resumes (enabled) scaling. */
+    public function setAutoscaleGroupEnabled(string $groupId, bool $enabled): void;
+
+    public function updateAutoscaleGroup(string $groupId, int $minMembers, int $maxMembers, AutoscaleRule $scaleUp, AutoscaleRule $scaleDown): void;
+
+    /** Deletes the group with its members, policies, conditions and profile. */
+    public function deleteAutoscaleGroup(string $groupId): void;
+
     /** The job's current state; a finished job has its result applied. */
     public function job(string $jobId): AsyncJob;
 }
