@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Modules\Infrastructure\Application\Connections;
+use Modules\Infrastructure\CloudStack\CloudStackClient;
 use Modules\Infrastructure\Contracts\AutoscaleRule;
 use Modules\Infrastructure\Contracts\CreateAutoscaleGroup;
 use Modules\Infrastructure\Domain\Connection;
@@ -87,4 +89,50 @@ it('keeps autoscale groups in the simulator: the minimum at once, members within
     $sim->deleteAutoscaleGroup($id);
     expect($sim->autoscaleGroup($id))->toBeNull()
         ->and(DB::table('sim_virtual_machines')->where('autoscale_group_id', $id)->where('state', '!=', 'Destroyed')->count())->toBe(0);
+});
+
+it('makes an autoscale group\'s conditions and machine profile in the organization\'s account or project, as its load balancer (seen on CloudStack 4.21)', function (): void {
+    $sent = [];
+    Http::fake(function (Request $r) use (&$sent) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
+        $sent[] = [...$q, ...$r->data()];
+
+        return Http::response(['x' => ['ok' => true]]);
+    });
+    $client = new CloudStackClient(app(Factory::class), 'https://cs.test/client/api', 'KEY', 'SECRET', 10);
+    $client->withOwner('org-abc', 'dom-1')->call('createCondition', ['counterid' => 'c']);
+    $client->withOwner('org-abc', 'dom-1')->call('createAutoScaleVmProfile', ['zoneid' => 'z'], post: true);
+    $client->withOwner('org-abc', 'dom-1')->inProject('proj-1')->call('createCondition', ['counterid' => 'c']);
+    expect($sent[0])->toMatchArray(['account' => 'org-abc', 'domainid' => 'dom-1'])
+        ->and($sent[1])->toMatchArray(['account' => 'org-abc', 'domainid' => 'dom-1'])
+        ->and($sent[2])->toMatchArray(['projectid' => 'proj-1'])->not->toHaveKey('account');
+});
+
+it('changes a rule\'s metric by replacing its condition (CloudStack cannot change a counter), disabled meanwhile', function (): void {
+    $connection = Connection::query()->create(['provider_id' => Provider::query()->where('code', 'cloudstack')->value('id'), 'name' => 'QA', 'code' => 'qa-as2',
+        'endpoint' => 'https://cs.test/client/api', 'credentials' => ['api_key' => 'KEY', 'secret_key' => 'SECRET'], 'parent_domain_id' => 'dom-1', 'services' => ['virtual_machines']])->load('provider');
+    $commands = [];
+    Http::fake(function (Request $r) use (&$commands) {
+        parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
+        $params = [...$q, ...$r->data()];
+        $command = (string) ($params['command'] ?? '');
+        $commands[] = [$command, $params];
+        $answer = fn (array $content) => Http::response([strtolower($command).'response' => $content]);
+
+        return match ($command) {
+            'listCounters' => $answer(['count' => 2, 'counter' => [['id' => 'cpu-1', 'source' => 'CPU'], ['id' => 'mem-1', 'source' => 'MEMORY']]]),
+            'listAutoScaleVmGroups' => $answer(['count' => 1, 'autoscalevmgroup' => [['id' => 'g1', 'state' => 'Enabled',
+                'scaleuppolicies' => [['id' => 'p1', 'conditions' => [['id' => 'c1', 'counterid' => 'cpu-1']]]], 'scaledownpolicies' => [['id' => 'p2', 'conditions' => [['id' => 'c2', 'counterid' => 'cpu-1']]]]]]]),
+            'createCondition' => $answer(['jobid' => 'j-new']),
+            'queryAsyncJobResult' => $answer(['jobstatus' => 1, 'jobresult' => $params['jobid'] === 'j-new' ? ['condition' => ['id' => 'c9']] : []]),
+            default => $answer(['jobid' => 'j-'.$command]),
+        };
+    });
+    app(Connections::class)->for($connection)->updateAutoscaleGroup('g1', 1, 3, new AutoscaleRule('memory', 'GT', 85, 180), new AutoscaleRule('cpu', 'LT', 15, 360));
+    $names = array_values(array_filter(array_column($commands, 0), static fn (string $c): bool => ! in_array($c, ['queryAsyncJobResult', 'listCounters', 'listAutoScaleVmGroups'], true)));
+    expect($names)->toBe(['disableAutoScaleVmGroup', 'createCondition', 'updateAutoScalePolicy', 'deleteCondition', 'updateCondition', 'updateAutoScalePolicy', 'updateAutoScaleVmGroup', 'enableAutoScaleVmGroup']);
+    $sent = collect($commands);
+    expect($sent->first(fn ($c) => $c[0] === 'createCondition')[1])->toMatchArray(['counterid' => 'mem-1', 'relationaloperator' => 'GT', 'threshold' => '85'])
+        ->and($sent->first(fn ($c) => $c[0] === 'updateAutoScalePolicy')[1])->toMatchArray(['id' => 'p1', 'conditionids' => 'c9', 'duration' => '180'])
+        ->and($sent->first(fn ($c) => $c[0] === 'deleteCondition')[1])->toMatchArray(['id' => 'c1']);
 });

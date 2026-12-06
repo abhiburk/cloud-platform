@@ -226,8 +226,13 @@ final readonly class AutoscaleGroups
 
                 return $group;
             }
-            if ($lb->status === 'active' && $group->provider_group_id === null && $group->pending_operation === null) {
-                $this->make($group, (string) $lb->provider_lb_id);
+            // Claimed in one statement, so two syncs never make it twice; a make that died midway fails after 15 minutes.
+            $claimed = $lb->status === 'active' && AutoscaleGroup::query()->whereKey($group->id)->whereNull('provider_group_id')->whereNull('pending_operation')
+                ->update(['pending_operation' => 'create', 'updated_at' => now()]) === 1;
+            if ($claimed) {
+                $this->make($group->refresh(), (string) $lb->provider_lb_id);
+            } elseif ($group->pending_operation === 'create' && $group->updated_at->lt(now()->subMinutes(15))) {
+                $this->fail($group, 'The cloud did not finish making the group. Delete it and try again.');
             }
 
             return $group;
@@ -272,7 +277,6 @@ final readonly class AutoscaleGroups
 
     private function make(AutoscaleGroup $group, string $lbRuleId): void
     {
-        $group->forceFill(['pending_operation' => 'create'])->save();
         try {
             $region = Region::query()->findOrFail($group->region_id);
             $cloud = $this->connections->forOrganization($region->id, self::SERVICE, $group->organization_id, $group->project_id);

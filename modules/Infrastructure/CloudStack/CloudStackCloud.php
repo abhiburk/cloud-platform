@@ -1385,7 +1385,7 @@ final readonly class CloudStackCloud implements CloudProvider
             return new AutoscaleRule($metric, strtoupper((string) ($condition['relationaloperator'] ?? $operator)), (int) ($condition['threshold'] ?? 0), (int) ($policy['duration'] ?? 0));
         };
         $members = array_map(static fn (array $vm): AutoscaleMember => new AutoscaleMember((string) $vm['id'], (string) ($vm['name'] ?? ''), (string) ($vm['state'] ?? ''),
-            isset($vm['nic'][0]['ipaddress']) ? (string) $vm['nic'][0]['ipaddress'] : null), $this->api->list('listVirtualMachines', 'virtualmachine', ['autoscalevmgroupid' => $groupId]));
+            isset($vm['nic'][0]['ipaddress']) ? (string) $vm['nic'][0]['ipaddress'] : null), $this->api->list('listVirtualMachines', 'virtualmachine', ['autoscalevmgroupid' => $groupId, 'listall' => true]));
 
         return new AutoscaleGroup((string) $g['id'], (string) ($g['name'] ?? ''), strtolower((string) ($g['state'] ?? '')), (int) ($g['minmembers'] ?? 0), (int) ($g['maxmembers'] ?? 0),
             isset($g['lbruleid']) ? (string) $g['lbruleid'] : null, $rule((array) ($g['scaleuppolicies'] ?? []), 'GT'), $rule((array) ($g['scaledownpolicies'] ?? []), 'LT'), $members);
@@ -1456,15 +1456,28 @@ final readonly class CloudStackCloud implements CloudProvider
             $this->runJob('disableAutoScaleVmGroup', ['id' => $groupId]);   // CloudStack changes a group only while disabled
         }
         try {
+            $counters = $this->autoscaleCounters();
             foreach ([[$g['scaleuppolicies'][0] ?? null, $scaleUp], [$g['scaledownpolicies'][0] ?? null, $scaleDown]] as [$policy, $rule]) {
                 if (! is_array($policy)) {
                     continue;
                 }
-                $condition = $policy['conditions'][0]['id'] ?? null;
-                if (is_string($condition)) {
-                    $this->runJob('updateCondition', ['id' => $condition, 'relationaloperator' => $rule->operator, 'threshold' => $rule->threshold]);
+                $condition = $policy['conditions'][0] ?? null;
+                $counter = $counters[$rule->metric] ?? throw new ProviderError("This cloud can't scale on {$rule->metric}.");
+                if (is_array($condition) && (string) ($condition['counterid'] ?? '') === $counter) {
+                    $this->runJob('updateCondition', ['id' => (string) $condition['id'], 'relationaloperator' => $rule->operator, 'threshold' => $rule->threshold]);
+                    $this->runJob('updateAutoScalePolicy', ['id' => (string) $policy['id'], 'duration' => $rule->durationSeconds]);
+
+                    continue;
                 }
-                $this->runJob('updateAutoScalePolicy', ['id' => (string) $policy['id'], 'duration' => $rule->durationSeconds]);
+                // Another metric: CloudStack can't change a condition's counter, so a new condition replaces it.
+                $new = (string) ($this->runJob('createCondition', ['counterid' => $counter, 'relationaloperator' => $rule->operator, 'threshold' => $rule->threshold])['condition']['id'] ?? '');
+                $this->runJob('updateAutoScalePolicy', ['id' => (string) $policy['id'], 'duration' => $rule->durationSeconds, 'conditionids' => $new]);
+                if (is_array($condition)) {
+                    try {
+                        $this->runJob('deleteCondition', ['id' => (string) $condition['id']]);
+                    } catch (ProviderError) {
+                    }
+                }
             }
             $this->runJob('updateAutoScaleVmGroup', ['id' => $groupId, 'minmembers' => $minMembers, 'maxmembers' => $maxMembers]);
         } finally {
