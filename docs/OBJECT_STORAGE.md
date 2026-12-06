@@ -44,8 +44,8 @@ and ended when it is deleted. Empty buckets cost nothing. A quota limits size, n
 | # | What |
 |---|---|
 | 1 ✓ | Connector + simulator: object stores, buckets (create, read, update, delete, size, keys). |
-| 2 | Data and sync: `buckets`, the organization's keys, quota `storage.buckets`; size read hourly. |
-| 3 | API: options, list, create, show, update, delete, credentials; tasks and activity. |
+| 2 ✓ | Data and sync: `buckets`, the organization's keys, quota `storage.buckets`; size read hourly. |
+| 3 ✓ | API: options, list, create, show, update, delete, credentials; tasks and activity. |
 | 4 | Billing: meter and offering, hourly usage, prices shown (estimate per GB). |
 | 5 | Portal: list, create, bucket page (as machines'), Access with S3 tools. |
 | 6 | Docs, end-to-end step, live QA check. |

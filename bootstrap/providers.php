@@ -11,6 +11,7 @@ use Modules\Kubernetes\KubernetesServiceProvider;
 use Modules\Marketplace\MarketplaceServiceProvider;
 use Modules\Network\NetworkServiceProvider;
 use Modules\Notifications\NotificationsServiceProvider;
+use Modules\ObjectStorage\ObjectStorageServiceProvider;
 use Modules\Organizations\OrganizationsServiceProvider;
 use Modules\Quotas\QuotasServiceProvider;
 use Modules\Site\SiteServiceProvider;
@@ -30,6 +31,7 @@ return [
     MarketplaceServiceProvider::class,
     ComputeServiceProvider::class,
     KubernetesServiceProvider::class,
+    ObjectStorageServiceProvider::class,
     StorageServiceProvider::class,
     NetworkServiceProvider::class,
     NotificationsServiceProvider::class,
