@@ -122,10 +122,50 @@ async function kubeconfig(): Promise<void> {
 // Access: kubectl of the cluster's version, and the commands to try it.
 const kubectlVersion = computed(() => cluster.value?.version.semantic_version ?? cluster.value?.version.name ?? '')
 const downloads = computed(() => (kubectlVersion.value ? kubectlDownloads(kubectlVersion.value) : []))
-const commands = computed(() => `export KUBECONFIG=~/Downloads/${cluster.value?.name}.kubeconfig
-kubectl version
-kubectl get nodes
-kubectl get pods --all-namespaces`)
+const configFile = computed(() => `${cluster.value?.name ?? 'cluster'}.kubeconfig`)
+const kc = computed(() => `kubectl --kubeconfig ~/Downloads/${configFile.value}`)
+const kubectlCommands = computed(() => [
+  { label: 'Any command', command: `${kc.value} {COMMAND}` },
+  { label: 'List pods', command: `${kc.value} get pods --all-namespaces` },
+  { label: 'List nodes', command: `${kc.value} get nodes` },
+  { label: 'List services', command: `${kc.value} get services --all-namespaces` },
+])
+// The dashboard needs a token: since Kubernetes 1.24 service-account tokens aren't made automatically.
+const dashboardSteps = computed(() => [
+  { label: 'Run the proxy on your computer', command: `${kc.value} proxy` },
+  { label: 'Open in your browser', command: 'http://localhost:8001/api/v1/namespaces/kubernetes-dashboard/services/https:kubernetes-dashboard:/proxy/' },
+  { label: 'Create a sign-in token (once)', note: 'Since Kubernetes 1.24 a service account token is not made automatically: this creates an admin service account and a long-lived token for it.',
+    command: `${kc.value} apply -f - <<EOF
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubernetes-dashboard-admin-user
+  namespace: kubernetes-dashboard
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubernetes-dashboard-admin-user
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+- kind: ServiceAccount
+  name: kubernetes-dashboard-admin-user
+  namespace: kubernetes-dashboard
+---
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: kubernetes-dashboard-token
+  namespace: kubernetes-dashboard
+  annotations:
+    kubernetes.io/service-account.name: kubernetes-dashboard-admin-user
+EOF` },
+  { label: 'Read the token to sign in', command: `${kc.value} -n kubernetes-dashboard get secret kubernetes-dashboard-token -o jsonpath='{.data.token}' | base64 --decode` },
+])
 // A node's console: a short-lived URL asked for at the click (the tab opens first, or the browser blocks it).
 async function openConsole(n: ClusterNode): Promise<void> {
   const win = window.open('about:blank', '_blank')
@@ -307,57 +347,52 @@ const ports = (a: number | null, b: number | null) => (a === null ? 'all' : a ==
           </section>
 
           <div v-else-if="tab === 'access'" class="flex flex-col gap-4">
-            <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-              <SectionHeader title="Using the command line" hint="kubectl, the Kubernetes command-line tool, with the cluster's kubeconfig." />
-              <ol class="flex flex-col gap-5">
-                <li class="flex gap-4">
-                  <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] font-bold text-primary">1</span>
-                  <div class="flex min-w-0 flex-1 flex-col gap-2">
-                    <p class="font-semibold">Download the kubeconfig</p>
-                    <p class="text-[13px] text-muted-foreground">It holds the cluster's address and admin credentials: keep it private, like a password.</p>
-                    <Button class="self-start" :disabled="cluster.status !== 'running'" @click="kubeconfig"><Download class="size-4" aria-hidden="true" />Download {{ cluster.name }}.kubeconfig</Button>
-                    <p v-if="cluster.status !== 'running'" class="text-[13px] text-muted-foreground">Available while the cluster runs.</p>
-                  </div>
-                </li>
-                <li class="flex gap-4">
-                  <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] font-bold text-primary">2</span>
-                  <div class="flex min-w-0 flex-1 flex-col gap-2">
-                    <p class="font-semibold">Download kubectl {{ kubectlVersion }}</p>
-                    <p class="text-[13px] text-muted-foreground">The same version as the cluster (one minor version either side also works). On Linux and macOS, make it executable: <code class="font-mono">chmod +x kubectl</code>.</p>
-                    <div class="flex flex-wrap gap-2">
-                      <Button v-for="d in downloads" :key="d.url" as-child variant="outline" size="sm"><a :href="d.url" rel="noopener noreferrer" target="_blank">{{ d.label }}<span class="text-muted-foreground">{{ d.note }}</span></a></Button>
-                    </div>
-                  </div>
-                </li>
-                <li class="flex gap-4">
-                  <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] font-bold text-primary">3</span>
-                  <div class="flex min-w-0 flex-1 flex-col gap-2">
-                    <p class="font-semibold">Use kubectl with the kubeconfig</p>
-                    <div class="relative">
-                      <pre class="overflow-x-auto rounded-xl bg-muted p-4 pr-12 font-mono text-[13px]">{{ commands }}</pre>
-                      <button type="button" class="absolute top-3 right-3 text-muted-foreground hover:text-foreground" aria-label="Copy the commands" @click="copy(commands)"><Copy class="size-4" aria-hidden="true" /></button>
-                    </div>
-                    <p class="text-[13px] text-muted-foreground">On Windows (PowerShell): <code class="font-mono">$env:KUBECONFIG="$HOME\Downloads\{{ cluster.name }}.kubeconfig"</code>, then the same kubectl commands.</p>
-                  </div>
-                </li>
-              </ol>
+            <!-- As CloudStack's Access tab: kubeconfig, kubectl for the cluster's version, commands, the dashboard. -->
+            <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+              <SectionHeader title="Download kubeconfig for the cluster" hint="The kubectl command-line tool uses kubeconfig files to find the information it needs to choose a cluster and talk to its API server. Keep it private: it gives admin access." />
+              <Button class="self-start" :disabled="cluster.status !== 'running'" @click="kubeconfig"><Download class="size-4" aria-hidden="true" />Download {{ configFile }}</Button>
+              <p v-if="cluster.status !== 'running'" class="text-[13px] text-muted-foreground">Available while the cluster runs.</p>
             </section>
-            <div class="grid gap-4 lg:grid-cols-2">
-              <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-                <SectionHeader title="Kubernetes dashboard" hint="The web UI, reached through kubectl on your computer." />
-                <pre class="overflow-x-auto rounded-xl bg-muted p-4 font-mono text-[13px]">kubectl --kubeconfig {{ cluster.name }}.kubeconfig proxy</pre>
-                <p class="text-[13px] break-all text-muted-foreground">Then open <code class="font-mono">http://localhost:8001/api/v1/namespaces/kubernetes-dashboard/services/https:kubernetes-dashboard:/proxy/</code> and sign in with a token: <code class="font-mono">kubectl -n kubernetes-dashboard create token kubernetes-dashboard</code>.</p>
-              </section>
-              <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
-                <SectionHeader title="SSH to the nodes" :hint="cluster.ssh_key ? `As user cloud with your key ${cluster.ssh_key}, through the cluster's IP.` : 'No SSH key was chosen when the cluster was created: use a node\'s Console on the Instances tab.'" />
-                <ul v-if="cluster.ssh_key && cluster.public_ip" class="flex flex-col gap-1.5 font-mono text-[13px]">
-                  <li v-for="n in cluster.nodes ?? []" :key="n.id" class="flex items-center gap-2">
-                    <span>ssh -p {{ sshPort(n) ?? '…' }} cloud@{{ cluster.public_ip }}</span><span class="font-sans text-muted-foreground">({{ n.name }})</span>
-                    <button v-if="sshPort(n)" type="button" class="text-muted-foreground hover:text-foreground" :aria-label="`Copy the SSH command for ${n.name}`" @click="copy(`ssh -p ${sshPort(n)} cloud@${cluster.public_ip}`)"><Copy class="size-3.5" aria-hidden="true" /></button>
-                  </li>
-                </ul>
-              </section>
-            </div>
+
+            <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+              <SectionHeader :title="`Download kubectl for Kubernetes ${kubectlVersion}`" hint="The same version as the cluster. On Linux and macOS, make it executable: chmod +x kubectl." />
+              <ul class="flex flex-col gap-2 text-sm">
+                <li v-for="d in downloads" :key="d.url" class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span class="w-40 font-medium">{{ d.label }} <span class="text-muted-foreground">({{ d.note }})</span></span>
+                  <a :href="d.url" rel="noopener noreferrer" target="_blank" class="min-w-0 font-mono text-[13px] break-all text-primary hover:underline">{{ d.url }}</a>
+                </li>
+              </ul>
+            </section>
+
+            <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+              <SectionHeader title="kubectl and the kubeconfig file to access the cluster" :hint="`Give kubectl the file you downloaded (here ~/Downloads/${configFile}).`" />
+              <div v-for="c in kubectlCommands" :key="c.label" class="flex flex-col gap-1.5">
+                <p class="text-sm font-medium">{{ c.label }}</p>
+                <div class="relative"><pre class="overflow-x-auto rounded-xl bg-muted p-3 pr-11 font-mono text-[13px]">{{ c.command }}</pre>
+                  <button type="button" class="absolute top-2.5 right-3 text-muted-foreground hover:text-foreground" :aria-label="`Copy: ${c.label}`" @click="copy(c.command)"><Copy class="size-4" aria-hidden="true" /></button></div>
+              </div>
+            </section>
+
+            <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+              <SectionHeader title="Kubernetes dashboard UI" hint="The web UI, reached through kubectl on your computer." />
+              <div v-for="c in dashboardSteps" :key="c.label" class="flex flex-col gap-1.5">
+                <p class="text-sm font-medium">{{ c.label }}</p>
+                <p v-if="c.note" class="text-[13px] text-muted-foreground">{{ c.note }}</p>
+                <div class="relative"><pre class="max-h-72 overflow-auto rounded-xl bg-muted p-3 pr-11 font-mono text-[13px]">{{ c.command }}</pre>
+                  <button type="button" class="absolute top-2.5 right-3 text-muted-foreground hover:text-foreground" :aria-label="`Copy: ${c.label}`" @click="copy(c.command)"><Copy class="size-4" aria-hidden="true" /></button></div>
+              </div>
+              <p class="text-[13px] text-muted-foreground">More about the dashboard: <a href="https://kubernetes.io/docs/tasks/access-application-cluster/web-ui-dashboard/#accessing-the-dashboard-ui" rel="noopener noreferrer" target="_blank" class="font-semibold text-primary hover:underline">Accessing the dashboard UI</a>.</p>
+            </section>
+
+            <section class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">
+              <SectionHeader title="SSH to the nodes" :hint="cluster.ssh_key ? `As user cloud with your key ${cluster.ssh_key}, through the cluster's IP.` : 'No SSH key was chosen when the cluster was created: use a node\'s Console on the Instances tab.'" />
+              <ul v-if="cluster.ssh_key && cluster.public_ip" class="flex flex-col gap-1.5 font-mono text-[13px]">
+                <li v-for="n in cluster.nodes ?? []" :key="n.id" class="flex items-center gap-2">
+                  <span>ssh -p {{ sshPort(n) ?? '…' }} cloud@{{ cluster.public_ip }}</span><span class="font-sans text-muted-foreground">({{ n.name }})</span>
+                  <button v-if="sshPort(n)" type="button" class="text-muted-foreground hover:text-foreground" :aria-label="`Copy the SSH command for ${n.name}`" @click="copy(`ssh -p ${sshPort(n)} cloud@${cluster.public_ip}`)"><Copy class="size-3.5" aria-hidden="true" /></button>
+                </li>
+              </ul>
+            </section>
           </div>
 
           <section v-else-if="tab === 'firewall'" class="flex flex-col gap-3 rounded-[22px] border bg-card p-6">

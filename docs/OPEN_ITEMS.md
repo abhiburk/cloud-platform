@@ -18,3 +18,17 @@ this order, each its own commit.
 | 11 | ✓ Collections seen end to end: debit notes listed, payable and counted as due; reminder wording by due day | CloudBill 07a6849 (debit-note pay link) |
 | 12 | ✓ Trial credit: asked for once identity is verified, once per person (keyed hash); banner, reminders, notices | CloudBill ADR-0060 |
 | — | Auto top-up | blocked on Razorpay |
+
+
+## Next plan (2026-12-06): decisions
+
+The order of work and the owner's choices (open items list of 2026-12-06):
+
+1. ✓ B7, B1, B2: quick fixes, the portal deployable (docs/DEPLOYMENT.md), CI.
+2. B3, B4: an end-to-end test across both apps; a security pass.
+3. A3 (staff create an organization for a customer), then A4 (alerts on machine metrics: **email and inbox only**).
+4. A1 **object storage** and A2 **machine autoscaling**: both built, each researched, planned, built and billed as Kubernetes was.
+5. B5, B6: CloudBill's tenant move, backup/restore drill and load test.
+
+Not now: **IPv6 (skipped)**; e-invoicing, Razorpay recurring and auto top-up, settlement reconciliation (outside
+dependencies). Deployment target: **one server running both apps** (each with its own Docker Compose stack).

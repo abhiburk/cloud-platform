@@ -87,7 +87,7 @@ describe('Kubernetes views', () => {
     expect(wrapper.text()).toContain('3 nodes · HA')
     expect(wrapper.text()).toContain('On · 2 to 5 workers')
     expect(wrapper.text()).toContain('prod-node-b2')   // Instances first
-    for (const [tab, text] of [['access', 'Download kubectl 1.26.0'], ['billing', 'One more worker adds'], ['instances', '30 GB'], ['firewall', '0.0.0.0/0'], ['port-forwarding', '2222'], ['load-balancing', 'prod-api'], ['activity', 'Created']]) {
+    for (const [tab, text] of [['access', 'Download kubectl for Kubernetes 1.26.0'], ['billing', 'One more worker adds'], ['instances', '30 GB'], ['firewall', '0.0.0.0/0'], ['port-forwarding', '2222'], ['load-balancing', 'prod-api'], ['activity', 'Created']]) {
       await router.push(`/kubernetes/c1/${tab}`)
       await flushPromises()
       expect(errors).toEqual([])
@@ -105,6 +105,8 @@ describe('Kubernetes views', () => {
     await router.push('/kubernetes/c1/access')
     await flushPromises()
     expect(wrapper.html()).toContain('https://dl.k8s.io/release/v1.26.0/bin/windows/amd64/kubectl.exe')
-    expect(wrapper.text()).toContain('kubectl get pods --all-namespaces')
+    expect(wrapper.text()).toContain('kubectl --kubeconfig ~/Downloads/prod.kubeconfig get pods --all-namespaces')
+    expect(wrapper.text()).toContain('get services --all-namespaces')
+    expect(wrapper.text()).toContain('kubernetes-dashboard-admin-user')
   })
 })
