@@ -102,7 +102,7 @@ it('bills stored GB every hour the bucket exists, from when it is ready until it
     CloudServiceCharge::query()->updateOrCreate(['service_key' => 'object_storage', 'unit' => 'gb'], ['extra_id' => $extra->id]);
     pricedInCloudBill(['cloud.storage.object']);
     expect($extra->offeringCode())->toBe('cloud.storage.object');
-    $this->getJson("{$this->base}/options")->assertJsonPath('data.price.per_gb_hour.amount', '0.01');
+    $this->getJson("{$this->base}/options")->assertJsonPath('data.price.per_gb_hour.amount', '0.01')->assertJsonPath('data.price.per_gb_month.amount', '7.30');   // 730 hours
 
     $this->travelTo(now()->startOfHour()->addMinutes(10));
     $id = $this->postJson($this->base, ['name' => 'backups-01', 'region_id' => $this->region->id])->assertCreated()->json('data.id');

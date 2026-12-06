@@ -112,7 +112,8 @@ trait SoldInCloudBill
             return new PriceReference($p['code'], 'one_time', null, null, 'once');
         }
 
-        return $p['meter'] === null ? null : new PriceReference($p['code'], 'usage', $p['meter'], null, str_ends_with($p['meter'], '.hours') ? 'hour' : 'gb');
+        // Hourly meters end in "hours" ("….hours", "…gb_hours"): priced per hour, about a month is 730 of them.
+        return $p['meter'] === null ? null : new PriceReference($p['code'], 'usage', $p['meter'], null, str_ends_with($p['meter'], 'hours') ? 'hour' : 'gb');
     }
 
     /** Its fixed-term price for a cycle (monthly, yearly…). */
