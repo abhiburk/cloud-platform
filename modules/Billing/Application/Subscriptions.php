@@ -56,6 +56,12 @@ final readonly class Subscriptions
                     "{$nodes} nodes · {$k->size_name}", $k->autoscaling ? "Autoscaling {$k->min_workers}–{$k->max_workers} workers" : null, $k->public_ip === null ? null : 'Public IPv4',
                 ])));
             }
+            // Autoscale groups (docs/MACHINE_AUTOSCALING.md): one line each, with the machines it ran (billed under it in spend). Hourly only.
+            foreach ($billed('autoscale_groups')->join('catalog_sizes', 'catalog_sizes.id', '=', 'autoscale_groups.size_id')
+                ->get(['autoscale_groups.*', 'catalog_sizes.name as size_name', 'projects.name as project_name']) as $g) {
+                $rows[] = self::row('autoscale', (object) [...(array) $g, 'billing_cycle' => 'hourly', 'paid_monthly' => false],
+                    ["{$g->min_members}–{$g->max_members} machines · {$g->size_name}"]);
+            }
             // Machine add-ons and account services (docs/ADDONS.md): each thing bought is a line of its own.
             foreach (DB::table('machine_addons')->join('machines', 'machines.id', '=', 'machine_addons.machine_id')->leftJoin('projects', 'projects.id', '=', 'machines.project_id')
                 ->where('machine_addons.organization_id', $profile->organization_id)->whereNotNull('machine_addons.billed_at')

@@ -6,6 +6,9 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
+use Modules\Compute\Application\AutoscaleBilling;
+use Modules\Compute\Application\AutoscaleGroups;
+use Modules\Compute\Domain\AutoscaleGroup;
 use Modules\Infrastructure\Simulated\SimulatedCloudStack;
 use Modules\Kubernetes\Application\ClusterSync;
 use Modules\Kubernetes\Domain\ClusterStatus;
@@ -17,6 +20,7 @@ use Modules\Kubernetes\Domain\KubernetesClusterEvent;
  * autoscaling has `--chance` % odds that the autoscaler moves its workers to another number between its minimum and
  * maximum (nodes join or leave at once in the simulated cloud). The portal's sync then sees them and bills them as for
  * a real cluster. Each change is in the cluster's activity and in storage/logs/autoscale-simulation.log.
+ * Active simulated autoscale groups (docs/MACHINE_AUTOSCALING.md) get the same odds to move their machines.
  */
 final class SimulateAutoscalerCommand extends Command
 {
@@ -24,7 +28,7 @@ final class SimulateAutoscalerCommand extends Command
 
     protected $description = 'Development: the simulated cloud\'s autoscaler adds or removes workers of autoscaling clusters, as load would';
 
-    public function handle(SimulatedCloudStack $cloud, ClusterSync $sync): int
+    public function handle(SimulatedCloudStack $cloud, ClusterSync $sync, AutoscaleGroups $groups, AutoscaleBilling $billing): int
     {
         if (app()->isProduction()) {
             $this->error('Not in production: the simulator is for development and tests.');
@@ -48,6 +52,23 @@ final class SimulateAutoscalerCommand extends Command
                     ->info("{$cluster->name}: {$words}", ['cluster_id' => $cluster->id, 'nodes' => $cluster->control_nodes + $change['to']]);
             }
             $this->line("{$cluster->name}: {$words}");
+        }
+        $active = AutoscaleGroup::query()->with('region.connection')->where('status', 'active')->whereNotNull('provider_group_id')->get()
+            ->filter(fn (AutoscaleGroup $g): bool => (bool) $g->region->connection?->simulated && $g->min_members < $g->max_members);
+        foreach ($active as $group) {
+            if (random_int(1, 100) > (int) $this->option('chance')) {
+                continue;
+            }
+            $now = $group->members()->count();
+            $choices = array_values(array_diff(range($group->min_members, $group->max_members), [$now]));
+            $change = $cloud->simulateAutoscaleMembers((string) $group->provider_group_id, $choices[array_rand($choices)]);
+            $groups->sync($group);   // members join or leave, and their billing starts or ends, now
+            $billing->sync($group);
+            $words = "Autoscale group (simulated load): {$change['from']} → {$change['to']} machines.";
+            if (! app()->runningUnitTests()) {
+                Log::build(['driver' => 'single', 'path' => storage_path('logs/autoscale-simulation.log')])->info("{$group->name}: {$words}", ['autoscale_group_id' => $group->id]);
+            }
+            $this->line("{$group->name}: {$words}");
         }
 
         return self::SUCCESS;

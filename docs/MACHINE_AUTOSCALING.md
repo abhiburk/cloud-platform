@@ -42,6 +42,6 @@ balancers). No group fee.
 |---|---|
 | 1 ✓ | Connector + simulator: counters, conditions, policies, profile, group (create, enable, disable, update, delete), members. |
 | 2 ✓ | Data, sync and the API: groups, members joining and leaving, limits, tasks, activity. |
-| 3 | Billing: members (and boot disks) from when they join; prices; a simulated load for development. |
+| 3 ✓ | Billing: members (and boot disks) from when they join; prices; a simulated load for development. |
 | 4 | Portal: list, create, group page, actions. |
 | 5 | Docs, end-to-end step, live QA check where capacity allows. |

@@ -31,6 +31,7 @@ use Modules\Compute\Application\MachineBackups;
 use Modules\Compute\Application\MachineBandwidth;
 use Modules\Compute\Application\UserData;
 use Modules\Compute\Domain\AutoscaleGroup;
+use Modules\Compute\Domain\AutoscaleMember;
 use Modules\Compute\Domain\Machine;
 use Modules\Compute\Domain\MachineAddon;
 use Modules\Compute\Domain\MachineStatus;
@@ -2994,15 +2995,25 @@ it('runs an autoscale group: its load balancer first, then the group with its mi
     expect($shown['scale_up']['text'])->toBe('CPU above 70 % for 2 minutes')->and($shown['members'])->toHaveCount(2);
     expect($this->owner->notifications()->where('data->title', 'Autoscale group web-asg is ready')->count())->toBe(1);
 
+    $memberEvents = function (string $kind) use ($group): array {   // CloudBill calls for this group's members: registered / terminated
+        $ids = AutoscaleMember::query()->where('autoscale_group_id', $group)->pluck('id')->all();
+
+        return array_values(array_filter($this->sent, fn (Request $r) => $r->method() === 'POST' && in_array($r['external_resource_id'] ?? null, $ids, true)
+            && $r['external_resource_type'] === 'compute.instance' && str_starts_with((string) $r['event_id'], $kind)));
+    };
+    expect($memberEvents('registered'))->toHaveCount(2);   // each member as a machine on the plan, hourly
+    expect($memberEvents('registered')[0]['offering_reference'])->toBe('cloud.compute.plan.starter')->and($memberEvents('registered')[0]['billing_cycle'])->toBe('hourly');
     $sim = app(SimulatedCloudStack::class);   // load: CloudStack adds two, later removes three
     $cloudId = (string) AutoscaleGroup::query()->findOrFail($group)->provider_group_id;
     $sim->simulateAutoscaleMembers($cloudId, 4);
     $this->artisan('platform:autoscale:sync');
     $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.member_count', 4);
+    expect($memberEvents('registered'))->toHaveCount(4);
     $sim->simulateAutoscaleMembers($cloudId, 1);
     $this->artisan('platform:autoscale:sync');
     $shown = $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.member_count', 2)->json('data');   // never below its minimum
     expect(collect($shown['members'])->where('state', 'Removed'))->toHaveCount(2);
+    expect($memberEvents('terminated'))->toHaveCount(2);   // the removed ones stop being billed
 
     $this->putJson("{$this->base}/autoscale-groups/{$group}", [...$body, 'min_members' => 1, 'max_members' => 3, 'scale_up' => ['metric' => 'memory', 'threshold' => 80, 'minutes' => 3]])
         ->assertOk()->assertJsonPath('data.max_members', 3);
@@ -3016,4 +3027,7 @@ it('runs an autoscale group: its load balancer first, then the group with its mi
     $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.status', 'deleted')->assertJsonPath('data.member_count', 0)
         ->assertJsonPath('data.load_balancer.status', 'deleting');
     expect(DB::table('sim_virtual_machines')->where('autoscale_group_id', $cloudId)->where('state', '!=', 'Destroyed')->count())->toBe(0);
+    $this->artisan('platform:autoscale:sync');
+    expect($memberEvents('terminated'))->toHaveCount(4)
+        ->and(AutoscaleGroup::query()->findOrFail($group)->billing_ended_at)->not->toBeNull();
 });

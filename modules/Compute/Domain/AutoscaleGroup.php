@@ -51,6 +51,8 @@ use Modules\Network\Domain\PublicIp;
  * @property string|null $created_by
  * @property CarbonImmutable|null $ready_at
  * @property CarbonImmutable|null $deleted_at
+ * @property CarbonImmutable|null $billed_at
+ * @property CarbonImmutable|null $billing_ended_at
  * @property CarbonImmutable $created_at
  * @property-read Region $region
  * @property-read Network $network
@@ -72,7 +74,7 @@ final class AutoscaleGroup extends Model
     {
         return ['min_members' => 'integer', 'max_members' => 'integer', 'boot_disk_gb' => 'integer', 'scale_up_threshold' => 'integer', 'scale_up_minutes' => 'integer',
             'scale_down_threshold' => 'integer', 'scale_down_minutes' => 'integer', 'price_reference' => 'array', 'disk_price_reference' => 'array',
-            'ready_at' => 'immutable_datetime', 'deleted_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime'];
+            'ready_at' => 'immutable_datetime', 'deleted_at' => 'immutable_datetime', 'billed_at' => 'immutable_datetime', 'billing_ended_at' => 'immutable_datetime', 'created_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<Region, $this> */

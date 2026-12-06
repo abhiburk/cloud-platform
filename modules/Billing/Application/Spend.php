@@ -53,7 +53,7 @@ final readonly class Spend
         // Each resource's project, and the totals per project (resources of a deleted project count as "other").
         // shortcut: reads the resource tables directly; move behind contracts if those modules leave this database.
         $projectOf = [];
-        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks', 'kubernetes' => 'kubernetes_clusters', 'bucket' => 'buckets'] as $kind => $table) {
+        foreach (['machine' => 'machines', 'volume' => 'volumes', 'network' => 'networks', 'kubernetes' => 'kubernetes_clusters', 'bucket' => 'buckets', 'autoscale' => 'autoscale_groups'] as $kind => $table) {
             $ids = array_values(array_filter(array_map(static fn (array $g): string => (string) $g['id'], array_filter($grouped, static fn (array $g): bool => $g['kind'] === $kind)),
                 Str::isUuid(...)));   // CloudBill's references are opaque: only ours are ids
             foreach ($ids === [] ? [] : DB::table($table)->whereIn('id', $ids)->pluck('project_id', 'id')->all() as $id => $project) {
@@ -131,6 +131,10 @@ final readonly class Spend
                 'kubernetes.cluster' => 'cluster', 'network.ip_address' => 'public_ipv4', 'compute.instance' => "node:{$externalId}", default => "disk:{$externalId}",
             }];
         }
+        $group = self::autoscaleGroupOf($type, $externalId);
+        if ($group !== null) {
+            return ['autoscale', $group, ($type === 'compute.instance' ? 'member:' : 'disk:').$externalId];
+        }
         [$kind, $part] = self::kindOf($type);
 
         return [$kind, $externalId, $part];
@@ -161,6 +165,26 @@ final readonly class Spend
         }
 
         return $memo[$key];
+    }
+
+    /**
+     * The autoscale group a member's machine or disk belongs to (docs/MACHINE_AUTOSCALING.md): each member is billed under
+     * its own id, so the machines a group ran add up under it. Null for anything else.
+     *
+     * shortcut: reads autoscale_members directly (one query per id, memoised), like Kubernetes above.
+     */
+    private static function autoscaleGroupOf(string $type, string $externalId): ?string
+    {
+        static $memo = [];
+        if (! in_array($type, ['compute.instance', 'storage.volume'], true) || ! Str::isUuid($externalId)) {
+            return null;
+        }
+        if (! array_key_exists($externalId, $memo)) {
+            $found = DB::table('autoscale_members')->where('id', $externalId)->value('autoscale_group_id');
+            $memo[$externalId] = is_string($found) ? $found : null;
+        }
+
+        return $memo[$externalId];
     }
 
     /** @return numeric-string */
