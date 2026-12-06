@@ -27,3 +27,7 @@ it('checks configuration, CloudBill and the clouds, and fails on what is unsafe'
         ->doesntExpectOutputToContain('Set SESSION_SECURE_COOKIE')
         ->doesntExpectOutputToContain('Set CLOUDBILL_WEBHOOK_SECRET');
 });
+
+it('runs the end-to-end journey only in development', function (): void {
+    $this->artisan('platform:e2e')->assertFailed()->expectsOutputToContain('Development only');
+});

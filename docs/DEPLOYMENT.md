@@ -53,6 +53,15 @@ the log, the portal or admin assets not built, storage not writable or not linke
 simulated cloud**. Warns on: no captcha provider, no real cloud connected. Outside production:
 `--allow-non-production`.
 
+## The end-to-end journey (`php artisan platform:e2e`, development)
+
+Both apps' test suites fake the other; this checks they still agree. Against the CloudBill the portal is configured
+for, on the simulated cloud: sign-up, billing set up (postpaid INR), identity verified, a test card saved and CloudBill
+ready; a machine, a volume and a Kubernetes cluster run and are registered in CloudBill; CloudBill lists them active;
+then they are deleted and end there (`--keep` leaves them running). About a minute. Needs
+`php artisan platform:simulator:install` once. It creates a CloudBill customer named "E2E …" each run (billing records
+are never deleted). Run it before a release that touches billing, sign-up or resources.
+
 ## Health
 
 - `GET /up`: the app answers (container health check).
