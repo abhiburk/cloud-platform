@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
-import { Archive, Boxes, Download, FileSpreadsheet, HardDrive, LifeBuoy, Network as NetworkIcon, Receipt, Server } from 'lucide-vue-next'
+import { Archive, Boxes, Download, FileSpreadsheet, HardDrive, Layers, LifeBuoy, Network as NetworkIcon, Receipt, Server } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -40,7 +40,7 @@ function taxId(id: unknown): string {
 
 // Charges by resource (default) or as the invoice lists them; the lines as CSV, money as written (never recomputed).
 const view = ref<'resource' | 'lines'>('resource')
-const kindIcon = { machine: Server, volume: HardDrive, network: NetworkIcon, service: LifeBuoy, kubernetes: Boxes, bucket: Archive, other: Receipt }
+const kindIcon = { machine: Server, volume: HardDrive, network: NetworkIcon, service: LifeBuoy, kubernetes: Boxes, bucket: Archive, autoscale: Layers, other: Receipt }
 const resources = computed(() => invoice.value?.groups.filter((g) => g.kind !== 'other').length ?? 0)
 function csv(): void {
   const inv = invoice.value!

@@ -13,6 +13,7 @@ use Modules\Billing\Domain\BillingProfile;
 use Modules\Catalog\Domain\BillingCycle;
 use Modules\Catalog\Domain\Image;
 use Modules\Catalog\Domain\Size;
+use Modules\Compute\Application\AutoscaleBilling;
 use Modules\Compute\Application\AutoscaleGroups;
 use Modules\Compute\Domain\AutoscaleGroup;
 use Modules\Compute\Http\AutoscaleGroupJson;
@@ -35,7 +36,7 @@ use Throwable;
 /** Autoscale groups (docs/MACHINE_AUTOSCALING.md): options, list, create, show, change, pause/resume, delete, a member's console. */
 final readonly class AutoscaleGroupController
 {
-    public function __construct(private AutoscaleGroups $groups) {}
+    public function __construct(private AutoscaleGroups $groups, private AutoscaleBilling $billing) {}
 
     /** What a group can be made with: ready networks and their free IPs, fixed plans (hourly, per machine), images. */
     public function options(Request $request, Organization $organization): JsonResponse
@@ -89,7 +90,9 @@ final readonly class AutoscaleGroupController
             ->when($scope !== null, fn ($q) => $q->whereIn('project_id', $scope))
             ->where(fn ($q) => $q->whereNotIn('status', ['deleted', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))->latest()->limit(200)->get();
 
-        return new JsonResponse(['data' => array_values($list->map(static fn (AutoscaleGroup $g): array => AutoscaleGroupJson::of($g))->all())]);
+        $costs = $this->costs($organization, array_values($list->all()));
+
+        return new JsonResponse(['data' => array_values($list->map(static fn (AutoscaleGroup $g): array => AutoscaleGroupJson::of($g, false, $costs[$g->id] ?? null))->all())]);
     }
 
     /** Creates a group (only while CloudBill says the account is ready: `billing.ready`). */
@@ -115,7 +118,9 @@ final readonly class AutoscaleGroupController
     {
         $this->authorize($request, $organization, Permission::ViewResources);
 
-        return new JsonResponse(['data' => AutoscaleGroupJson::of($this->find($request, $organization, $group), true)]);
+        $found = $this->find($request, $organization, $group);
+
+        return new JsonResponse(['data' => AutoscaleGroupJson::of($found, true, $this->costs($organization, [$found])[$found->id] ?? null)]);
     }
 
     /** New bounds and rules. */
@@ -165,6 +170,17 @@ final readonly class AutoscaleGroupController
         }
 
         return new JsonResponse(['data' => ['object' => 'member_console', 'url' => $url]]);
+    }
+
+    /**
+     * @param  list<AutoscaleGroup>  $groups
+     * @return array<string, array<string, string>|null>
+     */
+    private function costs(Organization $organization, array $groups): array
+    {
+        $profile = BillingProfile::query()->where('organization_id', $organization->id)->first();
+
+        return $profile === null || $groups === [] ? [] : $this->billing->costs($profile, $groups);
     }
 
     private function find(Request $request, Organization $organization, string $id): AutoscaleGroup

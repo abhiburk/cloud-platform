@@ -10,12 +10,16 @@ use Modules\Compute\Domain\AutoscaleMember;
 /** An autoscale group as the API returns it. */
 final class AutoscaleGroupJson
 {
-    /** @return array<string, mixed> */
-    public static function of(AutoscaleGroup $g, bool $members = false): array
+    /**
+     * @param  array<string, mixed>|null  $cost  from AutoscaleBilling::costs
+     * @return array<string, mixed>
+     */
+    public static function of(AutoscaleGroup $g, bool $members = false, ?array $cost = null): array
     {
         $lb = $g->loadBalancer;
 
         return ['object' => 'autoscale_group', 'id' => $g->id, 'name' => $g->name, 'status' => $g->status, 'pending_operation' => $g->pending_operation,
+            'busy' => in_array($g->status, ['creating', 'updating', 'deleting'], true), 'cost' => $cost,
             'failure_message' => $g->failure_message, 'project_id' => $g->project_id,
             'region' => ['id' => $g->region_id, 'name' => $g->region->name],
             'network' => ['id' => $g->network_id, 'name' => $g->network->name],

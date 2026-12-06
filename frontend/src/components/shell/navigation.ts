@@ -12,7 +12,7 @@ export interface NavSection { title: string; icon: Component; to?: string; items
 export const navigation: NavSection[] = [
   { title: 'Dashboard', icon: LayoutGrid, to: '/' },
   // Grouped like CloudStack's console (Compute, Storage, Network, later Images); new kinds join their group as they ship.
-  { title: 'Compute', icon: Server, items: [{ title: 'Virtual machines', to: '/virtual-machines' }, { title: 'VM snapshots', to: '/snapshots/machines' }, { title: 'SSH key pairs', to: '/ssh-keys' }, { title: 'Affinity groups', to: '/affinity-groups' }] },
+  { title: 'Compute', icon: Server, items: [{ title: 'Virtual machines', to: '/virtual-machines' }, { title: 'Autoscale groups', to: '/autoscale-groups' }, { title: 'VM snapshots', to: '/snapshots/machines' }, { title: 'SSH key pairs', to: '/ssh-keys' }, { title: 'Affinity groups', to: '/affinity-groups' }] },
   { title: 'Containers', icon: Boxes, items: [{ title: 'Kubernetes', to: '/kubernetes' }] },
   { title: 'Storage', icon: HardDrive, items: [{ title: 'Volumes', to: '/volumes' }, { title: 'Object storage', to: '/buckets' }, { title: 'Volume snapshots', to: '/snapshots/volumes' }, { title: 'Backups', to: '/backups' }] },
   { title: 'Images', icon: Disc3, items: [{ title: 'My templates', to: '/images/templates' }, { title: 'My ISOs', to: '/images/isos' }] },

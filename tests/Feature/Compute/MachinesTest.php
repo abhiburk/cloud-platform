@@ -2991,7 +2991,8 @@ it('runs an autoscale group: its load balancer first, then the group with its mi
     $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.status', 'creating');
     $this->travel(9)->seconds();
     $this->artisan('platform:autoscale:sync')->assertSuccessful();
-    $shown = $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.status', 'active')->assertJsonPath('data.member_count', 2)->json('data');
+    $shown = $this->getJson("{$this->base}/autoscale-groups/{$group}")->assertJsonPath('data.status', 'active')->assertJsonPath('data.member_count', 2)
+        ->assertJsonPath('data.cost.per_machine_hour', '1.5')->assertJsonPath('data.cost.per_hour', '3')->assertJsonPath('data.cost.max_per_month', '4380.00')->json('data');   // ₹1.50 × 2; 4 × 730 h
     expect($shown['scale_up']['text'])->toBe('CPU above 70 % for 2 minutes')->and($shown['members'])->toHaveCount(2);
     expect($this->owner->notifications()->where('data->title', 'Autoscale group web-asg is ready')->count())->toBe(1);
 
