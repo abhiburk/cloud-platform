@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query'
-import { Layers, Plus } from 'lucide-vue-next'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { Layers, Plus, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import { toast } from 'vue-sonner'
 
 import SearchBox from '@/components/compute/SearchBox.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import ViewToggle from '@/components/compute/ViewToggle.vue'
+import DeleteByNameDialog from '@/components/layout/DeleteByNameDialog.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -32,6 +34,18 @@ const search = ref('')
 const shown = computed(() => (groups.value ?? []).filter((g) => matches(search.value, g.name, g.region.name, g.address ?? '', g.plan.name)))
 const gone = (g: AutoscaleGroup) => ['deleted', 'failed'].includes(g.status)
 const address = (g: AutoscaleGroup) => (g.address && g.load_balancer ? `${g.address}:${g.load_balancer.public_port}` : '—')
+
+// Delete from the list: typed name, as on its page.
+const queries = useQueryClient()
+const deleting = ref<AutoscaleGroup | null>(null)
+const deleteOpen = computed({ get: () => deleting.value !== null, set: (o) => { if (!o) deleting.value = null } })
+const deletable = (g: AutoscaleGroup) => auth.can('resources.manage') && !['deleted', 'deleting'].includes(g.status)
+async function remove(confirmName: string): Promise<void> {
+  const target = deleting.value!
+  await autoscaleApi.destroy(org.value, target.id, confirmName)
+  await queries.invalidateQueries({ queryKey: ['autoscale-groups', org.value] })
+  toast.success(`Deleting autoscale group ${target.name}`)
+}
 </script>
 
 <template>
@@ -66,6 +80,7 @@ const address = (g: AutoscaleGroup) => (g.address && g.load_balancer ? `${g.addr
               <p class="truncate text-[13px] text-muted-foreground">{{ g.region.name }} · {{ g.plan.name }}</p>
             </div>
             <StatusBadge :status="g.status" :busy="g.busy" />
+            <Button v-if="deletable(g)" variant="danger-ghost" size="icon-sm" class="relative z-10" :aria-label="`Delete ${g.name}`" title="Delete" @click="deleting = g"><Trash2 class="size-4" aria-hidden="true" /></Button>
           </div>
           <p class="font-mono text-xl font-semibold tracking-tight">{{ g.member_count }} <span class="text-[13px] font-normal text-muted-foreground">of {{ g.min_members }}–{{ g.max_members }} machines</span></p>
           <p class="truncate font-mono text-[13px]">{{ address(g) }}</p>
@@ -76,7 +91,7 @@ const address = (g: AutoscaleGroup) => (g.address && g.load_balancer ? `${g.addr
       </div>
       <section v-else class="overflow-x-auto rounded-[22px] border bg-card">
         <table class="list-table min-w-[820px]">
-          <thead><tr><th>Group</th><th>Status</th><th>Machines</th><th>Address</th><th>Cost now</th><th>Created</th></tr></thead>
+          <thead><tr><th>Group</th><th>Status</th><th>Machines</th><th>Address</th><th>Cost now</th><th>Created</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="g in shown" :key="g.id" :class="gone(g) ? 'opacity-60' : ''">
               <td><RouterLink :to="{ name: 'autoscale.show', params: { group: g.id } }" class="font-mono font-semibold hover:underline">{{ g.name }}</RouterLink><span class="sub">{{ g.region.name }} · {{ g.plan.name }}</span></td>
@@ -85,10 +100,13 @@ const address = (g: AutoscaleGroup) => (g.address && g.load_balancer ? `${g.addr
               <td class="font-mono">{{ address(g) }}</td>
               <td class="font-mono">{{ g.cost ? `${formatMoney(g.cost.per_hour, g.cost.currency)}/h` : '—' }}</td>
               <td class="whitespace-nowrap" :title="dateTimeText(g.created_at)">{{ dateText(g.created_at) }}<span class="sub">{{ sinceText(g.created_at) }}</span></td>
+              <td class="w-10 text-right"><Button v-if="deletable(g)" variant="danger-ghost" size="icon-sm" :aria-label="`Delete ${g.name}`" title="Delete" @click="deleting = g"><Trash2 class="size-4" aria-hidden="true" /></Button></td>
             </tr>
           </tbody>
         </table>
       </section>
     </template>
+    <DeleteByNameDialog v-if="deleting" v-model:open="deleteOpen" :name="deleting.name" description="Its machines are removed and their charges stop." confirm="Delete group" :remove="remove"
+      notice="Its machines are destroyed with their disks. This can't be undone." />
   </div>
 </template>

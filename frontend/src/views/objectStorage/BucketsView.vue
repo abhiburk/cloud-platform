@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query'
-import { Archive, Plus } from 'lucide-vue-next'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { Archive, Plus, Trash2 } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import { toast } from 'vue-sonner'
 
 import CountryFlag from '@/components/catalog/CountryFlag.vue'
 import SearchBox from '@/components/compute/SearchBox.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import ViewToggle from '@/components/compute/ViewToggle.vue'
+import DeleteByNameDialog from '@/components/layout/DeleteByNameDialog.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -32,6 +34,18 @@ const search = ref('')
 const shown = computed(() => (buckets.value ?? []).filter((b) => matches(search.value, b.name, b.region.name)))
 const gone = (b: Bucket) => ['deleted', 'failed'].includes(b.status)
 const used = (b: Bucket) => `${sizeText(b.size_bytes)}${b.quota_gb ? ` of ${b.quota_gb} GB` : ''}`
+
+// Delete from the list: typed name, as on its page.
+const queries = useQueryClient()
+const deleting = ref<Bucket | null>(null)
+const deleteOpen = computed({ get: () => deleting.value !== null, set: (o) => { if (!o) deleting.value = null } })
+const deletable = (b: Bucket) => auth.can('resources.manage') && b.status !== 'deleted'
+async function remove(confirmName: string): Promise<void> {
+  const target = deleting.value!
+  await bucketsApi.destroy(org.value, target.id, confirmName)
+  await queries.invalidateQueries({ queryKey: ['buckets', org.value] })
+  toast.success(`Bucket ${target.name} deleted`)
+}
 </script>
 
 <template>
@@ -66,6 +80,7 @@ const used = (b: Bucket) => `${sizeText(b.size_bytes)}${b.quota_gb ? ` of ${b.qu
               <p class="flex items-center gap-1.5 text-[13px] text-muted-foreground"><CountryFlag :code="b.region.country_code" size="sm" />{{ b.region.name }} · {{ policyText[b.policy] }}</p>
             </div>
             <StatusBadge :status="b.status" :busy="b.busy" />
+            <Button v-if="deletable(b)" variant="danger-ghost" size="icon-sm" class="relative z-10" :aria-label="`Delete ${b.name}`" title="Delete" @click="deleting = b"><Trash2 class="size-4" aria-hidden="true" /></Button>
           </div>
           <p class="font-mono text-xl font-semibold tracking-tight">{{ used(b) }}</p>
           <p v-if="b.failure_message && gone(b)" class="text-[13px] text-destructive">{{ b.failure_message }}</p>
@@ -74,7 +89,7 @@ const used = (b: Bucket) => `${sizeText(b.size_bytes)}${b.quota_gb ? ` of ${b.qu
       </div>
       <section v-else class="overflow-x-auto rounded-[22px] border bg-card">
         <table class="list-table min-w-[760px]">
-          <thead><tr><th>Bucket</th><th>Status</th><th>Used</th><th>Access</th><th>Created</th></tr></thead>
+          <thead><tr><th>Bucket</th><th>Status</th><th>Used</th><th>Access</th><th>Created</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="b in shown" :key="b.id" :class="gone(b) ? 'opacity-60' : ''">
               <td><RouterLink :to="{ name: 'buckets.show', params: { bucket: b.id } }" class="font-mono font-semibold hover:underline">{{ b.name }}</RouterLink><span class="sub">{{ b.region.name }}</span></td>
@@ -82,10 +97,13 @@ const used = (b: Bucket) => `${sizeText(b.size_bytes)}${b.quota_gb ? ` of ${b.qu
               <td class="font-mono">{{ used(b) }}</td>
               <td>{{ policyText[b.policy] }}<span v-if="b.versioning" class="sub">versioning</span></td>
               <td class="whitespace-nowrap" :title="dateTimeText(b.created_at)">{{ dateText(b.created_at) }}<span class="sub">{{ sinceText(b.created_at) }}</span></td>
+              <td class="w-10 text-right"><Button v-if="deletable(b)" variant="danger-ghost" size="icon-sm" :aria-label="`Delete ${b.name}`" title="Delete" @click="deleting = b"><Trash2 class="size-4" aria-hidden="true" /></Button></td>
             </tr>
           </tbody>
         </table>
       </section>
     </template>
+    <DeleteByNameDialog v-if="deleting" v-model:open="deleteOpen" :name="deleting.name" description="Charges for it stop." confirm="Delete bucket" :remove="remove"
+      notice="Only an empty bucket can be deleted: delete its objects first (for example aws s3 rm --recursive)." />
   </div>
 </template>

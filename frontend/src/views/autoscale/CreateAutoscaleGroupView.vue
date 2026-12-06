@@ -32,7 +32,7 @@ import { useAuth } from '@/stores/auth'
 
 /**
  * Create an autoscale group (docs/MACHINE_AUTOSCALING.md), in the machine flow's order and CloudStack's fields: zone,
- * template, compute and disk plan, network, load balancer, scale-up and scale-down policies (each with conditions),
+ * template, compute plan, disk, network, load balancer, scale-up and scale-down policies (each with conditions),
  * advanced (SSH keys, affinity groups, user data), then name, expunge grace period, size and polling interval. Each
  * machine is billed hourly as a machine while the group has it.
  */
@@ -74,7 +74,7 @@ watch(imagesHere, (i) => { if (!i.some((x) => x.name === form.value.image)) form
 const chosenVersion = ref<Record<string, string>>({})
 const pickOs = (g: { os: string; versions: { name: string }[] }) => { form.value.image = chosenVersion.value[g.os] ?? g.versions[0]!.name }
 const pickVersion = (os: string, name: unknown) => { chosenVersion.value[os] = String(name); form.value.image = String(name) }
-// 3. Compute and disk plan: fixed plans priced hourly (CloudStack's autoscaling needs a fixed offering).
+// 3. Compute plan: fixed plans priced hourly (CloudStack's autoscaling needs a fixed offering).
 const sizesHere = computed(() => (catalog.value?.sizes ?? []).filter((s) => s.region_ids.includes(form.value.region)))
 const usableSize = (s: (typeof sizesHere.value)[number]) => !s.custom && !!s.prices.hourly && !(s.disk_gb > 0 && image.value && image.value.min_disk_gb > s.disk_gb)
 watch(sizesHere, (s) => { if (!s.some((x) => x.id === form.value.size && usableSize(x))) form.value.size = s.find(usableSize)?.id ?? '' }, { immediate: true })
@@ -82,7 +82,13 @@ const size = computed(() => sizesHere.value.find((s) => s.id === form.value.size
 const needsDisk = computed(() => !!size.value && size.value.disk_gb <= 0)
 const minBoot = computed(() => Math.max(image.value?.min_disk_gb ?? 10, catalog.value?.disk?.min_boot_gb ?? 10))
 watch(minBoot, (m) => { if (form.value.disk < m) form.value.disk = m }, { immediate: true })
-// 4. Network and 5. load balancer: the zone's (and project's) networks, and their load balancers free for a group.
+// 4. Disk, for plans without one: a storage plan's size (as for volumes) or a custom size, billed per GB like volumes.
+const diskPlans = computed(() => [...new Set((catalog.value?.storage_classes ?? []).flatMap((c) => c.plans).filter((p) => p.region_ids.includes(form.value.region)).map((p) => p.size_gb))]
+  .filter((gb) => gb >= minBoot.value && gb <= 1000).sort((a, b) => a - b))
+const customDisk = ref(false)
+watch(diskPlans, (plans) => { if (!customDisk.value && !plans.includes(form.value.disk)) { if (plans.length) form.value.disk = plans[0]!; else customDisk.value = true } }, { immediate: true })
+const diskHour = computed(() => catalog.value?.disk?.prices.hourly?.amount ?? null)
+// 5. Network and 6. load balancer: the zone's (and project's) networks, and their load balancers free for a group.
 const networks = computed(() => (options.value?.networks ?? []).filter((n) => n.region.id === form.value.region && (!projectId.value || !n.project_id || n.project_id === projectId.value)))
 watch(networks, (n) => { if (!n.some((x) => x.id === form.value.network)) form.value.network = (n.find((x) => x.load_balancers.length) ?? n[0])?.id ?? '' }, { immediate: true })
 const network = computed(() => networks.value.find((n) => n.id === form.value.network))
@@ -94,7 +100,7 @@ watch(network, (n) => {
   }
 }, { immediate: true })
 const lb = computed(() => network.value?.load_balancers.find((l) => l.id === form.value.lb))
-// 8. Advanced: affinity groups of the zone.
+// 9. Advanced: affinity groups of the zone.
 const { data: affinity } = useQuery({ queryKey: computed(() => ['affinity-groups', org.value, form.value.region]), queryFn: () => affinityApi.list(org.value, form.value.region), enabled: computed(() => advanced.value && !!form.value.region) })
 const affinityHere = computed(() => (affinity.value?.data ?? []).filter((a) => a.status === 'ready'))
 const toggle = (list: string[], id: string, on: boolean) => (on ? [...new Set([...list, id])] : list.filter((x) => x !== id))
@@ -182,7 +188,7 @@ const chip = 'rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold te
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="3. Compute and disk plan" hint="Each machine's CPU and memory, billed hourly per machine. Custom plans aren't supported for autoscaling."><span v-if="size" :class="chip">✓ {{ size.name }}</span></SectionHeader>
+          <SectionHeader title="3. Compute plan" hint="Each machine's CPU and memory, billed hourly per machine. Custom plans aren't supported for autoscaling."><span v-if="size" :class="chip">✓ {{ size.name }}</span></SectionHeader>
           <div role="radiogroup" aria-label="Compute plan" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <button v-for="s in sizesHere" :key="s.id" type="button" role="radio" :aria-checked="form.size === s.id" :disabled="!usableSize(s)"
               class="flex flex-col gap-2 rounded-2xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50" :class="choice(form.size === s.id)" @click="form.size = s.id">
@@ -193,13 +199,31 @@ const chip = 'rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold te
               <span v-else-if="!s.custom" class="text-[13px] text-muted-foreground">Not offered hourly</span>
             </button>
           </div>
-          <FormField v-if="needsDisk" id="asg-disk" label="Boot disk per machine (GB)" :error="errors.boot_disk_gb" :hint="`${minBoot} to 1000 GB, billed hourly like volumes.`">
-            <Input id="asg-disk" v-model.number="form.disk" type="number" :min="minBoot" max="1000" class="h-10 max-w-32" />
-          </FormField>
+        </section>
+
+        <section v-if="size" class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
+          <SectionHeader title="4. Disk" :hint="needsDisk ? `Each machine's boot disk, billed hourly like volumes${diskHour ? ` (${formatMoney(diskHour.amount, diskHour.currency)} per GB/h)` : ''}.` : 'Each machine\'s boot disk.'"><span v-if="needsDisk" :class="chip">✓ {{ form.disk }} GB</span></SectionHeader>
+          <p v-if="!needsDisk" class="text-sm text-muted-foreground">This plan includes its boot disk ({{ size.disk_gb }} GB).</p>
+          <template v-else>
+            <div role="radiogroup" aria-label="Disk" class="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
+              <button v-for="gb in diskPlans" :key="gb" type="button" role="radio" :aria-checked="!customDisk && form.disk === gb" class="rounded-2xl border p-4 text-left" :class="choice(!customDisk && form.disk === gb)" @click="customDisk = false; form.disk = gb">
+                <span class="block font-semibold">{{ gb }} GB</span>
+                <span v-if="diskHour" class="font-mono text-[13px] text-muted-foreground">{{ formatMoney(multiplyAmount(diskHour.amount, gb), diskHour.currency) }}/h</span>
+              </button>
+              <button type="button" role="radio" :aria-checked="customDisk" class="rounded-2xl border p-4 text-left" :class="choice(customDisk)" @click="customDisk = true">
+                <span class="block font-semibold">Custom size</span>
+                <span class="text-[13px] text-muted-foreground">{{ minBoot }} to 1000 GB</span>
+              </button>
+            </div>
+            <FormField v-if="customDisk" id="asg-disk" label="Boot disk per machine (GB)" :error="errors.boot_disk_gb" :hint="`${minBoot} to 1000 GB.`">
+              <Input id="asg-disk" v-model.number="form.disk" type="number" :min="minBoot" max="1000" class="h-10 max-w-32" />
+            </FormField>
+            <p v-else-if="errors.boot_disk_gb" class="text-sm font-medium text-destructive">{{ errors.boot_disk_gb }}</p>
+          </template>
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="4. Network" hint="The isolated network or VPC tier the machines join."><span v-if="network" :class="chip">✓ {{ network.name }}</span></SectionHeader>
+          <SectionHeader title="5. Network" hint="The isolated network or VPC tier the machines join."><span v-if="network" :class="chip">✓ {{ network.name }}</span></SectionHeader>
           <div role="radiogroup" aria-label="Network" class="grid gap-3 sm:grid-cols-2">
             <button v-for="n in networks" :key="n.id" type="button" role="radio" :aria-checked="form.network === n.id" class="flex flex-col gap-1 rounded-2xl border p-4 text-left" :class="choice(form.network === n.id)" @click="form.network = n.id">
               <span class="font-semibold">{{ n.name }}</span>
@@ -209,7 +233,7 @@ const chip = 'rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold te
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="5. Load balancer" hint="The group fills it with its machines: traffic on its address and port is spread across them."><span v-if="lb" :class="chip">✓ {{ lb.name }}</span></SectionHeader>
+          <SectionHeader title="6. Load balancer" hint="The group fills it with its machines: traffic on its address and port is spread across them."><span v-if="lb" :class="chip">✓ {{ lb.name }}</span></SectionHeader>
           <NoticeBox v-if="network && !network.load_balancers.length">This network has no load balancer free for a group. Add one without machines on one of its
             <RouterLink :to="{ name: 'networks.show', params: { network: network.id } }" class="font-semibold underline">public IPs</RouterLink>, then come back.</NoticeBox>
           <div role="radiogroup" aria-label="Load balancer" class="grid gap-3 sm:grid-cols-2">
@@ -222,18 +246,18 @@ const chip = 'rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold te
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="6. Scale-up policies" hint="A machine is added when all conditions of a policy hold for its duration." />
+          <SectionHeader title="7. Scale-up policies" hint="A machine is added when all conditions of a policy hold for its duration." />
           <PoliciesEditor v-model="policies" action="ScaleUp" :counters="network?.counters ?? []" :errors="errors" />
         </section>
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="7. Scale-down policies" hint="A machine is removed when all conditions of a policy hold for its duration." />
+          <SectionHeader title="8. Scale-down policies" hint="A machine is removed when all conditions of a policy hold for its duration." />
           <PoliciesEditor v-model="policies" action="ScaleDown" :counters="network?.counters ?? []" :errors="errors" />
           <p v-if="errors.policies" class="text-sm font-medium text-destructive">{{ errors.policies }}</p>
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
           <label class="flex items-start justify-between gap-4">
-            <span><span class="block text-[17px] font-bold">8. Advanced mode</span><span class="text-[13px] text-muted-foreground">SSH key pairs, affinity groups and user data for the machines.</span></span>
+            <span><span class="block text-[17px] font-bold">9. Advanced mode</span><span class="text-[13px] text-muted-foreground">SSH key pairs, affinity groups and user data for the machines.</span></span>
             <Switch v-model="advanced" aria-label="Advanced mode" />
           </label>
           <template v-if="advanced">
@@ -257,7 +281,7 @@ const chip = 'rounded-full bg-secondary px-3 py-1.5 text-[13px] font-semibold te
         </section>
 
         <section class="flex flex-col gap-4 rounded-[22px] border bg-card p-6">
-          <SectionHeader title="9. Name and size" />
+          <SectionHeader title="10. Name and size" />
           <FormField id="asg-name" label="Name" :error="errors.name" hint="Letters, digits and hyphens.">
             <Input id="asg-name" v-model="form.name" class="h-10 max-w-md font-mono" placeholder="web" autocomplete="off" spellcheck="false" :aria-invalid="!!errors.name" />
           </FormField>

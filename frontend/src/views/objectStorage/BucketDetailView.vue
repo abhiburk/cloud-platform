@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Archive, Eye, MoreHorizontal, Trash2 } from 'lucide-vue-next'
+import { Archive, Eye, Trash2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -10,14 +10,13 @@ import CopyButton from '@/components/compute/CopyButton.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
 import CommandBlock from '@/components/layout/CommandBlock.vue'
+import DeleteByNameDialog from '@/components/layout/DeleteByNameDialog.vue'
 import NoticeBox from '@/components/layout/NoticeBox.vue'
 import RefreshButton from '@/components/layout/RefreshButton.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
@@ -108,22 +107,11 @@ const monthNow = computed(() => (price.value?.per_gb_month ? (Number(price.value
 
 // Delete: typed name.
 const deleteOpen = ref(false)
-const confirmName = ref('')
-const deleteError = ref('')
-const deleting = ref(false)
-async function remove(): Promise<void> {
-  deleting.value = true
-  deleteError.value = ''
-  try {
-    await bucketsApi.destroy(org.value, id.value, confirmName.value.trim())
-    await queries.invalidateQueries({ queryKey: ['buckets', org.value] })
-    toast.success(`Bucket ${bucket.value?.name} deleted`)
-    await router.push({ name: 'buckets.index' })
-  } catch (e) {
-    deleteError.value = fieldErrors(e)?.confirm_name ?? errorMessage(e)
-  } finally {
-    deleting.value = false
-  }
+async function remove(confirmName: string): Promise<void> {
+  await bucketsApi.destroy(org.value, id.value, confirmName)
+  await queries.invalidateQueries({ queryKey: ['buckets', org.value] })
+  toast.success(`Bucket ${bucket.value?.name} deleted`)
+  await router.push({ name: 'buckets.index' })
 }
 </script>
 
@@ -134,12 +122,7 @@ async function remove(): Promise<void> {
     <template v-else>
       <div class="-mx-1 flex min-h-10 items-center gap-2 overflow-x-auto px-1 py-0.5">
         <RefreshButton class="ml-auto" :refresh="refresh" />
-        <DropdownMenu v-if="canManage && bucket.status !== 'deleted'">
-          <DropdownMenuTrigger as-child><Button variant="outline" size="icon" class="bg-card shadow-none" :aria-label="`Actions for ${bucket.name}`"><MoreHorizontal class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
-          <DropdownMenuContent align="end" class="w-44">
-            <DropdownMenuItem variant="destructive" @select="confirmName = ''; deleteError = ''; deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete…</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <Button v-if="canManage && bucket.status !== 'deleted'" variant="danger-outline" @click="deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete</Button>
       </div>
       <Alert v-if="bucket.status === 'failed'" variant="destructive"><AlertDescription>We couldn't create this bucket: {{ bucket.failure_message ?? 'the object store reported an error.' }} Nothing was charged.
         <RouterLink :to="{ name: 'buckets.create' }" class="font-semibold underline">Try again</RouterLink></AlertDescription></Alert>
@@ -240,23 +223,7 @@ async function remove(): Promise<void> {
       </div>
     </template>
 
-    <Dialog v-model:open="deleteOpen">
-      <DialogContent class="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Delete {{ bucket?.name }}?</DialogTitle>
-          <DialogDescription>Charges for it stop.</DialogDescription>
-        </DialogHeader>
-        <NoticeBox>Only an empty bucket can be deleted: delete its objects first (for example aws s3 rm --recursive).</NoticeBox>
-        <form class="flex flex-col gap-3" @submit.prevent="remove">
-          <label for="confirm-bucket" class="text-sm">Type <span class="font-mono font-semibold">{{ bucket?.name }}</span> to confirm</label>
-          <Input id="confirm-bucket" v-model="confirmName" class="h-10 font-mono" autocomplete="off" spellcheck="false" :aria-invalid="!!deleteError" />
-          <p v-if="deleteError" class="text-sm font-medium text-destructive">{{ deleteError }}</p>
-          <DialogFooter>
-            <Button type="button" variant="outline" @click="deleteOpen = false">Cancel</Button>
-            <Button type="submit" variant="destructive" :disabled="deleting || confirmName.trim() !== bucket?.name">Delete bucket</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <DeleteByNameDialog v-if="bucket" v-model:open="deleteOpen" :name="bucket.name" description="Charges for it stop." confirm="Delete bucket" :remove="remove"
+      notice="Only an empty bucket can be deleted: delete its objects first (for example aws s3 rm --recursive)." />
   </div>
 </template>

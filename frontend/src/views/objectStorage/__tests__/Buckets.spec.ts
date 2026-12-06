@@ -47,6 +47,9 @@ describe('Object storage views', () => {
     expect(wrapper.text()).toContain('media-assets')
     expect(wrapper.text()).toContain('2.5 GB of 50 GB')
     expect(wrapper.text()).toContain('Public read')
+    await wrapper.find('[aria-label="Delete media-assets"]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Type media-assets to confirm')
   })
 
   it('creates a bucket with its price per GB, warning when it is public', async () => {
@@ -65,6 +68,10 @@ describe('Object storage views', () => {
     expect(wrapper.text()).toContain('Show keys')
     expect(wrapper.text()).toContain('aws --endpoint-url https://s3.example.com s3 ls s3://media-assets')
     expect(wrapper.text()).toContain('Keep the secret key private')
+    expect(wrapper.find('[aria-label="Actions for media-assets"]').exists()).toBe(false)
+    await wrapper.findAll('button').find((b) => b.text() === 'Delete')!.trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Only an empty bucket can be deleted')
     for (const [tab, text] of [['settings', 'Versioning'], ['billing', 'Since last invoice']]) {
       await router.push(`/buckets/b1/${tab}`)
       await flushPromises()

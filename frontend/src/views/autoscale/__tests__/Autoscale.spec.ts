@@ -38,9 +38,11 @@ const catalog = {
   regions: [{ id: 'r1', code: 'in-mum-1', name: 'Mumbai', location: 'Mumbai', country_code: 'IN', icon_url: null }],
   images: [{ name: 'Ubuntu 24.04 LTS', os_family: 'linux', os_name: 'Ubuntu', os_version: '24.04', icon_url: null, min_disk_gb: 10, licence: null, access: { password: false, ssh_key: true }, regions: [{ region_id: 'r1', image_id: 'i1' }] }],
   sizes: [{ id: 's1', code: 'starter', name: 'Starter', cpu: 1, memory_mb: 1024, disk_gb: 25, region_ids: ['r1'], prices: { hourly: price('1.50') }, price: price('1.50'), paid_monthly: null },
+    { id: 's3', code: 'compact', name: 'Compact', cpu: 1, memory_mb: 1024, disk_gb: 0, region_ids: ['r1'], prices: { hourly: price('1.00') }, price: price('1.00'), paid_monthly: null },
     { id: 's2', code: 'custom', name: 'Custom', cpu: 1, memory_mb: 1024, disk_gb: 0, region_ids: ['r1'], prices: { hourly: price('0.55') }, price: price('0.55'), paid_monthly: null,
       custom: { min_cpu: 1, max_cpu: 16, min_memory_gb: 1, max_memory_gb: 64, min_memory_per_cpu_gb: 1, max_memory_per_cpu_gb: 8, memory_prices: { hourly: price('0.25') } } }],
-  network_offerings: [], storage_classes: [], addons: [], services: [], one_time: [], extras: [],
+  network_offerings: [], storage_classes: [{ id: 'c1', code: 'ssd', name: 'SSD', description: null, prices: { hourly: price('0.011') }, paid_monthly: null, region_ids: ['r1'],
+    plans: [{ id: 'v1', name: 'Small', size_gb: 50, region_ids: ['r1'] }, { id: 'v2', name: 'Big', size_gb: 100, region_ids: ['r1'] }, { id: 'v3', name: 'Elsewhere', size_gb: 200, region_ids: ['r9'] }] }], addons: [], services: [], one_time: [], extras: [],
   disk: { name: 'SSD', prices: { hourly: price('0.011') }, paid_monthly: null, min_boot_gb: 10, min_gb: 10, max_gb: 2000, max_volumes_with_machine: 4 },
 }
 
@@ -76,16 +78,20 @@ describe('Autoscale group views', () => {
     expect(wrapper.text()).toContain('of 2–4 machines')
     expect(wrapper.text()).toContain('103.21.58.77:80')
     expect(wrapper.text()).toContain('₹4.50/h now')
+    await wrapper.find('[aria-label="Delete web-asg"]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Type web-asg to confirm')
   })
 
   it('creates a group in the machine flow: zone, template, fixed plans, network, load balancer, policies with conditions, settings with tooltips', async () => {
     const { wrapper, errors } = await render(CreateAutoscaleGroupView, '/autoscale-groups/create', [[['autoscale-options', 'o1'], options], [['catalog', 'o1'], catalog], [['onboarding', 'o1'], { ready_for_service: true }]])
     expect(errors).toEqual([])
     const text = wrapper.text()
-    for (const step of ['1. Zone', '2. Template', '3. Compute and disk plan', '4. Network', '5. Load balancer', '6. Scale-up policies', '7. Scale-down policies', '8. Advanced mode', '9. Name and size'])
+    for (const step of ['1. Zone', '2. Template', '3. Compute plan', '4. Disk', '5. Network', '6. Load balancer', '7. Scale-up policies', '8. Scale-down policies', '9. Advanced mode', '10. Name and size'])
       expect(text).toContain(step)
     expect(text).toContain('₹1.50/h per machine')
     expect(text).toContain('Custom: not for autoscaling')
+    expect(text).toContain('This plan includes its boot disk (25 GB)')
     expect(text).toContain('103.21.58.77:80 → port 8080')
     expect(text).toContain('₹1.50 – ₹4.50')   // 1 to 3 machines
     expect(text).toContain('keep data elsewhere')
@@ -93,6 +99,12 @@ describe('Autoscale group views', () => {
     expect(wrapper.find('[aria-label="About Quiet time (sec)"]').exists()).toBe(true)
     await wrapper.findAll('button').find((b) => b.text().includes('Add scale-up policy'))!.trigger('click')
     expect(wrapper.text()).toContain('Scale-up policy 2')
+    // A plan without a disk: the disk is a storage plan's size or a custom one.
+    await wrapper.findAll('button[role="radio"]').find((b) => b.text().includes('Compact'))!.trigger('click')
+    expect(wrapper.text()).toContain('50 GB')
+    expect(wrapper.text()).toContain('₹0.55/h')   // 50 GB × ₹0.011
+    await wrapper.findAll('button[role="radio"]').find((b) => b.text().includes('Custom size'))!.trigger('click')
+    expect(wrapper.find('#asg-disk').exists()).toBe(true)
     await wrapper.find('[aria-label="Remove scale-down policy 1"]').trigger('click')
     expect(wrapper.text()).toContain('Add at least one scale-down policy.')
   })
@@ -105,6 +117,8 @@ describe('Autoscale group views', () => {
     expect(wrapper.text()).toContain('1 removed recently')
     expect(wrapper.find('[aria-label="Console of autoScaleVm-web-asg-a1"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Pause')
+    expect(wrapper.find('[aria-label="Actions for web-asg"]').exists()).toBe(false)   // no ⋯ menu: the actions are buttons
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Delete')).toBe(true)
     expect(wrapper.text()).toContain('VM CPU - average percentage > 70 for 120 s')
     for (const [tab, text] of [['rules', 'Scale-down policy 1'], ['billing', 'Per machine']]) {
       await router.push(`/autoscale-groups/g1/${tab}`)

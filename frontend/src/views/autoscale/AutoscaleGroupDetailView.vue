@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Layers, MoreHorizontal, Pause, Play, Terminal, Trash2 } from 'lucide-vue-next'
+import { Layers, Pause, Play, Terminal, Trash2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -9,14 +9,13 @@ import PoliciesEditor from '@/components/autoscale/PoliciesEditor.vue'
 import CopyButton from '@/components/compute/CopyButton.vue'
 import StatusBadge from '@/components/compute/StatusBadge.vue'
 import FormField from '@/components/forms/FormField.vue'
+import DeleteByNameDialog from '@/components/layout/DeleteByNameDialog.vue'
 import NoticeBox from '@/components/layout/NoticeBox.vue'
 import RefreshButton from '@/components/layout/RefreshButton.vue'
 import SectionHeader from '@/components/layout/SectionHeader.vue'
 import SectionTabs from '@/components/layout/SectionTabs.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage, fieldErrors, type FieldErrors } from '@/lib/api'
@@ -28,7 +27,7 @@ import { formatMoney } from '@/lib/onboarding'
 import { useAuth } from '@/stores/auth'
 
 /**
- * One autoscale group, laid out as a machine's page (docs/MACHINE_AUTOSCALING.md): toolbar (Pause/Resume, ⋯ Delete),
+ * One autoscale group, laid out as a machine's page (docs/MACHINE_AUTOSCALING.md): toolbar (Pause/Resume, Delete),
  * side panel (address, details, cost) and tabs Machines (members, a console each), Rules (size and rules), Billing.
  */
 const auth = useAuth()
@@ -117,22 +116,11 @@ const spent = computed(() => spend.value?.resources.find((r) => r.kind === 'auto
 
 // Delete: typed name.
 const deleteOpen = ref(false)
-const confirmName = ref('')
-const deleteError = ref('')
-const deleting = ref(false)
-async function remove(): Promise<void> {
-  deleting.value = true
-  deleteError.value = ''
-  try {
-    await autoscaleApi.destroy(org.value, id.value, confirmName.value.trim())
-    await queries.invalidateQueries({ queryKey: ['autoscale-groups', org.value] })
-    toast.success(`Deleting autoscale group ${group.value?.name}`)
-    await router.push({ name: 'autoscale.index' })
-  } catch (e) {
-    deleteError.value = fieldErrors(e)?.confirm_name ?? errorMessage(e)
-  } finally {
-    deleting.value = false
-  }
+async function remove(confirmName: string): Promise<void> {
+  await autoscaleApi.destroy(org.value, id.value, confirmName)
+  await queries.invalidateQueries({ queryKey: ['autoscale-groups', org.value] })
+  toast.success(`Deleting autoscale group ${group.value?.name}`)
+  await router.push({ name: 'autoscale.index' })
 }
 </script>
 
@@ -148,12 +136,7 @@ async function remove(): Promise<void> {
           <Button v-if="group.status === 'paused'" variant="outline" class="bg-card shadow-none" :disabled="acting || group.busy" @click="act('resume')"><Play class="size-4" aria-hidden="true" />Resume</Button>
           <Button v-else variant="outline" class="bg-card shadow-none" :disabled="acting || !settled" @click="act('pause')"><Pause class="size-4" aria-hidden="true" />Pause</Button>
         </template>
-        <DropdownMenu v-if="canManage && !['deleted', 'deleting'].includes(group.status)">
-          <DropdownMenuTrigger as-child><Button variant="outline" size="icon" class="bg-card shadow-none" :aria-label="`Actions for ${group.name}`"><MoreHorizontal class="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
-          <DropdownMenuContent align="end" class="w-44">
-            <DropdownMenuItem variant="destructive" @select="confirmName = ''; deleteError = ''; deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete…</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <Button v-if="canManage && !['deleted', 'deleting'].includes(group.status)" variant="danger-outline" @click="deleteOpen = true"><Trash2 class="size-4" aria-hidden="true" />Delete</Button>
       </div>
       <Alert v-if="group.status === 'failed'" variant="destructive"><AlertDescription>We couldn't create this group: {{ group.failure_message ?? 'the cloud reported an error.' }}
         <RouterLink :to="{ name: 'autoscale.create' }" class="font-semibold underline">Try again</RouterLink></AlertDescription></Alert>
@@ -270,23 +253,7 @@ async function remove(): Promise<void> {
       </div>
     </template>
 
-    <Dialog v-model:open="deleteOpen">
-      <DialogContent class="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Delete {{ group?.name }}?</DialogTitle>
-          <DialogDescription>Its machines and load balancer are removed, and their charges stop.</DialogDescription>
-        </DialogHeader>
-        <NoticeBox>Its machines are destroyed with their disks. This can't be undone.</NoticeBox>
-        <form class="flex flex-col gap-3" @submit.prevent="remove">
-          <label for="confirm-group" class="text-sm">Type <span class="font-mono font-semibold">{{ group?.name }}</span> to confirm</label>
-          <Input id="confirm-group" v-model="confirmName" class="h-10 font-mono" autocomplete="off" spellcheck="false" :aria-invalid="!!deleteError" />
-          <p v-if="deleteError" class="text-sm font-medium text-destructive">{{ deleteError }}</p>
-          <DialogFooter>
-            <Button type="button" variant="outline" @click="deleteOpen = false">Cancel</Button>
-            <Button type="submit" variant="destructive" :disabled="deleting || confirmName.trim() !== group?.name">Delete group</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <DeleteByNameDialog v-if="group" v-model:open="deleteOpen" :name="group.name" description="Its machines are removed and their charges stop." confirm="Delete group" :remove="remove"
+      notice="Its machines are destroyed with their disks. This can't be undone." />
   </div>
 </template>
