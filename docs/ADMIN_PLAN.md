@@ -1,6 +1,6 @@
 # Admin plan: setting up the cloud, mapping it to billing, and an admin that is easy to use
 
-Status: **in progress** (2026-12-03).
+Status: **built** (2026-12-06), except staff creating an organization for a customer (A2; in the next plan).
 
 **Same layouts as CloudBill's admin** (only colours differ): list pages with a one-line description and the "New …"
 button in the header, rows that open the record; forms in a side panel (`slideOver`, 2xl); people and accounts as a
@@ -298,17 +298,17 @@ Billing emails stay in CloudBill.
 
 | # | Piece | Includes |
 |---|---|---|
-| A0 | **Design canvas** | dashboard, navigation, a table, Organization detail, catalog plan editor, image catalogue: variants to choose |
-| A1 | Admin foundation | ✓ navigation groups, dark sidebar, dashboard (option B); staff roles still to do |
-| A2 | Organizations | ✓ list with quick views, owner and status; detail page with tabs and a Billing tab read from CloudBill; *New organization and customer* still to do |
-| A3 | CloudBill access | ✓ one-time sign-in hand-off (CloudBill ADR-0063), links to customers and invoices, dashboard totals from CloudBill's billing summary |
-| A4 | Clouds and regions | ✓ cloud connections (encrypted keys, check, capabilities), regions created on a cloud's place (or imported hidden), every action sent to its region's cloud; CloudStack/OpenStack/Proxmox connectors still to come |
-| A5 | Compute catalog | categories, tiers, plans, availability per region; migrate today's sizes; customer Create machine |
-| A6 | Storage classes | SSD/HDD/NVMe, per region; volumes and boot disks; customer screens |
-| A7 | Images | OS family → OS → version with icons, lifecycle, per-region templates; migrate today's images |
-| A8 | Billing mapping | portal creates CloudBill services/offerings (`catalog:write`), status page, regional prices (`region` dimension) |
-| A9 | Email templates | non-billing templates, preview, test send |
-| A10 | Remaining polish | orders, quotas, support, Marketplace screens to the same conventions |
+| A0 ✓ | **Design canvas** | dashboard, navigation, a table, Organization detail, catalog plan editor, image catalogue: variants to choose |
+| A1 ✓ | Admin foundation | ✓ navigation groups, dark sidebar, dashboard (option B); ✓ staff roles (Admin, Operations, Support, Finance; pages gated by role) |
+| A2 | Organizations | ✓ list with quick views, owner and status; detail page with tabs and a Billing tab read from CloudBill; *New organization and customer* still open |
+| A3 ✓ | CloudBill access | ✓ one-time sign-in hand-off (CloudBill ADR-0063), links to customers and invoices, dashboard totals from CloudBill's billing summary |
+| A4 ✓ | Clouds and regions | ✓ cloud connections (encrypted keys, check, capabilities), regions created on a cloud's place (or imported hidden), every action sent to its region's cloud; CloudStack/OpenStack/Proxmox connectors still to come |
+| A5 ✓ | Compute catalog | categories, tiers, plans, availability per region; migrate today's sizes; customer Create machine |
+| A6 ✓ | Storage classes | SSD/HDD/NVMe, per region; volumes and boot disks; customer screens |
+| A7 ✓ | Images | OS family → OS → version with icons, lifecycle, per-region templates; migrate today's images |
+| A8 ✓ | Billing mapping | portal creates CloudBill services/offerings (`catalog:write`), status page, regional prices (`region` dimension) |
+| A9 ✓ | Email templates | non-billing templates, preview, test send |
+| A10 ✓ | Remaining polish | orders, quotas, support, Marketplace screens to the same conventions |
 
 Real CloudStack, OpenStack and Proxmox adapters follow A4 as their own slices (they need test clouds).
 

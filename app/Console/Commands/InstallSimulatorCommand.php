@@ -53,6 +53,7 @@ final class InstallSimulatorCommand extends Command
             $region->update(['name' => str_starts_with($region->name, 'Simulated') ? $region->name : "Simulated {$region->name}", 'is_enabled' => true]);
         }
         $sync->importNetworkTypes($connection);
+        $sync->importImages($connection);
         // Your products, in the simulated regions where the simulator has a matching offering.
         $mapped = 0;
         foreach ([Size::query()->where('is_enabled', true)->get(), Extra::query()->where('kind', Extra::VOLUME)->where('is_enabled', true)->get(),

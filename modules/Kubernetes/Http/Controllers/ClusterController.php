@@ -49,7 +49,8 @@ final readonly class ClusterController
         $scope = Membership::of($request, $organization)->projectIds();
         $list = KubernetesCluster::query()->with(['region', 'version', 'size'])->where('organization_id', $organization->id)
             ->when($scope !== null, fn ($q) => $q->whereIn('project_id', $scope))
-            ->where(fn ($q) => $q->whereNotIn('status', ['deleted', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))->latest()->get()
+            // shortcut: not paginated (3 clusters per tier by default; at most 200 shown), page it like machines if limits grow past that.
+            ->where(fn ($q) => $q->whereNotIn('status', ['deleted', 'failed'])->orWhere('updated_at', '>', now()->subDays(7)))->latest()->limit(200)->get()
             ->map(fn (KubernetesCluster $c): KubernetesCluster => $c->status->busy() ? $this->sync->refresh($c) : $c);
 
         $costs = $this->costs($organization, array_values($list->all()));
